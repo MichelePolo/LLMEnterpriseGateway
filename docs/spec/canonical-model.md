@@ -1,70 +1,346 @@
-# Specifica: modello canonico
+# Specifica: modello canonico (v0.1, bozza)
 
-**Stato: da specificare (priorità 1).** Questo documento fissa requisiti, entità e
-domande aperte. La specifica completa (JSON Schema e tipi Rust) è il primo deliverable
-della [roadmap](../roadmap.md): tutto il resto ne dipende, ed è il contratto che rende
-Bifrost sostituibile ([ADR-0001](../adr/0001-piano-dati-ibrido-bifrost.md)).
+**Stato: bozza, scelte di fondo confermate.** Questo documento definisce entità, campi e regole del formato
+interno del gateway. Le tabelle campo per campo verso i tre dialetti esterni sono in
+[canonical-mappings.md](canonical-mappings.md). Il JSON Schema e i tipi Rust verranno
+generati da questa specifica una volta approvata.
 
-Analogia: è il formato interno dei blocchi Oracle. I client parlano SQL*Net o JDBC, i
-datafile stanno su ASM o filesystem, ma dentro il motore esiste un solo formato di riga.
+Il modello canonico è il contratto da cui dipendono Inference API, adattatori, metering e
+suite di conformità, ed è ciò che rende Bifrost sostituibile
+([ADR-0001](../adr/0001-piano-dati-ibrido-bifrost.md)).
+
+Analogia: è il formato interno delle righe nei blocchi Oracle. I client parlano SQL*Net o
+JDBC, i datafile stanno su ASM o su filesystem, ma dentro il motore esiste un solo formato.
+Con N dialetti di ingresso e M provider servono N + M traduttori invece di N × M.
 
 ## Requisiti
 
-1. **Nostro e versionato.** Versione semantica dello schema; ogni messaggio dichiara la
-   versione. Nessun tipo di Bifrost, OpenAI o Anthropic compare nel modello.
-2. **Superset senza perdite** delle funzioni di Chat Completions, Anthropic Messages e
-   Responses ([ADR-0003](../adr/0003-api-esterne-chat-e-messages.md),
-   [ADR-0008](../adr/0008-client-cli-coding-e-responses.md)): una richiesta tradotta in
-   canonico e ritradotta nello stesso dialetto deve essere equivalente (round-trip).
-3. **Streaming di prima classe.** Gli eventi di stream sono parte del modello, non una
-   variante della risposta.
-4. **Estendibile senza rotture.** Campi sconosciuti specifici di un provider viaggiano in
-   un'area di estensione con namespace, senza rompere i consumatori.
-5. **Usage dettagliato.** Token di input, output, cache in lettura e scrittura, ragionamento,
-   e unità diverse dai token (immagini, secondi audio) per il calcolo del costo.
-6. **Neutrale rispetto al trasporto.** Lo stesso modello serve HTTP, test di conformità e
-   replay da log.
-7. **Contenuti opachi.** Blocchi di ragionamento cifrati o oscurati e firme del provider
-   viaggiano intatti e tornano al provider d'origine al turno successivo.
-8. **Inoltro fedele.** Quando dialetto di ingresso e provider coincidono (Claude Code verso
-   Claude), il canonico serve a policy e metering ma non sostituisce il corpo originale, che
-   resta disponibile per l'inoltro ([clients.md](../clients.md#claude-code)).
+1. **Nostro e versionato.** Nessun tipo di Bifrost, OpenAI o Anthropic compare nel modello.
+2. **Superset senza perdite** di Chat Completions, Anthropic Messages e Responses senza
+   stato ([ADR-0003](../adr/0003-api-esterne-chat-e-messages.md),
+   [ADR-0008](../adr/0008-client-cli-coding-e-responses.md)): richiesta tradotta in canonico
+   e ritradotta nello stesso dialetto = richiesta equivalente (round-trip).
+3. **Streaming di prima classe.** Gli eventi di stream fanno parte del modello.
+4. **Estendibile senza rotture.** Campi sconosciuti viaggiano in un'area di estensione.
+5. **Usage dettagliato e normalizzato** per un metering indipendente dal provider.
+6. **Neutrale rispetto al trasporto:** HTTP, test di conformità, replay da log.
+7. **Contenuti opachi:** ragionamento cifrato e firme tornano intatti al provider d'origine.
+8. **Inoltro fedele:** quando dialetto e provider coincidono, il corpo originale resta
+   disponibile per essere inoltrato senza ricostruzione ([clients.md](../clients.md)).
 
-## Entità da definire
+## Scelte di fondo
 
-| Entità | Contenuto minimo | Note |
+Confermate con Michele il 2026-12-11, salvo versionamento e strumenti a testo libero, ancora
+proposte (vedi [open-questions.md](../open-questions.md#modello-canonico)).
+
+| Scelta | Decisione | Motivo |
 | --- | --- | --- |
-| `Request` | modello logico, messaggi, istruzioni di sistema, strumenti, scelta dello strumento, parametri di generazione, formato di output, metadati del chiamante, estensioni | Il sistema è separato dai messaggi (stile Anthropic) |
-| `Message` | ruolo, lista di blocchi di contenuto | Ruoli: `user`, `assistant`, `tool` (da confermare) |
-| `ContentBlock` | variante tipizzata: testo, immagine, documento, uso di strumento, risultato di strumento, thinking, thinking oscurato | Marcatori di cache applicabili per blocco |
-| `ToolDefinition` | nome, descrizione, schema JSON dei parametri, oppure strumento a testo libero con grammatica o formato | Gli strumenti a testo libero servono a Codex |
-| `GenerationParams` | max token, temperatura, top-p, stop, seed, budget di ragionamento | Parametri non supportati da un provider: errore o ignorati? (domanda aperta) |
-| `Response` | id, deployment effettivo, blocchi di contenuto, motivo di arresto, usage | |
-| `StreamEvent` | inizio messaggio, inizio blocco, delta (testo, JSON parziale degli argomenti, testo libero di uno strumento, thinking), fine blocco, delta di usage, fine messaggio, keep-alive, errore | Modellato sulla granularità di Anthropic e degli eventi Responses |
-| `StopReason` | fine naturale, limite token, sequenza di stop, uso di strumento, rifiuto, filtro di contenuto | Mappatura verso i valori di entrambi i dialetti |
-| `Usage` | token input, output, cache read, cache write, reasoning; unità non testuali | Calcolato dal nostro metering |
-| `EmbeddingRequest` / `EmbeddingResponse` | input, dimensioni, formato; vettori e usage | |
-| `CanonicalError` | categoria (autenticazione, quota, validazione, provider, timeout...), ritentabile sì/no, messaggio, dettaglio del provider | Base per fallback e codici HTTP |
+| Forma della conversazione | Lista di **messaggi**, ciascuno con una lista di **blocchi** tipizzati | È la forma più granulare (Anthropic); gli elementi di Responses diventano blocchi senza perdita |
+| Istruzioni di sistema | Campo separato `system`, lista di blocchi | Messages le tiene separate; Chat e Responses le mettono tra i messaggi con ruolo `system`/`developer`, e si estraggono |
+| Ruoli | `user`, `assistant`, `tool` | `tool` contiene solo risultati di strumenti; si fonde in `user` verso Anthropic e si espande in un messaggio per risultato verso Chat |
+| Argomenti degli strumenti | Conservati come **testo grezzo** più valore JSON letto quando valido | Responses e Chat li trasmettono come stringa; riserializzare cambierebbe i byte e romperebbe le cache dei prompt |
+| Più risposte (`n > 1`) | Supportato **solo in modo nativo**, sui deployment che dichiarano la capacità `supports_n` e sui modelli logici dove l'admin lo abilita; mai simulato con più chiamate. Altrove errore `unsupported_feature` | Lo offrono solo alcuni backend (OpenAI, vLLM); simularlo moltiplicherebbe chiamate, costi e complessità degli stream. Vedi [Più risposte](#più-risposte-n--1) |
+| Parametri non supportati da un deployment | Parametri di campionamento (temperatura, top-p, seed...) **scartati con avviso**; funzioni che cambiano il significato (strumenti, output strutturato, immagini) **errore** | Un'approssimazione silenziosa su una funzione è peggio di un errore chiaro |
+| Versione | Versione semantica dello schema (`0.1.0`), registrata nello snapshot e negli eventi, non in ogni messaggio | Il canonico non esce mai dal gateway: basta sapere con quale versione è stato prodotto un evento registrato |
 
-## Mappature da produrre
+## Entità
 
-Per ogni entità, una tabella campo per campo verso:
+### `CanonicalRequest`
 
-- OpenAI Chat Completions (richiesta, risposta, chunk di stream)
-- Anthropic Messages (richiesta, risposta, eventi SSE)
-- OpenAI Responses senza stato (elementi di input e output, eventi di stream)
-- Formato atteso da Bifrost
+| Campo | Tipo | Obbligatorio | Note |
+| --- | --- | --- | --- |
+| `id` | stringa | sì | Id della richiesta generato dal gateway, uguale a `x-gateway-request-id` |
+| `model` | stringa | sì | Modello logico richiesto dal client |
+| `system` | lista di `ContentBlock` | no | Solo blocchi `text`, con eventuale marcatore di cache |
+| `messages` | lista di `Message` | sì | Almeno uno |
+| `tools` | lista di `ToolDefinition` | no | |
+| `tool_choice` | `ToolChoice` | no | `auto` se assente |
+| `parallel_tool_calls` | booleano | no | |
+| `generation` | `GenerationParams` | no | |
+| `reasoning` | `ReasoningParams` | no | |
+| `output_format` | `OutputFormat` | no | Testo, JSON libero o JSON con schema |
+| `stream` | booleano | sì | |
+| `cache` | `CacheParams` | no | Chiave di cache e durata, quando il dialetto le esprime a livello di richiesta |
+| `client` | `ClientContext` | sì | Vedi sotto |
+| `ext` | `Extensions` | no | Area di estensione |
 
-Ogni campo senza corrispondente indica il comportamento: tradotto per approssimazione,
-ignorato con avviso, oppure errore `unsupported_feature`.
+### `ClientContext`
 
-## Deliverable
+Informazioni sul chiamante che non sono contenuto, usate da policy, metering, audit e
+inoltro fedele.
 
-1. JSON Schema del modello in `spec/schemas/canonical/` (cartella da creare).
-2. Tipi Rust nel crate `canonical` (con lo scheletro del repository).
-3. Tabelle di mappatura per i due dialetti di ingresso e per Bifrost.
-4. Casi di test di round-trip, inclusi stream con tool call e thinking.
+| Campo | Tipo | Note |
+| --- | --- | --- |
+| `dialect` | enum `chat_completions`, `messages`, `responses` | Dialetto di ingresso: decide il formato di risposta e di errore |
+| `api_key_id` | stringa | Chiave risolta dal PEP; mai la chiave in chiaro |
+| `tenant` | org, progetto | Dallo snapshot |
+| `user_agent` | stringa | Per riconoscere le CLI nei cruscotti |
+| `session_hint` | stringa | Da header come `x-claude-code-session-id` o `session_id` di Codex; solo correlazione |
+| `forwardable_headers` | mappa | Header da inoltrare al provider in modalità fedele (`anthropic-beta`, `anthropic-version`) |
+| `raw_body` | riferimento | Corpo originale, tenuto in memoria solo per la durata della richiesta, per l'inoltro fedele |
+| `metadata` | mappa stringa → stringa | `metadata` / `client_metadata` del client; mai usati per decisioni di sicurezza |
+
+### `Message`
+
+| Campo | Tipo | Note |
+| --- | --- | --- |
+| `role` | enum `user`, `assistant`, `tool` | |
+| `content` | lista di `ContentBlock` | Almeno un blocco |
+| `phase` | stringa opzionale | Fase dichiarata dal provider (es. commento, risposta finale); conservata e restituita |
+
+### `ContentBlock`
+
+Variante tipizzata da un campo `type`. Ogni blocco può portare `cache` (marcatore di cache
+del prompt con durata) ed `ext`.
+
+| `type` | Campi | Ruoli ammessi | Note |
+| --- | --- | --- | --- |
+| `text` | `text`, `citations` opzionali | tutti | |
+| `image` | `source`: url, base64 con media type, o riferimento a file | `user`, `tool` | |
+| `document` | `source`, `title` opzionale | `user`, `tool` | PDF e testo |
+| `tool_use` | `call_id`, `name`, `namespace` opzionale, `input`: `ToolInput` | `assistant` | Chiamata a uno strumento definito dal client |
+| `tool_result` | `call_id`, `content`: lista di blocchi `text`/`image`/`document`, `is_error` | `tool` | |
+| `reasoning` | `text` opzionale, `summary`: lista di testi, `opaque`: `OpaqueReasoning` opzionale | `assistant` | Unifica `thinking` di Anthropic e `reasoning` di Responses |
+| `redacted_reasoning` | `opaque`: `OpaqueReasoning` | `assistant` | `redacted_thinking` di Anthropic |
+| `hosted_tool_call` | `call_id`, `tool`, `payload` grezzo | `assistant` | Strumenti eseguiti dal provider (ricerca web, esecuzione di codice); passano solo verso la stessa famiglia di provider |
+| `hosted_tool_result` | `call_id`, `tool`, `payload` grezzo | `assistant`, `user` | Come sopra |
+| `refusal` | `text` | `assistant` | Rifiuto esplicito del modello (Chat e Responses) |
+
+### `ToolInput`
+
+| Campo | Tipo | Note |
+| --- | --- | --- |
+| `kind` | enum `json`, `text` | `json` per funzioni, `text` per strumenti a testo libero |
+| `raw` | stringa | Byte esatti ricevuti; è ciò che si restituisce al provider d'origine |
+| `value` | JSON opzionale | Valore letto da `raw` quando `kind = json` ed è valido; usato da filtri e policy |
+
+### `OpaqueReasoning`
+
+Contenuto che solo il provider d'origine sa interpretare.
+
+| Campo | Tipo | Note |
+| --- | --- | --- |
+| `origin` | famiglia di provider e deployment | Chi l'ha prodotto |
+| `signature` | stringa opzionale | `signature` dei blocchi `thinking` di Anthropic |
+| `encrypted` | stringa opzionale | `encrypted_content` di Responses, `data` di `redacted_thinking` |
+| `item_id` | stringa opzionale | Id dell'elemento lato provider |
+
+**Regola:** un blocco con `opaque` si inoltra solo a un deployment della stessa famiglia e
+dello stesso modello di `origin`. Altrimenti si scarta la parte opaca e si conserva solo il
+testo o il riassunto, se presente. È lo stesso comportamento che Codex si aspetta quando
+cambia modello.
+
+### `ToolDefinition`
+
+| Campo | Tipo | Note |
+| --- | --- | --- |
+| `kind` | enum `function`, `freeform`, `hosted` | |
+| `name` | stringa | |
+| `namespace` | stringa opzionale | Raggruppamento (es. un server MCP); verso dialetti senza namespace si appiattisce in `namespace__name` |
+| `description` | stringa | |
+| `parameters` | JSON Schema | Solo `function` |
+| `strict` | booleano | Solo `function` |
+| `format` | `{syntax, definition}` | Solo `freeform`: grammatica (es. Lark) o testo libero |
+| `hosted` | `{tool, config}` | Solo `hosted`: nome dello strumento del provider e configurazione grezza |
+| `defer_loading` | booleano | Caricamento differito degli strumenti (Claude Code e Codex) |
+| `cache` | marcatore | Marcatore di cache sull'ultimo strumento (Anthropic) |
+
+**Strumenti `freeform` verso provider che non li supportano:** si traducono in una funzione
+con un solo parametro stringa `input` e la descrizione arricchita con la grammatica; la
+chiamata di ritorno torna `freeform`. È un'approssimazione da segnalare nella matrice di
+compatibilità.
+
+### `ToolChoice`
+
+`auto`, `none`, `required` (almeno uno strumento), oppure `{tool: name}`.
+
+### `GenerationParams`
+
+| Campo | Note |
+| --- | --- |
+| `max_output_tokens` | Obbligatorio verso Anthropic: se il client non lo indica, si usa il default del deployment dal catalogo |
+| `temperature`, `top_p`, `top_k` | |
+| `stop` | Lista di sequenze |
+| `seed` | |
+| `n` | Numero di risposte alternative, default 1. Valori maggiori solo alle condizioni di [Più risposte](#più-risposte-n--1) |
+| `presence_penalty`, `frequency_penalty` | Solo dialetti OpenAI |
+| `verbosity` | Responses (`text.verbosity`) |
+| `service_tier` | Livello di servizio richiesto; soggetto a policy |
+
+### `ReasoningParams`
+
+| Campo | Note |
+| --- | --- |
+| `mode` | `off`, `budget` (con `budget_tokens`), `adaptive`, `effort` |
+| `effort` | `minimal`, `low`, `medium`, `high`, `max` (scala unificata, mappata per dialetto) |
+| `budget_tokens` | Per `mode = budget` |
+| `summary` | Livello di riassunto richiesto (`auto`, `concise`, `detailed`) |
+| `include_opaque` | Il client vuole ricevere il ragionamento cifrato (Codex lo chiede sempre) |
+
+### `OutputFormat`
+
+`text` (default), `json_object`, oppure `json_schema` con `name`, `schema` e `strict`.
+
+### `CanonicalResponse`
+
+| Campo | Note |
+| --- | --- |
+| `id` | Id generato dal gateway |
+| `provider_response_id` | Id restituito dal provider, per audit |
+| `model` | Modello logico richiesto |
+| `deployment` | Deployment effettivo; esposto al client solo se la policy lo consente |
+| `choices` | Lista di `Choice`; esattamente una quando `n = 1` |
+| `usage` | `Usage` complessivo di tutte le scelte |
+| `warnings` | Parametri scartati o funzioni approssimate |
+
+### `Choice`
+
+| Campo | Note |
+| --- | --- |
+| `index` | Da 0 a `n - 1` |
+| `output` | Un `Message` con ruolo `assistant` |
+| `stop_reason` | `StopReason` di questa scelta |
+
+### `StopReason`
+
+| Valore | Significato |
+| --- | --- |
+| `end_turn` | Fine naturale |
+| `max_tokens` | Raggiunto `max_output_tokens` |
+| `stop_sequence` | Raggiunta una sequenza di stop |
+| `tool_use` | Il modello attende il risultato di uno strumento |
+| `pause` | Il provider ha sospeso un turno lungo (`pause_turn` di Anthropic) |
+| `refusal` | Rifiuto del modello |
+| `content_filter` | Bloccato da un filtro del provider o del gateway |
+| `context_exceeded` | Superata la finestra di contesto |
+
+### `Usage`
+
+Normalizzato: i campi di input non si sovrappongono e la loro somma dà l'input totale.
+
+| Campo | Note |
+| --- | --- |
+| `input_tokens` | Input **non** letto né scritto in cache |
+| `cache_read_tokens` | Input letto dalla cache |
+| `cache_write_tokens` | Input scritto in cache, con durata se nota |
+| `output_tokens` | Output totale, ragionamento compreso |
+| `reasoning_tokens` | Parte dell'output dedicata al ragionamento, se nota |
+| `units` | Unità non testuali (immagini, secondi audio, ricerche web) |
+| `source` | `provider` (riportato) o `estimated` (calcolato dal gateway) |
+
+Attenzione: Anthropic esclude i token in cache da `input_tokens`, OpenAI li include in
+`prompt_tokens` / `input_tokens`. La normalizzazione avviene nell'adattatore; i dettagli
+sono in [canonical-mappings.md](canonical-mappings.md#usage).
+
+### `StreamEvent`
+
+Lo stream canonico è una sequenza di eventi con un ordine garantito. Ogni blocco ha un
+indice; i delta di un blocco arrivano tra il suo inizio e la sua fine. Tutti gli eventi di
+blocco portano anche `choice` (default 0): con `n > 1` gli eventi di scelte diverse possono
+alternarsi, ma dentro ogni scelta valgono le stesse regole d'ordine.
+
+| Evento | Campi | Note |
+| --- | --- | --- |
+| `response_start` | `id`, `model`, `deployment` | Sempre primo |
+| `block_start` | `index`, blocco senza contenuto (tipo, `call_id`, `name`...) | |
+| `text_delta` | `index`, `text` | |
+| `tool_input_delta` | `index`, `raw` parziale | Per funzioni (JSON parziale) e strumenti a testo libero |
+| `reasoning_delta` | `index`, `text` | Testo del ragionamento |
+| `reasoning_summary_delta` | `index`, `summary_index`, `text` | |
+| `opaque_delta` | `index`, `signature` o `encrypted` | Arriva prima della fine del blocco |
+| `block_end` | `index`, **blocco completo** | Obbligatorio: serve a Codex (`output_item.done`) e ai filtri |
+| `usage` | `Usage` parziale o finale | |
+| `keepalive` | | Si traduce nei `ping` di Anthropic; non va mai filtrato |
+| `choice_end` | `choice`, `stop_reason` | Fine di una scelta |
+| `response_end` | `usage` finale | Sempre ultimo in caso di successo, dopo tutti i `choice_end` |
+| `error` | `CanonicalError` | Ultimo in caso di errore durante lo stream |
+
+Invarianti verificate dalla suite di conformità:
+
+- `response_start` è il primo evento, `response_end` o `error` l'ultimo, una volta sola.
+- Ogni `block_start` ha il suo `block_end`; dentro ogni scelta gli indici crescono senza buchi.
+- Ogni scelta da 0 a `n - 1` ha esattamente un `choice_end`.
+- `block_end` contiene il blocco ricostruito per intero, uguale alla concatenazione dei delta.
+- Nessun evento viene trattenuto oltre il tempo di elaborazione dei filtri: niente buffering.
+
+### `CanonicalError`
+
+| Campo | Note |
+| --- | --- |
+| `category` | `authentication`, `permission`, `not_found`, `invalid_request`, `unsupported_feature`, `rate_limited`, `quota_exceeded`, `context_exceeded`, `provider_error`, `provider_overloaded`, `timeout`, `content_filter`, `internal` |
+| `retryable` | Il router può passare al deployment successivo (solo prima del primo evento inviato al client) |
+| `retry_after` | Secondi, se noti |
+| `message` | Messaggio per il client |
+| `provider` | Codice, stato HTTP e corpo originale del provider, per l'inoltro fedele e l'audit |
+
+### Più risposte (`n > 1`)
+
+Il parametro esiste solo in Chat Completions; Messages e Responses non lo prevedono.
+
+| Livello | Cosa si configura | Dove |
+| --- | --- | --- |
+| Deployment | Capacità `supports_n`, con valore iniziale per famiglia di provider (sì per OpenAI e vLLM, no per Anthropic, da verificare per gli altri) modificabile dall'admin | Catalogo, area "Modelli e rotte" della dashboard |
+| Modello logico | Interruttore "consenti più risposte" e limite massimo `max_n` | Rotta del modello logico |
+| Organizzazione, progetto, chiave | Eventuale limite più basso, con la stessa ereditarietà a tetto delle quote | Policy |
+
+Comportamento:
+
+1. Con `n = 1` nulla cambia.
+2. Con `n > 1`, se il modello logico non lo consente o `n` supera `max_n`: errore
+   `unsupported_feature` con il motivo.
+3. Altrimenti il router considera **solo** i deployment della rotta con la capacità
+   `supports_n`; il fallback resta dentro questo sottoinsieme. Se nessuno è
+   disponibile: errore, mai ripiego su un deployment che ignorerebbe `n`.
+4. Il parametro arriva al provider così com'è: niente simulazione con chiamate parallele.
+5. **Quote e budget:** la verifica preventiva stima l'output come `max_output_tokens × n`;
+   il consumo effettivo è l'usage riportato dal provider, che somma i token di output di
+   tutte le scelte (l'input si paga una volta).
+6. **Logging dei payload:** se abilitato, registra tutte le scelte.
+
+### `Extensions`
+
+Mappa con chiavi per dialetto o provider (`openai`, `anthropic`, `xai`, `google`...) e
+valori JSON grezzi. Contiene i campi che il modello non rappresenta ancora. Un adattatore
+legge solo la propria chiave e ignora le altre; un campo che passa stabilmente in
+un'estensione è candidato a entrare nel modello nella versione successiva.
+
+## Esempio (illustrativo)
+
+Una richiesta Codex con una chiamata di strumento a testo libero già avvenuta, in forma
+canonica:
+
+```json
+{
+  "id": "req_01H...",
+  "model": "coding-top",
+  "system": [{ "type": "text", "text": "You are a coding agent..." }],
+  "messages": [
+    { "role": "user", "content": [{ "type": "text", "text": "Rinomina la funzione foo" }] },
+    { "role": "assistant", "content": [
+      { "type": "reasoning", "summary": ["Cerco le occorrenze"],
+        "opaque": { "origin": { "family": "openai", "deployment": "gpt-x" }, "encrypted": "gAAA..." } },
+      { "type": "tool_use", "call_id": "call_1", "name": "apply_patch",
+        "input": { "kind": "text", "raw": "*** Begin Patch\n..." } }
+    ]},
+    { "role": "tool", "content": [
+      { "type": "tool_result", "call_id": "call_1", "content": [{ "type": "text", "text": "Done" }] }
+    ]}
+  ],
+  "tools": [{ "kind": "freeform", "name": "apply_patch", "description": "...",
+              "format": { "syntax": "lark", "definition": "start: ..." } }],
+  "reasoning": { "mode": "effort", "effort": "medium", "summary": "auto", "include_opaque": true },
+  "stream": true,
+  "client": { "dialect": "responses", "api_key_id": "key_..." }
+}
+```
+
+## Deliverable successivi
+
+1. Revisione di questa bozza e chiusura delle domande aperte.
+2. JSON Schema in `spec/schemas/canonical/` e tipi Rust nel crate `canonical`.
+3. Casi di round-trip per ciascun dialetto, incluse sessioni registrate di Claude Code e
+   Codex.
 
 ## Domande aperte
 
-Tracciate in [open-questions.md](../open-questions.md), sezione "Modello canonico".
+Tracciate in [open-questions.md](../open-questions.md#modello-canonico).

@@ -5,13 +5,18 @@ pertinente (o in un ADR, se architetturale) e la riga si rimuove da qui.
 
 ## Modello canonico
 
-| Domanda | Blocca | Note |
+Confermate con Michele (2026-12-11) e riportate nella
+[bozza v0.1](spec/canonical-model.md#scelte-di-fondo): ruolo `tool` separato, ragionamento
+cifrato solo verso lo stesso provider e modello, campionamento non supportato scartato con
+avviso (funzioni che cambiano il significato in errore), `n > 1` solo nativo dove il
+deployment ha `supports_n`. Restano aperte:
+
+| Domanda | Proposta in bozza | Blocca |
 | --- | --- | --- |
-| Ruolo `tool` separato o risultati di strumento come blocchi del messaggio `user` (stile Anthropic)? | Fase 1 | Influenza la mappatura verso Chat Completions |
-| Parametri non supportati da un deployment: errore, ignorati con avviso, o configurabile per rotta? | Fase 1 | |
-| Come rappresentare `n > 1` (più risposte) di Chat Completions? | Fase 1 | Anthropic non lo supporta |
-| Formato dell'area di estensione per campi specifici del provider | Fase 1 | |
-| Versionamento: versione nel messaggio o solo nello schema? | Fase 1 | |
+| Valore iniziale della capacità `supports_n` per Ollama, LM Studio, xAI, Google | Da verificare sulla documentazione di ciascuno | Fase 1 |
+| Versionamento | Versione dello schema nello snapshot e negli eventi, non nei messaggi | Fase 1 |
+| Strumenti a testo libero verso provider che non li supportano | Funzione con un solo parametro stringa | Fase 1 |
+| Scala unificata di `effort` e corrispondenza con budget di token Anthropic | Da tarare per modello nel catalogo | Fase 1 |
 
 ## Inference API
 
@@ -27,7 +32,6 @@ pertinente (o in un ADR, se architetturale) e la riga si rimuove da qui.
 | --- | --- | --- |
 | Bifrost preserva corpo e header `anthropic-*` per l'inoltro fedele di Claude Code, o serve un adattatore Anthropic nativo? | Fase 4 | Da verificare sul codice e con test |
 | Bifrost supporta Responses in ingresso e in uscita, con ragionamento cifrato e strumenti a testo libero? | Fase 4 | Determina se Codex passa da Bifrost o da un adattatore OpenAI nativo |
-| Eventi, strumenti e campi della Responses API effettivamente usati da Codex | Fase 1 | Verificare sul sorgente open source di Codex, non sulla memoria |
 | Quale CLI Chat Completions usare come riferimento (Aider, OpenCode, Continue)? | Fase 5b | |
 | Supporto a Antigravity e Gemini CLI: quale dialetto usano verso un gateway? | Fase 6 | |
 | Codex verso modelli non OpenAI: lo permettiamo, con quale avviso di qualità? | Fase 5b | |

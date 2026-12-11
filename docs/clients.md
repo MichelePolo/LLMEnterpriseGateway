@@ -71,21 +71,54 @@ Fonte: [Codex advanced configuration](https://developers.openai.com/codex/config
 | `model_providers.gateway.http_headers` | Opzionale, header statici aggiuntivi |
 | `model_provider` / `model` | Il provider `gateway` e il modello logico da usare |
 
+**Cosa invia Codex** (verificato sul sorgente, `openai/codex` commit `b464174`, 2026-12-11)
+
+| Aspetto | Comportamento |
+| --- | --- |
+| Endpoint | `POST {base_url}/responses`, sempre `stream: true` |
+| Stato | `store: false` sempre: nessun `previous_response_id`, tutta la cronologia viaggia in `input` a ogni turno |
+| Campi della richiesta | `model`, `input`, `tools`, `tool_choice: "auto"`, `parallel_tool_calls`, `reasoning` (effort e summary), `include: ["reasoning.encrypted_content"]`, `prompt_cache_key`, `text` (verbosità e schema di output), `client_metadata`, `service_tier` opzionale |
+| Elementi di `input` | `message` (ruoli `user`, `assistant`, `developer`), `reasoning` con `encrypted_content`, `function_call` (argomenti come stringa JSON), `function_call_output`, `custom_tool_call` (input testo libero), `custom_tool_call_output`, più tipi legati a strumenti ospitati (`web_search_call`, `tool_search_call`, `local_shell_call`) |
+| Strumenti | `function` (schema JSON, `strict`), `custom` a testo libero con grammatica (`format: {type: "grammar", syntax: "lark"}`): è così che arriva `apply_patch`; `namespace` per raggruppare funzioni (es. server MCP); `web_search` e `tool_search` ospitati, solo se il provider li supporta |
+| Header | `Authorization: Bearer` dalla `env_key`, `session_id`, `originator`, `x-client-request-id`, vari `x-codex-*` (correlazione e instradamento appiccicoso): da ignorare o usare solo per correlazione |
+| Compattazione del contesto | Locale, a meno che il provider dichiari la capacità di compattazione remota |
+
+**Eventi di stream che Codex usa davvero**
+
+| Evento | Uso in Codex |
+| --- | --- |
+| `response.created` | Id della risposta |
+| `response.output_item.added` | Inizio di un elemento |
+| `response.output_text.delta` | Testo in streaming verso l'utente |
+| `response.custom_tool_call_input.delta` | Input di uno strumento a testo libero in streaming |
+| `response.reasoning_summary_text.delta` / `.done`, `response.reasoning_summary_part.added` | Riassunto del ragionamento |
+| `response.reasoning_text.delta` | Testo del ragionamento, se il modello lo espone |
+| `response.output_item.done` | **Fondamentale:** l'elemento completo (messaggio, chiamata di funzione con argomenti, ragionamento con `encrypted_content`) è letto da qui |
+| `response.completed` | Fine con `usage` (token di input, in cache, di output, di ragionamento) |
+| `response.incomplete` | Fine anticipata; `content_filter` diventa errore, altri motivi diventano errore con output parziale |
+| `response.failed`, `error` | Errore |
+
+Gli eventi `response.function_call_arguments.delta` e `.done`, `content_part.*`,
+`in_progress`, `output_text.done` sono ricevuti ma ignorati: un gateway deve comunque
+emetterli per gli altri client, ma per Codex conta che `output_item.done` porti l'elemento
+completo.
+
 **Requisiti per il gateway**
 
-| Requisito | Dettaglio | Stato |
-| --- | --- | --- |
-| Endpoint | `POST /v1/responses` in streaming | Verificato |
-| Chat Completions | Non utilizzabile da Codex | Verificato |
-| Eventi di stream | Sequenza di eventi tipizzati della Responses API, fino all'evento di completamento con usage | Da verificare sul sorgente di Codex |
-| Strumenti | Funzioni con schema JSON e strumenti a testo libero (come la modifica dei file) | Da verificare |
-| Ragionamento | Elementi di ragionamento cifrati restituiti al turno successivo, senza stato lato server | Da verificare |
-| Timeout | Codex attende fino a 300 secondi di inattività sullo stream per default | Verificato (`stream_idle_timeout_ms`) |
+| Requisito | Dettaglio |
+| --- | --- |
+| Endpoint | `POST /v1/responses` in streaming; Chat Completions non è utilizzabile da Codex |
+| Ragionamento | Gli elementi `reasoning` con `encrypted_content` vanno restituiti intatti al provider che li ha generati; verso un provider diverso vanno scartati (Codex stesso conosce il caso "model_mismatch") |
+| Strumenti a testo libero | Verso provider che non li supportano si traducono in una funzione con un unico parametro stringa e si ritraducono in `custom_tool_call` nella risposta |
+| Strumenti ospitati | `web_search`, `tool_search`: solo verso provider che li offrono; altrimenti vanno rimossi dalla richiesta |
+| Elementi completi | Ogni elemento di output deve chiudersi con `response.output_item.done` contenente l'elemento intero |
+| Timeout | Codex attende fino a 300 secondi di inattività sullo stream per default (`stream_idle_timeout_ms`) |
 
 **Conseguenza architetturale.** Il modello canonico deve trasportare elementi di
-ragionamento opachi e strumenti a testo libero. Verso modelli non OpenAI la traduzione è
-per approssimazione: la qualità di Codex con altri modelli va misurata, non data per
-scontata.
+ragionamento opachi con la loro origine, strumenti a testo libero con grammatica e
+raggruppamenti in namespace ([spec/canonical-model.md](spec/canonical-model.md)). Verso
+modelli non OpenAI la traduzione è per approssimazione: la qualità di Codex con altri
+modelli va misurata, non data per scontata.
 
 ## CLI OpenAI-compatibili
 

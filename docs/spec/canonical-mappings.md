@@ -1,0 +1,174 @@
+# Specifica: mappature del modello canonico (v0.1, bozza)
+
+Tabelle di traduzione tra il [modello canonico](canonical-model.md) e i tre dialetti di
+ingresso. Legenda: **=** corrispondenza diretta, **~** approssimazione documentata,
+**✗** non rappresentabile (errore `unsupported_feature` o campo scartato con avviso, secondo
+le regole del modello canonico).
+
+Riferimenti ufficiali dei dialetti:
+[OpenAI Chat Completions](https://platform.openai.com/docs/api-reference/chat),
+[OpenAI Responses](https://platform.openai.com/docs/api-reference/responses),
+[Anthropic Messages](https://docs.anthropic.com/en/api/messages).
+Il comportamento di Codex è verificato sul sorgente (vedi [clients.md](../clients.md)).
+I nomi dei campi vanno ricontrollati sui riferimenti al momento di scrivere il JSON Schema.
+
+## Richiesta
+
+| Canonico | Chat Completions | Anthropic Messages | Responses |
+| --- | --- | --- | --- |
+| `model` | `model` = | `model` = | `model` = |
+| `system` | messaggi `system` / `developer` estratti, in ordine ~ | `system` (stringa o blocchi) = | `instructions` + elementi `message` con ruolo `system`/`developer` ~ |
+| `messages` | `messages` | `messages` | `input` (elementi) |
+| `tools` | `tools[].function` | `tools` | `tools` |
+| `tool_choice` | `tool_choice` = | `tool_choice` (`auto`, `any`, `tool`, `none`) = | `tool_choice` = |
+| `parallel_tool_calls` | `parallel_tool_calls` = | `tool_choice.disable_parallel_tool_use` (negato) = | `parallel_tool_calls` = |
+| `generation.max_output_tokens` | `max_completion_tokens` (o `max_tokens`) = | `max_tokens` = (obbligatorio) | `max_output_tokens` = |
+| `generation.temperature`, `top_p` | = | = | = |
+| `generation.top_k` | ✗ | `top_k` = | ✗ |
+| `generation.stop` | `stop` = | `stop_sequences` = | ✗ |
+| `generation.seed` | `seed` = | ✗ | ✗ |
+| `generation.verbosity` | `verbosity` = | ✗ | `text.verbosity` = |
+| `reasoning` | `reasoning_effort` ~ | `thinking` (`enabled` + `budget_tokens`, `adaptive`) e `output_config.effort` ~ | `reasoning.effort`, `reasoning.summary` = |
+| `reasoning.include_opaque` | ✗ | implicito (firme sempre presenti) | `include: ["reasoning.encrypted_content"]` = |
+| `output_format` | `response_format` = | `output_config` (output strutturato) ~ | `text.format` = |
+| `cache` | `prompt_cache_key` ~ | marcatori `cache_control` sui blocchi = | `prompt_cache_key` = |
+| `stream` | `stream` + `stream_options.include_usage` = | `stream` = | `stream` = |
+| `client.metadata` | `metadata` = | `metadata.user_id` ~ | `metadata`, `client_metadata` (Codex) ~ |
+| `generation.n` | `n` = (solo verso deployment con capacità `supports_n`) | ✗ | ✗ |
+| funzioni con stato | - | - | `store: true`, `previous_response_id` ✗ in v0.1 |
+
+## Ruoli e messaggi
+
+| Canonico | Chat Completions | Anthropic Messages | Responses |
+| --- | --- | --- | --- |
+| `user` | `user` = | `user` = | `message` con ruolo `user` = |
+| `assistant` con blocchi `text` | `assistant.content` = | `assistant` = | `message` con ruolo `assistant` = |
+| `assistant` con `tool_use` | `assistant.tool_calls[]` = | blocco `tool_use` = | elemento `function_call` o `custom_tool_call` separato = |
+| `assistant` con `reasoning` | `reasoning_content` (solo alcuni backend compatibili) ~ | blocco `thinking` (+ `signature`) = | elemento `reasoning` (+ `encrypted_content`) = |
+| `tool` con `tool_result` | un messaggio `tool` per risultato (`tool_call_id`) = | blocchi `tool_result` in un messaggio `user` = | elemento `function_call_output` o `custom_tool_call_output` = |
+
+Regole di raggruppamento:
+
+- **Responses → canonico:** gli elementi consecutivi `reasoning`, `message` di ruolo
+  `assistant` e `*_call` si fondono in un unico messaggio `assistant`, mantenendo l'ordine.
+  Gli elementi `*_call_output` consecutivi formano un messaggio `tool`.
+- **Canonico → Anthropic:** un messaggio `tool` si fonde con il messaggio `user` successivo
+  (o diventa un messaggio `user`), perché Anthropic richiede l'alternanza dei ruoli.
+- **Canonico → Chat:** un messaggio `tool` con N risultati diventa N messaggi `tool`.
+
+## Blocchi di contenuto
+
+| Canonico | Chat Completions | Anthropic Messages | Responses |
+| --- | --- | --- | --- |
+| `text` | parte `text` o stringa = | `text` = | `input_text` / `output_text` = |
+| `text.citations` | ✗ | `citations` = | `annotations` ~ |
+| `image` | parte `image_url` = | `image` (base64, url, file) = | `input_image` = |
+| `document` | parte `file` ~ | `document` = | `input_file` = |
+| `tool_use` (`kind = json`) | `tool_calls[].function.arguments` (stringa) = | `tool_use.input` (oggetto) ~ ricostruzione di `raw` | `function_call.arguments` (stringa) = |
+| `tool_use` (`kind = text`) | funzione con parametro `input` ~ | strumento con parametro `input` ~ | `custom_tool_call.input` = |
+| `tool_result` | `tool` message `content` = | `tool_result` (+ `is_error`) = | `*_call_output.output` (testo o elementi) = |
+| `reasoning` | ✗ (scartato verso Chat) | `thinking` = | `reasoning` (`summary`, `content`) = |
+| `redacted_reasoning` | ✗ | `redacted_thinking` = | ✗ (scartato) |
+| `hosted_tool_call` / `_result` | ✗ | `server_tool_use`, risultati dei tool server = | `web_search_call`, `tool_search_call`, `local_shell_call` = |
+| `refusal` | `refusal` = | testo + `stop_reason: refusal` ~ | parte `refusal` = |
+
+Nota su `tool_use.input` verso Anthropic: Anthropic riceve e restituisce un oggetto JSON,
+non una stringa. Il canonico conserva `raw` come serializzazione compatta del valore; la
+cache dei prompt di Anthropic non dipende dalla forma testuale, quindi non ci sono perdite.
+
+## Definizioni di strumenti
+
+| Canonico | Chat Completions | Anthropic Messages | Responses |
+| --- | --- | --- | --- |
+| `function` | `{type: function, function: {name, description, parameters, strict}}` = | `{name, description, input_schema, strict}` = | `{type: function, name, description, parameters, strict}` = |
+| `freeform` | funzione con parametro stringa ~ | strumento con parametro stringa ~ | `{type: custom, format: {type: grammar, syntax, definition}}` = |
+| `namespace` | nome appiattito `namespace__name` ~ | nome appiattito ~ | `{type: namespace, ...}` = |
+| `hosted` | ✗ | strumenti server di Anthropic = | `web_search`, `tool_search` = |
+| `defer_loading` | ✗ | `defer_loading` = (con il relativo header beta) | `defer_loading` = |
+| `cache` | ✗ | `cache_control` = | ✗ |
+
+## Eventi di stream
+
+| Canonico | Chat Completions (chunk) | Anthropic Messages (SSE) | Responses (SSE) |
+| --- | --- | --- | --- |
+| `response_start` | primo chunk con `role: assistant` | `message_start` | `response.created`, `response.in_progress` |
+| `block_start` testo | (implicito) | `content_block_start` `text` | `response.output_item.added` (`message`), `response.content_part.added` |
+| `text_delta` | `delta.content` | `content_block_delta` `text_delta` | `response.output_text.delta` |
+| `block_start` strumento | primo `delta.tool_calls[i]` con `id` e `name` | `content_block_start` `tool_use` | `response.output_item.added` (`function_call` / `custom_tool_call`) |
+| `tool_input_delta` | `delta.tool_calls[i].function.arguments` | `content_block_delta` `input_json_delta` | `response.function_call_arguments.delta` / `response.custom_tool_call_input.delta` |
+| `block_start` ragionamento | - | `content_block_start` `thinking` | `response.output_item.added` (`reasoning`) |
+| `reasoning_delta` | - | `content_block_delta` `thinking_delta` | `response.reasoning_text.delta` |
+| `reasoning_summary_delta` | - | - | `response.reasoning_summary_part.added`, `response.reasoning_summary_text.delta` |
+| `opaque_delta` | - | `content_block_delta` `signature_delta` | (dentro l'elemento finale) |
+| `block_end` | (implicito) | `content_block_stop` | `response.*.done` + **`response.output_item.done` con l'elemento completo** |
+| `usage` | chunk finale con `usage` (se `include_usage`) | `message_start.usage`, `message_delta.usage` | `response.completed.usage` |
+| `keepalive` | commento SSE | `ping` | commento SSE |
+| `choice_end` | chunk con `choices[i].finish_reason` | `message_delta` (`stop_reason`) | `response.completed` o `response.incomplete` |
+| `response_end` | `data: [DONE]` dopo l'ultimo `finish_reason` | `message_delta` (`stop_reason`) + `message_stop` | `response.completed` o `response.incomplete` |
+| `error` | errore HTTP o chunk di errore | evento `error` | `response.failed` o `error` |
+
+Per ricostruire `block_end` con il blocco completo, l'adattatore di ingresso accumula i delta
+di ciascun blocco mentre li inoltra: è memoria proporzionale al singolo blocco, non buffering
+della risposta.
+
+Con `n > 1` (solo Chat Completions) ogni chunk porta `choices[i].index`, che corrisponde al
+campo `choice` degli eventi canonici.
+
+## Motivi di arresto
+
+| Canonico | Chat Completions | Anthropic Messages | Responses |
+| --- | --- | --- | --- |
+| `end_turn` | `stop` | `end_turn` | `completed` |
+| `max_tokens` | `length` | `max_tokens` | `incomplete` (`max_output_tokens`) |
+| `stop_sequence` | `stop` | `stop_sequence` | ✗ |
+| `tool_use` | `tool_calls` | `tool_use` | `completed` con elementi di chiamata |
+| `pause` | ✗ (si chiude come `stop`) | `pause_turn` | ✗ |
+| `refusal` | `stop` + `refusal` | `refusal` | `completed` con parte `refusal` |
+| `content_filter` | `content_filter` | ✗ | `incomplete` (`content_filter`) |
+| `context_exceeded` | errore | `model_context_window_exceeded` | errore |
+
+## Usage
+
+| Canonico | Chat Completions | Anthropic Messages | Responses |
+| --- | --- | --- | --- |
+| `input_tokens` | `prompt_tokens` − `prompt_tokens_details.cached_tokens` | `input_tokens` | `input_tokens` − `input_tokens_details.cached_tokens` |
+| `cache_read_tokens` | `prompt_tokens_details.cached_tokens` | `cache_read_input_tokens` | `input_tokens_details.cached_tokens` |
+| `cache_write_tokens` | ✗ (0) | `cache_creation_input_tokens` (con dettaglio per durata) | ✗ (0) |
+| `output_tokens` | `completion_tokens` | `output_tokens` | `output_tokens` |
+| `reasoning_tokens` | `completion_tokens_details.reasoning_tokens` | ✗ (compresi in `output_tokens`) | `output_tokens_details.reasoning_tokens` |
+
+Verso il client si ricostruisce il formato del suo dialetto (ad esempio si risommano i token
+in cache dentro `prompt_tokens` per Chat Completions). Il metering usa sempre i campi
+canonici.
+
+## Errori
+
+| Categoria canonica | HTTP | Chat Completions `error.type` | Anthropic `error.type` | Responses |
+| --- | --- | --- | --- | --- |
+| `authentication` | 401 | `invalid_request_error` / codice `invalid_api_key` | `authentication_error` | come Chat |
+| `permission` | 403 | `permission_error` | `permission_error` | come Chat |
+| `not_found` | 404 | `invalid_request_error` / `model_not_found` | `not_found_error` | come Chat |
+| `invalid_request`, `unsupported_feature` | 400 | `invalid_request_error` | `invalid_request_error` | come Chat |
+| `rate_limited`, `quota_exceeded` | 429 | `rate_limit_error` / `insufficient_quota` | `rate_limit_error` | come Chat |
+| `provider_overloaded` | 529 (Anthropic) o 503 | `server_error` | `overloaded_error` | come Chat |
+| `provider_error`, `internal` | 500 / 502 | `server_error` | `api_error` | come Chat |
+| `timeout` | 504 | `server_error` | `api_error` | come Chat |
+
+In modalità di inoltro fedele il corpo dell'errore del provider arriva al client senza
+modifiche, come richiesto da Claude Code.
+
+## Casi di round-trip da scrivere
+
+| Caso | Dialetti |
+| --- | --- |
+| Testo semplice, non streaming e streaming | tutti |
+| Prompt di sistema in blocchi con marcatori di cache | Messages |
+| Più tool call parallele con risultati, anche con errore | tutti |
+| Strumento a testo libero (`apply_patch` di Codex) | Responses, e tradotto verso Messages e Chat |
+| Ragionamento con firma o contenuto cifrato restituito al turno successivo | Messages, Responses |
+| Cambio di provider a metà conversazione (scarto della parte opaca) | Responses → Messages |
+| Output strutturato con schema | tutti |
+| `n = 3` in streaming su un deployment che lo supporta; `n = 3` su una rotta che non lo consente (errore) | Chat Completions |
+| Interruzione del client a metà stream | tutti |
+| `pause_turn` e ripresa | Messages |
+| Sessione registrata reale di Claude Code e di Codex | Messages, Responses |
