@@ -48,7 +48,7 @@ Anthropic), con codici HTTP coerenti:
 | Modello non consentito alla chiave | 403 | |
 | Modello logico inesistente | 404 | |
 | Corpo non valido | 400 | |
-| Funzione non supportata dal deployment | 400 | Codice `unsupported_feature` |
+| Funzione non supportata dal deployment o non abilitata (es. `n > 1`) | 400 | Codice `unsupported_feature` |
 | Quota o rate limit superati | 429 | Con `Retry-After` |
 | Tutti i deployment della rotta falliti | 502 o 503 | |
 | Timeout verso il provider | 504 | |

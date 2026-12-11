@@ -34,7 +34,7 @@ I nomi dei campi vanno ricontrollati sui riferimenti al momento di scrivere il J
 | `cache` | `prompt_cache_key` ~ | marcatori `cache_control` sui blocchi = | `prompt_cache_key` = |
 | `stream` | `stream` + `stream_options.include_usage` = | `stream` = | `stream` = |
 | `client.metadata` | `metadata` = | `metadata.user_id` ~ | `metadata`, `client_metadata` (Codex) ~ |
-| `n > 1` | `n` ✗ | - | - |
+| `generation.n` | `n` = (solo verso deployment con capacità `supports_n`) | ✗ | ✗ |
 | funzioni con stato | - | - | `store: true`, `previous_response_id` ✗ in v0.1 |
 
 ## Ruoli e messaggi
@@ -103,12 +103,16 @@ cache dei prompt di Anthropic non dipende dalla forma testuale, quindi non ci so
 | `block_end` | (implicito) | `content_block_stop` | `response.*.done` + **`response.output_item.done` con l'elemento completo** |
 | `usage` | chunk finale con `usage` (se `include_usage`) | `message_start.usage`, `message_delta.usage` | `response.completed.usage` |
 | `keepalive` | commento SSE | `ping` | commento SSE |
-| `response_end` | chunk con `finish_reason`, poi `data: [DONE]` | `message_delta` (`stop_reason`) + `message_stop` | `response.completed` o `response.incomplete` |
+| `choice_end` | chunk con `choices[i].finish_reason` | `message_delta` (`stop_reason`) | `response.completed` o `response.incomplete` |
+| `response_end` | `data: [DONE]` dopo l'ultimo `finish_reason` | `message_delta` (`stop_reason`) + `message_stop` | `response.completed` o `response.incomplete` |
 | `error` | errore HTTP o chunk di errore | evento `error` | `response.failed` o `error` |
 
 Per ricostruire `block_end` con il blocco completo, l'adattatore di ingresso accumula i delta
 di ciascun blocco mentre li inoltra: è memoria proporzionale al singolo blocco, non buffering
 della risposta.
+
+Con `n > 1` (solo Chat Completions) ogni chunk porta `choices[i].index`, che corrisponde al
+campo `choice` degli eventi canonici.
 
 ## Motivi di arresto
 
@@ -164,6 +168,7 @@ modifiche, come richiesto da Claude Code.
 | Ragionamento con firma o contenuto cifrato restituito al turno successivo | Messages, Responses |
 | Cambio di provider a metà conversazione (scarto della parte opaca) | Responses → Messages |
 | Output strutturato con schema | tutti |
+| `n = 3` in streaming su un deployment che lo supporta; `n = 3` su una rotta che non lo consente (errore) | Chat Completions |
 | Interruzione del client a metà stream | tutti |
 | `pause_turn` e ripresa | Messages |
 | Sessione registrata reale di Claude Code e di Codex | Messages, Responses |

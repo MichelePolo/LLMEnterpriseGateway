@@ -36,7 +36,7 @@ Con N dialetti di ingresso e M provider servono N + M traduttori invece di N × 
 | Istruzioni di sistema | Campo separato `system`, lista di blocchi | Messages le tiene separate; Chat e Responses le mettono tra i messaggi con ruolo `system`/`developer`, e si estraggono |
 | Ruoli | `user`, `assistant`, `tool` | `tool` contiene solo risultati di strumenti; si fonde in `user` verso Anthropic e si espande in un messaggio per risultato verso Chat |
 | Argomenti degli strumenti | Conservati come **testo grezzo** più valore JSON letto quando valido | Responses e Chat li trasmettono come stringa; riserializzare cambierebbe i byte e romperebbe le cache dei prompt |
-| Più risposte (`n > 1`) | **Non supportato** in v0.1: errore `unsupported_feature` | Nessuna CLI lo usa; si può aggiungere senza rompere |
+| Più risposte (`n > 1`) | Supportato **solo in modo nativo**, sui deployment che dichiarano la capacità `supports_n` e sui modelli logici dove l'admin lo abilita; mai simulato con più chiamate. Altrove errore `unsupported_feature` | Lo offrono solo alcuni backend (OpenAI, vLLM); simularlo moltiplicherebbe chiamate, costi e complessità degli stream. Vedi [Più risposte](#più-risposte-n--1) |
 | Parametri non supportati da un deployment | Parametri di campionamento (temperatura, top-p, seed...) **scartati con avviso**; funzioni che cambiano il significato (strumenti, output strutturato, immagini) **errore** | Un'approssimazione silenziosa su una funzione è peggio di un errore chiaro |
 | Versione | Versione semantica dello schema (`0.1.0`), registrata nello snapshot e negli eventi, non in ogni messaggio | Il canonico non esce mai dal gateway: basta sapere con quale versione è stato prodotto un evento registrato |
 
@@ -159,6 +159,7 @@ compatibilità.
 | `temperature`, `top_p`, `top_k` | |
 | `stop` | Lista di sequenze |
 | `seed` | |
+| `n` | Numero di risposte alternative, default 1. Valori maggiori solo alle condizioni di [Più risposte](#più-risposte-n--1) |
 | `presence_penalty`, `frequency_penalty` | Solo dialetti OpenAI |
 | `verbosity` | Responses (`text.verbosity`) |
 | `service_tier` | Livello di servizio richiesto; soggetto a policy |
@@ -185,10 +186,17 @@ compatibilità.
 | `provider_response_id` | Id restituito dal provider, per audit |
 | `model` | Modello logico richiesto |
 | `deployment` | Deployment effettivo; esposto al client solo se la policy lo consente |
-| `output` | Un `Message` con ruolo `assistant` |
-| `stop_reason` | `StopReason` |
-| `usage` | `Usage` |
+| `choices` | Lista di `Choice`; esattamente una quando `n = 1` |
+| `usage` | `Usage` complessivo di tutte le scelte |
 | `warnings` | Parametri scartati o funzioni approssimate |
+
+### `Choice`
+
+| Campo | Note |
+| --- | --- |
+| `index` | Da 0 a `n - 1` |
+| `output` | Un `Message` con ruolo `assistant` |
+| `stop_reason` | `StopReason` di questa scelta |
 
 ### `StopReason`
 
@@ -224,7 +232,9 @@ sono in [canonical-mappings.md](canonical-mappings.md#usage).
 ### `StreamEvent`
 
 Lo stream canonico è una sequenza di eventi con un ordine garantito. Ogni blocco ha un
-indice; i delta di un blocco arrivano tra il suo inizio e la sua fine.
+indice; i delta di un blocco arrivano tra il suo inizio e la sua fine. Tutti gli eventi di
+blocco portano anche `choice` (default 0): con `n > 1` gli eventi di scelte diverse possono
+alternarsi, ma dentro ogni scelta valgono le stesse regole d'ordine.
 
 | Evento | Campi | Note |
 | --- | --- | --- |
@@ -238,13 +248,15 @@ indice; i delta di un blocco arrivano tra il suo inizio e la sua fine.
 | `block_end` | `index`, **blocco completo** | Obbligatorio: serve a Codex (`output_item.done`) e ai filtri |
 | `usage` | `Usage` parziale o finale | |
 | `keepalive` | | Si traduce nei `ping` di Anthropic; non va mai filtrato |
-| `response_end` | `stop_reason`, `usage` finale | Sempre ultimo in caso di successo |
+| `choice_end` | `choice`, `stop_reason` | Fine di una scelta |
+| `response_end` | `usage` finale | Sempre ultimo in caso di successo, dopo tutti i `choice_end` |
 | `error` | `CanonicalError` | Ultimo in caso di errore durante lo stream |
 
 Invarianti verificate dalla suite di conformità:
 
 - `response_start` è il primo evento, `response_end` o `error` l'ultimo, una volta sola.
-- Ogni `block_start` ha il suo `block_end`; gli indici crescono senza buchi.
+- Ogni `block_start` ha il suo `block_end`; dentro ogni scelta gli indici crescono senza buchi.
+- Ogni scelta da 0 a `n - 1` ha esattamente un `choice_end`.
 - `block_end` contiene il blocco ricostruito per intero, uguale alla concatenazione dei delta.
 - Nessun evento viene trattenuto oltre il tempo di elaborazione dei filtri: niente buffering.
 
@@ -257,6 +269,30 @@ Invarianti verificate dalla suite di conformità:
 | `retry_after` | Secondi, se noti |
 | `message` | Messaggio per il client |
 | `provider` | Codice, stato HTTP e corpo originale del provider, per l'inoltro fedele e l'audit |
+
+### Più risposte (`n > 1`)
+
+Il parametro esiste solo in Chat Completions; Messages e Responses non lo prevedono.
+
+| Livello | Cosa si configura | Dove |
+| --- | --- | --- |
+| Deployment | Capacità `supports_n`, con valore iniziale per famiglia di provider (sì per OpenAI e vLLM, no per Anthropic, da verificare per gli altri) modificabile dall'admin | Catalogo, area "Modelli e rotte" della dashboard |
+| Modello logico | Interruttore "consenti più risposte" e limite massimo `max_n` | Rotta del modello logico |
+| Organizzazione, progetto, chiave | Eventuale limite più basso, con la stessa ereditarietà a tetto delle quote | Policy |
+
+Comportamento:
+
+1. Con `n = 1` nulla cambia.
+2. Con `n > 1`, se il modello logico non lo consente o `n` supera `max_n`: errore
+   `unsupported_feature` con il motivo.
+3. Altrimenti il router considera **solo** i deployment della rotta con la capacità
+   `supports_n`; il fallback resta dentro questo sottoinsieme. Se nessuno è
+   disponibile: errore, mai ripiego su un deployment che ignorerebbe `n`.
+4. Il parametro arriva al provider così com'è: niente simulazione con chiamate parallele.
+5. **Quote e budget:** la verifica preventiva stima l'output come `max_output_tokens × n`;
+   il consumo effettivo è l'usage riportato dal provider, che somma i token di output di
+   tutte le scelte (l'input si paga una volta).
+6. **Logging dei payload:** se abilitato, registra tutte le scelte.
 
 ### `Extensions`
 

@@ -11,7 +11,7 @@ identificatori. Se un concetto non è qui, aggiungilo prima di usarlo.
 | Auditor | `auditor` | Ruolo che legge audit log ed esportazioni senza poter modificare la configurazione |
 | Bifrost | - | Proxy LLM open source (Go, Apache 2.0) usato come sidecar dietro un `ProviderAdapter` |
 | Budget | `Budget` | Limite di spesa su un periodo, impostabile su organizzazione, progetto o chiave, valido a cascata |
-| Capacità | `Capability` | Funzione che un deployment supporta: tool, vision, thinking, prompt caching, lunghezza di contesto |
+| Capacità | `Capability` | Funzione che un deployment supporta: tool, vision, thinking, prompt caching, lunghezza di contesto, più risposte (`supports_n`) |
 | Catalogo | `Catalog` | Registro di provider, deployment, modelli logici, capacità, listini e stato di salute |
 | Chiave (API key) | `ApiKey` | Credenziale di un software esterno; appartiene sempre a un progetto, mai a una persona |
 | Circuit breaker | `CircuitBreaker` | Interruttore che esclude temporaneamente un deployment dopo errori ripetuti |
