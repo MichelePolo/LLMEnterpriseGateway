@@ -20,8 +20,8 @@ cambia una riga di configurazione.
 
 ## Obiettivi
 
-1. **Un'API, molti provider.** I client usano gli SDK OpenAI o Anthropic esistenti
-   cambiando solo URL e chiave.
+1. **Un'API, molti provider.** I client, comprese le CLI di coding come Claude Code e
+   Codex, usano gli SDK e gli strumenti esistenti cambiando solo URL e chiave.
 2. **Governo centralizzato.** Organizzazioni, progetti, chiavi, budget, rate limit e
    policy in un solo posto.
 3. **Tutto dalla dashboard.** Provider, utenti, SSO, policy, consumi e audit si gestiscono
@@ -48,8 +48,11 @@ cambia una riga di configurazione.
 
 **Dentro (primo rilascio):**
 
-- API di inferenza: OpenAI Chat Completions, Anthropic Messages, `/v1/models`,
-  `/v1/embeddings` ([ADR-0003](adr/0003-api-esterne-chat-e-messages.md)).
+- API di inferenza: OpenAI Chat Completions, Anthropic Messages, OpenAI Responses senza
+  stato, `/v1/models`, `/v1/embeddings`
+  ([ADR-0003](adr/0003-api-esterne-chat-e-messages.md), [ADR-0008](adr/0008-client-cli-coding-e-responses.md)).
+- CLI di coding come client di prima classe: Claude Code, Codex CLI, CLI OpenAI-compatibili
+  ([clients.md](clients.md)).
 - Provider: Anthropic, OpenAI, xAI, Google, endpoint OpenAI-compatibili (vLLM, Ollama,
   LM Studio).
 - Tenancy Organizzazione → Progetto → Chiave con budget a cascata.
@@ -59,7 +62,7 @@ cambia una riga di configurazione.
 
 **Dopo:**
 
-- OpenAI Responses API come terzo adattatore di ingresso.
+- Funzioni con stato della Responses API (risposte salvate lato server).
 - Endpoint audio, immagini, rerank.
 - Cache semantica, guardrail avanzati, routing per qualità misurata.
 - Gateway di tool tramite MCP.

@@ -9,7 +9,9 @@ istruzioni: `CLAUDE.md` e `GEMINI.md` rimandano qui e non duplicano nulla.
 **LLM Enterprise Gateway** è un gateway LLM vendor-neutral: un'unica API REST che permette
 a software esterni di usare provider remoti (Anthropic, OpenAI, xAI, Google) e modelli
 ospitati in casa (vLLM, Ollama, LM Studio), con identità, quote, policy, audit e
-osservabilità centralizzati. Tutto si configura da una dashboard web.
+osservabilità centralizzati. Tutto si configura da una dashboard web. Tra i client di prima
+classe ci sono le CLI di coding: Claude Code, Codex CLI e le CLI OpenAI-compatibili
+([docs/clients.md](docs/clients.md)).
 
 **Fase attuale: specifica.** Non esiste ancora codice applicativo. Il lavoro procede dai
 contratti verso il codice (vedi [roadmap](docs/roadmap.md)). Non scrivere codice

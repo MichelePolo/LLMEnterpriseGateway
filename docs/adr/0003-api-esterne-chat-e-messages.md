@@ -1,6 +1,6 @@
 # ADR-0003: API esterne: Chat Completions e Anthropic Messages
 
-- **Stato:** Accettato
+- **Stato:** Accettato, modificato da [ADR-0008](0008-client-cli-coding-e-responses.md) (Responses anticipata al primo rilascio)
 - **Data:** 2026-12-11
 - **Decisori:** Michele Polo
 
