@@ -11,16 +11,23 @@ esistente funziona cambiando solo URL base e chiave.
 | Metodo e percorso | Dialetto | Streaming | Note |
 | --- | --- | --- | --- |
 | `POST /v1/chat/completions` | OpenAI Chat Completions | SSE | |
-| `POST /v1/messages` | Anthropic Messages | SSE | Passaggio senza perdite verso modelli Claude |
+| `POST /v1/messages` | Anthropic Messages | SSE | Passaggio senza perdite verso modelli Claude; inoltro fedele per Claude Code |
+| `POST /v1/messages/count_tokens` | Anthropic | No | Usato da Claude Code per il conteggio del contesto |
+| `POST /v1/responses` | OpenAI Responses | SSE | Solo senza stato (`store=false`); necessario per Codex CLI ([ADR-0008](../adr/0008-client-cli-coding-e-responses.md)) |
 | `GET /v1/models` | OpenAI | No | Elenca i modelli logici visibili alla chiave |
 | `POST /v1/embeddings` | OpenAI | No | |
 
-Dopo: `POST /v1/responses` (OpenAI Responses), endpoint audio, immagini, rerank.
+Dopo: funzioni con stato di Responses (`store=true`, `previous_response_id` su risposte
+salvate, `GET`/`DELETE /v1/responses/{id}`), endpoint audio, immagini, rerank.
+
+Requisiti dei singoli client (header da inoltrare, streaming, alias): [clients.md](../clients.md).
 
 ## Autenticazione
 
 - `Authorization: Bearer <chiave>` (stile OpenAI) e `x-api-key: <chiave>` (stile
   Anthropic), entrambi accettati su tutti gli endpoint.
+- Il routing guarda solo il percorso: query string come `?beta=true` (inviata da Claude
+  Code) non cambiano l'endpoint.
 - Formato della chiave, prefisso e hashing: vedi [security.md](../security.md).
 
 ## Il campo `model`
@@ -54,7 +61,8 @@ rate limit nello stile del dialetto chiamato.
 
 ## Matrice di compatibilità (da compilare)
 
-Righe: funzioni (tool, tool in streaming, vision, documenti PDF, thinking, prompt caching
+Colonne aggiuntive per dialetto di ingresso (Chat Completions, Messages, Responses).
+Righe: funzioni (tool, tool in streaming, strumenti a testo libero, ragionamento cifrato, vision, documenti PDF, thinking, prompt caching
 esplicito, output strutturato JSON, logprobs, n > 1, seed). Colonne: famiglie di provider
 (Anthropic, OpenAI, xAI, Google, OpenAI-compatibili). Valori: nativo, tradotto,
 non supportato.

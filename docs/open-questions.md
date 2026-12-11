@@ -21,6 +21,17 @@ pertinente (o in un ADR, se architetturale) e la riga si rimuove da qui.
 | Esporre al client il deployment effettivo? Sempre, mai, per policy? | Fase 2 | |
 | Alias con lo stesso nome dei modelli del provider: ammessi? | Fase 2 | Utile per client con nomi fissi |
 
+## Client CLI
+
+| Domanda | Blocca | Note |
+| --- | --- | --- |
+| Bifrost preserva corpo e header `anthropic-*` per l'inoltro fedele di Claude Code, o serve un adattatore Anthropic nativo? | Fase 4 | Da verificare sul codice e con test |
+| Bifrost supporta Responses in ingresso e in uscita, con ragionamento cifrato e strumenti a testo libero? | Fase 4 | Determina se Codex passa da Bifrost o da un adattatore OpenAI nativo |
+| Eventi, strumenti e campi della Responses API effettivamente usati da Codex | Fase 1 | Verificare sul sorgente open source di Codex, non sulla memoria |
+| Quale CLI Chat Completions usare come riferimento (Aider, OpenCode, Continue)? | Fase 5b | |
+| Supporto a Antigravity e Gemini CLI: quale dialetto usano verso un gateway? | Fase 6 | |
+| Codex verso modelli non OpenAI: lo permettiamo, con quale avviso di qualità? | Fase 5b | |
+
 ## Admin API
 
 | Domanda | Blocca | Note |

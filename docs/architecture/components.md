@@ -10,7 +10,7 @@ interfacce separate, così domani si staccano senza riscrivere. In Rust il confi
 | # | Componente | Responsabilità | Contratto verso l'esterno |
 | --- | --- | --- | --- |
 | 1 | Edge / Ingress | Terminazione TLS, protezione da abusi, limiti grossolani per IP, bilanciamento sui nodi | HTTP/2, TLS 1.3 |
-| 2 | Inference API | Espone Chat Completions e Anthropic Messages, `/v1/models`, `/v1/embeddings`; valida e normalizza nel modello canonico | OpenAPI versionata (`/v1/...`), vedi [spec/inference-api.md](../spec/inference-api.md) |
+| 2 | Inference API | Espone Chat Completions, Anthropic Messages e Responses, `/v1/models`, `/v1/embeddings`; valida e normalizza nel modello canonico | OpenAPI versionata (`/v1/...`), vedi [spec/inference-api.md](../spec/inference-api.md) |
 | 3 | Policy Enforcement Point | Autentica (API key o token), chiede al PDP se la chiamata è permessa, applica la risposta | Chiamata al PDP (9) |
 | 4 | Pipeline di filtri | Interceptor prima e dopo la chiamata: guardrail, redazione PII, template, cache. Come i Servlet Filter in Java | SPI `Filter` |
 | 5 | Router | Traduce il modello logico in un deployment: priorità, peso, costo, latenza, capacità, fallback, circuit breaker | SPI `RoutingStrategy` |
