@@ -1,6 +1,6 @@
 # Specifica: modello canonico (v0.1, bozza)
 
-**Stato: bozza da rivedere.** Questo documento definisce entità, campi e regole del formato
+**Stato: bozza, scelte di fondo confermate.** Questo documento definisce entità, campi e regole del formato
 interno del gateway. Le tabelle campo per campo verso i tre dialetti esterni sono in
 [canonical-mappings.md](canonical-mappings.md). Il JSON Schema e i tipi Rust verranno
 generati da questa specifica una volta approvata.
@@ -30,7 +30,10 @@ Con N dialetti di ingresso e M provider servono N + M traduttori invece di N × 
 
 ## Scelte di fondo
 
-| Scelta | Decisione proposta | Motivo |
+Confermate con Michele il 2026-12-11, salvo versionamento e strumenti a testo libero, ancora
+proposte (vedi [open-questions.md](../open-questions.md#modello-canonico)).
+
+| Scelta | Decisione | Motivo |
 | --- | --- | --- |
 | Forma della conversazione | Lista di **messaggi**, ciascuno con una lista di **blocchi** tipizzati | È la forma più granulare (Anthropic); gli elementi di Responses diventano blocchi senza perdita |
 | Istruzioni di sistema | Campo separato `system`, lista di blocchi | Messages le tiene separate; Chat e Responses le mettono tra i messaggi con ruolo `system`/`developer`, e si estraggono |

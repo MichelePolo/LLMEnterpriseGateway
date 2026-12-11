@@ -5,14 +5,14 @@ pertinente (o in un ADR, se architetturale) e la riga si rimuove da qui.
 
 ## Modello canonico
 
-Proposte della [bozza v0.1](spec/canonical-model.md#scelte-di-fondo) in attesa di conferma.
-Già deciso con Michele (2026-12-11): `n > 1` solo nativo, dove il deployment ha la capacità
-`supports_n` e l'admin lo abilita sul modello logico.
+Confermate con Michele (2026-12-11) e riportate nella
+[bozza v0.1](spec/canonical-model.md#scelte-di-fondo): ruolo `tool` separato, ragionamento
+cifrato solo verso lo stesso provider e modello, campionamento non supportato scartato con
+avviso (funzioni che cambiano il significato in errore), `n > 1` solo nativo dove il
+deployment ha `supports_n`. Restano aperte:
 
 | Domanda | Proposta in bozza | Blocca |
 | --- | --- | --- |
-| Ruolo `tool` separato o risultati come blocchi del messaggio `user`? | Ruolo `tool`, fuso in `user` verso Anthropic | Fase 1 |
-| Parametri non supportati da un deployment | Campionamento scartato con avviso; funzioni che cambiano il significato in errore | Fase 1 |
 | Valore iniziale della capacità `supports_n` per Ollama, LM Studio, xAI, Google | Da verificare sulla documentazione di ciascuno | Fase 1 |
 | Versionamento | Versione dello schema nello snapshot e negli eventi, non nei messaggi | Fase 1 |
 | Strumenti a testo libero verso provider che non li supportano | Funzione con un solo parametro stringa | Fase 1 |
