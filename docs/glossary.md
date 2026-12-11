@@ -1,0 +1,38 @@
+# Glossario
+
+Termini usati nella documentazione e nel codice, con il nome inglese da usare negli
+identificatori. Se un concetto non è qui, aggiungilo prima di usarlo.
+
+| Termine | Identificatore | Definizione |
+| --- | --- | --- |
+| Adattatore di ingresso | `IngressAdapter` | Traduce un dialetto esterno (Chat Completions, Messages) nel modello canonico e ritorno |
+| Adattatore provider | `ProviderAdapter` | Implementazione della SPI che traduce dal modello canonico verso un provider o un proxy (es. Bifrost) |
+| Admin API | `admin-api` | API REST di amministrazione: unica porta per cambiare lo stato del sistema |
+| Auditor | `auditor` | Ruolo che legge audit log ed esportazioni senza poter modificare la configurazione |
+| Bifrost | - | Proxy LLM open source (Go, Apache 2.0) usato come sidecar dietro un `ProviderAdapter` |
+| Budget | `Budget` | Limite di spesa su un periodo, impostabile su organizzazione, progetto o chiave, valido a cascata |
+| Capacità | `Capability` | Funzione che un deployment supporta: tool, vision, thinking, prompt caching, lunghezza di contesto |
+| Catalogo | `Catalog` | Registro di provider, deployment, modelli logici, capacità, listini e stato di salute |
+| Chiave (API key) | `ApiKey` | Credenziale di un software esterno; appartiene sempre a un progetto, mai a una persona |
+| Circuit breaker | `CircuitBreaker` | Interruttore che esclude temporaneamente un deployment dopo errori ripetuti |
+| Config Distributor | `config-distributor` | Compila lo stato desiderato in snapshot e li distribuisce ai nodi del piano dati |
+| Crypto-shredding | - | Cancellazione dei payload di un'organizzazione distruggendone la chiave di cifratura |
+| Deployment | `Deployment` | Modello fisico su un provider specifico (es. `claude-sonnet-x` su Anthropic, `llama3` su un Ollama) |
+| Evento di consumo | `UsageEvent` | Evento CloudEvents emesso a fine chiamata con token, costo, latenza, esito |
+| Filtro | `Filter` | Interceptor della pipeline con fasi `on_request`, `on_response`, `on_stream_chunk` |
+| Impostazione effettiva | `EffectivePolicy` | Il valore più restrittivo lungo la catena organizzazione → progetto → chiave |
+| Ledger dei consumi | `UsageLedger` | Registro append-only degli eventi di consumo, base per cruscotti e chargeback |
+| Metadati | `RequestMetadata` | Soggetto, modello, token, costo, latenza, esito: si registrano sempre |
+| Modello canonico | `canonical` | Formato interno, nostro e versionato, di richieste, risposte, eventi di stream e usage |
+| Modello logico | `LogicalModel` | Nome stabile esposto ai client (es. `coding-top`) che il router traduce in deployment |
+| Organizzazione | `Organization` | Tenant di primo livello; contiene progetti, utenti, provider e policy |
+| Payload | `Payload` | Contenuto completo di prompt e risposte; registrato solo se la politica lo consente |
+| PDP | `PolicyDecisionPoint` | Motore che decide se una richiesta è permessa |
+| PEP | `PolicyEnforcementPoint` | Punto del piano dati che autentica e applica la decisione del PDP |
+| Piano | - | Uno dei quattro gruppi di componenti: dati, identità, controllo, osservabilità |
+| Progetto | `Project` | Tenant di secondo livello dentro un'organizzazione; possiede le chiavi |
+| Provider | `Provider` | Fornitore o endpoint di modelli: Anthropic, OpenAI, xAI, Google, vLLM, Ollama, LM Studio |
+| Rotta | `Route` | Regola che associa un modello logico a una lista ordinata o pesata di deployment, con fallback |
+| Snapshot | `ConfigSnapshot` | Configurazione compilata, immutabile e versionata, caricata in memoria da ogni nodo |
+| SPI | - | Service Provider Interface: interfaccia che un plugin implementa per estendere il nucleo |
+| Tenant | `tenant_id` | Identificatore di organizzazione presente su ogni entità |

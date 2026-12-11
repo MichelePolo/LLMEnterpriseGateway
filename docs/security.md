@@ -1,0 +1,70 @@
+# Sicurezza
+
+Il gateway diventa il punto in cui passano tutte le chiavi dei vendor e, se abilitati, i
+contenuti delle conversazioni. La sicurezza è quindi un requisito di architettura, non una
+funzione aggiunta.
+
+## Identità degli umani
+
+- Login solo tramite IdP OIDC; Google per primo, poi Microsoft Entra, Keycloak o altri
+  senza modifiche al codice.
+- L'Identity Broker valida il token dell'IdP, mappa gruppi, claim e domini in ruoli interni
+  ed emette un **token del gateway** a breve durata.
+- Domini email ammessi configurabili per organizzazione.
+- Provisioning automatico via SCIM 2.0: dopo il primo rilascio.
+
+## Ruoli (RBAC)
+
+| Ruolo | Ambito | Può |
+| --- | --- | --- |
+| Admin di organizzazione | Organizzazione | Tutto nell'organizzazione: provider, modelli, utenti, IdP, policy, limiti |
+| Admin di progetto | Progetto | Chiavi, limiti e logging del progetto entro i tetti dell'organizzazione |
+| Membro di progetto | Progetto | Creare e usare chiavi proprie del progetto (da confermare), vedere consumi |
+| Viewer di progetto | Progetto | Solo lettura di configurazione e consumi |
+| Auditor | Organizzazione | Solo lettura di audit log ed esportazioni; nessuna modifica |
+| Lettore di payload | Permesso aggiuntivo | Leggere i payload registrati; ogni lettura è auditata |
+
+Sopra i ruoli, il PDP valuta regole ABAC (team, ambiente, costo, orario) scritte come
+policy as code. Motore candidato da decidere (vedi [open-questions.md](open-questions.md)).
+
+## Chiavi per i software esterni
+
+- Generate dal Credential Service con prefisso riconoscibile (es. `lgw_`), utile anche per
+  la scansione di segreti nei repository.
+- Salvate solo come hash; mostrate in chiaro una volta sola.
+- Appartengono a un progetto, con scadenza opzionale, modelli consentiti e limiti propri.
+- Rotazione con periodo di sovrapposizione; revoca propagata con lo snapshot successivo.
+
+## Segreti dei vendor
+
+- Custoditi dietro il Secret Vault Port: implementazione iniziale cifrata nel DB con la
+  chiave master (envelope encryption), poi Vault, KMS cloud, secret Kubernetes.
+- Il piano dati e il sidecar Bifrost li ricevono cifrati e a tempo, mai in chiaro nella
+  configurazione o nei log.
+- Mai inclusi negli export di configurazione.
+
+## Payload e dati personali
+
+Regole in [ADR-0005](adr/0005-logging-payload-configurabile.md). In sintesi: default solo
+metadati, ereditarietà che può solo restringere, redazione PII e segreti attiva di
+default, cifratura per organizzazione con crypto-shredding, lettura come permesso separato
+e auditato.
+
+## Audit
+
+- Registro immutabile (append-only) di modifiche di configurazione, login, emissione e
+  revoca di chiavi, letture di payload.
+- Ogni voce: chi, cosa, quando, da dove, versione prima e dopo.
+- Esportabile verso SIEM tramite `EventSink`.
+
+## Minacce principali (prima lista)
+
+| Minaccia | Contromisura |
+| --- | --- |
+| Furto di una chiave client | Hash, prefisso per secret scanning, limiti per chiave, revoca rapida |
+| Abuso di costi | Budget a cascata, rate limit, allarmi |
+| Esfiltrazione di chiavi vendor | Vault, cifratura, nessun segreto in log o export |
+| Prompt con dati sensibili registrati | Default solo metadati, redazione, retention |
+| Accesso amministrativo non autorizzato | Solo OIDC, token brevi, RBAC + policy, audit |
+| Prompt injection verso strumenti | Fuori perimetro del primo rilascio; filtri guardrail come estensione |
+| Abuso del token di setup | Monouso, valido solo prima del primo admin, invalidato dopo l'uso |

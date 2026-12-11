@@ -1,0 +1,63 @@
+# Specifica: SPI di estensione
+
+**Stato: da specificare.** Deliverable: trait Rust documentati e suite di conformità per
+ciascuna interfaccia.
+
+Quattro interfacce permettono di estendere il nucleo senza modificarlo. Il meccanismo è
+quello dei driver JDBC: il nucleo parla con l'interfaccia, il driver concreto si sceglie
+in configurazione.
+
+## `ProviderAdapter`
+
+Traduce dal [modello canonico](canonical-model.md) a un provider (o a un proxy) e ritorno.
+
+| Capacità richiesta | Descrizione |
+| --- | --- |
+| Descrizione | Dichiara le famiglie di provider e le capacità supportate per deployment |
+| Completamento | Riceve una richiesta canonica, restituisce una risposta canonica |
+| Streaming | Restituisce un flusso di eventi di stream canonici, con cancellazione se il client chiude |
+| Embedding | Opzionale, dichiarato nelle capacità |
+| Errori | Restituisce sempre un errore canonico con flag di ritentabilità |
+| Salute | Sonda leggera usata dall'health checker |
+
+Implementazioni previste: `bifrost` (sidecar, prima), `openai-compatible` nativo,
+`anthropic` nativo, `litellm` (eventuale).
+
+## `Filter`
+
+Interceptor della pipeline, ordinati per priorità e configurabili per tenant.
+
+| Fase | Quando | Può |
+| --- | --- | --- |
+| `on_request` | Prima del routing | Modificare la richiesta, rifiutarla, rispondere direttamente (cache) |
+| `on_response` | Dopo una risposta non in streaming | Modificare o bloccare la risposta |
+| `on_stream_chunk` | Per ogni evento di stream | Modificare, trattenere o interrompere lo stream |
+
+Esempi: redazione PII, guardrail, template di prompt, cache esatta, cache semantica.
+
+## `RoutingStrategy`
+
+Dato un modello logico, la richiesta e lo stato di salute, restituisce una lista ordinata di
+deployment candidati.
+
+Strategie del primo rilascio: priorità con fallback, pesata. Dopo: costo, latenza
+misurata, A/B test, qualità misurata.
+
+## `EventSink`
+
+Riceve eventi CloudEvents (consumo, audit) dal bus e li consegna a un sistema esterno.
+Requisiti: consegna almeno una volta, idempotenza tramite id dell'evento, backpressure.
+
+Esempi: ledger colonnare, SIEM, fatturazione, data lake.
+
+## Caricamento dei plugin (da decidere)
+
+Opzioni: compilati nel binario e abilitati da configurazione (più semplice, primo
+rilascio), moduli WebAssembly, processi esterni via gRPC. Vedi
+[open-questions.md](../open-questions.md).
+
+## Suite di conformità
+
+Per ogni interfaccia, un insieme di casi eseguibili contro qualunque implementazione.
+Per `ProviderAdapter` include: risposta semplice, streaming lungo, tool call in streaming,
+thinking, errori ritentabili e non, cancellazione a metà stream, conteggio usage.
