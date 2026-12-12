@@ -11,6 +11,7 @@ name: lgw-dev
 services:
   # Configuration database, ledger and outbox (ADR-0010, ADR-0012, ADR-0013).
   postgres:
+    restart: unless-stopped
     image: postgres:16-alpine
     environment:
       POSTGRES_USER: gateway
@@ -30,6 +31,7 @@ services:
   # per-node sidecar reachable only locally; here it is published on 8090 to inspect it.
   # Pinned: the pass-through checks in docs/spec/bifrost.md ran on this version.
   bifrost:
+    restart: unless-stopped
     image: maximhq/bifrost:v2.9.1
     environment:
       APP_PORT: "8080"
@@ -40,6 +42,7 @@ services:
 
   # Shared counter store, only needed with more than one gateway node (ADR-0011).
   valkey:
+    restart: unless-stopped
     image: valkey/valkey:8-alpine
     profiles: ["multinode"]
     ports:
@@ -53,6 +56,7 @@ services:
   # Trace backend for development: OTLP/HTTP on 4318, UI on http://localhost:16686.
   # Any OpenTelemetry backend works; this one is only for local inspection.
   jaeger:
+    restart: unless-stopped
     image: jaegertracing/jaeger:2.23.0
     profiles: ["observability"]
     ports:

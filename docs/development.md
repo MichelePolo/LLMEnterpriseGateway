@@ -41,6 +41,9 @@ cargo run -p lgw-gateway                              # nodo su 127.0.0.1:8088
 cd console && npm install && npm run dev              # console su localhost:5173
 ```
 
+I container di sviluppo hanno `restart: unless-stopped`: ripartono da soli dopo un riavvio
+di Docker o della macchina, finché non li si ferma con `docker compose stop` o `down`.
+
 Con più nodi serve anche lo store dei contatori: `--profile multinode` avvia Valkey.
 
 ### Bifrost in locale
@@ -121,7 +124,7 @@ più a p50 e 0,08 ms a p95 rispetto alla chiamata diretta. Lo streaming non è a
 
 ### Claude Code e Codex verso il gateway
 
-Entrambe le CLI vanno lanciate con una configurazione separata: con la propria, Claude Code
+Claude Code e Codex vanno lanciati con una configurazione separata: con la propria, Claude Code
 manda il token del login claude.ai al posto della chiave del gateway e Codex usa il login
 ChatGPT. Le cartelle `cc-config` e `codex-home` sono di sola prova, fuori dal repository.
 
@@ -149,8 +152,16 @@ wire_api = "responses"
 env -u OPENAI_API_KEY CODEX_HOME=$HOME/.lgw/codex-home LGW_API_KEY=$K codex
 ```
 
-Ogni turno lascia un evento di consumo con i token in cache e di ragionamento, e uno span
-con `lgw.faithful = true`.
+Per Aider, la CLI Chat Completions di riferimento (`BROWSER=true` evita che al primo
+avvio apra le note di rilascio nel browser):
+
+```bash
+env -u OPENAI_API_KEY BROWSER=true OPENAI_API_BASE=http://127.0.0.1:8088/v1 OPENAI_API_KEY=$K \
+  aider --model openai/claude-fast --no-show-model-warnings
+```
+
+Ogni turno lascia un evento di consumo con i token in cache e di ragionamento; gli span di
+Claude Code e Codex hanno `lgw.faithful = true`.
 
 ## Verifiche
 
