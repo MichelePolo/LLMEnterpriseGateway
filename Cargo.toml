@@ -1,0 +1,44 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/canonical",
+    "crates/spi",
+    "crates/config",
+    "crates/adapter-bifrost",
+    "crates/gateway",
+    "crates/control-plane",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+license = "LicenseRef-Proprietary"
+publish = false
+
+[workspace.dependencies]
+lgw-canonical = { path = "crates/canonical" }
+lgw-spi = { path = "crates/spi" }
+lgw-config = { path = "crates/config" }
+lgw-adapter-bifrost = { path = "crates/adapter-bifrost" }
+
+anyhow = "1"
+async-trait = "0.1"
+axum = "0.8"
+futures = "0.3"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "signal"] }
+tower = "0.5"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
+jsonschema = { version = "0.65", default-features = false }
+serde_with = { version = "3", default-features = false, features = ["macros"] }
+tower-http = { version = "0.7", features = ["trace"] }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }

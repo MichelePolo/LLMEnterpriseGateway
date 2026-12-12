@@ -33,7 +33,7 @@ interroghi solo `DBA_TABLES` o `DBA_INDEXES` a seconda di cosa cerchi.
 | [spec/canonical-mappings.md](spec/canonical-mappings.md) | Traduzioni campo per campo verso Chat Completions, Messages, Responses | v0.1 approvata |
 | [spec/inference-api.md](spec/inference-api.md) | API pubblica: Chat Completions, Messages, Responses, models, embeddings | v0.1 |
 | [spec/admin-api.md](spec/admin-api.md) | API di amministrazione: risorse, versioni, audit | v0.1 |
-| [spec/spi.md](spec/spi.md) | Interfacce di estensione: ProviderAdapter, Filter, RoutingStrategy, EventSink | Da specificare |
+| [spec/spi.md](spec/spi.md) | Interfacce di estensione: ProviderAdapter, Filter, RoutingStrategy, EventSink | Trait v0.1 in bozza |
 | [spec/configuration.md](spec/configuration.md) | Snapshot di configurazione, versioni, export/import, primo avvio | Da specificare |
 
 ## Livello 2: aree trasversali
@@ -44,6 +44,7 @@ interroghi solo `DBA_TABLES` o `DBA_INDEXES` a seconda di cosa cerchi.
 | [dashboard.md](dashboard.md) | Aree della console, ruoli, procedura guidata del primo avvio |
 | [security.md](security.md) | Identità, RBAC, chiavi, segreti, payload, audit, minacce |
 | [observability.md](observability.md) | Tracce, metriche, eventi di consumo, ledger |
+| [development.md](development.md) | Struttura del codice, avvio in locale, verifiche, regole della console |
 
 ## Livello 3: decisioni
 

@@ -1,0 +1,205 @@
+//! Bootstrap parameters (the only configuration outside the Admin API, ADR-0006) and
+//! the shape of the configuration snapshot distributed to data-plane nodes (ADR-0014).
+
+use std::fmt;
+use std::net::SocketAddr;
+
+use serde::{Deserialize, Serialize};
+
+/// A secret value whose `Debug` and `Display` never print the content.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Secret(String);
+
+impl Secret {
+    /// Wraps a value.
+    pub fn new(value: impl Into<String>) -> Self {
+        Self(value.into())
+    }
+
+    /// Reads the value; keep the result out of logs.
+    pub fn expose(&self) -> &str {
+        &self.0
+    }
+}
+
+impl fmt::Debug for Secret {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("Secret(***)")
+    }
+}
+
+/// Missing or malformed bootstrap parameter.
+#[derive(Debug, thiserror::Error, PartialEq, Eq)]
+pub enum BootstrapError {
+    #[error("missing environment variable {0}")]
+    Missing(&'static str),
+    #[error("invalid value for {name}: {reason}")]
+    Invalid { name: &'static str, reason: String },
+}
+
+/// Source of variables, so tests do not touch the process environment.
+pub trait Env {
+    /// Value of a variable, if set and not empty.
+    fn get(&self, name: &str) -> Option<String>;
+}
+
+/// The real process environment.
+pub struct ProcessEnv;
+
+impl Env for ProcessEnv {
+    fn get(&self, name: &str) -> Option<String> {
+        std::env::var(name).ok().filter(|v| !v.is_empty())
+    }
+}
+
+fn listen_addr(
+    env: &dyn Env,
+    name: &'static str,
+    default: &str,
+) -> Result<SocketAddr, BootstrapError> {
+    let raw = env.get(name).unwrap_or_else(|| default.to_string());
+    raw.parse()
+        .map_err(|e: std::net::AddrParseError| BootstrapError::Invalid {
+            name,
+            reason: e.to_string(),
+        })
+}
+
+fn http_url(env: &dyn Env, name: &'static str) -> Result<String, BootstrapError> {
+    let raw = env.get(name).ok_or(BootstrapError::Missing(name))?;
+    if raw.starts_with("http://") || raw.starts_with("https://") {
+        Ok(raw.trim_end_matches('/').to_string())
+    } else {
+        Err(BootstrapError::Invalid {
+            name,
+            reason: "must start with http:// or https://".into(),
+        })
+    }
+}
+
+/// Bootstrap parameters of the `control-plane` process.
+#[derive(Debug, Clone)]
+pub struct ControlPlaneBootstrap {
+    /// `GATEWAY_DATABASE_URL`: PostgreSQL 16+ (ADR-0010).
+    pub database_url: Secret,
+    /// `GATEWAY_MASTER_KEY`: master encryption key (or a KMS reference, later).
+    pub master_key: Secret,
+    /// `GATEWAY_PUBLIC_URL`: used for OIDC redirects and links.
+    pub public_url: String,
+    /// `GATEWAY_ADMIN_LISTEN` (default `0.0.0.0:8081`).
+    pub listen: SocketAddr,
+}
+
+impl ControlPlaneBootstrap {
+    /// Reads the parameters from `env`.
+    pub fn from_env(env: &dyn Env) -> Result<Self, BootstrapError> {
+        Ok(Self {
+            database_url: Secret::new(
+                env.get("GATEWAY_DATABASE_URL")
+                    .ok_or(BootstrapError::Missing("GATEWAY_DATABASE_URL"))?,
+            ),
+            master_key: Secret::new(
+                env.get("GATEWAY_MASTER_KEY")
+                    .ok_or(BootstrapError::Missing("GATEWAY_MASTER_KEY"))?,
+            ),
+            public_url: http_url(env, "GATEWAY_PUBLIC_URL")?,
+            listen: listen_addr(env, "GATEWAY_ADMIN_LISTEN", "0.0.0.0:8081")?,
+        })
+    }
+}
+
+/// Bootstrap parameters of a `gateway` (data-plane) node. A node never reads the
+/// database: it only needs to reach the control plane for snapshots.
+#[derive(Debug, Clone)]
+pub struct GatewayBootstrap {
+    /// `GATEWAY_CONTROL_PLANE_URL`: where snapshots are pulled from (optional while
+    /// distribution is not implemented).
+    pub control_plane_url: Option<String>,
+    /// `GATEWAY_LISTEN` (default `0.0.0.0:8080`).
+    pub listen: SocketAddr,
+}
+
+impl GatewayBootstrap {
+    /// Reads the parameters from `env`.
+    pub fn from_env(env: &dyn Env) -> Result<Self, BootstrapError> {
+        let control_plane_url = match env.get("GATEWAY_CONTROL_PLANE_URL") {
+            Some(_) => Some(http_url(env, "GATEWAY_CONTROL_PLANE_URL")?),
+            None => None,
+        };
+        Ok(Self {
+            control_plane_url,
+            listen: listen_addr(env, "GATEWAY_LISTEN", "0.0.0.0:8080")?,
+        })
+    }
+}
+
+/// Header of a configuration snapshot. The body (keys, routes, policies...) will be
+/// specified with a JSON Schema before it is implemented.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SnapshotHeader {
+    /// Monotonic version; nodes refuse a snapshot older than the one in use.
+    pub version: u64,
+    /// Hash of the body, also used as HTTP `ETag`.
+    pub hash: String,
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashMap;
+
+    use super::*;
+
+    struct MapEnv(HashMap<&'static str, &'static str>);
+
+    impl Env for MapEnv {
+        fn get(&self, name: &str) -> Option<String> {
+            self.0.get(name).map(|v| v.to_string())
+        }
+    }
+
+    #[test]
+    fn control_plane_requires_the_three_parameters() {
+        let env = MapEnv(HashMap::from([("GATEWAY_DATABASE_URL", "postgres://x")]));
+        assert_eq!(
+            ControlPlaneBootstrap::from_env(&env).unwrap_err(),
+            BootstrapError::Missing("GATEWAY_MASTER_KEY")
+        );
+    }
+
+    #[test]
+    fn control_plane_reads_values_and_hides_secrets() {
+        let env = MapEnv(HashMap::from([
+            ("GATEWAY_DATABASE_URL", "postgres://user:pw@db/gw"),
+            ("GATEWAY_MASTER_KEY", "not-a-real-key"),
+            ("GATEWAY_PUBLIC_URL", "https://gw.example.com/"),
+        ]));
+        let cfg = ControlPlaneBootstrap::from_env(&env).unwrap();
+        assert_eq!(cfg.public_url, "https://gw.example.com");
+        assert_eq!(cfg.listen.port(), 8081);
+        let printed = format!("{cfg:?}");
+        assert!(!printed.contains("pw@db") && !printed.contains("not-a-real-key"));
+    }
+
+    #[test]
+    fn public_url_must_be_http() {
+        let env = MapEnv(HashMap::from([
+            ("GATEWAY_DATABASE_URL", "postgres://x"),
+            ("GATEWAY_MASTER_KEY", "k"),
+            ("GATEWAY_PUBLIC_URL", "gw.example.com"),
+        ]));
+        assert!(matches!(
+            ControlPlaneBootstrap::from_env(&env),
+            Err(BootstrapError::Invalid {
+                name: "GATEWAY_PUBLIC_URL",
+                ..
+            })
+        ));
+    }
+
+    #[test]
+    fn gateway_defaults() {
+        let cfg = GatewayBootstrap::from_env(&MapEnv(HashMap::new())).unwrap();
+        assert_eq!(cfg.listen.port(), 8080);
+        assert!(cfg.control_plane_url.is_none());
+    }
+}

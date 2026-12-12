@@ -58,5 +58,5 @@ Infrastruttura condivisa, ognuna dietro un'interfaccia standard (dettagli in
 | `console` (React, statico) | 16 | Servita dal `control-plane` o da un CDN |
 | Edge | 1 | Infrastruttura esistente (reverse proxy, ingress Kubernetes) |
 
-Questa ripartizione è una proposta: va confermata con lo scheletro del repository
-(vedi [open-questions.md](../open-questions.md)).
+Ripartizione confermata dallo scheletro: un crate per processo più i crate condivisi del
+modello canonico, delle SPI e della configurazione ([development.md](../development.md#struttura-del-repository)).

@@ -1,0 +1,52 @@
+{
+  "app": {
+    "name": "LLM Enterprise Gateway",
+    "skipToContent": "Vai al contenuto"
+  },
+  "nav": {
+    "section": {
+      "gateway": "Gateway",
+      "governance": "Governo"
+    },
+    "overview": "Panoramica",
+    "organizations": "Organizzazioni",
+    "keys": "Chiavi API",
+    "providers": "Provider",
+    "models": "Modelli",
+    "policies": "Policy",
+    "usage": "Consumi",
+    "audit": "Audit"
+  },
+  "theme": {
+    "label": "Tema",
+    "light": "Chiaro",
+    "dark": "Scuro",
+    "system": "Sistema"
+  },
+  "language": {
+    "label": "Lingua"
+  },
+  "status": {
+    "healthy": "Operativo",
+    "degraded": "Degradato",
+    "down": "Non raggiungibile",
+    "unknown": "Sconosciuto"
+  },
+  "overview": {
+    "title": "Panoramica",
+    "description": "Stato del gateway e dei provider configurati.",
+    "controlPlane": "Piano di controllo",
+    "requests": "Richieste (24 ore)",
+    "spend": "Spesa (mese)",
+    "noData": "Nessun dato"
+  },
+  "placeholder": {
+    "title": "In costruzione",
+    "description": "Questa sezione arriverà con l'implementazione dell'Admin API."
+  },
+  "notFound": {
+    "title": "Pagina non trovata",
+    "description": "L'indirizzo non corrisponde a nessuna sezione della console.",
+    "back": "Torna alla panoramica"
+  }
+}

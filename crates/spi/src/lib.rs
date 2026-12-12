@@ -1,0 +1,229 @@
+//! Extension interfaces (SPI) of the gateway.
+//!
+//! The core talks only to these traits; concrete implementations are crates compiled
+//! into the binary and enabled by the configuration snapshot (ADR-0016). See
+//! `docs/spec/spi.md`.
+//!
+//! Hot-path rules shared by every interface:
+//! - no synchronous database or network access unless the interface is async *and*
+//!   its purpose is I/O (provider calls, event delivery);
+//! - errors are always [`CanonicalError`] with a retryable flag.
+
+use std::pin::Pin;
+
+use async_trait::async_trait;
+use futures::Stream;
+use lgw_canonical::{
+    CanonicalError, CanonicalRequest, CanonicalResponse, ErrorCategory, ProviderFamily,
+    StreamEvent, Tenant,
+};
+use serde::{Deserialize, Serialize};
+
+/// Version of the SPI. Bumped on any breaking change to these traits, so that a future
+/// WebAssembly host can declare which version it implements.
+pub const SPI_VERSION: &str = "0.1.0";
+
+/// Stream of canonical events returned by an adapter. Dropping it cancels the upstream
+/// request.
+pub type EventStream = Pin<Box<dyn Stream<Item = Result<StreamEvent, CanonicalError>> + Send>>;
+
+/// Who is calling, as known after authentication.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RequestContext {
+    pub request_id: String,
+    pub tenant: Tenant,
+    pub api_key_id: String,
+}
+
+// ---------------------------------------------------------------------------
+// ProviderAdapter
+// ---------------------------------------------------------------------------
+
+/// A concrete deployment chosen by the router, as described by the snapshot.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Deployment {
+    pub id: String,
+    pub family: ProviderFamily,
+    /// Model name upstream (e.g. `claude-sonnet-4-5`, `llama3.1:8b`).
+    pub upstream_model: String,
+    pub base_url: Option<String>,
+}
+
+/// What an adapter can do.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AdapterDescriptor {
+    /// Stable name used in the configuration, e.g. `bifrost`.
+    pub name: String,
+    pub families: Vec<ProviderFamily>,
+    pub supports_streaming: bool,
+    pub supports_embeddings: bool,
+}
+
+/// Result of a light health probe.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Health {
+    Healthy,
+    Degraded,
+    Unhealthy,
+}
+
+/// Translates canonical requests to a provider (or a proxy such as Bifrost) and back.
+#[async_trait]
+pub trait ProviderAdapter: Send + Sync {
+    /// Static description of the adapter.
+    fn descriptor(&self) -> AdapterDescriptor;
+
+    /// Non-streaming completion.
+    async fn complete(
+        &self,
+        deployment: &Deployment,
+        request: CanonicalRequest,
+    ) -> Result<CanonicalResponse, CanonicalError>;
+
+    /// Streaming completion. The returned stream must start with `response_start`.
+    async fn stream(
+        &self,
+        deployment: &Deployment,
+        request: CanonicalRequest,
+    ) -> Result<EventStream, CanonicalError>;
+
+    /// Light probe used by the health checker.
+    async fn health(&self, deployment: &Deployment) -> Health;
+}
+
+// ---------------------------------------------------------------------------
+// Filter
+// ---------------------------------------------------------------------------
+
+/// What a filter decides before routing.
+#[derive(Debug, Clone, PartialEq)]
+pub enum RequestDecision {
+    /// Go on, possibly with a modified request.
+    Continue(Box<CanonicalRequest>),
+    /// Answer directly without calling a provider (e.g. cache hit).
+    Respond(Box<CanonicalResponse>),
+    /// Refuse the request.
+    Reject(CanonicalError),
+}
+
+/// What a stream interceptor does with one event.
+#[derive(Debug, Clone, PartialEq)]
+pub enum ChunkDecision {
+    /// Emit these events in place of the input (empty = hold back for now).
+    Emit(Vec<StreamEvent>),
+    /// Stop the stream with an error.
+    Abort(CanonicalError),
+}
+
+/// Per-stream state of a filter, created when a stream opens.
+pub trait StreamInterceptor: Send {
+    /// Called for every event, in order.
+    fn on_event(&mut self, event: StreamEvent) -> ChunkDecision;
+}
+
+/// Interceptor of the pipeline, ordered by priority and configurable per tenant.
+#[async_trait]
+pub trait Filter: Send + Sync {
+    /// Stable name used in the configuration.
+    fn name(&self) -> &str;
+
+    /// Before routing.
+    async fn on_request(
+        &self,
+        _ctx: &RequestContext,
+        request: CanonicalRequest,
+    ) -> RequestDecision {
+        RequestDecision::Continue(Box::new(request))
+    }
+
+    /// After a non-streaming response.
+    async fn on_response(
+        &self,
+        _ctx: &RequestContext,
+        response: CanonicalResponse,
+    ) -> Result<CanonicalResponse, CanonicalError> {
+        Ok(response)
+    }
+
+    /// Called once per stream; `None` means the filter does not look at streams.
+    fn open_stream(&self, _ctx: &RequestContext) -> Option<Box<dyn StreamInterceptor>> {
+        None
+    }
+}
+
+// ---------------------------------------------------------------------------
+// RoutingStrategy
+// ---------------------------------------------------------------------------
+
+/// A deployment that can serve a logical model, with what the router knows about it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Candidate {
+    pub deployment_id: String,
+    /// Lower is preferred.
+    pub priority: u32,
+    pub weight: u32,
+    pub health: Health,
+}
+
+/// Orders candidate deployments for a request. Synchronous: it runs on the hot path
+/// and must only use in-memory state.
+pub trait RoutingStrategy: Send + Sync {
+    /// Stable name used in the configuration.
+    fn name(&self) -> &str;
+
+    /// Ids of the deployments to try, in order. Empty means no deployment can serve.
+    fn rank(&self, request: &CanonicalRequest, candidates: &[Candidate]) -> Vec<String>;
+}
+
+// ---------------------------------------------------------------------------
+// EventSink
+// ---------------------------------------------------------------------------
+
+/// A CloudEvents 1.0 event in structured JSON form.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CloudEvent {
+    pub specversion: String,
+    /// Unique id; sinks use it to deduplicate (at-least-once delivery).
+    pub id: String,
+    pub source: String,
+    #[serde(rename = "type")]
+    pub kind: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub subject: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub time: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub datacontenttype: Option<String>,
+    pub data: serde_json::Value,
+}
+
+/// Delivery failure of a sink.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SinkError {
+    /// If true the batch is retried later.
+    pub retryable: bool,
+    pub message: String,
+}
+
+/// Delivers events to an external system.
+#[async_trait]
+pub trait EventSink: Send + Sync {
+    /// Stable name used in the configuration.
+    fn name(&self) -> &str;
+
+    /// Delivers a batch. Must be idempotent on the event id.
+    async fn deliver(&self, batch: &[CloudEvent]) -> Result<(), SinkError>;
+}
+
+/// Helper for adapters and filters: an `unsupported_feature` error.
+pub fn unsupported(message: impl Into<String>) -> CanonicalError {
+    CanonicalError {
+        category: ErrorCategory::UnsupportedFeature,
+        retryable: false,
+        retry_after: None,
+        message: message.into(),
+        field: None,
+        provider: None,
+    }
+}

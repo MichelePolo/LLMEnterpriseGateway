@@ -1,0 +1,104 @@
+# Sviluppo
+
+Come è organizzato il codice, come si avvia in locale e quali regole seguire nella console.
+Le scelte di fondo sono negli ADR [0002](adr/0002-rust-e-react.md),
+[0010-0016](adr/README.md) e [0017](adr/0017-console-shadcn-palette-semantica.md).
+
+## Struttura del repository
+
+| Percorso | Cosa contiene |
+| --- | --- |
+| `crates/canonical` | Tipi Rust del [modello canonico](spec/canonical-model.md) v0.1 e test di contratto sui casi in `spec/fixtures` |
+| `crates/spi` | I quattro trait di estensione: `ProviderAdapter`, `Filter`, `RoutingStrategy`, `EventSink` ([spec/spi.md](spec/spi.md)) |
+| `crates/config` | Parametri di avvio e intestazione dello snapshot ([spec/configuration.md](spec/configuration.md)) |
+| `crates/adapter-bifrost` | `ProviderAdapter` verso il sidecar Bifrost, unico crate che conosce Bifrost (invariante 2) |
+| `crates/gateway` | Binario `gateway`: nodo del piano dati (componenti 2-8) |
+| `crates/control-plane` | Binario `control-plane`: Admin API, configurazione, identità (componenti 9-15) |
+| `console/` | Console React (componente 16) |
+| `deploy/dev/` | Docker compose delle dipendenze di sviluppo e parametri di esempio |
+| `spec/` | Contratti eseguibili: JSON Schema, OpenAPI, casi, script di verifica |
+
+I crate di libreria si chiamano `lgw-*`. Un nuovo plugin è un nuovo crate che implementa
+un trait di `lgw-spi` ([ADR-0016](adr/0016-plugin-compilati-nel-binario.md)).
+
+## Prerequisiti
+
+Rust stable (versione fissata da `rust-toolchain.toml`), Node.js 22, Docker con Compose,
+Python 3 con `jsonschema` e `pyyaml` per gli script dei contratti.
+
+## Avvio in locale
+
+```bash
+docker compose -f deploy/dev/compose.yaml up -d      # PostgreSQL 16 e Bifrost
+set -a; . deploy/dev/gateway.env.example; set +a     # parametri di avvio di sviluppo
+cargo run -p lgw-control-plane                        # Admin API su 127.0.0.1:8081
+cargo run -p lgw-gateway                              # nodo su 127.0.0.1:8088
+cd console && npm install && npm run dev              # console su localhost:5173
+```
+
+Con più nodi serve anche lo store dei contatori: `--profile multinode` avvia Valkey.
+Bifrost è pubblicato su `127.0.0.1:8090` solo per ispezionarlo; in produzione è un sidecar
+raggiungibile solo dal suo nodo. Il server di sviluppo della console inoltra `/admin` al
+`control-plane`.
+
+| Servizio | Porta locale |
+| --- | --- |
+| Console (Vite) | 5173 |
+| `gateway` | 8088 (8080 nei container) |
+| `control-plane` | 8081 |
+| Bifrost | 8090 |
+| PostgreSQL | 5432 |
+| Valkey (profilo `multinode`) | 6379 |
+
+## Verifiche
+
+Le stesse che esegue la CI ([.github/workflows/ci.yml](../.github/workflows/ci.yml)):
+
+```bash
+cargo fmt --all --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
+cd console && npm run lint && npm run typecheck && npm test && npm run build
+```
+
+`crates/canonical/tests/fixtures.rs` è il gemello Rust di `validate_canonical.py`: valida
+ogni caso contro lo JSON Schema, controlla che i tipi Rust lo rileggano e lo riscrivano
+identico e verifica le regole d'ordine degli stream. Se cambia lo schema, i tipi devono
+cambiare nello stesso commit.
+
+## Console
+
+**Stack:** Vite, React, TypeScript, Tailwind CSS 4, componenti
+[shadcn/ui](https://ui.shadcn.com) (stile `radix-nova`), React Router, i18next,
+next-themes, client dell'Admin API generato con openapi-typescript e openapi-fetch.
+
+**Palette semantica.** I colori stanno solo in `console/src/index.css`, come ruoli:
+`background`, `foreground`, `primary`, `secondary`, `muted`, `accent`, `border` e i ruoli
+di stato `success`, `warning`, `info`, `destructive`, ognuno con `-foreground` e con la
+variante tenue `-subtle` per badge e banner. I componenti usano solo i ruoli
+(`bg-success-subtle text-success-subtle-foreground`), mai colori diretti come
+`bg-green-500`. Cambiare marchio o tema significa cambiare quel file. Il test
+`src/test/palette.test.ts` verifica il contrasto WCAG AA (4,5:1) di ogni coppia nei due temi.
+
+**Tema chiaro e scuro.** `ThemeProvider` mette la classe `dark` su `<html>` e tiene
+allineato `color-scheme`; la scelta (chiaro, scuro, sistema) resta nel browser.
+`public/theme-init.js` applica il tema prima del primo disegno, ed è un file esterno e non
+uno script in linea, così una Content-Security-Policy rigida non lo blocca.
+
+**Traduzioni.** I testi stanno in `src/i18n/locales/<lingua>.json`; l'italiano è il
+riferimento e le chiavi sono tipizzate (`t('nav.overvieww')` non compila). Il test
+`src/test/i18n.test.ts` fallisce se una lingua ha chiavi diverse dall'italiano. `<html lang>`
+segue la lingua scelta. Per aggiungere una lingua: un file in `locales/`, una riga in
+`LANGUAGES` e in `resources` di `src/i18n/index.ts`.
+
+**Componenti.** Tre livelli:
+
+| Cartella | Cosa | Regola |
+| --- | --- | --- |
+| `src/components/ui` | Primitive shadcn/ui (`button`, `card`, `sidebar`...) | Generate con `npx shadcn@latest add <nome>`; si modificano poco, solo per allinearle alla palette |
+| `src/components/app` | Componenti riusabili del prodotto: `AppShell`, `PageHeader`, `EmptyState`, `StatCard`, `StatusBadge`, `ThemeToggle`, `LanguageSwitcher` | Nessun testo fisso: le etichette arrivano già tradotte dalle props o da `t()` |
+| `src/pages` | Una pagina per area della console | Compongono i componenti di `app`; chiamano l'Admin API solo tramite `src/api/client.ts` |
+
+**Client dell'Admin API.** `npm run gen:api` genera `src/api/admin.d.ts` da
+`spec/openapi/admin.yaml` (file non versionato, rigenerato da `build` e `typecheck`). Se un
+endpoint cambia nella specifica, il compilatore segnala ogni chiamata da correggere.

@@ -1,0 +1,16 @@
+[package]
+name = "lgw-adapter-bifrost"
+description = "ProviderAdapter backed by the Bifrost sidecar (ADR-0001). The only crate allowed to talk to Bifrost."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+lgw-canonical.workspace = true
+lgw-spi.workspace = true
+async-trait.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,54 @@
+# Development dependencies of the gateway. Our own processes (gateway, control-plane,
+# console) run on the host with cargo and npm; see docs/development.md.
+#
+#   docker compose -f deploy/dev/compose.yaml up -d                        # PostgreSQL + Bifrost
+#   docker compose -f deploy/dev/compose.yaml --profile multinode up -d    # + Valkey
+#
+# Development values only: nothing here is a real credential.
+name: lgw-dev
+
+services:
+  # Configuration database, ledger and outbox (ADR-0010, ADR-0012, ADR-0013).
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: gateway
+      POSTGRES_PASSWORD: gateway-dev
+      POSTGRES_DB: gateway
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U gateway -d gateway"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # Provider engine behind the bifrost ProviderAdapter (ADR-0001). In production it is a
+  # per-node sidecar reachable only locally; here it is published on 8090 to inspect it.
+  # Pin the tag before relying on behaviour checks.
+  bifrost:
+    image: maximhq/bifrost:latest
+    environment:
+      APP_PORT: "8080"
+    ports:
+      - "127.0.0.1:8090:8080"
+    volumes:
+      - bifrost-data:/app/data
+
+  # Shared counter store, only needed with more than one gateway node (ADR-0011).
+  valkey:
+    image: valkey/valkey:8-alpine
+    profiles: ["multinode"]
+    ports:
+      - "127.0.0.1:6379:6379"
+    healthcheck:
+      test: ["CMD", "valkey-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  postgres-data:
+  bifrost-data:
