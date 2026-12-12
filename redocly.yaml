@@ -1,0 +1,8 @@
+# Configuration of the standard OpenAPI linter (Redocly CLI).
+# Run: npx @redocly/cli@2 lint spec/openapi/inference.yaml spec/openapi/admin.yaml
+extends:
+  - recommended
+rules:
+  # SSE event schemas of inference.yaml are referenced only through the x-sse-item
+  # media type extension, which the linter does not follow.
+  no-unused-components: off

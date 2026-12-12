@@ -1,6 +1,6 @@
 # Specifica: Admin API
 
-**Stato: v0.1 in revisione.** Contratto: [spec/openapi/admin.yaml](../../spec/openapi/admin.yaml)
+**Stato: v0.1.** Contratto: [spec/openapi/admin.yaml](../../spec/openapi/admin.yaml)
 (OpenAPI 3.1), da cui si genera il client TypeScript della console.
 
 L'Admin API è l'unica porta per cambiare lo stato del sistema
@@ -77,7 +77,7 @@ tenant, un rollback deve toccare solo l'organizzazione che lo chiede.
 
 | Rischio | Regola nel contratto |
 | --- | --- |
-| Un admin di organizzazione configura un identity provider ostile e si impossessa di utenti di altre organizzazioni | L'identità di una persona è la coppia (`issuer`, `sub`) del token, mai l'email. Un identity provider fa entrare solo nella sua organizzazione, solo con email verificata e in domini che l'organizzazione possiede; i domini li assegna solo l'admin di installazione e ognuno appartiene a una sola organizzazione. La stessa persona da un altro provider è un utente diverso, salvo collegamento esplicito e auditato |
+| Un admin di organizzazione configura un identity provider ostile e si impossessa di utenti di altre organizzazioni | L'identità di una persona è la coppia (`issuer`, `sub`) del token, mai l'email. Un identity provider fa entrare solo nella sua organizzazione, solo con email verificata e in domini che l'organizzazione possiede; i domini li assegna solo l'admin di installazione, ognuno appartiene a una sola organizzazione, e si confrontano solo in forma canonica (minuscolo, IDNA A-label). Rollback e import non toccano mai domini e lista di uscita, e rivalidano gli identity provider. La stessa persona da un altro provider è un utente diverso, salvo collegamento esplicito e auditato |
 | Il test di connessione o il traffico usati per raggiungere servizi interni (SSRF) | Destinazione controllata dopo la risoluzione DNS e a ogni connessione, redirect non seguiti, metadati cloud e link-local sempre vietati. Reti private e loopback solo se presenti nella lista di installazione, gestita dall'admin di installazione: serve per vLLM, Ollama e LM Studio interni. Errori con codici fissi, mai il corpo della risposta remota |
 | Una credenziale salvata viene spedita a un host diverso cambiando `base_url` | Cambiare `base_url` o `family` richiede una nuova credenziale nella stessa richiesta. Rollback e import che cambierebbero la destinazione staccano la credenziale e disattivano il provider |
 
@@ -95,13 +95,18 @@ tenant, un rollback deve toccare solo l'organizzazione che lo chiede.
 | `base_url` o `family` cambiati senza nuova credenziale | `422 credential_destination_changed` |
 | Domini di un identity provider fuori da quelli dell'organizzazione | `422 domain_not_allowed` |
 | Dominio già di un'altra organizzazione | `409 domain_claimed` |
+| Dominio non in forma canonica (minuscolo, IDNA A-label, senza punto finale) | `422 domain_not_canonical` |
+| Import con domini o lista di uscita diversi da quelli attuali | `403 installation_scope` |
 
 ## Verifica
 
-Il contratto passa il controllo strutturale di
-[check_openapi.py](../../spec/tools/check_openapi.py). Il client TypeScript non è ancora stato
-generato: il generatore richiede un pacchetto npm, da eseguire con lo scheletro del
-repository o con un permesso esplicito.
+- Linter standard (Redocly, regole `recommended`, configurazione in
+  [redocly.yaml](../../redocly.yaml)): 0 errori, 0 avvisi.
+- Controllo strutturale di [check_openapi.py](../../spec/tools/check_openapi.py): 0 errori.
+- Client TypeScript generato con `openapi-typescript` e compilato con `tsc --strict` insieme a
+  un esempio d'uso con `openapi-fetch`. Va generato con `--default-non-nullable=false`:
+  altrimenti i campi con un valore di default diventano obbligatori anche nelle richieste
+  (comandi in [spec/README.md](../../spec/README.md#client-typescript)).
 
 ## Da decidere
 
