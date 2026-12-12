@@ -1,0 +1,271 @@
+//! Usage events (schema `spec/schemas/events/0.1/usage.schema.json`).
+//!
+//! Recording never blocks a request: events go into a bounded channel and a background
+//! task hands them to the sinks in batches. If the channel is full the event is dropped
+//! and counted in the logs; the disk spool of ADR-0013 replaces this in a later phase.
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use async_trait::async_trait;
+use lgw_canonical::{Dialect, StopReason, Usage, UsageSource};
+use lgw_spi::{CloudEvent, EventSink, SinkError};
+use serde_json::{Value, json};
+use tokio::sync::mpsc;
+
+pub const EVENT_TYPE: &str = "lgw.usage.recorded";
+pub const DATA_SCHEMA: &str =
+    "https://github.com/MichelePolo/LLMEnterpriseGateway/spec/schemas/events/0.1/usage.schema.json";
+
+/// How a request ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Status {
+    Success,
+    Error,
+    ClientAborted,
+}
+
+/// One deployment tried for a request.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Attempt {
+    pub deployment_id: String,
+    pub error_category: Option<String>,
+}
+
+/// Everything known about a finished request.
+#[derive(Debug, Clone)]
+pub struct UsageRecord {
+    pub request_id: String,
+    pub config_version: u64,
+    pub organization_id: String,
+    pub project_id: String,
+    pub api_key_id: String,
+    pub model: String,
+    /// (deployment id, provider family, upstream model) of the deployment that answered.
+    pub deployment: Option<(String, String, String)>,
+    pub dialect: Dialect,
+    pub stream: bool,
+    pub usage: Option<Usage>,
+    pub status: Status,
+    pub stop_reason: Option<StopReason>,
+    pub error_category: Option<String>,
+    pub http_status: Option<u16>,
+    pub attempts: Vec<Attempt>,
+    pub time_to_first_token_ms: Option<u64>,
+    pub duration_ms: u64,
+}
+
+fn snake<T: serde::Serialize>(v: T) -> Value {
+    serde_json::to_value(v).unwrap_or(Value::Null)
+}
+
+impl UsageRecord {
+    /// The CloudEvent for this record.
+    pub fn to_event(&self, source: &str) -> CloudEvent {
+        let mut data = json!({
+            "request_id": self.request_id,
+            "config_version": self.config_version,
+            "tenant": {"organization_id": self.organization_id, "project_id": self.project_id, "api_key_id": self.api_key_id},
+            "model": self.model,
+            "dialect": snake(self.dialect),
+            "stream": self.stream,
+            "outcome": {"status": match self.status { Status::Success => "success", Status::Error => "error", Status::ClientAborted => "client_aborted" }},
+            "attempts": self.attempts.iter().map(|a| {
+                let mut v = json!({"deployment_id": a.deployment_id, "status": if a.error_category.is_some() { "error" } else { "success" }});
+                if let Some(c) = &a.error_category { v["error_category"] = json!(c); }
+                v
+            }).collect::<Vec<_>>(),
+            "timing": {"duration_ms": self.duration_ms},
+        });
+        if let Some((id, family, model)) = &self.deployment {
+            data["deployment"] =
+                json!({"id": id, "provider_family": family, "upstream_model": model});
+        }
+        if let Some(u) = &self.usage {
+            let mut usage = json!({"input_tokens": u.input_tokens, "output_tokens": u.output_tokens, "source": snake(u.source)});
+            for (k, v) in [
+                ("cache_read_tokens", u.cache_read_tokens),
+                ("cache_write_tokens", u.cache_write_tokens),
+                ("reasoning_tokens", u.reasoning_tokens),
+            ] {
+                if let Some(v) = v {
+                    usage[k] = json!(v);
+                }
+            }
+            data["usage"] = usage;
+        }
+        if let Some(s) = self.stop_reason {
+            data["outcome"]["stop_reason"] = snake(s);
+        }
+        if let Some(c) = &self.error_category {
+            data["outcome"]["error_category"] = json!(c);
+        }
+        if let Some(h) = self.http_status {
+            data["outcome"]["http_status"] = json!(h);
+        }
+        if let Some(t) = self.time_to_first_token_ms {
+            data["timing"]["time_to_first_token_ms"] = json!(t);
+        }
+        CloudEvent {
+            specversion: "1.0".into(),
+            id: format!("evt_{}", uuid::Uuid::now_v7().simple()),
+            source: source.to_string(),
+            kind: EVENT_TYPE.into(),
+            subject: Some(self.request_id.clone()),
+            time: Some(now_rfc3339()),
+            datacontenttype: Some("application/json".into()),
+            dataschema: Some(DATA_SCHEMA.into()),
+            data,
+        }
+    }
+}
+
+/// Current time in RFC 3339.
+pub fn now_rfc3339() -> String {
+    time::OffsetDateTime::now_utc()
+        .format(&time::format_description::well_known::Rfc3339)
+        .unwrap_or_default()
+}
+
+/// Rough token estimate (about four characters per token) for usage the provider never
+/// reported, such as a stream the client abandoned.
+pub fn estimate_tokens(chars: usize) -> u64 {
+    chars.div_ceil(4) as u64
+}
+
+/// Usage made of estimates.
+pub fn estimated_usage(input_chars: usize, output_chars: usize) -> Usage {
+    Usage {
+        input_tokens: estimate_tokens(input_chars),
+        cache_read_tokens: None,
+        cache_write_tokens: None,
+        cache_write_ttl_seconds: None,
+        output_tokens: estimate_tokens(output_chars),
+        reasoning_tokens: None,
+        units: None,
+        source: UsageSource::Estimated,
+    }
+}
+
+/// Writes each event as one JSON line on stdout: any log collector can pick them up.
+pub struct StdoutSink;
+
+#[async_trait]
+impl EventSink for StdoutSink {
+    fn name(&self) -> &str {
+        "stdout"
+    }
+
+    async fn deliver(&self, batch: &[CloudEvent]) -> Result<(), SinkError> {
+        use std::io::Write;
+        let mut out = std::io::stdout().lock();
+        for e in batch {
+            let line = serde_json::to_string(e).map_err(|err| SinkError {
+                retryable: false,
+                message: err.to_string(),
+            })?;
+            writeln!(out, "{line}").map_err(|err| SinkError {
+                retryable: true,
+                message: err.to_string(),
+            })?;
+        }
+        Ok(())
+    }
+}
+
+/// Front of the metering pipeline, cheap to clone.
+#[derive(Clone)]
+pub struct Metering {
+    tx: mpsc::Sender<CloudEvent>,
+    source: Arc<str>,
+}
+
+impl Metering {
+    /// Starts the delivery task.
+    pub fn start(source: String, sinks: Vec<Arc<dyn EventSink>>) -> Self {
+        let (tx, mut rx) = mpsc::channel::<CloudEvent>(10_000);
+        tokio::spawn(async move {
+            let mut batch = Vec::with_capacity(100);
+            while rx.recv_many(&mut batch, 100).await > 0 {
+                for sink in &sinks {
+                    for attempt in 0..3u32 {
+                        match sink.deliver(&batch).await {
+                            Ok(()) => break,
+                            Err(e) if e.retryable && attempt < 2 => {
+                                tokio::time::sleep(Duration::from_millis(200 << attempt)).await
+                            }
+                            Err(e) => {
+                                tracing::error!(sink = sink.name(), error = %e.message, events = batch.len(), "usage events lost");
+                                break;
+                            }
+                        }
+                    }
+                }
+                batch.clear();
+            }
+        });
+        Self {
+            tx,
+            source: source.into(),
+        }
+    }
+
+    /// Queues a record; never waits.
+    pub fn record(&self, record: &UsageRecord) {
+        if self.tx.try_send(record.to_event(&self.source)).is_err() {
+            tracing::warn!(request_id = %record.request_id, "usage event queue full: event dropped");
+        }
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::*;
+
+    pub(crate) fn record() -> UsageRecord {
+        UsageRecord {
+            request_id: "req_1".into(),
+            config_version: 1,
+            organization_id: "org_default01".into(),
+            project_id: "prj_default01".into(),
+            api_key_id: "key_example0001".into(),
+            model: "local-chat".into(),
+            deployment: Some((
+                "dep_ollamanimble".into(),
+                "ollama".into(),
+                "nimble:latest".into(),
+            )),
+            dialect: Dialect::ChatCompletions,
+            stream: true,
+            usage: Some(estimated_usage(40, 9)),
+            status: Status::ClientAborted,
+            stop_reason: None,
+            error_category: None,
+            http_status: Some(200),
+            attempts: vec![Attempt {
+                deployment_id: "dep_ollamanimble".into(),
+                error_category: None,
+            }],
+            time_to_first_token_ms: Some(10),
+            duration_ms: 20,
+        }
+    }
+
+    #[test]
+    fn event_shape() {
+        let e = serde_json::to_value(record().to_event("/gateway/test")).unwrap();
+        assert_eq!(e["type"], EVENT_TYPE);
+        assert_eq!(e["data"]["outcome"]["status"], "client_aborted");
+        assert_eq!(
+            e["data"]["usage"],
+            json!({"input_tokens": 10, "output_tokens": 3, "source": "estimated"})
+        );
+        let schema: Value = serde_json::from_str(include_str!(
+            "../../../spec/schemas/events/0.1/usage.schema.json"
+        ))
+        .unwrap();
+        let validator = jsonschema::validator_for(&schema).unwrap();
+        let errors: Vec<String> = validator.iter_errors(&e).map(|e| e.to_string()).collect();
+        assert!(errors.is_empty(), "{errors:?}");
+    }
+}

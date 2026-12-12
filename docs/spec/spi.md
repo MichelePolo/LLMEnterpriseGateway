@@ -20,8 +20,11 @@ Traduce dal [modello canonico](canonical-model.md) a un provider (o a un proxy) 
 | Errori | Restituisce sempre un errore canonico con flag di ritentabilità |
 | Salute | Sonda leggera usata dall'health checker |
 
-Implementazioni previste: `bifrost` (sidecar, prima), `openai-compatible` nativo,
-`anthropic` nativo, `litellm` (eventuale).
+Implementate (fase 5): `bifrost`, solo verso la rotta passthrough Anthropic
+([ADR-0018](../adr/0018-bifrost-rotte-passthrough.md)), e `openai-compatible` nativo per Ollama,
+vLLM e LM Studio. Previste: OpenAI tramite passthrough di Bifrost, `anthropic` nativo,
+`litellm` (eventuale). Il nucleo passa all'adattatore un `Deployment` già risolto dallo
+snapshot (famiglia, modello del provider, URL, timeout, capacità utili alla traduzione).
 
 ## `Filter`
 
@@ -40,7 +43,9 @@ Esempi: redazione PII, guardrail, template di prompt, cache esatta, cache semant
 Dato un modello logico, la richiesta e lo stato di salute, restituisce una lista ordinata di
 deployment candidati.
 
-Strategie del primo rilascio: priorità con fallback, pesata. Dopo: costo, latenza
+Strategie del primo rilascio: priorità con fallback (implementata nella fase 5: priorità
+crescente, poi peso decrescente; i bersagli non sani vanno in fondo invece di sparire),
+pesata. Dopo: costo, latenza
 misurata, A/B test, qualità misurata.
 
 ## `EventSink`
@@ -48,7 +53,8 @@ misurata, A/B test, qualità misurata.
 Riceve eventi CloudEvents (consumo, audit) dal bus e li consegna a un sistema esterno.
 Requisiti: consegna almeno una volta, idempotenza tramite id dell'evento, backpressure.
 
-Esempi: ledger colonnare, SIEM, fatturazione, data lake.
+Esempi: ledger colonnare, SIEM, fatturazione, data lake. Il nodo della fase 5 ha un sink
+`stdout` (una riga JSON per evento).
 
 ## Caricamento dei plugin
 

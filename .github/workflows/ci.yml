@@ -28,6 +28,7 @@ jobs:
       - run: python3 spec/tools/validate_canonical.py spec/schemas/canonical/0.1 spec/fixtures/canonical/0.1
       - run: python3 spec/tools/check_openapi.py spec/openapi/inference.yaml --fixtures spec/fixtures/canonical/0.1
       - run: python3 spec/tools/check_openapi.py spec/openapi/admin.yaml
+      - run: python3 spec/tools/validate_documents.py
       - run: npx -y @redocly/cli@2 lint spec/openapi/inference.yaml spec/openapi/admin.yaml
 
   rust:

@@ -1,16 +1,23 @@
 {
   "specversion": "1.0",
-  "type": "gateway.usage.v1",
-  "source": "/gateway/node-1",
   "id": "evt_09",
-  "dataschema": "https://github.com/MichelePolo/LLMEnterpriseGateway/spec/schemas/canonical/0.1/canonical.schema.json#/$defs/Usage",
+  "source": "/gateway/node-1",
+  "type": "lgw.usage.recorded",
+  "time": "2026-12-12T20:01:02.345Z",
+  "datacontenttype": "application/json",
+  "dataschema": "https://github.com/MichelePolo/LLMEnterpriseGateway/spec/schemas/events/0.1/usage.schema.json",
+  "subject": "req_09",
   "data": {
     "request_id": "req_09",
-    "outcome": "client_aborted",
-    "usage": {
-      "input_tokens": 40,
-      "output_tokens": 9,
-      "source": "estimated"
-    }
+    "config_version": 1,
+    "tenant": { "organization_id": "org_default01", "project_id": "prj_default01", "api_key_id": "key_example0001" },
+    "model": "local-chat",
+    "deployment": { "id": "dep_ollamanimble", "provider_family": "ollama", "upstream_model": "nimble:latest" },
+    "dialect": "chat_completions",
+    "stream": true,
+    "usage": { "input_tokens": 40, "output_tokens": 9, "source": "estimated" },
+    "outcome": { "status": "client_aborted", "http_status": 200 },
+    "attempts": [{ "deployment_id": "dep_ollamanimble", "status": "success" }],
+    "timing": { "time_to_first_token_ms": 210, "duration_ms": 640 }
   }
 }

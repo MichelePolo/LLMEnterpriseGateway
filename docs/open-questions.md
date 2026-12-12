@@ -15,14 +15,14 @@ esce dalla memoria; strumenti a testo libero evitati a monte con `supports_freef
 
 | Domanda | Proposta in bozza | Blocca |
 | --- | --- | --- |
-| Valore iniziale delle capacità `supports_n` e `supports_freeform_tools` per Ollama, LM Studio, xAI, Google | Da verificare sulla documentazione di ciascuno | Fase 5 (catalogo) |
-| Scala unificata di `effort` e corrispondenza con budget di token Anthropic | Da tarare per modello nel catalogo | Fase 5 (catalogo) |
+| Valore iniziale delle capacità `supports_n` e `supports_freeform_tools` per LM Studio, xAI, Google | Da verificare sulla documentazione di ciascuno (Ollama verificato: nessuno dei due, [bifrost.md](spec/bifrost.md#ollama)) | Fase 6 (catalogo) |
+| Scala unificata di `effort` e corrispondenza con budget di token Anthropic | Da tarare per modello nel catalogo | Fase 6 (catalogo) |
 
 ## Inference API
 
 | Domanda | Blocca | Note |
 | --- | --- | --- |
-| Fallback dopo il primo token già inviato al client: vietato, o ripartenza con errore esplicito? | Fase 5 | |
+| Fallback dopo il primo token già inviato al client: vietato, o ripartenza con errore esplicito? | Fase 6 | Il PoC lo vieta: fallback solo prima del primo byte, poi errore nello stream |
 | Esporre al client il deployment effettivo? Sempre, mai, per policy? | Fase 2 | |
 | Alias con lo stesso nome dei modelli del provider: ammessi? | Fase 2 | Utile per client con nomi fissi |
 

@@ -1,0 +1,18 @@
+[package]
+name = "lgw-dialect-messages"
+description = "Anthropic Messages <-> canonical model. For now the provider side only: request out, response and stream in."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+lgw-canonical.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+pretty_assertions = "1"
+
+[lints]
+workspace = true

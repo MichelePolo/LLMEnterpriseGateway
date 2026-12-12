@@ -1,0 +1,24 @@
+[package]
+name = "lgw-adapter-common"
+description = "HTTP plumbing shared by provider adapters: clients, timeouts, SSE, provider errors."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+lgw-canonical.workspace = true
+lgw-spi.workspace = true
+bytes.workspace = true
+eventsource-stream.workspace = true
+futures.workspace = true
+reqwest.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["test-util"] }
+
+[lints]
+workspace = true

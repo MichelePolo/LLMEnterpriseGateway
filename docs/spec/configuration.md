@@ -1,7 +1,8 @@
 # Specifica: configurazione, snapshot e primo avvio
 
-**Stato: da specificare.** Deliverable: JSON Schema della configurazione e dello snapshot,
-protocollo di distribuzione.
+**Stato: snapshot v0.1 definito** ([JSON Schema](../../spec/schemas/snapshot/0.1/snapshot.schema.json),
+[esempio](../../spec/fixtures/snapshot/0.1/example.json)). Da specificare: schema
+dell'export della configurazione e protocollo di distribuzione.
 
 ## Tre tipi di configurazione
 
@@ -23,7 +24,8 @@ Nomi confermati dallo scheletro ([`crates/config`](../../crates/config/src/lib.r
 `control-plane` legge anche `GATEWAY_ADMIN_LISTEN` (predefinito `0.0.0.0:8081`).
 
 Un nodo `gateway` non legge il database: gli servono solo `GATEWAY_CONTROL_PLANE_URL`, da
-cui scarica lo snapshot, e `GATEWAY_LISTEN` (predefinito `0.0.0.0:8080`). La credenziale con
+cui scarica lo snapshot, `GATEWAY_LISTEN` (predefinito `0.0.0.0:8080`) e
+`GATEWAY_SNAPSHOT_PATH`, il percorso della copia locale dello snapshot. La credenziale con
 cui il nodo si presenta al piano di controllo e la chiave pubblica per verificare la firma
 degli snapshot sono da definire con il protocollo di distribuzione.
 
@@ -45,6 +47,22 @@ Il Config Distributor compila lo stato desiderato in uno snapshot per il piano d
 - I nodi lo sostituiscono in modo atomico; un nodo senza snapshot valido non si dichiara
   pronto.
 - Lo stesso processo genera la configurazione di Bifrost per il sidecar di ogni nodo.
+
+Contenuto della versione 0.1, quanto basta alla fetta verticale della fase 5: indirizzo del
+sidecar Bifrost, provider (famiglia, adattatore `bifrost` o `openai_compatible`, URL,
+timeout), deployment (modello del provider e capacità con i nomi dell'Admin API), modelli
+logici (rotta con strategia, bersagli, `fallback_on`, `max_attempts`), chiavi (hash
+`sha256:<hex>`, tenant, stato, scadenza, modelli ammessi). Limiti, politica di logging,
+policy e listini si aggiungeranno come campi nuovi in versioni minori successive.
+
+Il nodo valida lo snapshot contro lo schema e controlla i riferimenti interni (ogni
+deployment punta a un provider esistente, ogni bersaglio a un deployment): uno snapshot non
+valido viene rifiutato e il nodo resta non pronto.
+
+Finché la distribuzione non esiste, il nodo legge la sua copia su disco da
+`GATEWAY_SNAPSHOT_PATH`; in sviluppo la genera `deploy/dev/make_snapshot.py`
+([sviluppo](../development.md#prova-del-poc)). È la stessa copia locale che ADR-0014 prevede
+per ripartire senza piano di controllo: con la distribuzione cambierà solo chi la scrive.
 
 Distribuzione: pull con attesa lunga su HTTP (`If-None-Match` con l'`ETag` dello snapshot,
 fino a 30 secondi), snapshot firmato e conservato su disco dal nodo

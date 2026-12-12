@@ -1,0 +1,279 @@
+//! The Chat Completions translation checked against the canonical contract cases in
+//! `spec/fixtures/canonical/0.1`.
+
+use std::collections::HashSet;
+use std::path::PathBuf;
+
+use lgw_canonical::{CanonicalRequest, CanonicalResponse, ContentBlock, StreamEvent};
+use lgw_dialect_chat::egress::{self, Target};
+use lgw_dialect_chat::ingress::{self, SseOut};
+use pretty_assertions::assert_eq;
+use serde_json::Value;
+
+fn case(name: &str, file: &str) -> String {
+    let p: PathBuf = [
+        env!("CARGO_MANIFEST_DIR"),
+        "../../spec/fixtures/canonical/0.1",
+        name,
+        file,
+    ]
+    .iter()
+    .collect();
+    std::fs::read_to_string(&p).unwrap_or_else(|e| panic!("{}: {e}", p.display()))
+}
+
+fn json(name: &str, file: &str) -> Value {
+    serde_json::from_str(&case(name, file)).unwrap()
+}
+
+fn sse_data(text: &str) -> Vec<Value> {
+    text.lines()
+        .filter_map(|l| l.strip_prefix("data: "))
+        .map(|d| {
+            if d == "[DONE]" {
+                Value::String("[DONE]".into())
+            } else {
+                serde_json::from_str(d).unwrap()
+            }
+        })
+        .collect()
+}
+
+fn strip_created(mut v: Value) -> Value {
+    if let Some(o) = v.as_object_mut() {
+        o.remove("created");
+    }
+    v
+}
+
+#[test]
+fn ingress_requests_match_the_canonical_form() {
+    for (name, expected) in [
+        ("01-text-simple", "canonical.request.chat_completions.json"),
+        (
+            "04-parallel-tool-calls",
+            "canonical.request.chat_completions.json",
+        ),
+        (
+            "08-structured-output",
+            "canonical.request.chat_completions.json",
+        ),
+        ("11-multiple-choices", "canonical.request.json"),
+    ] {
+        let want: CanonicalRequest = serde_json::from_value(json(name, expected)).unwrap();
+        let (got, opts) = ingress::parse_request(
+            &json(name, "chat_completions.request.json"),
+            want.id.clone(),
+            want.client.clone(),
+        )
+        .unwrap();
+        assert_eq!(got, want, "{name}");
+        assert!(
+            opts.dropped_fields.is_empty(),
+            "{name}: {:?}",
+            opts.dropped_fields
+        );
+    }
+}
+
+#[test]
+fn ingress_reports_unknown_fields() {
+    let body = serde_json::json!({"model": "m", "messages": [{"role": "user", "content": "hi"}], "logit_bias": {}});
+    let want: CanonicalRequest = serde_json::from_value(json(
+        "01-text-simple",
+        "canonical.request.chat_completions.json",
+    ))
+    .unwrap();
+    let (_, opts) = ingress::parse_request(&body, "r".into(), want.client).unwrap();
+    assert_eq!(opts.dropped_fields, vec!["logit_bias".to_string()]);
+}
+
+#[test]
+fn ingress_renders_the_response() {
+    let resp: CanonicalResponse =
+        serde_json::from_value(json("01-text-simple", "canonical.response.json")).unwrap();
+    assert_eq!(
+        strip_created(ingress::render_response(&resp, 0)),
+        strip_created(json("01-text-simple", "chat_completions.response.json"))
+    );
+}
+
+#[test]
+fn ingress_renders_streams() {
+    for name in ["02-text-streaming", "11-multiple-choices"] {
+        let events: Vec<StreamEvent> =
+            serde_json::from_value(json(name, "canonical.stream.json")).unwrap();
+        let mut r = ingress::StreamRenderer::new(events_model(&events), 0, true);
+        let got: Vec<Value> = events
+            .iter()
+            .flat_map(|e| r.on_event(e))
+            .filter_map(|o| match o {
+                SseOut::Data(v) => Some(strip_created(v)),
+                SseOut::Done => Some(Value::String("[DONE]".into())),
+                SseOut::Comment(_) => None,
+            })
+            .collect();
+        let want: Vec<Value> = sse_data(&case(name, "chat_completions.stream.sse"))
+            .into_iter()
+            .map(strip_created)
+            .collect();
+        assert_eq!(got, want, "{name}");
+    }
+}
+
+fn events_model(events: &[StreamEvent]) -> String {
+    match &events[0] {
+        StreamEvent::ResponseStart { model, .. } => model.clone(),
+        e => panic!("first event is {e:?}"),
+    }
+}
+
+#[test]
+fn ingress_renders_errors() {
+    let err = serde_json::from_value(json(
+        "11-multiple-choices",
+        "canonical.error.not-allowed.json",
+    ))
+    .unwrap();
+    let (status, body) = ingress::render_error(&err);
+    assert_eq!(status, 400);
+    assert_eq!(
+        body,
+        json(
+            "11-multiple-choices",
+            "chat_completions.error.not-allowed.json"
+        )
+    );
+}
+
+#[test]
+fn egress_translates_freeform_tools() {
+    let req: CanonicalRequest =
+        serde_json::from_value(json("05-freeform-apply-patch", "canonical.request.json")).unwrap();
+    let out = egress::build_request(&req, "qwen-coder", Target::default()).unwrap();
+    assert_eq!(
+        out.body,
+        json(
+            "05-freeform-apply-patch",
+            "chat_completions.provider-request.translated.json"
+        )
+    );
+    assert!(out.freeform_tools.contains("apply_patch"));
+    assert!(
+        out.warnings
+            .iter()
+            .any(|w| w.code == lgw_canonical::WarningCode::FeatureApproximated)
+    );
+}
+
+#[test]
+fn egress_parses_a_stream() {
+    let want: Vec<StreamEvent> =
+        serde_json::from_value(json("02-text-streaming", "canonical.stream.json")).unwrap();
+    let StreamEvent::ResponseStart {
+        id,
+        model,
+        deployment,
+    } = &want[0]
+    else {
+        panic!()
+    };
+    let mut p = egress::StreamParser::new(
+        id.clone(),
+        model.clone(),
+        deployment.clone().unwrap(),
+        false,
+        HashSet::new(),
+    );
+    let mut got = Vec::new();
+    for chunk in sse_data(&case("02-text-streaming", "chat_completions.stream.sse")) {
+        if chunk == "[DONE]" {
+            got.extend(p.finish());
+        } else {
+            got.extend(p.on_chunk(&chunk));
+        }
+    }
+    let want: Vec<StreamEvent> = want
+        .into_iter()
+        .filter(|e| *e != StreamEvent::Keepalive)
+        .collect();
+    assert_eq!(got, want);
+}
+
+#[test]
+fn egress_parses_multiple_choices_and_tool_calls() {
+    let origin = serde_json::from_value(
+        serde_json::json!({"family": "openai_compatible", "deployment": "dep_x"}),
+    )
+    .unwrap();
+    let mut p = egress::StreamParser::new("r".into(), "m".into(), origin, true, HashSet::new());
+    let mut got = Vec::new();
+    for chunk in sse_data(&case("11-multiple-choices", "chat_completions.stream.sse")) {
+        if chunk != "[DONE]" {
+            got.extend(p.on_chunk(&chunk));
+        }
+    }
+    got.extend(p.finish());
+    let texts: Vec<(Option<u32>, String)> = got
+        .iter()
+        .filter_map(|e| match e {
+            StreamEvent::BlockEnd {
+                choice,
+                block: ContentBlock::Text { text, .. },
+                ..
+            } => Some((*choice, text.clone())),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        texts,
+        vec![
+            (Some(0), "Tigre".to_string()),
+            (Some(1), "Micio".to_string())
+        ]
+    );
+    assert!(matches!(got.last(), Some(StreamEvent::ResponseEnd { .. })));
+
+    // A tool call split over three chunks, as Ollama and vLLM send it.
+    let origin = serde_json::from_value(
+        serde_json::json!({"family": "openai_compatible", "deployment": "dep_x"}),
+    )
+    .unwrap();
+    let mut p = egress::StreamParser::new("r".into(), "m".into(), origin, false, HashSet::new());
+    let chunks = [
+        serde_json::json!({"choices": [{"index": 0, "delta": {"role": "assistant", "tool_calls": [{"index": 0, "id": "call_1", "type": "function", "function": {"name": "get_weather", "arguments": ""}}]}}]}),
+        serde_json::json!({"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\":"}}]}}]}),
+        serde_json::json!({"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "\"Rome\"}"}}]}, "finish_reason": "tool_calls"}]}),
+    ];
+    let mut events: Vec<StreamEvent> = chunks.iter().flat_map(|c| p.on_chunk(c)).collect();
+    events.extend(p.finish());
+    let end = events.iter().find_map(|e| match e {
+        StreamEvent::BlockEnd {
+            block: ContentBlock::ToolUse { input, call_id, .. },
+            ..
+        } => Some((call_id.clone(), input.raw.clone())),
+        _ => None,
+    });
+    assert_eq!(
+        end,
+        Some(("call_1".to_string(), "{\"city\":\"Rome\"}".to_string()))
+    );
+    assert!(events.iter().any(|e| matches!(
+        e,
+        StreamEvent::ChoiceEnd {
+            stop_reason: lgw_canonical::StopReason::ToolUse,
+            ..
+        }
+    )));
+}
+
+#[test]
+fn egress_reports_truncated_streams() {
+    let origin = serde_json::from_value(
+        serde_json::json!({"family": "openai_compatible", "deployment": "dep_x"}),
+    )
+    .unwrap();
+    let mut p = egress::StreamParser::new("r".into(), "m".into(), origin, false, HashSet::new());
+    p.on_chunk(&serde_json::json!({"choices": [{"index": 0, "delta": {"content": "Ciao"}}]}));
+    assert!(matches!(p.finish().last(), Some(StreamEvent::Error { .. })));
+}

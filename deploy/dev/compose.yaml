@@ -3,6 +3,7 @@
 #
 #   docker compose -f deploy/dev/compose.yaml up -d                        # PostgreSQL + Bifrost
 #   docker compose -f deploy/dev/compose.yaml --profile multinode up -d    # + Valkey
+#   docker compose -f deploy/dev/compose.yaml --profile observability up -d   # + Jaeger
 #
 # Development values only: nothing here is a real credential.
 name: lgw-dev
@@ -48,6 +49,15 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
+
+  # Trace backend for development: OTLP/HTTP on 4318, UI on http://localhost:16686.
+  # Any OpenTelemetry backend works; this one is only for local inspection.
+  jaeger:
+    image: jaegertracing/jaeger:2.23.0
+    profiles: ["observability"]
+    ports:
+      - "127.0.0.1:4318:4318"
+      - "127.0.0.1:16686:16686"
 
 volumes:
   postgres-data:

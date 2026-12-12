@@ -1,0 +1,104 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/MichelePolo/LLMEnterpriseGateway/spec/schemas/events/0.1/usage.schema.json",
+  "title": "Evento di consumo v0.1 (CloudEvents 1.0, formato JSON strutturato)",
+  "description": "Emesso dal metering alla fine di ogni richiesta di inferenza, riuscita o no. Specifica: docs/observability.md#eventi-di-consumo.",
+  "$comment": "schema_version 0.1.0. Il costo arriva con i listini.",
+  "type": "object",
+  "required": ["specversion", "id", "source", "type", "time", "datacontenttype", "dataschema", "subject", "data"],
+  "properties": {
+    "specversion": { "const": "1.0" },
+    "id": { "description": "Univoco: i sink lo usano per scartare i duplicati.", "type": "string", "minLength": 1 },
+    "source": { "description": "Nodo che l'ha emesso, es. /gateway/<host>.", "type": "string", "minLength": 1 },
+    "type": { "const": "lgw.usage.recorded" },
+    "time": { "type": "string", "format": "date-time" },
+    "datacontenttype": { "const": "application/json" },
+    "dataschema": { "const": "https://github.com/MichelePolo/LLMEnterpriseGateway/spec/schemas/events/0.1/usage.schema.json" },
+    "subject": { "description": "Id della richiesta.", "type": "string" },
+    "data": { "$ref": "#/$defs/UsageRecord" }
+  },
+  "$defs": {
+    "UsageRecord": {
+      "type": "object",
+      "required": ["request_id", "config_version", "tenant", "model", "dialect", "stream", "outcome", "timing", "attempts"],
+      "additionalProperties": false,
+      "properties": {
+        "request_id": { "type": "string" },
+        "config_version": { "type": "integer", "minimum": 1 },
+        "tenant": {
+          "type": "object",
+          "required": ["organization_id", "project_id", "api_key_id"],
+          "additionalProperties": false,
+          "properties": {
+            "organization_id": { "type": "string" },
+            "project_id": { "type": "string" },
+            "api_key_id": { "type": "string" },
+            "user_id": { "type": "string" }
+          }
+        },
+        "model": { "description": "Modello logico chiesto dal client.", "type": "string" },
+        "deployment": {
+          "description": "Deployment che ha servito la richiesta; assente se nessuno è stato chiamato.",
+          "type": "object",
+          "required": ["id", "provider_family", "upstream_model"],
+          "additionalProperties": false,
+          "properties": {
+            "id": { "type": "string" },
+            "provider_family": { "type": "string" },
+            "upstream_model": { "type": "string" }
+          }
+        },
+        "dialect": { "type": "string", "enum": ["chat_completions", "messages", "responses"] },
+        "stream": { "type": "boolean" },
+        "usage": {
+          "description": "Campi canonici di Usage; assente se la richiesta non ha raggiunto un provider.",
+          "type": "object",
+          "required": ["input_tokens", "output_tokens", "source"],
+          "additionalProperties": false,
+          "properties": {
+            "input_tokens": { "type": "integer", "minimum": 0 },
+            "cache_read_tokens": { "type": "integer", "minimum": 0 },
+            "cache_write_tokens": { "type": "integer", "minimum": 0 },
+            "output_tokens": { "type": "integer", "minimum": 0 },
+            "reasoning_tokens": { "type": "integer", "minimum": 0 },
+            "source": { "type": "string", "enum": ["provider", "estimated"] }
+          }
+        },
+        "outcome": {
+          "type": "object",
+          "required": ["status"],
+          "additionalProperties": false,
+          "properties": {
+            "status": { "type": "string", "enum": ["success", "error", "client_aborted"] },
+            "stop_reason": { "type": "string" },
+            "error_category": { "type": "string" },
+            "http_status": { "type": "integer" }
+          }
+        },
+        "attempts": {
+          "description": "Deployment provati in ordine; più di uno significa fallback.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["deployment_id", "status"],
+            "additionalProperties": false,
+            "properties": {
+              "deployment_id": { "type": "string" },
+              "status": { "type": "string", "enum": ["success", "error"] },
+              "error_category": { "type": "string" }
+            }
+          }
+        },
+        "timing": {
+          "type": "object",
+          "required": ["duration_ms"],
+          "additionalProperties": false,
+          "properties": {
+            "time_to_first_token_ms": { "type": "integer", "minimum": 0 },
+            "duration_ms": { "type": "integer", "minimum": 0 }
+          }
+        }
+      }
+    }
+  }
+}

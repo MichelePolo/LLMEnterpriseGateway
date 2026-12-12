@@ -13,10 +13,11 @@ osservabilità centralizzati. Tutto si configura da una dashboard web. Tra i cli
 classe ci sono le CLI di coding: Claude Code, Codex CLI e le CLI OpenAI-compatibili
 ([docs/clients.md](docs/clients.md)).
 
-**Fase attuale: scheletro del repository.** Esistono il workspace Cargo, la console e la
-CI, ma nessuna funzione del gateway è ancora implementata. Il lavoro procede dai contratti
-verso il codice (vedi [roadmap](docs/roadmap.md)). Non scrivere codice applicativo se il
-task non lo chiede esplicitamente. Struttura e regole del codice:
+**Fase attuale: dopo il proof of concept.** Il nodo `gateway` serve Chat Completions
+(anche in streaming) verso Ollama e Anthropic con chiave, fallback, evento di consumo e
+traccia OpenTelemetry; il piano di controllo e la console sono ancora scheletri. Il lavoro
+procede dai contratti verso il codice (vedi [roadmap](docs/roadmap.md)). Non scrivere codice
+applicativo se il task non lo chiede esplicitamente. Struttura e regole del codice:
 [docs/development.md](docs/development.md).
 
 ## Come usare la documentazione (progressive disclosure)
@@ -85,6 +86,7 @@ Violare uno di questi punti richiede un nuovo ADR approvato, non una modifica al
 - Controllare i file OpenAPI e i casi dei dialetti (richiede anche PyYAML):
   `python3 spec/tools/check_openapi.py spec/openapi/inference.yaml --fixtures spec/fixtures/canonical/0.1`
   e `python3 spec/tools/check_openapi.py spec/openapi/admin.yaml`
+- Validare snapshot ed eventi di consumo: `python3 spec/tools/validate_documents.py`
 - Linter OpenAPI standard: `npx @redocly/cli@2 lint spec/openapi/inference.yaml spec/openapi/admin.yaml`
 
 - Rust: `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`,

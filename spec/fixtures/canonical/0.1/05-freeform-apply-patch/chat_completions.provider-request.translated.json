@@ -5,6 +5,7 @@
     "include_usage": true
   },
   "parallel_tool_calls": false,
+  "tool_choice": "auto",
   "tools": [
     {
       "type": "function",

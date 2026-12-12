@@ -36,7 +36,9 @@ policy as code in Cedar, validate contro lo schema del gateway prima del salvata
 
 - Generate dal Credential Service con prefisso riconoscibile (es. `lgw_`), utile anche per
   la scansione di segreti nei repository.
-- Salvate solo come hash; mostrate in chiaro una volta sola.
+- Salvate solo come hash SHA-256 (`sha256:<hex>`): con almeno 256 bit casuali per chiave un
+  hash lento come quelli delle password non serve, e il nodo verifica una chiave con una
+  sola ricerca in memoria. Mostrate in chiaro una volta sola.
 - Appartengono a un progetto, con scadenza opzionale, modelli consentiti e limiti propri.
 - Rotazione con periodo di sovrapposizione; revoca propagata con lo snapshot successivo.
 

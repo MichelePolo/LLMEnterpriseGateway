@@ -1,0 +1,120 @@
+//! The Messages translation checked against the canonical contract cases.
+
+use std::collections::HashSet;
+use std::path::PathBuf;
+
+use lgw_canonical::{CanonicalRequest, StreamEvent, WarningCode};
+use lgw_dialect_messages::{StreamParser, Target, build_request};
+use pretty_assertions::assert_eq;
+use serde_json::Value;
+
+fn case(name: &str, file: &str) -> String {
+    let p: PathBuf = [
+        env!("CARGO_MANIFEST_DIR"),
+        "../../spec/fixtures/canonical/0.1",
+        name,
+        file,
+    ]
+    .iter()
+    .collect();
+    std::fs::read_to_string(&p).unwrap_or_else(|e| panic!("{}: {e}", p.display()))
+}
+
+fn json(name: &str, file: &str) -> Value {
+    serde_json::from_str(&case(name, file)).unwrap()
+}
+
+const TARGET: Target = Target {
+    default_max_tokens: 8192,
+    reasoning: true,
+};
+
+#[test]
+fn requests_match_the_provider_form() {
+    for (name, input, expected) in [
+        (
+            "05-freeform-apply-patch",
+            "canonical.request.json",
+            "messages.provider-request.translated.json",
+        ),
+        (
+            "07-provider-switch-drops-opaque",
+            "canonical.request.routed-to-anthropic.json",
+            "messages.provider-request.json",
+        ),
+    ] {
+        let req: CanonicalRequest = serde_json::from_value(json(name, input)).unwrap();
+        let out = build_request(&req, "claude-x", "dep_anthropic_main", TARGET).unwrap();
+        assert_eq!(out.body, json(name, expected), "{name}");
+    }
+}
+
+#[test]
+fn cache_markers_and_system_blocks() {
+    let req: CanonicalRequest =
+        serde_json::from_value(json("03-system-cache-blocks", "canonical.request.json")).unwrap();
+    let out = build_request(&req, "coding-top", "dep_x", TARGET).unwrap();
+    let mut want = json("03-system-cache-blocks", "messages.request.json");
+    // The client sent a plain string; the canonical form keeps blocks, which is equivalent.
+    if let Some(m) = want["messages"][0]["content"].as_str().map(str::to_string) {
+        want["messages"][0]["content"] = serde_json::json!([{"type": "text", "text": m}]);
+    }
+    assert_eq!(out.body, want);
+}
+
+#[test]
+fn opaque_reasoning_from_another_deployment_is_dropped_with_a_warning() {
+    let req: CanonicalRequest = serde_json::from_value(json(
+        "07-provider-switch-drops-opaque",
+        "canonical.request.json",
+    ))
+    .unwrap();
+    let out = build_request(&req, "claude-x", "dep_anthropic_main", TARGET).unwrap();
+    assert_eq!(
+        out.body["messages"],
+        json(
+            "07-provider-switch-drops-opaque",
+            "messages.provider-request.json"
+        )["messages"]
+    );
+    assert!(
+        out.warnings
+            .iter()
+            .any(|w| w.code == WarningCode::OpaqueReasoningDropped)
+    );
+}
+
+fn parse(name: &str) -> (Vec<StreamEvent>, Vec<StreamEvent>) {
+    let want: Vec<StreamEvent> =
+        serde_json::from_value(json(name, "canonical.stream.json")).unwrap();
+    let StreamEvent::ResponseStart {
+        id,
+        model,
+        deployment,
+    } = &want[0]
+    else {
+        panic!()
+    };
+    let mut p = StreamParser::new(
+        id.clone(),
+        model.clone(),
+        deployment.clone().unwrap(),
+        HashSet::new(),
+    );
+    let mut got = Vec::new();
+    for line in case(name, "messages.stream.sse").lines() {
+        if let Some(d) = line.strip_prefix("data: ") {
+            got.extend(p.on_event(&serde_json::from_str(d).unwrap()));
+        }
+    }
+    got.extend(p.finish());
+    (got, want)
+}
+
+#[test]
+fn streams_match_the_canonical_events() {
+    for name in ["02-text-streaming", "10-pause-turn"] {
+        let (got, want) = parse(name);
+        assert_eq!(got, want, "{name}");
+    }
+}

@@ -23,6 +23,10 @@
       }
     }
   ],
+  "tool_choice": {
+    "type": "auto",
+    "disable_parallel_tool_use": true
+  },
   "messages": [
     {
       "role": "user",
