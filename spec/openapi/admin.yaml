@@ -198,6 +198,7 @@ paths:
       operationId: updateOrganization
       tags: [Organizations]
       summary: Update an organization (name, status, settings)
+      description: Email domains are not changed here; see `setOrganizationEmailDomains`.
       x-required-role: org_admin
       parameters:
         - $ref: '#/components/parameters/IfMatch'
@@ -237,6 +238,39 @@ paths:
             schema: {$ref: '#/components/schemas/InstallationSettings'}
       responses:
         '200': {$ref: '#/components/responses/InstallationSettings'}
+        default: {$ref: '#/components/responses/Problem'}
+
+  /organizations/{org_id}/email-domains:
+    parameters:
+      - $ref: '#/components/parameters/OrgId'
+    put:
+      operationId: setOrganizationEmailDomains
+      tags: [Organizations]
+      summary: Replace the email domains owned by the organization
+      description: |
+        Reserved to the installation administrator, because domains decide which people an
+        identity provider of the organization may log in. A domain already owned by another
+        organization is refused (`409 domain_claimed`). Removing a domain still used by an
+        identity provider of the organization is refused (`409 domain_in_use`).
+      x-required-role: installation_admin
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+        - $ref: '#/components/parameters/ChangeReason'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [allowed_email_domains]
+              properties:
+                allowed_email_domains:
+                  type: array
+                  items:
+                    type: string
+              additionalProperties: false
+      responses:
+        '200': {$ref: '#/components/responses/Organization'}
         default: {$ref: '#/components/responses/Problem'}
 
   # ----------------------------------------------------------------- projects
@@ -642,6 +676,7 @@ paths:
       operationId: updateIdentityProvider
       tags: [Identity providers]
       summary: Update an identity provider
+      description: '`allowed_email_domains` must stay a non-empty subset of the organization domains (`422 domain_not_allowed`).'
       x-required-role: org_admin
       parameters:
         - $ref: '#/components/parameters/IfMatch'
@@ -2120,7 +2155,9 @@ components:
           type: array
           items:
             type: string
-          description: Email domains allowed to log in. Empty means invited people only.
+          description: |
+            Email domains owned by the organization. A domain belongs to at most one
+            organization (`409 domain_claimed`). Empty means invited people only.
       additionalProperties: false
     OrganizationPatch:
       type: object
@@ -2130,10 +2167,6 @@ components:
           minLength: 1
           maxLength: 200
         status: {$ref: '#/components/schemas/OrganizationStatus'}
-        allowed_email_domains:
-          type: array
-          items:
-            type: string
         settings: {$ref: '#/components/schemas/OrganizationSettings'}
       additionalProperties: false
     OrganizationSettings:
@@ -2498,6 +2531,8 @@ components:
             type: string
         allowed_email_domains:
           type: array
+          minItems: 1
+          description: Same rule as on creation, checked on every update.
           items:
             type: string
         group_role_mappings:
