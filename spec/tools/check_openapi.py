@@ -9,7 +9,9 @@ Checks:
   * the document declares OpenAPI 3.1 and has info, paths, components;
   * every internal $ref resolves;
   * every schema is a valid JSON Schema 2020-12 document;
+  * no mapping has duplicate keys (YAML would silently keep the last one);
   * operationIds are unique and every path parameter is declared;
+  * if any operation declares `x-required-role`, every operation does;
   * optionally, the dialect fixtures of the canonical model validate against the request
     and response schemas of the inference API (--fixtures DIR).
 
@@ -38,6 +40,20 @@ FIXTURE_SCHEMAS = {
     "responses.request.json": "ResponseRequest",
     "responses.response.json": "ResponseObject",
 }
+
+
+class _StrictLoader(yaml.SafeLoader):
+    duplicates = []
+
+
+def _construct_mapping(loader, node, deep=False):
+    keys = [k.value for k, _ in node.value]
+    for k in sorted({k for k in keys if keys.count(k) > 1}):
+        _StrictLoader.duplicates.append(f"line {node.start_mark.line + 1}: duplicate key '{k}'")
+    return yaml.SafeLoader.construct_mapping(loader, node, deep)
+
+
+_StrictLoader.add_constructor(yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG, _construct_mapping)
 
 
 def resolve_pointer(doc, ref):
@@ -94,6 +110,13 @@ def check(doc):
         except Exception as exc:  # jsonschema.SchemaError
             errors.append(f"{loc}: invalid JSON Schema: {exc.message}")
 
+    ops = [(p, m, op) for p, item in doc.get("paths", {}).items()
+           for m, op in item.items() if m in HTTP_METHODS]
+    if any("x-required-role" in op for _, _, op in ops):
+        for p, m, op in ops:
+            if "x-required-role" not in op:
+                errors.append(f"{m.upper()} {p}: missing x-required-role")
+
     seen_ids = {}
     for p, item in doc.get("paths", {}).items():
         declared = set(re.findall(r"{([^}]+)}", p))
@@ -144,8 +167,8 @@ def main():
     ap.add_argument("openapi")
     ap.add_argument("--fixtures")
     args = ap.parse_args()
-    doc = yaml.safe_load(pathlib.Path(args.openapi).read_text())
-    errors = check(doc)
+    doc = yaml.load(pathlib.Path(args.openapi).read_text(), Loader=_StrictLoader)
+    errors = [f"YAML {d}" for d in _StrictLoader.duplicates] + check(doc)
     fixture_count = 0
     if args.fixtures and not errors:
         fx_errors, fixture_count = check_fixtures(doc, args.fixtures)

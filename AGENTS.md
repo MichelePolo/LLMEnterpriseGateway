@@ -81,6 +81,7 @@ Violare uno di questi punti richiede un nuovo ADR approvato, non una modifica al
   `python3 spec/tools/validate_canonical.py spec/schemas/canonical/0.1 spec/fixtures/canonical/0.1`
 - Controllare i file OpenAPI e i casi dei dialetti (richiede anche PyYAML):
   `python3 spec/tools/check_openapi.py spec/openapi/inference.yaml --fixtures spec/fixtures/canonical/0.1`
+  e `python3 spec/tools/check_openapi.py spec/openapi/admin.yaml`
 
 Build e test arriveranno con lo scheletro del repository (workspace Cargo, app React,
 docker compose di sviluppo). I contratti eseguibili stanno in [spec/](spec/README.md).

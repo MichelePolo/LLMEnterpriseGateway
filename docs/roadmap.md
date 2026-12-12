@@ -8,7 +8,7 @@ lavoro esplorativo dichiarato.
 | --- | --- | --- | --- |
 | 0. Fondamenta | Documentazione di progetto, ADR delle cinque decisioni, regole per gli agenti | Questo repository | Fatto |
 | 1. Modello canonico | Specifica, JSON Schema e mappature verso Chat Completions, Anthropic Messages, Responses | Specifica rivista; JSON Schema e casi di round-trip scritti e validati | Fatto (mappatura Bifrost spostata alla fase 4) |
-| 2. Specifiche OpenAPI | `inference.yaml` (tre dialetti più `count_tokens`) e `admin.yaml` | File validi; client TypeScript generabile | In corso (`inference.yaml` v0.1 in revisione) |
+| 2. Specifiche OpenAPI | `inference.yaml` (tre dialetti più `count_tokens`) e `admin.yaml` | File validi; client TypeScript generabile | In corso (`inference.yaml` fatto, `admin.yaml` v0.1 in revisione) |
 | 3. Decisioni infrastrutturali | ADR su database, store dei contatori, bus, motore di policy, caricamento plugin | ADR accettati | Da fare |
 | 4. Scheletro del repository | Workspace Cargo con un crate per componente, app React, docker compose con Bifrost sidecar, CI; verifica di Bifrost e sua mappatura | Build e test verdi in CI | Da fare |
 | 5. Proof of concept verticale | Una chiave, Chat Completions in streaming via Bifrost verso Ollama e Anthropic, evento di consumo, traccia OpenTelemetry | Demo ripetibile con docker compose; misure di overhead | Da fare |
@@ -17,6 +17,6 @@ lavoro esplorativo dichiarato.
 
 ## Prossimo passo consigliato
 
-**Fase 2, specifiche OpenAPI.** `inference.yaml` è scritto
-([spec/openapi/inference.yaml](../spec/openapi/inference.yaml)); manca la matrice di
-compatibilità. Poi `admin.yaml`, da cui si genera il client TypeScript della console.
+**Fase 2, specifiche OpenAPI.** `inference.yaml` e `admin.yaml` sono scritti
+([spec/openapi/](../spec/openapi/)). Per chiudere la fase mancano la generazione del client
+TypeScript dell'Admin API e la matrice di compatibilità.

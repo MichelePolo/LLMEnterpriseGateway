@@ -11,15 +11,19 @@ funzione aggiunta.
 - L'Identity Broker valida il token dell'IdP, mappa gruppi, claim e domini in ruoli interni
   ed emette un **token del gateway** a breve durata.
 - Domini email ammessi configurabili per organizzazione.
+- L'identità di una persona è la coppia (`issuer`, `sub`) del token OIDC, mai l'email: un
+  identity provider fa entrare solo nella sua organizzazione, solo con email verificata e in
+  domini dell'organizzazione ([dettagli](spec/admin-api.md#regole-di-sicurezza)).
 - Provisioning automatico via SCIM 2.0: dopo il primo rilascio.
 
 ## Ruoli (RBAC)
 
 | Ruolo | Ambito | Può |
 | --- | --- | --- |
+| Admin di installazione | Installazione | Creare e disattivare organizzazioni e nominarne gli admin; non vede i dati interni delle organizzazioni se non ne è membro ([ADR-0009](adr/0009-admin-di-installazione.md)) |
 | Admin di organizzazione | Organizzazione | Tutto nell'organizzazione: provider, modelli, utenti, IdP, policy, limiti |
 | Admin di progetto | Progetto | Chiavi, limiti e logging del progetto entro i tetti dell'organizzazione |
-| Membro di progetto | Progetto | Creare e usare chiavi proprie del progetto (da confermare), vedere consumi |
+| Membro di progetto | Progetto | Creare, ruotare e revocare chiavi del progetto entro i suoi limiti, se l'organizzazione non lo riserva agli admin di progetto (`members_can_create_keys`); vedere consumi |
 | Viewer di progetto | Progetto | Solo lettura di configurazione e consumi |
 | Auditor | Organizzazione | Solo lettura di audit log ed esportazioni; nessuna modifica |
 | Lettore di payload | Permesso aggiuntivo | Leggere i payload registrati; ogni lettura è auditata |
@@ -67,4 +71,7 @@ e auditato.
 | Prompt con dati sensibili registrati | Default solo metadati, redazione, retention |
 | Accesso amministrativo non autorizzato | Solo OIDC, token brevi, RBAC + policy, audit |
 | Prompt injection verso strumenti | Fuori perimetro del primo rilascio; filtri guardrail come estensione |
+| Uso del gateway per raggiungere servizi interni (SSRF) | Regole di uscita: controllo dopo il DNS, niente redirect, metadati cloud vietati, reti private solo da lista di installazione |
+| Credenziale vendor inviata a un host scelto da chi la modifica | Cambio di destinazione solo con nuova credenziale; rollback e import staccano la credenziale |
+| Identity provider ostile configurato da un admin di organizzazione | Identità per (`issuer`, `sub`), domini verificati e limitati all'organizzazione |
 | Abuso del token di setup | Monouso, valido solo prima del primo admin, invalidato dopo l'uso |

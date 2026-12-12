@@ -1,53 +1,107 @@
 # Specifica: Admin API
 
-**Stato: da specificare.** Deliverable: `spec/openapi/admin.yaml` (da creare), da cui si
-genera il client TypeScript della console.
+**Stato: v0.1 in revisione.** Contratto: [spec/openapi/admin.yaml](../../spec/openapi/admin.yaml)
+(OpenAPI 3.1), da cui si genera il client TypeScript della console.
 
 L'Admin API è l'unica porta per cambiare lo stato del sistema
 ([ADR-0006](../adr/0006-admin-api-fonte-di-verita.md)). La console la usa come qualunque
 altro client.
 
-## Principi
+## Convenzioni
 
-- REST su risorse, JSON, versionata nel percorso (`/admin/v1/...`).
-- Ogni risorsa appartiene a un tenant; i percorsi riflettono la gerarchia
-  ([ADR-0004](../adr/0004-tenancy-org-progetto-chiave.md)).
-- Ogni scrittura produce una nuova versione della configurazione e una voce di audit.
-- Concorrenza ottimistica con `ETag` / `If-Match`.
-- Autenticazione con token del gateway emesso dall'Identity Broker; autorizzazione
-  valutata dal PDP.
-- Paginazione a cursore, filtri espliciti, nessuna query libera.
-
-## Risorse (prima bozza)
-
-| Risorsa | Percorso indicativo | Ruolo minimo in scrittura |
+| Tema | Regola | Standard |
 | --- | --- | --- |
-| Organizzazioni | `/admin/v1/organizations` | Super admin (da definire) |
-| Progetti | `/admin/v1/organizations/{org}/projects` | Admin di organizzazione |
-| Chiavi | `.../projects/{project}/keys` | Admin di progetto |
-| Utenti e membership | `/admin/v1/organizations/{org}/members` | Admin di organizzazione |
-| Inviti | `/admin/v1/organizations/{org}/invitations` | Admin di organizzazione |
-| Identity provider | `/admin/v1/organizations/{org}/identity-providers` | Admin di organizzazione |
-| Provider ed endpoint | `/admin/v1/organizations/{org}/providers` | Admin di organizzazione |
+| Percorsi | `/admin/v1/...`, gerarchia Organizzazione → Progetto → Chiave ([ADR-0004](../adr/0004-tenancy-org-progetto-chiave.md)) | |
+| Identificatori | Stringhe opache con prefisso di tipo (`org_`, `prj_`, `key_`...); i nomi possono cambiare, gli id no | |
+| Concorrenza | `ETag` su ogni risorsa; scritture con `If-Match` obbligatorio: senza dà `428`, se vecchio dà `412` | RFC 9110 |
+| Modifiche parziali | `PATCH` con JSON Merge Patch; le impostazioni singole (limiti, logging) si sostituiscono con `PUT` | RFC 7396 |
+| Versioni | Ogni scrittura crea una versione della configurazione dell'organizzazione (header `x-gateway-config-version`) e una voce di audit; motivo facoltativo in `x-gateway-change-reason` | |
+| Creazioni ripetibili | `Idempotency-Key` sui `POST` di creazione: un nuovo tentativo con la stessa chiave restituisce il primo risultato | Bozza IETF |
+| Paginazione | A cursore: `limit` e `cursor`, risposta con `next_cursor`; filtri espliciti, nessuna query libera | |
+| Errori | Problem Details con un `code` stabile ed errori per campo con JSON Pointer | RFC 9457, RFC 6901 |
+| Segreti | Solo in scrittura: mai restituiti; le risposte dicono solo se sono impostati e gli ultimi caratteri | |
+| Diff | JSON Patch sul documento di export | RFC 6902 |
+| Autorizzazione | Ogni operazione dichiara il ruolo minimo in `x-required-role`; il PDP può restringere con regole ABAC | |
+
+Analogia: `ETag` e `If-Match` sono il controllo ottimistico di una form Oracle che rilegge la
+riga prima dell'update e avvisa se qualcun altro l'ha cambiata nel frattempo.
+
+## Risorse
+
+| Risorsa | Percorso | Ruolo minimo in scrittura |
+| --- | --- | --- |
+| Utente corrente | `/me` | (sola lettura) |
+| Setup iniziale | `/setup` | Token monouso, solo prima del primo admin |
+| Impostazioni di installazione | `/installation/settings` (lista delle destinazioni interne consentite) | Admin di installazione |
+| Domini email dell'organizzazione | `/organizations/{org}/email-domains`; un dominio appartiene a una sola organizzazione | Admin di installazione |
+| Organizzazioni | `/organizations` | Admin di installazione per creare ([ADR-0009](../adr/0009-admin-di-installazione.md)); admin di organizzazione per modificare |
+| Progetti | `/organizations/{org}/projects` | Admin di organizzazione |
+| Chiavi | `.../projects/{project}/keys`, con `/rotate` e `/revoke` | Membro di progetto, se l'organizzazione non lo riserva agli admin di progetto (`members_can_create_keys`) |
+| Membri e inviti | `/organizations/{org}/members`, `/invitations` | Admin di organizzazione |
+| Identity provider | `/organizations/{org}/identity-providers` | Admin di organizzazione |
+| Provider | `/organizations/{org}/providers`, test con `/provider-tests` e `/providers/{id}/test` | Admin di organizzazione |
 | Deployment | `.../providers/{provider}/deployments` | Admin di organizzazione |
-| Modelli logici e rotte | `/admin/v1/organizations/{org}/models` | Admin di organizzazione |
-| Listini prezzi | `/admin/v1/organizations/{org}/pricing` | Admin di organizzazione |
-| Budget e rate limit | sotto org, progetto, chiave | Admin del livello |
-| Politica di logging | sotto org, progetto, chiave | Admin del livello |
-| Policy di accesso | `/admin/v1/organizations/{org}/policies` | Admin di organizzazione |
-| Versioni di configurazione | `/admin/v1/config/versions` | Lettura: admin; rollback: admin di organizzazione |
-| Export / import | `/admin/v1/config/export`, `/import` | Admin di organizzazione |
-| Audit | `/admin/v1/audit-events` | Solo lettura: admin, auditor |
-| Consumi | `/admin/v1/usage` | Solo lettura, sul proprio perimetro |
-| Payload | `/admin/v1/payloads/{request_id}` | Permesso dedicato, lettura auditata |
-| Setup iniziale | `/admin/v1/setup` | Token monouso, solo prima del primo admin |
+| Modelli logici e rotte | `/organizations/{org}/models` | Admin di organizzazione |
+| Listini prezzi | `/organizations/{org}/price-lists` | Admin di organizzazione; un listino non si modifica, se ne crea uno nuovo con data di validità successiva |
+| Limiti | `.../limits` su organizzazione, progetto, chiave | Admin del livello |
+| Politica di logging | `.../logging-policy` su organizzazione, progetto, chiave | Admin del livello |
+| Impostazioni effettive | `.../keys/{key}/effective-settings` | (sola lettura) |
+| Anteprima | `/organizations/{org}/settings-previews` | Admin di progetto |
+| Policy di accesso | `/organizations/{org}/policies` | Admin di organizzazione |
+| Versioni, diff, rollback | `/organizations/{org}/config/versions` | Admin di organizzazione |
+| Propagazione | `/organizations/{org}/config/propagation` | (sola lettura) |
+| Export e import | `/organizations/{org}/config/export`, `/import` (anteprima di default) | Admin di organizzazione |
+| Audit | `/audit-events` (JSON o NDJSON per l'export) | Sola lettura: admin, auditor |
+| Consumi | `/usage` (JSON o CSV) | Sola lettura, sul proprio perimetro |
+| Payload | `/payloads/{request_id}` | Lettore di payload; ogni lettura è auditata |
+
+Rispetto alla prima bozza, versioni ed export stanno **sotto l'organizzazione**: con più
+tenant, un rollback deve toccare solo l'organizzazione che lo chiede.
 
 ## Operazioni speciali
 
-- **Test di connessione** di un provider prima del salvataggio.
-- **Rotazione** di una chiave con periodo di sovrapposizione.
-- **Anteprima dell'impostazione effettiva** (limiti e logging) per una chiave.
-- **Diff** tra due versioni di configurazione.
+- **Test di connessione** di un provider prima del salvataggio (`provider-tests`, non salva
+  nulla) e dopo (`providers/{id}/test`). Il risultato elenca anche i modelli del provider,
+  utile per creare i deployment.
+- **Rotazione** di una chiave con periodo di sovrapposizione (default 24 ore): la vecchia
+  passa allo stato `expiring` e scade alla fine del periodo.
+- **Anteprima dell'impostazione effettiva**: dato un cambio proposto di limiti o logging,
+  mostra le impostazioni effettive prima e dopo sul livello e su quelli sotto.
+- **Diff** tra due versioni e **rollback**, che crea una nuova versione senza riscrivere la
+  storia. I segreti non fanno parte delle versioni, quindi il rollback non riporta indietro
+  le credenziali.
+- **Propagazione**: dopo ogni salvataggio la console mostra quanti nodi hanno applicato la
+  versione.
+
+## Regole di sicurezza
+
+| Rischio | Regola nel contratto |
+| --- | --- |
+| Un admin di organizzazione configura un identity provider ostile e si impossessa di utenti di altre organizzazioni | L'identità di una persona è la coppia (`issuer`, `sub`) del token, mai l'email. Un identity provider fa entrare solo nella sua organizzazione, solo con email verificata e in domini che l'organizzazione possiede; i domini li assegna solo l'admin di installazione e ognuno appartiene a una sola organizzazione. La stessa persona da un altro provider è un utente diverso, salvo collegamento esplicito e auditato |
+| Il test di connessione o il traffico usati per raggiungere servizi interni (SSRF) | Destinazione controllata dopo la risoluzione DNS e a ogni connessione, redirect non seguiti, metadati cloud e link-local sempre vietati. Reti private e loopback solo se presenti nella lista di installazione, gestita dall'admin di installazione: serve per vLLM, Ollama e LM Studio interni. Errori con codici fissi, mai il corpo della risposta remota |
+| Una credenziale salvata viene spedita a un host diverso cambiando `base_url` | Cambiare `base_url` o `family` richiede una nuova credenziale nella stessa richiesta. Rollback e import che cambierebbero la destinazione staccano la credenziale e disattivano il provider |
+
+## Regole di validazione importanti
+
+| Regola | Errore |
+| --- | --- |
+| Un limite di progetto o chiave supera quello del livello superiore | `422 limit_exceeds_parent` |
+| Una politica di logging allarga quella del padre | `422 policy_widens_parent` |
+| Si modifica un parametro bloccato dall'organizzazione | `422 parameter_locked` |
+| Si elimina un provider o un deployment ancora usato da una rotta | `409 provider_in_use`, `409 deployment_in_use` |
+| Si elimina l'ultimo identity provider con cui un admin può entrare | `409 last_identity_provider` |
+| Una policy di accesso non compila | `422 policy_invalid` |
+| Destinazione di un provider non consentita dalle regole di uscita | `422 egress_denied` |
+| `base_url` o `family` cambiati senza nuova credenziale | `422 credential_destination_changed` |
+| Domini di un identity provider fuori da quelli dell'organizzazione | `422 domain_not_allowed` |
+| Dominio già di un'altra organizzazione | `409 domain_claimed` |
+
+## Verifica
+
+Il contratto passa il controllo strutturale di
+[check_openapi.py](../../spec/tools/check_openapi.py). Il client TypeScript non è ancora stato
+generato: il generatore richiede un pacchetto npm, da eseguire con lo scheletro del
+repository o con un permesso esplicito.
 
 ## Da decidere
 
