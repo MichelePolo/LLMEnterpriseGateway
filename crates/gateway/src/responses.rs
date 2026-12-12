@@ -111,7 +111,7 @@ pub async fn responses(
         },
         sse_error,
         stateful: STATEFUL,
-        defaults: &[("store", "false")],
+        forced: &[("store", "false")],
     };
     faithful::serve(&ctx, &runtime, &key, &parsed.request, &body, dialectal).await
 }

@@ -226,7 +226,7 @@ pub async fn messages(
         },
         sse_error,
         stateful: STATEFUL,
-        defaults: &[],
+        forced: &[],
     };
     faithful::serve(&ctx, &a.runtime, &a.key, &a.request, &body, dialectal).await
 }
@@ -260,8 +260,7 @@ pub async fn count_tokens(
         Ok(a) => a,
         Err(resp) => return resp,
     };
-    let json: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
-    let targets = match check_tenant_scope(&json, &a.request, STATEFUL)
+    let targets = match check_tenant_scope(&body, STATEFUL)
         .and_then(|()| admit(&a.runtime, &a.key, &a.request))
         .and_then(|(t, _)| faithful_targets(t, Dialect::Messages, &a.request.model))
     {

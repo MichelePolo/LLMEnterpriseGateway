@@ -79,10 +79,15 @@ rifiuta con `unsupported_feature` tutto ciò che rimanda a stato conservato nell
 provider, finché quello stato non sarà separato per tenant:
 
 - Messages: `container`, `mcp_servers`;
-- Responses: `store: true`, `previous_response_id`, `conversation`, `background`, `prompt`
-  (Responses senza `store` riceve `store: false`, perché OpenAI altrimenti conserva la risposta);
-- entrambi: sorgenti `file_id` e lo strumento ospitato `file_search` o con un `container`
-  già esistente.
+- Responses: `store: true`, `previous_response_id`, `conversation`, `background`, `prompt`;
+  `store` è sempre forzato a `false`, perché OpenAI altrimenti conserva la risposta;
+- entrambi: le chiavi `file_id`, `file_ids`, `vector_store_ids`, `container` e
+  `container_id` in qualunque punto del corpo, esclusi gli schemi del client
+  (`input_schema`, `parameters`, `schema`) e gli input delle sue chiamate di strumenti.
+
+Il controllo lavora sui byte che vengono inoltrati, non sulla vista canonica, e un corpo con
+chiavi duplicate viene rifiutato: il parser del provider potrebbe leggerne una copia
+diversa da quella controllata.
 
 Codex e Claude Code non usano nessuno di questi campi.
 

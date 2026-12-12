@@ -559,6 +559,11 @@ async fn provider_state_shared_by_tenants_is_refused() {
     file["input"][0]["content"] = json!([{"type": "input_file", "file_id": "file_x"}]);
     let (status, _, _) = call_at(&state, "/v1/responses", file.to_string(), Some(KEY), &[]).await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
+    // Nested references, whatever their JSON type, are refused too.
+    let mut tool: Value = serde_json::from_str(&codex_body("codex-fast", false)).unwrap();
+    tool["tools"] = json!([{"type": "code_interpreter", "container": {"type": "auto", "file_ids": ["file_x"]}}]);
+    let (status, _, _) = call_at(&state, "/v1/responses", tool.to_string(), Some(KEY), &[]).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
     let mut b: Value = serde_json::from_str(&claude_code_body("Ciao", false)).unwrap();
     b["container"] = json!("container_x");
     let (status, _, text) = call_at(
@@ -570,7 +575,11 @@ async fn provider_state_shared_by_tenants_is_refused() {
     )
     .await;
     assert_eq!(status, StatusCode::BAD_REQUEST, "{text}");
-    assert_eq!(events(&sink, 6).await.len(), 6);
+    // A duplicate key could be read differently by the provider: refused before any check.
+    let dup = codex_body("codex-fast", false).replacen('{', r#"{"store":true,"#, 1);
+    let (status, _, text) = call_at(&state, "/v1/responses", dup, Some(KEY), &[]).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{text}");
+    assert_eq!(events(&sink, 8).await.len(), 8);
 }
 
 #[tokio::test]
@@ -579,5 +588,22 @@ async fn responses_are_never_stored_by_the_provider() {
     let mut b: Value = serde_json::from_str(&codex_body("codex-fast", false)).unwrap();
     b.as_object_mut().unwrap().remove("store");
     let (status, _, text) = call_at(&state, "/v1/responses", b.to_string(), Some(KEY), &[]).await;
+    assert_eq!(status, StatusCode::OK, "{text}");
+    // null is not a way around it: store is always forced to false.
+    b["store"] = Value::Null;
+    let (status, _, text) = call_at(&state, "/v1/responses", b.to_string(), Some(KEY), &[]).await;
+    assert_eq!(status, StatusCode::OK, "{text}");
+}
+
+#[tokio::test]
+async fn client_schemas_may_use_resource_names() {
+    // A function of the client may well have a parameter called file_id.
+    let (state, _) = node(&fake_ollama().await).await;
+    let b = claude_code_body("Ciao", false).replacen(
+        r#""messages":"#,
+        r#""tools":[{"name":"open","input_schema":{"type":"object","properties":{"file_id":{"type":"string"}}}}],"messages":"#,
+        1,
+    );
+    let (status, _, text) = call_at(&state, "/v1/messages", b, Some(KEY), CLAUDE_CODE).await;
     assert_eq!(status, StatusCode::OK, "{text}");
 }
