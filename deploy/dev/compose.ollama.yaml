@@ -1,0 +1,12 @@
+# Optional: lets the dev Bifrost reach an Ollama that listens only on the host's 127.0.0.1.
+# Bifrost then shares the host network: its UI and API stay on 127.0.0.1:8090 and the
+# Ollama provider in Bifrost uses the base URL http://127.0.0.1:11434 (Linux only).
+#
+#   docker compose -f deploy/dev/compose.yaml -f deploy/dev/compose.ollama.yaml up -d
+services:
+  bifrost:
+    network_mode: host
+    ports: !reset []
+    environment:
+      APP_HOST: 127.0.0.1
+      APP_PORT: "8090"

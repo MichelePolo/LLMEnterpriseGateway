@@ -59,7 +59,8 @@ Con `-f` Compose non legge l'override da solo: va indicato anche lui.
 docker compose -f deploy/dev/compose.yaml -f deploy/dev/compose.override.yaml up -d
 ```
 
-Per fermare i servizi senza perdere le chiavi si usa `down` con gli stessi `-f`, senza `-v`. La verifica di fedeltà è in [spec/bifrost.md](spec/bifrost.md#ripetere-la-verifica).
+Per fermare i servizi senza perdere le chiavi si usa `down` con gli stessi `-f`, senza `-v`. Se il tuo Ollama ascolta solo su `127.0.0.1`, aggiungi `-f deploy/dev/compose.ollama.yaml` per
+provarlo attraverso Bifrost ([dettagli](spec/bifrost.md#ollama)). La verifica di fedeltà è in [spec/bifrost.md](spec/bifrost.md#ripetere-la-verifica).
 Bifrost è pubblicato su `127.0.0.1:8090` solo per ispezionarlo; in produzione è un sidecar
 raggiungibile solo dal suo nodo. Il server di sviluppo della console inoltra `/admin` al
 `control-plane`.

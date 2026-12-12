@@ -1,7 +1,7 @@
 # Specifica: uso di Bifrost
 
 **Stato: verificato su Bifrost v2.9.1** (immagine `maximhq/bifrost:v2.9.1`, digest
-`sha256:f258ac00…`), il 2026-12-12, con chiavi reali Anthropic e OpenAI. La scelta delle
+`sha256:f258ac00…`), il 2026-12-12, con chiavi reali Anthropic e OpenAI e con un Ollama locale (v0.40.18, modello `nimble`). La scelta delle
 rotte è nell'[ADR-0018](../adr/0018-bifrost-rotte-passthrough.md).
 
 Bifrost è il motore dietro l'adattatore `bifrost` ([ADR-0001](../adr/0001-piano-dati-ibrido-bifrost.md)).
@@ -54,7 +54,36 @@ provider e di Bifrost: limiti di frequenza, `anthropic-organization-id`,
 `anthropic-workspace-id`, `x-bifrost-routing-info-key` (il nome della chiave usata) e
 altri. Sono informazioni interne che non devono arrivare ai client del gateway.
 
-**Non verificato:** Google, xAI e i modelli locali (nessuna chiave in questa prova), header
+### Ollama
+
+Bifrost **non ha una rotta passthrough per Ollama**: `/ollama_passthrough/...` non esiste e
+`/openai_passthrough` non lo raggiunge (risponde OpenAI con "invalid model ID"). Restano la
+rotta unificata e quelle di integrazione con il nome `ollama/<modello>`.
+
+| Controllo | Ollama diretto | Attraverso Bifrost |
+| --- | --- | --- |
+| Formati capiti | Chat Completions, Messages e Responses | Gli stessi, tutti riscritti da Bifrost |
+| Ragionamento in Chat Completions | `reasoning` | `reasoning` più due copie aggiunte da Bifrost (`reasoning_content`, `reasoning_details`) |
+| Chiamata di funzione | Sì | Sì |
+| `n: 2` | **Una sola scelta**, senza errore | Una sola scelta, senza errore |
+| Strumento a testo libero (`custom`) in Responses | Errore 500 | Non provato |
+| Ragionamento in Responses | `encrypted_content` presente | **Perso**: diventa testo in chiaro |
+| Ragionamento sulla rotta `/anthropic` | `thinking` senza firma | `thinking` con una **firma inventata da Bifrost** |
+| Usage | Quello di Ollama | Riscritto nella forma di Bifrost |
+| Campo sconosciuto nel corpo | Ignorato da Ollama | Non provato |
+
+Per i modelli locali Bifrost non porta valore (non ci sono chiavi da custodire) e cambia
+quello che passa. I tre server locali previsti (Ollama, vLLM, LM Studio) parlano tutti Chat
+Completions, quindi l'adattatore nativo `openai-compatible` già previsto dall'[SPI](spi.md)
+li copre direttamente. Che `n` venga ignorato è un limite di Ollama, non di Bifrost: le
+capacità del deployment devono dichiararlo (`n > 1` solo nativo).
+
+**Rete in sviluppo.** Se Ollama ascolta solo su `127.0.0.1` dell'host, il container di
+Bifrost non lo raggiunge. Per provarlo comunque c'è `deploy/dev/compose.ollama.yaml`, che
+mette Bifrost nella rete dell'host (solo Linux); nel provider Ollama di Bifrost l'URL base
+diventa `http://127.0.0.1:11434`.
+
+**Non verificato:** Google, xAI, vLLM e LM Studio (nessuna chiave o server in questa prova), header
 `anthropic-beta` sulla rotta di integrazione con la lista di header ammessi di Bifrost,
 blocchi `redacted_thinking`.
 
@@ -64,20 +93,22 @@ blocchi `redacted_thinking`.
    canonico al formato nativo del provider con le
    [mappature](canonical-mappings.md) già specificate (Messages, Responses, Chat
    Completions) e invia a `/<famiglia>_passthrough/...`.
-2. **Le altre famiglie** passano dalla rotta unificata `/v1/chat/completions` con il nome
-   `<provider>/<modello>`. Per ciascuna va verificata la fedeltà prima di dichiararne le
-   capacità.
-3. **Mai le rotte di integrazione `/anthropic` e `/openai`**, per via del ripiego
+2. **Le altre famiglie remote** (Google, xAI...) passano dalla rotta unificata
+   `/v1/chat/completions` con il nome `<provider>/<modello>`. Per ciascuna va verificata la
+   fedeltà prima di dichiararne le capacità.
+3. **I modelli locali non passano da Bifrost**: Ollama, vLLM e LM Studio usano l'adattatore
+   nativo `openai-compatible`.
+4. **Mai le rotte di integrazione `/anthropic` e `/openai`**, per via del ripiego
    silenzioso.
-4. **Header di risposta in lista bianca.** Verso il client passano solo gli header che il
+5. **Header di risposta in lista bianca.** Verso il client passano solo gli header che il
    gateway decide (`content-type`, i nostri `x-request-id` e `retry-after`); tutto il resto
    si scarta. I limiti di frequenza del provider si leggono nell'adattatore per l'health
    checker, non si inoltrano.
-5. **Header di richiesta.** L'adattatore inoltra solo gli header del provider ammessi
+6. **Header di richiesta.** L'adattatore inoltra solo gli header del provider ammessi
    dalla politica di inoltro (per esempio `anthropic-beta` per Claude Code) e non manda
    mai credenziali del client: la chiave la aggiunge Bifrost.
-6. **Usage dalla risposta del provider**, letto dal nostro metering (invariante 2).
-7. **Versione fissata.** Il docker compose usa una versione precisa. A ogni aggiornamento
+7. **Usage dalla risposta del provider**, letto dal nostro metering (invariante 2).
+8. **Versione fissata.** Il docker compose usa una versione precisa. A ogni aggiornamento
    si ripete la verifica con lo script qui sotto prima di cambiare versione.
 
 ## Ripetere la verifica
@@ -91,4 +122,5 @@ python3 spec/tools/probe_bifrost.py
 
 Lo script fa una ventina di chiamate a modelli piccoli (pochi centesimi), stampa la tabella
 dei controlli per le due rotte e fallisce se la rotta passthrough non è fedele. Non legge
-né stampa chiavi.
+né stampa chiavi. Con `--ollama-model nimble:latest` aggiunge i controlli su un modello
+Ollama configurato in Bifrost.

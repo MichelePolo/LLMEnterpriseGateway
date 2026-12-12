@@ -20,5 +20,5 @@ lavoro esplorativo dichiarato.
 **Fase 5, proof of concept verticale.** Lo scheletro c'è ([development.md](development.md)) e
 la verifica di Bifrost ha deciso come usarlo ([ADR-0018](adr/0018-bifrost-rotte-passthrough.md)):
 rotte passthrough per Anthropic e OpenAI, con la traduzione dal modello canonico fatta
-dall'adattatore. Il primo flusso completo: una chiave, Chat Completions in streaming verso
+dall'adattatore; modelli locali con l'adattatore nativo `openai-compatible`. Il primo flusso completo: una chiave, Chat Completions in streaming verso
 Ollama e Anthropic, evento di consumo e traccia OpenTelemetry.

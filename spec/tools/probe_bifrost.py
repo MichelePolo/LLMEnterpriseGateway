@@ -1,6 +1,6 @@
 """Verifica che cosa Bifrost lascia passare intatto verso Anthropic e OpenAI.
 
-Uso: python3 spec/tools/probe_bifrost.py [--base http://127.0.0.1:8090]
+Uso: python3 spec/tools/probe_bifrost.py [--base http://127.0.0.1:8090] [--ollama-model nimble:latest]
 
 Richiede un Bifrost locale (deploy/dev/compose.yaml) con chiavi Anthropic e OpenAI inserite
 dalla sua interfaccia e l'obbligo di chiavi virtuali spento. Lo script non legge né stampa
@@ -125,9 +125,31 @@ def openai_checks(base, route):
     ]
 
 
+def ollama_checks(base, model):
+    """Ollama has no passthrough route in Bifrost: only the unified routes are checked."""
+    m = f"ollama/{model}"
+    chat = {"model": m, "max_tokens": 300, "messages": [{"role": "user", "content": "Say ok."}]}
+    _, r = post(base, "/v1/chat/completions", chat)
+    msg = r["choices"][0]["message"] if isinstance(r, dict) and r.get("choices") else {}
+    _, rn = post(base, "/v1/chat/completions", {**chat, "n": 2})
+    tool = {"type": "function", "function": {"name": "get_weather", "parameters": {
+        "type": "object", "properties": {"city": {"type": "string"}}, "required": ["city"]}}}
+    _, rt = post(base, "/v1/chat/completions", {**chat, "max_tokens": 600, "tools": [tool],
+                                                "messages": [{"role": "user", "content": "Weather in Rome? Use the tool."}]})
+    _, rp = post(base, "/openai_passthrough/v1/chat/completions", {**chat, "max_tokens": 5})
+    return [
+        ("L1 chat completions answers", bool(msg), True),
+        ("L2 reasoning returned as text", any(msg.get(k) for k in ("reasoning", "reasoning_content")), True),
+        ("L3 function tool call", bool(rt.get("choices", [{}])[0].get("message", {}).get("tool_calls")) if isinstance(rt, dict) else False, True),
+        ("L4 n=2 (Ollama returns one choice)", len(rn.get("choices", [])) if isinstance(rn, dict) else 0, 1),
+        ("L5 openai_passthrough does not reach Ollama", isinstance(rp, dict) and "choices" not in rp, True),
+    ]
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--base", default="http://127.0.0.1:8090")
+    ap.add_argument("--ollama-model", help="also check a local Ollama model configured in Bifrost")
     args = ap.parse_args()
     failures = 0
     for family, fn, routes in (("anthropic", anthropic_checks, ("anthropic", "anthropic_passthrough")),
@@ -142,7 +164,13 @@ def main():
                 cells.append(f"{'ok' if ok else 'NO'} ({got})".ljust(22))
                 failures += 0 if ok or route != routes[1] else 1
             print(f"{'':10} | {name:58} | " + " | ".join(cells))
-    print(f"\npassthrough failures: {failures}")
+    if args.ollama_model:
+        print(f"\nollama     | {'check (unified routes only)':58} | result")
+        for name, got, expected in ollama_checks(args.base, args.ollama_model):
+            ok = got == expected
+            failures += 0 if ok else 1
+            print(f"{'':10} | {name:58} | {'ok' if ok else 'NO'} ({got})")
+    print(f"\nfailures: {failures}")
     sys.exit(1 if failures else 0)
 
 

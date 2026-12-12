@@ -8,7 +8,9 @@
 //!   (`/anthropic_passthrough/...`, `/openai_passthrough/...`): this adapter translates the
 //!   canonical model to the provider's native format itself. The integration routes
 //!   silently retry without replayed reasoning and drop unknown fields and beta headers.
-//! - other families use the unified `/v1/chat/completions` route.
+//! - other remote families use the unified `/v1/chat/completions` route.
+//! - local models (Ollama, vLLM, LM Studio) do not go through Bifrost: the native
+//!   `openai-compatible` adapter serves them.
 //! - response headers from Bifrost and the provider never reach the client (allow-list).
 //!
 //! Skeleton only: every call returns `unsupported_feature` until the translation is
