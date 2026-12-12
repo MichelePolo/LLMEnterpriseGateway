@@ -46,7 +46,42 @@ pub struct Deployment {
     pub family: ProviderFamily,
     /// Model name upstream (e.g. `claude-sonnet-4-5`, `llama3.1:8b`).
     pub upstream_model: String,
+    /// Server address for adapters that call the provider directly; adapters behind a
+    /// sidecar ignore it.
     pub base_url: Option<String>,
+    pub timeouts: Timeouts,
+    pub hints: DeploymentHints,
+}
+
+/// Timeouts towards the provider, in milliseconds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Timeouts {
+    pub connect_ms: u64,
+    /// Until the response headers arrive.
+    pub first_byte_ms: u64,
+    /// Longest silence allowed inside a stream.
+    pub stream_idle_ms: u64,
+    pub total_ms: u64,
+}
+
+impl Default for Timeouts {
+    /// The Admin API defaults.
+    fn default() -> Self {
+        Self {
+            connect_ms: 5_000,
+            first_byte_ms: 60_000,
+            stream_idle_ms: 300_000,
+            total_ms: 900_000,
+        }
+    }
+}
+
+/// The capabilities an adapter needs to translate a request for this deployment.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DeploymentHints {
+    pub reasoning: bool,
+    pub supports_n: bool,
+    pub max_output_tokens: Option<u32>,
 }
 
 /// What an adapter can do.
@@ -195,6 +230,8 @@ pub struct CloudEvent {
     pub time: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub datacontenttype: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dataschema: Option<String>,
     pub data: serde_json::Value,
 }
 

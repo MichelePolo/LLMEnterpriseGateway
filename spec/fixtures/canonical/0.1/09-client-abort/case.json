@@ -9,7 +9,7 @@
   ],
   "files": {
     "canonical.stream.json": "eventi emessi prima della chiusura",
-    "expected-usage-event.json": "evento di consumo atteso (forma indicativa; lo schema degli eventi è della fase 2)"
+    "expected-usage-event.json": "evento di consumo atteso, valido per spec/schemas/events/0.1/usage.schema.json"
   },
   "expectations": [
     "Il gateway annulla subito la chiamata al provider (nessun token generato inutilmente).",

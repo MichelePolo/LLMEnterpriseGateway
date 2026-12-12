@@ -1,0 +1,270 @@
+//! What a node serves from: the snapshot plus the adapters it needs, and the routing
+//! decisions taken on it. Everything here is in memory (invariant 4).
+
+use std::sync::Arc;
+
+use lgw_adapter_bifrost::{BifrostAdapter, BifrostConfig};
+use lgw_adapter_common::CONNECT_ERROR;
+use lgw_adapter_openai_compatible::OpenAiCompatibleAdapter;
+use lgw_canonical::{
+    CanonicalError, CanonicalRequest, ErrorCategory, ProviderFamily as CanonicalFamily,
+};
+use lgw_config::{AdapterKind, FallbackOn, LogicalModel, ProviderFamily, Snapshot};
+use lgw_spi::{
+    Candidate, Deployment, DeploymentHints, Health, ProviderAdapter, RoutingStrategy, Timeouts,
+};
+
+/// A deployment ready to call.
+#[derive(Clone)]
+pub struct Target {
+    pub deployment: Deployment,
+    /// Provider family as configured (`ollama`, `anthropic`...), for events and traces.
+    pub provider_family: ProviderFamily,
+    pub adapter: Arc<dyn ProviderAdapter>,
+}
+
+/// Snapshot and adapters of a node.
+pub struct Runtime {
+    pub snapshot: Snapshot,
+    openai_compatible: Arc<OpenAiCompatibleAdapter>,
+    bifrost: Option<Arc<BifrostAdapter>>,
+    strategies: Vec<Box<dyn RoutingStrategy>>,
+}
+
+fn canonical_family(f: ProviderFamily) -> CanonicalFamily {
+    match f {
+        ProviderFamily::Anthropic => CanonicalFamily::Anthropic,
+        ProviderFamily::Openai => CanonicalFamily::Openai,
+        ProviderFamily::Xai => CanonicalFamily::Xai,
+        ProviderFamily::Google => CanonicalFamily::Google,
+        ProviderFamily::OpenaiCompatible
+        | ProviderFamily::Ollama
+        | ProviderFamily::Vllm
+        | ProviderFamily::Lmstudio => CanonicalFamily::OpenaiCompatible,
+    }
+}
+
+/// Built-in strategy `priority`: lowest priority first, then highest weight; unhealthy
+/// targets go last instead of disappearing, so a wrong health reading never empties a
+/// route.
+pub struct PriorityStrategy;
+
+impl RoutingStrategy for PriorityStrategy {
+    fn name(&self) -> &str {
+        "priority"
+    }
+
+    fn rank(&self, _request: &CanonicalRequest, candidates: &[Candidate]) -> Vec<String> {
+        let mut c: Vec<&Candidate> = candidates.iter().collect();
+        c.sort_by_key(|c| {
+            (
+                c.health == Health::Unhealthy,
+                c.priority,
+                std::cmp::Reverse(c.weight),
+            )
+        });
+        c.into_iter().map(|c| c.deployment_id.clone()).collect()
+    }
+}
+
+/// Error the client gets when no target can take the request.
+fn no_target(message: impl Into<String>, field: Option<&str>) -> CanonicalError {
+    CanonicalError {
+        category: ErrorCategory::UnsupportedFeature,
+        retryable: false,
+        retry_after: None,
+        message: message.into(),
+        field: field.map(str::to_string),
+        provider: None,
+    }
+}
+
+impl Runtime {
+    pub fn new(snapshot: Snapshot) -> Self {
+        let bifrost = snapshot.document.sidecars.bifrost.as_ref().map(|s| {
+            Arc::new(BifrostAdapter::new(BifrostConfig {
+                base_url: s.base_url.clone(),
+            }))
+        });
+        Self {
+            snapshot,
+            openai_compatible: Arc::new(OpenAiCompatibleAdapter::new()),
+            bifrost,
+            strategies: vec![Box::new(PriorityStrategy)],
+        }
+    }
+
+    fn target(&self, deployment_id: &str) -> Option<Target> {
+        let d = self.snapshot.deployment(deployment_id)?;
+        let p = self.snapshot.provider(&d.provider_id)?;
+        let adapter: Arc<dyn ProviderAdapter> = match p.adapter {
+            AdapterKind::OpenaiCompatible => self.openai_compatible.clone(),
+            AdapterKind::Bifrost => self.bifrost.clone()?,
+        };
+        Some(Target {
+            deployment: Deployment {
+                id: d.id.clone(),
+                family: canonical_family(p.family),
+                upstream_model: d.upstream_model.clone(),
+                base_url: p.base_url.clone(),
+                timeouts: Timeouts {
+                    connect_ms: p.timeouts.connect_ms,
+                    first_byte_ms: p.timeouts.first_byte_ms,
+                    stream_idle_ms: p.timeouts.stream_idle_ms,
+                    total_ms: p.timeouts.total_ms,
+                },
+                hints: DeploymentHints {
+                    reasoning: d.capabilities.reasoning,
+                    supports_n: d.capabilities.supports_n,
+                    max_output_tokens: d.capabilities.max_output_tokens,
+                },
+            },
+            provider_family: p.family,
+            adapter,
+        })
+    }
+
+    /// Targets able to serve `request`, best first, at most `route.max_attempts`.
+    pub fn plan(
+        &self,
+        model: &LogicalModel,
+        request: &CanonicalRequest,
+    ) -> Result<Vec<Target>, CanonicalError> {
+        let n = request.generation.as_ref().and_then(|g| g.n).unwrap_or(1);
+        if n > 1 {
+            if !model.allow_multiple_choices {
+                return Err(no_target(
+                    format!("Il modello logico {} non consente n > 1", model.name),
+                    Some("n"),
+                ));
+            }
+            if n > model.max_n.unwrap_or(4) {
+                return Err(no_target(
+                    format!(
+                        "Il modello logico {} consente al massimo n = {}",
+                        model.name,
+                        model.max_n.unwrap_or(4)
+                    ),
+                    Some("n"),
+                ));
+            }
+        }
+        let wants_tools = request.tools.as_ref().is_some_and(|t| !t.is_empty());
+        let candidates: Vec<Candidate> = model
+            .route
+            .targets
+            .iter()
+            .filter(|t| {
+                self.snapshot.deployment(&t.deployment_id).is_some_and(|d| {
+                    (n <= 1 || d.capabilities.supports_n) && (!wants_tools || d.capabilities.tools)
+                })
+            })
+            .map(|t| Candidate {
+                deployment_id: t.deployment_id.clone(),
+                priority: t.priority,
+                weight: t.weight,
+                health: Health::Healthy,
+            })
+            .collect();
+        if candidates.is_empty() {
+            return Err(no_target(
+                format!(
+                    "nessun deployment del modello {} supporta questa richiesta",
+                    model.name
+                ),
+                None,
+            ));
+        }
+        let strategy = self
+            .strategies
+            .iter()
+            .find(|s| s.name() == model.route.strategy)
+            .ok_or_else(|| CanonicalError {
+                category: ErrorCategory::Internal,
+                retryable: false,
+                retry_after: None,
+                message: format!("unknown routing strategy {}", model.route.strategy),
+                field: None,
+                provider: None,
+            })?;
+        Ok(strategy
+            .rank(request, &candidates)
+            .iter()
+            .filter_map(|id| self.target(id))
+            .take(model.route.max_attempts as usize)
+            .collect())
+    }
+}
+
+/// True if the route moves on to the next target after this error.
+pub fn should_fall_back(err: &CanonicalError, fallback_on: &[FallbackOn]) -> bool {
+    let kind = match err.category {
+        ErrorCategory::Timeout => FallbackOn::Timeout,
+        ErrorCategory::RateLimited => FallbackOn::RateLimited,
+        ErrorCategory::ProviderOverloaded => FallbackOn::Overloaded,
+        ErrorCategory::ProviderError
+            if err.provider.as_ref().and_then(|p| p.code.as_deref()) == Some(CONNECT_ERROR) =>
+        {
+            FallbackOn::ConnectError
+        }
+        ErrorCategory::ProviderError if err.retryable => FallbackOn::ServerError,
+        _ => return false,
+    };
+    fallback_on.contains(&kind)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use lgw_canonical::ProviderErrorDetail;
+
+    #[test]
+    fn priority_then_weight_unhealthy_last() {
+        let c = |id: &str, priority, weight, health| Candidate {
+            deployment_id: id.into(),
+            priority,
+            weight,
+            health,
+        };
+        let req: CanonicalRequest = serde_json::from_str(include_str!("../../../spec/fixtures/canonical/0.1/01-text-simple/canonical.request.chat_completions.json")).unwrap();
+        let ranked = PriorityStrategy.rank(
+            &req,
+            &[
+                c("a", 1, 1, Health::Healthy),
+                c("b", 0, 1, Health::Unhealthy),
+                c("c", 0, 1, Health::Healthy),
+                c("d", 0, 5, Health::Healthy),
+            ],
+        );
+        assert_eq!(ranked, ["d", "c", "a", "b"]);
+    }
+
+    #[test]
+    fn fallback_follows_the_route() {
+        let connect = CanonicalError {
+            category: ErrorCategory::ProviderError,
+            retryable: true,
+            retry_after: None,
+            message: String::new(),
+            field: None,
+            provider: Some(Box::new(ProviderErrorDetail {
+                family: None,
+                http_status: None,
+                code: Some(CONNECT_ERROR.into()),
+                body: None,
+            })),
+        };
+        assert!(should_fall_back(&connect, &[FallbackOn::ConnectError]));
+        assert!(!should_fall_back(&connect, &[FallbackOn::Timeout]));
+        let bad = CanonicalError {
+            category: ErrorCategory::InvalidRequest,
+            retryable: false,
+            provider: None,
+            ..connect
+        };
+        assert!(!should_fall_back(
+            &bad,
+            &[FallbackOn::ConnectError, FallbackOn::ServerError]
+        ));
+    }
+}

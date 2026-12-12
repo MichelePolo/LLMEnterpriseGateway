@@ -17,7 +17,8 @@ pub struct CanonicalError {
     pub retry_after: Option<u64>,
     pub message: String,
     pub field: Option<String>,
-    pub provider: Option<ProviderErrorDetail>,
+    /// Boxed: rarely set, and it keeps `CanonicalError` small on the `Err` path.
+    pub provider: Option<Box<ProviderErrorDetail>>,
 }
 
 /// Error categories.

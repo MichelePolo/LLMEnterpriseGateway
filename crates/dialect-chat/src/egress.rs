@@ -1,0 +1,752 @@
+//! Provider side: canonical request out to an OpenAI-compatible server, its response and
+//! stream back to canonical.
+
+use std::collections::{HashMap, HashSet};
+
+use lgw_canonical::{
+    BlockHeader, BlockKind, CanonicalError, CanonicalRequest, CanonicalResponse, Choice,
+    ContentBlock, ErrorCategory, InputKind, Message, OutputFormat, ProviderOrigin, ReasoningEffort,
+    ReasoningMode, Role, StreamEvent, ToolChoice, ToolChoiceMode, ToolDefinitionKind, ToolInput,
+    Usage, UsageSource, Warning, WarningCode,
+};
+use serde_json::{Map, Value, json};
+
+use crate::ingress::tool_arguments;
+use crate::{blocks_to_content, stop_reason, text_block, usage_from_chat, zero_usage};
+
+/// What the target deployment can take, from its capabilities in the snapshot.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Target {
+    /// Accepts `reasoning_effort`.
+    pub reasoning: bool,
+    /// Accepts `n > 1`.
+    pub supports_n: bool,
+}
+
+/// A request ready to send, with what the translation changed.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ProviderRequest {
+    pub body: Value,
+    pub warnings: Vec<Warning>,
+    /// Free-form tools translated to functions: their calls must be unwrapped back.
+    pub freeform_tools: HashSet<String>,
+}
+
+fn warn(code: WarningCode, field: &str, message: impl Into<String>) -> Warning {
+    Warning {
+        code,
+        message: message.into(),
+        field: Some(field.to_string()),
+    }
+}
+
+fn unsupported(message: impl Into<String>, field: &str) -> CanonicalError {
+    CanonicalError {
+        category: ErrorCategory::UnsupportedFeature,
+        retryable: false,
+        retry_after: None,
+        message: message.into(),
+        field: Some(field.to_string()),
+        provider: None,
+    }
+}
+
+fn effort_str(e: ReasoningEffort) -> &'static str {
+    match e {
+        ReasoningEffort::Minimal => "minimal",
+        ReasoningEffort::Low => "low",
+        ReasoningEffort::Medium => "medium",
+        ReasoningEffort::High | ReasoningEffort::Max => "high",
+    }
+}
+
+fn capitalized(s: &str) -> String {
+    let mut c = s.chars();
+    c.next()
+        .map(|f| f.to_uppercase().chain(c).collect())
+        .unwrap_or_default()
+}
+
+/// Builds the body for `POST /v1/chat/completions`.
+pub fn build_request(
+    req: &CanonicalRequest,
+    upstream_model: &str,
+    target: Target,
+) -> Result<ProviderRequest, CanonicalError> {
+    let mut warnings = Vec::new();
+    let mut freeform_tools = HashSet::new();
+    let mut body = Map::new();
+    body.insert("model".into(), json!(upstream_model));
+    if req.stream {
+        body.insert("stream".into(), json!(true));
+        body.insert("stream_options".into(), json!({"include_usage": true}));
+    }
+    if let Some(p) = req.parallel_tool_calls {
+        body.insert("parallel_tool_calls".into(), json!(p));
+    }
+
+    if let Some(tools) = &req.tools {
+        let mut out = Vec::new();
+        for (i, t) in tools.iter().enumerate() {
+            let field = format!("tools[{i}]");
+            let mut f = Map::new();
+            f.insert("name".into(), json!(t.name));
+            match t.kind {
+                ToolDefinitionKind::Function => {
+                    if let Some(d) = &t.description {
+                        f.insert("description".into(), json!(d));
+                    }
+                    f.insert(
+                        "parameters".into(),
+                        t.parameters
+                            .clone()
+                            .unwrap_or(json!({"type": "object", "properties": {}})),
+                    );
+                    if let Some(s) = t.strict {
+                        f.insert("strict".into(), json!(s));
+                    }
+                }
+                ToolDefinitionKind::Freeform => {
+                    let mut d = t.description.clone().unwrap_or_default();
+                    if let Some(fmt) = &t.format {
+                        d.push_str(&format!(
+                            "\n\nIl parametro input deve rispettare questa grammatica {}:\n{}",
+                            capitalized(&fmt.syntax),
+                            fmt.definition.as_deref().unwrap_or("")
+                        ));
+                    }
+                    f.insert("description".into(), json!(d));
+                    f.insert("parameters".into(), json!({"type": "object", "properties": {"input": {"type": "string"}}, "required": ["input"]}));
+                    freeform_tools.insert(t.name.clone());
+                    warnings.push(warn(
+                        WarningCode::FeatureApproximated,
+                        &field,
+                        format!(
+                            "free-form tool {} translated to a function with one string parameter",
+                            t.name
+                        ),
+                    ));
+                }
+                ToolDefinitionKind::Hosted => {
+                    return Err(unsupported(
+                        "hosted tools are not available on this deployment",
+                        &field,
+                    ));
+                }
+            }
+            out.push(json!({"type": "function", "function": f}));
+        }
+        body.insert("tools".into(), Value::Array(out));
+    }
+    if let Some(tc) = &req.tool_choice {
+        body.insert(
+            "tool_choice".into(),
+            match tc {
+                ToolChoice::Mode(ToolChoiceMode::Auto) => json!("auto"),
+                ToolChoice::Mode(ToolChoiceMode::None) => json!("none"),
+                ToolChoice::Mode(ToolChoiceMode::Required) => json!("required"),
+                ToolChoice::Tool(t) => json!({"type": "function", "function": {"name": t.tool}}),
+            },
+        );
+    }
+
+    let mut messages = Vec::new();
+    if let Some(system) = &req.system {
+        let text: Vec<&str> = system.iter().map(|b| b.text.as_str()).collect();
+        messages.push(json!({"role": "system", "content": text.join("\n\n")}));
+    }
+    for (i, m) in req.messages.iter().enumerate() {
+        match m.role {
+            Role::User => {
+                messages.push(json!({"role": "user", "content": blocks_to_content(&m.content)}))
+            }
+            Role::Assistant => {
+                let mut msg = Map::new();
+                msg.insert("role".into(), json!("assistant"));
+                let text: Vec<ContentBlock> = m
+                    .content
+                    .iter()
+                    .filter(|b| matches!(b, ContentBlock::Text { .. }))
+                    .cloned()
+                    .collect();
+                msg.insert("content".into(), blocks_to_content(&text));
+                let calls: Vec<Value> = m
+                    .content
+                    .iter()
+                    .filter_map(|b| match b {
+                        ContentBlock::ToolUse {
+                            call_id,
+                            name,
+                            input,
+                            ..
+                        } => Some(json!({
+                            "id": call_id, "type": "function",
+                            "function": {"name": name, "arguments": tool_arguments(input)},
+                        })),
+                        _ => None,
+                    })
+                    .collect();
+                if !calls.is_empty() {
+                    msg.insert("tool_calls".into(), Value::Array(calls));
+                }
+                for (j, b) in m.content.iter().enumerate() {
+                    if let ContentBlock::Reasoning {
+                        opaque: Some(o), ..
+                    }
+                    | ContentBlock::RedactedReasoning { opaque: o, .. } = b
+                    {
+                        warnings.push(warn(
+                            WarningCode::OpaqueReasoningDropped,
+                            &format!("messages[{i}].content[{j}]"),
+                            format!("Ragionamento cifrato prodotto da {:?}/{} scartato: il deployment non lo accetta", o.origin.family, o.origin.deployment),
+                        ));
+                    }
+                }
+                messages.push(Value::Object(msg));
+            }
+            Role::Tool => {
+                for b in &m.content {
+                    if let ContentBlock::ToolResult {
+                        call_id, content, ..
+                    } = b
+                    {
+                        let text: String = content
+                            .iter()
+                            .filter_map(|c| match c {
+                                ContentBlock::Text { text, .. } => Some(text.as_str()),
+                                _ => None,
+                            })
+                            .collect::<Vec<_>>()
+                            .join("\n");
+                        messages.push(
+                            json!({"role": "tool", "tool_call_id": call_id, "content": text}),
+                        );
+                    }
+                }
+            }
+        }
+    }
+    body.insert("messages".into(), Value::Array(messages));
+
+    if let Some(g) = &req.generation {
+        let mut put = |k: &str, v: Option<Value>| {
+            if let Some(v) = v {
+                body.insert(k.into(), v);
+            }
+        };
+        put("max_tokens", g.max_output_tokens.map(|v| json!(v)));
+        put("temperature", g.temperature.map(|v| json!(v)));
+        put("top_p", g.top_p.map(|v| json!(v)));
+        put("stop", g.stop.as_ref().map(|v| json!(v)));
+        put("seed", g.seed.map(|v| json!(v)));
+        put("presence_penalty", g.presence_penalty.map(|v| json!(v)));
+        put("frequency_penalty", g.frequency_penalty.map(|v| json!(v)));
+        match g.n {
+            Some(n) if n > 1 && !target.supports_n => {
+                return Err(unsupported("the deployment does not support n > 1", "n"));
+            }
+            Some(n) if n > 1 => {
+                body.insert("n".into(), json!(n));
+            }
+            _ => {}
+        }
+        if g.top_k.is_some() {
+            warnings.push(warn(
+                WarningCode::ParameterDropped,
+                "generation.top_k",
+                "top_k is not part of Chat Completions",
+            ));
+        }
+    }
+    if let Some(r) = &req.reasoning {
+        match (target.reasoning, r.mode, r.effort) {
+            (_, ReasoningMode::Off, _) => {}
+            (true, _, Some(e)) => {
+                body.insert("reasoning_effort".into(), json!(effort_str(e)));
+            }
+            _ => warnings.push(warn(
+                WarningCode::ParameterDropped,
+                "reasoning",
+                "reasoning parameters are not accepted by this deployment",
+            )),
+        }
+    }
+    if let Some(of) = &req.output_format {
+        body.insert(
+            "response_format".into(),
+            match of {
+                OutputFormat::Text => json!({"type": "text"}),
+                OutputFormat::JsonObject => json!({"type": "json_object"}),
+                OutputFormat::JsonSchema {
+                    name,
+                    schema,
+                    strict,
+                } => {
+                    let mut js = json!({"name": name, "schema": schema});
+                    if let Some(s) = strict {
+                        js["strict"] = json!(s);
+                    }
+                    json!({"type": "json_schema", "json_schema": js})
+                }
+            },
+        );
+    }
+    Ok(ProviderRequest {
+        body: Value::Object(body),
+        warnings,
+        freeform_tools,
+    })
+}
+
+fn tool_use(call_id: &str, name: &str, raw: &str, freeform: &HashSet<String>) -> ContentBlock {
+    let value: Option<Value> = serde_json::from_str(raw).ok();
+    let unwrapped = freeform
+        .contains(name)
+        .then(|| {
+            value
+                .as_ref()
+                .and_then(|v| v.get("input"))
+                .and_then(Value::as_str)
+                .map(str::to_string)
+        })
+        .flatten();
+    let input = match unwrapped {
+        Some(text) => ToolInput {
+            kind: InputKind::Text,
+            raw: text,
+            value: None,
+        },
+        None => ToolInput {
+            kind: InputKind::Json,
+            raw: raw.to_string(),
+            value,
+        },
+    };
+    ContentBlock::ToolUse {
+        call_id: call_id.to_string(),
+        name: name.to_string(),
+        namespace: None,
+        input,
+        item_id: None,
+        cache: None,
+        ext: None,
+    }
+}
+
+fn reasoning_text(v: &Value) -> Option<&str> {
+    // Ollama uses `reasoning`, vLLM and others `reasoning_content`.
+    v.get("reasoning")
+        .or_else(|| v.get("reasoning_content"))
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+}
+
+/// Parses a complete response. `model` is the logical model the client asked for.
+pub fn parse_response(
+    body: &Value,
+    id: String,
+    model: String,
+    origin: ProviderOrigin,
+    freeform: &HashSet<String>,
+) -> Result<CanonicalResponse, CanonicalError> {
+    let list = body
+        .get("choices")
+        .and_then(Value::as_array)
+        .ok_or_else(|| CanonicalError {
+            category: ErrorCategory::ProviderError,
+            retryable: false,
+            retry_after: None,
+            message: "provider response has no choices".into(),
+            field: None,
+            provider: None,
+        })?;
+    let choices = list
+        .iter()
+        .enumerate()
+        .map(|(i, c)| {
+            let m = c.get("message").cloned().unwrap_or(Value::Null);
+            let mut content = Vec::new();
+            if let Some(r) = reasoning_text(&m) {
+                content.push(ContentBlock::Reasoning {
+                    text: Some(r.to_string()),
+                    summary: None,
+                    opaque: None,
+                    ext: None,
+                });
+            }
+            if let Some(t) = m
+                .get("content")
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty())
+            {
+                content.push(text_block(t));
+            }
+            if let Some(r) = m.get("refusal").and_then(Value::as_str) {
+                content.push(ContentBlock::Refusal {
+                    text: r.to_string(),
+                    ext: None,
+                });
+            }
+            for tc in m
+                .get("tool_calls")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+            {
+                content.push(tool_use(
+                    tc.get("id").and_then(Value::as_str).unwrap_or_default(),
+                    tc.pointer("/function/name")
+                        .and_then(Value::as_str)
+                        .unwrap_or_default(),
+                    tc.pointer("/function/arguments")
+                        .and_then(Value::as_str)
+                        .unwrap_or_default(),
+                    freeform,
+                ));
+            }
+            Choice {
+                index: c
+                    .get("index")
+                    .and_then(Value::as_u64)
+                    .map_or(i as u32, |n| n as u32),
+                output: Message {
+                    role: Role::Assistant,
+                    content,
+                    phase: None,
+                },
+                stop_reason: stop_reason(
+                    c.get("finish_reason")
+                        .and_then(Value::as_str)
+                        .unwrap_or("stop"),
+                ),
+            }
+        })
+        .collect();
+    Ok(CanonicalResponse {
+        id,
+        provider_response_id: body.get("id").and_then(Value::as_str).map(str::to_string),
+        model,
+        deployment: Some(origin),
+        choices,
+        usage: body
+            .get("usage")
+            .filter(|u| !u.is_null())
+            .map_or_else(|| zero_usage(UsageSource::Estimated), usage_from_chat),
+        warnings: None,
+        ext: None,
+    })
+}
+
+#[derive(Debug)]
+enum Open {
+    Text(String),
+    Reasoning(String),
+    Tool {
+        chat_index: u64,
+        call_id: String,
+        name: String,
+        raw: String,
+        freeform: bool,
+    },
+}
+
+#[derive(Debug, Default)]
+struct ChoiceState {
+    next_index: u32,
+    open: Option<(u32, Open)>,
+    ended: bool,
+}
+
+/// Turns Chat Completions chunks into canonical stream events.
+#[derive(Debug)]
+pub struct StreamParser {
+    id: String,
+    model: String,
+    origin: ProviderOrigin,
+    multi: bool,
+    freeform: HashSet<String>,
+    started: bool,
+    choices: HashMap<u32, ChoiceState>,
+    usage: Option<Usage>,
+}
+
+impl StreamParser {
+    /// `multi` is true when the request asked for `n > 1`: events then carry `choice`.
+    pub fn new(
+        id: String,
+        model: String,
+        origin: ProviderOrigin,
+        multi: bool,
+        freeform: HashSet<String>,
+    ) -> Self {
+        Self {
+            id,
+            model,
+            origin,
+            multi,
+            freeform,
+            started: false,
+            choices: HashMap::new(),
+            usage: None,
+        }
+    }
+
+    fn choice_field(&self, c: u32) -> Option<u32> {
+        self.multi.then_some(c)
+    }
+
+    fn close(&mut self, c: u32, out: &mut Vec<StreamEvent>) {
+        let choice = self.choice_field(c);
+        let Some(state) = self.choices.get_mut(&c) else {
+            return;
+        };
+        let Some((index, open)) = state.open.take() else {
+            return;
+        };
+        let block = match open {
+            Open::Text(text) => text_block(&text),
+            Open::Reasoning(text) => ContentBlock::Reasoning {
+                text: Some(text),
+                summary: None,
+                opaque: None,
+                ext: None,
+            },
+            Open::Tool {
+                call_id,
+                name,
+                raw,
+                freeform,
+                ..
+            } => {
+                let block = tool_use(&call_id, &name, &raw, &self.freeform);
+                if freeform && let ContentBlock::ToolUse { input, .. } = &block {
+                    // Free-form calls were buffered: their text is only known now.
+                    out.push(StreamEvent::ToolInputDelta {
+                        choice,
+                        index,
+                        raw: input.raw.clone(),
+                    });
+                }
+                block
+            }
+        };
+        out.push(StreamEvent::BlockEnd {
+            choice,
+            index,
+            block,
+        });
+    }
+
+    fn open(&mut self, c: u32, header: BlockHeader, open: Open, out: &mut Vec<StreamEvent>) -> u32 {
+        self.close(c, out);
+        let choice = self.choice_field(c);
+        let state = self.choices.entry(c).or_default();
+        let index = state.next_index;
+        state.next_index += 1;
+        state.open = Some((index, open));
+        out.push(StreamEvent::BlockStart {
+            choice,
+            index,
+            block: header,
+        });
+        index
+    }
+
+    fn header(kind: BlockKind) -> BlockHeader {
+        BlockHeader {
+            kind,
+            call_id: None,
+            name: None,
+            namespace: None,
+            input_kind: None,
+            item_id: None,
+            tool: None,
+        }
+    }
+
+    /// Events for one chunk.
+    pub fn on_chunk(&mut self, chunk: &Value) -> Vec<StreamEvent> {
+        let mut out = Vec::new();
+        if !self.started {
+            self.started = true;
+            out.push(StreamEvent::ResponseStart {
+                id: self.id.clone(),
+                model: self.model.clone(),
+                deployment: Some(self.origin.clone()),
+            });
+        }
+        if let Some(u) = chunk.get("usage").filter(|u| !u.is_null()) {
+            self.usage = Some(usage_from_chat(u));
+        }
+        for ch in chunk
+            .get("choices")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+        {
+            let c = ch.get("index").and_then(Value::as_u64).unwrap_or(0) as u32;
+            let choice = self.choice_field(c);
+            let delta = ch.get("delta").cloned().unwrap_or(Value::Null);
+            if let Some(r) = reasoning_text(&delta) {
+                let index = match self.choices.get_mut(&c).and_then(|s| s.open.as_mut()) {
+                    Some((i, Open::Reasoning(acc))) => {
+                        acc.push_str(r);
+                        *i
+                    }
+                    _ => self.open(
+                        c,
+                        Self::header(BlockKind::Reasoning),
+                        Open::Reasoning(r.to_string()),
+                        &mut out,
+                    ),
+                };
+                out.push(StreamEvent::ReasoningDelta {
+                    choice,
+                    index,
+                    text: r.to_string(),
+                });
+            }
+            if let Some(t) = delta
+                .get("content")
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty())
+            {
+                let index = match self.choices.get_mut(&c).and_then(|s| s.open.as_mut()) {
+                    Some((i, Open::Text(acc))) => {
+                        acc.push_str(t);
+                        *i
+                    }
+                    _ => self.open(
+                        c,
+                        Self::header(BlockKind::Text),
+                        Open::Text(t.to_string()),
+                        &mut out,
+                    ),
+                };
+                out.push(StreamEvent::TextDelta {
+                    choice,
+                    index,
+                    text: t.to_string(),
+                });
+            }
+            for tc in delta
+                .get("tool_calls")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+            {
+                let chat_index = tc.get("index").and_then(Value::as_u64).unwrap_or(0);
+                let args = tc
+                    .pointer("/function/arguments")
+                    .and_then(Value::as_str)
+                    .unwrap_or("");
+                let continuing = matches!(
+                    self.choices.get(&c).and_then(|s| s.open.as_ref()),
+                    Some((_, Open::Tool { chat_index: k, .. })) if *k == chat_index
+                ) && tc.get("id").and_then(Value::as_str).is_none_or(|id| {
+                    matches!(self.choices.get(&c).and_then(|s| s.open.as_ref()), Some((_, Open::Tool { call_id, .. })) if call_id == id)
+                });
+                let (index, freeform) = if continuing {
+                    let Some((i, Open::Tool { raw, freeform, .. })) =
+                        self.choices.get_mut(&c).and_then(|s| s.open.as_mut())
+                    else {
+                        unreachable!()
+                    };
+                    raw.push_str(args);
+                    (*i, *freeform)
+                } else {
+                    let call_id = tc
+                        .get("id")
+                        .and_then(Value::as_str)
+                        .unwrap_or_default()
+                        .to_string();
+                    let name = tc
+                        .pointer("/function/name")
+                        .and_then(Value::as_str)
+                        .unwrap_or_default()
+                        .to_string();
+                    let freeform = self.freeform.contains(&name);
+                    let header = BlockHeader {
+                        call_id: Some(call_id.clone()),
+                        name: Some(name.clone()),
+                        input_kind: Some(if freeform {
+                            InputKind::Text
+                        } else {
+                            InputKind::Json
+                        }),
+                        ..Self::header(BlockKind::ToolUse)
+                    };
+                    let i = self.open(
+                        c,
+                        header,
+                        Open::Tool {
+                            chat_index,
+                            call_id,
+                            name,
+                            raw: args.to_string(),
+                            freeform,
+                        },
+                        &mut out,
+                    );
+                    (i, freeform)
+                };
+                if !freeform && !args.is_empty() {
+                    out.push(StreamEvent::ToolInputDelta {
+                        choice,
+                        index,
+                        raw: args.to_string(),
+                    });
+                }
+            }
+            if let Some(f) = ch.get("finish_reason").and_then(Value::as_str) {
+                self.close(c, &mut out);
+                self.choices.entry(c).or_default().ended = true;
+                out.push(StreamEvent::ChoiceEnd {
+                    choice,
+                    stop_reason: stop_reason(f),
+                });
+            }
+        }
+        out
+    }
+
+    /// Events at the end of the upstream stream (`[DONE]` or EOF).
+    pub fn finish(&mut self) -> Vec<StreamEvent> {
+        let mut out = Vec::new();
+        if !self.started {
+            out.push(StreamEvent::ResponseStart {
+                id: self.id.clone(),
+                model: self.model.clone(),
+                deployment: Some(self.origin.clone()),
+            });
+        }
+        let mut open: Vec<u32> = self
+            .choices
+            .iter()
+            .filter(|(_, s)| !s.ended)
+            .map(|(c, _)| *c)
+            .collect();
+        open.sort_unstable();
+        if !open.is_empty() || self.choices.is_empty() {
+            out.push(StreamEvent::Error {
+                error: CanonicalError {
+                    category: ErrorCategory::ProviderError,
+                    retryable: false,
+                    retry_after: None,
+                    message: "the provider stream ended before finish_reason".into(),
+                    field: None,
+                    provider: None,
+                },
+            });
+            return out;
+        }
+        out.push(StreamEvent::ResponseEnd {
+            usage: self
+                .usage
+                .clone()
+                .unwrap_or_else(|| zero_usage(UsageSource::Estimated)),
+            warnings: None,
+        });
+        out
+    }
+}

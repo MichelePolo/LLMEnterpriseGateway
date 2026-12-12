@@ -10,9 +10,13 @@ Le scelte di fondo sono negli ADR [0002](adr/0002-rust-e-react.md),
 | --- | --- |
 | `crates/canonical` | Tipi Rust del [modello canonico](spec/canonical-model.md) v0.1 e test di contratto sui casi in `spec/fixtures` |
 | `crates/spi` | I quattro trait di estensione: `ProviderAdapter`, `Filter`, `RoutingStrategy`, `EventSink` ([spec/spi.md](spec/spi.md)) |
-| `crates/config` | Parametri di avvio e intestazione dello snapshot ([spec/configuration.md](spec/configuration.md)) |
+| `crates/config` | Parametri di avvio e snapshot: caricamento, validazione contro lo schema, indici, hash delle chiavi ([spec/configuration.md](spec/configuration.md)) |
+| `crates/dialect-chat` | Chat Completions: dal client al canonico e ritorno (ingress) e dal canonico ai provider OpenAI-compatibili (egress) |
+| `crates/dialect-messages` | Anthropic Messages verso il provider (per ora solo egress) |
+| `crates/adapter-common` | Trasporto HTTP condiviso dagli adattatori: timeout, SSE, errori canonici |
 | `crates/adapter-bifrost` | `ProviderAdapter` verso il sidecar Bifrost, unico crate che conosce Bifrost (invariante 2) |
-| `crates/gateway` | Binario `gateway`: nodo del piano dati (componenti 2-8) |
+| `crates/adapter-openai-compatible` | `ProviderAdapter` nativo verso Ollama, vLLM, LM Studio |
+| `crates/gateway` | Binario `gateway`: nodo del piano dati (componenti 2-8): autenticazione, routing con fallback, metering, tracce |
 | `crates/control-plane` | Binario `control-plane`: Admin API, configurazione, identità (componenti 9-15) |
 | `console/` | Console React (componente 16) |
 | `deploy/dev/` | Docker compose delle dipendenze di sviluppo e parametri di esempio |
@@ -74,6 +78,43 @@ raggiungibile solo dal suo nodo. Il server di sviluppo della console inoltra `/a
 | PostgreSQL | 5432 |
 | Valkey (profilo `multinode`) | 6379 |
 
+## Prova del PoC
+
+Il flusso della fase 5 con provider veri: Claude tramite la rotta passthrough di Bifrost
+(con le chiavi inserite nella sua interfaccia, vedi sopra) e Ollama sull'host.
+
+```bash
+docker compose -f deploy/dev/compose.yaml -f deploy/dev/compose.override.yaml \
+  -f deploy/dev/compose.ollama.yaml --profile observability up -d   # Bifrost e Jaeger
+python3 deploy/dev/make_snapshot.py          # snapshot e chiave locali, ignorati da git
+set -a; . deploy/dev/gateway.env.example; set +a
+OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318 cargo run -p lgw-gateway > usage.jsonl
+```
+
+Lo script scrive `deploy/dev/snapshot.local.json` con due modelli logici: `claude-fast`
+(Claude Haiku via Bifrost) e `local-chat` (Ollama, con Claude come ripiego se Ollama non
+risponde). Alla prima esecuzione crea anche una chiave casuale in
+`deploy/dev/gateway-key.local`; nel repository resta solo l'hash della chiave di esempio.
+Opzioni: `--ollama-model`, `--claude-model`, `--ollama-url`, `--bifrost-url`.
+
+```bash
+curl -N http://127.0.0.1:8088/v1/chat/completions \
+  -H "Authorization: Bearer $(cat deploy/dev/gateway-key.local)" \
+  -H 'content-type: application/json' \
+  -d '{"model":"claude-fast","stream":true,"stream_options":{"include_usage":true},
+       "max_tokens":40,"messages":[{"role":"user","content":"Conta da 1 a 5"}]}'
+```
+
+Ogni richiesta lascia una riga in `usage.jsonl` (l'evento di consumo) e una traccia in
+Jaeger su http://localhost:16686 (servizio `lgw-gateway`). Per vedere il fallback basta
+puntare Ollama a una porta chiusa con `--ollama-url http://127.0.0.1:9`: risponde Claude e
+l'evento elenca i due tentativi.
+
+Verificato il 2026-12-12 con Claude Haiku 4.5 (testo, streaming, strumenti) e un modello
+Ollama locale. **Overhead** misurato con un provider finto che risponde subito, build di
+release, richieste non in streaming in sequenza sulla stessa connessione: circa 0,05 ms in
+più a p50 e 0,08 ms a p95 rispetto alla chiamata diretta. Lo streaming non è ancora misurato.
+
 ## Verifiche
 
 Le stesse che esegue la CI ([.github/workflows/ci.yml](../.github/workflows/ci.yml)):
@@ -82,6 +123,7 @@ Le stesse che esegue la CI ([.github/workflows/ci.yml](../.github/workflows/ci.y
 cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
+python3 spec/tools/validate_documents.py          # snapshot ed eventi di consumo
 cd console && npm run lint && npm run typecheck && npm test && npm run build
 ```
 

@@ -6,6 +6,9 @@ use std::net::SocketAddr;
 
 use serde::{Deserialize, Serialize};
 
+mod snapshot;
+pub use snapshot::*;
+
 /// A secret value whose `Debug` and `Display` never print the content.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Secret(String);
@@ -117,6 +120,9 @@ pub struct GatewayBootstrap {
     pub control_plane_url: Option<String>,
     /// `GATEWAY_LISTEN` (default `0.0.0.0:8080`).
     pub listen: SocketAddr,
+    /// `GATEWAY_SNAPSHOT_PATH`: the node's on-disk copy of the last snapshot (ADR-0014).
+    /// Until distribution exists it is also the only source of configuration.
+    pub snapshot_path: Option<std::path::PathBuf>,
 }
 
 impl GatewayBootstrap {
@@ -129,6 +135,7 @@ impl GatewayBootstrap {
         Ok(Self {
             control_plane_url,
             listen: listen_addr(env, "GATEWAY_LISTEN", "0.0.0.0:8080")?,
+            snapshot_path: env.get("GATEWAY_SNAPSHOT_PATH").map(Into::into),
         })
     }
 }
