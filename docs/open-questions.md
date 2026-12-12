@@ -42,7 +42,7 @@ esce dalla memoria; strumenti a testo libero evitati a monte con `supports_freef
 | --- | --- | --- |
 | Esiste un ruolo "super admin" sopra le organizzazioni? | Risolta | Sì, admin di installazione ([ADR-0009](adr/0009-admin-di-installazione.md)) |
 | I provider sono per organizzazione o condivisibili tra organizzazioni? | Risolta | Solo per organizzazione nel primo rilascio (scelta di Michele, 2026-12-12); la condivisione si potrà aggiungere a livello di installazione senza rompere l'API |
-| Un membro di progetto può creare chiavi? | Fase 2 | `admin.yaml` v0.1: sì, con l'impostazione di organizzazione `members_can_create_keys` (default attiva) |
+| Un membro di progetto può creare chiavi? | Risolta | Sì, entro i limiti del progetto, con l'interruttore di organizzazione `members_can_create_keys` (default attivo) che può riservarle agli admin di progetto (scelta di Michele, 2026-12-12) |
 
 ## Infrastruttura
 

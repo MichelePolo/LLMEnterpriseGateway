@@ -23,7 +23,7 @@ funzione aggiunta.
 | Admin di installazione | Installazione | Creare e disattivare organizzazioni e nominarne gli admin; non vede i dati interni delle organizzazioni se non ne è membro ([ADR-0009](adr/0009-admin-di-installazione.md)) |
 | Admin di organizzazione | Organizzazione | Tutto nell'organizzazione: provider, modelli, utenti, IdP, policy, limiti |
 | Admin di progetto | Progetto | Chiavi, limiti e logging del progetto entro i tetti dell'organizzazione |
-| Membro di progetto | Progetto | Creare e usare chiavi proprie del progetto (da confermare), vedere consumi |
+| Membro di progetto | Progetto | Creare, ruotare e revocare chiavi del progetto entro i suoi limiti, se l'organizzazione non lo riserva agli admin di progetto (`members_can_create_keys`); vedere consumi |
 | Viewer di progetto | Progetto | Solo lettura di configurazione e consumi |
 | Auditor | Organizzazione | Solo lettura di audit log ed esportazioni; nessuna modifica |
 | Lettore di payload | Permesso aggiuntivo | Leggere i payload registrati; ogni lettura è auditata |

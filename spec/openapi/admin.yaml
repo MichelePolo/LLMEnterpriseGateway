@@ -342,7 +342,10 @@ paths:
       operationId: createKey
       tags: [Keys]
       summary: Create a key
-      description: The secret is returned only in this response. The gateway stores only its hash.
+      description: |
+        The secret is returned only in this response. The gateway stores only its hash.
+        Project members may create, rotate and revoke keys unless the organization setting
+        `members_can_create_keys` is false; then `project_admin` is required.
       x-required-role: project_member
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'

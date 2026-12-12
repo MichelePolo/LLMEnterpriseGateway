@@ -35,7 +35,7 @@ riga prima dell'update e avvisa se qualcun altro l'ha cambiata nel frattempo.
 | Impostazioni di installazione | `/installation/settings` (lista delle destinazioni interne consentite) | Admin di installazione |
 | Organizzazioni | `/organizations` | Admin di installazione per creare ([ADR-0009](../adr/0009-admin-di-installazione.md)); admin di organizzazione per modificare |
 | Progetti | `/organizations/{org}/projects` | Admin di organizzazione |
-| Chiavi | `.../projects/{project}/keys`, con `/rotate` e `/revoke` | Membro di progetto (vedi domande aperte) |
+| Chiavi | `.../projects/{project}/keys`, con `/rotate` e `/revoke` | Membro di progetto, se l'organizzazione non lo riserva agli admin di progetto (`members_can_create_keys`) |
 | Membri e inviti | `/organizations/{org}/members`, `/invitations` | Admin di organizzazione |
 | Identity provider | `/organizations/{org}/identity-providers` | Admin di organizzazione |
 | Provider | `/organizations/{org}/providers`, test con `/provider-tests` e `/providers/{id}/test` | Admin di organizzazione |
