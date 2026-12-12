@@ -13,6 +13,7 @@ poi questi file, nello stesso commit.
 | [../crates/canonical/tests/fixtures.rs](../crates/canonical/tests/fixtures.rs) | Stessi controlli in Rust, più l'andata e ritorno dei casi attraverso i tipi del gateway (`cargo test -p lgw-canonical`) |
 | [openapi/inference.yaml](openapi/inference.yaml) | OpenAPI 3.1 dell'API di inferenza ([prosa](../docs/spec/inference-api.md)) |
 | [openapi/admin.yaml](openapi/admin.yaml) | OpenAPI 3.1 dell'Admin API ([prosa](../docs/spec/admin-api.md)) |
+| [openapi/distribution.yaml](openapi/distribution.yaml) | OpenAPI 3.1 della distribuzione degli snapshot ai nodi ([prosa](../docs/spec/configuration.md#protocollo-di-distribuzione)) |
 | [tools/check_openapi.py](tools/check_openapi.py) | Controllo strutturale dei file OpenAPI e dei casi dei dialetti contro i loro schemi |
 | [schemas/snapshot/0.1/](schemas/snapshot/0.1/snapshot.schema.json) | JSON Schema dello snapshot di configurazione dei nodi ([prosa](../docs/spec/configuration.md#snapshot)) |
 | [schemas/events/0.1/](schemas/events/0.1/usage.schema.json) | JSON Schema dell'evento di consumo `lgw.usage.recorded` ([prosa](../docs/observability.md#eventi-di-consumo)) |
@@ -45,6 +46,7 @@ pip install "jsonschema>=4.18" pyyaml
 python3 spec/tools/validate_canonical.py spec/schemas/canonical/0.1 spec/fixtures/canonical/0.1
 python3 spec/tools/check_openapi.py spec/openapi/inference.yaml --fixtures spec/fixtures/canonical/0.1
 python3 spec/tools/check_openapi.py spec/openapi/admin.yaml
+python3 spec/tools/check_openapi.py spec/openapi/distribution.yaml
 python3 spec/tools/validate_documents.py
 ```
 
@@ -56,7 +58,7 @@ dell'API. Un linter standard (ad esempio Redocly o Spectral) lo sostituirà in C
 Linter standard (configurazione in [redocly.yaml](../redocly.yaml)):
 
 ```bash
-npx @redocly/cli@2 lint spec/openapi/inference.yaml spec/openapi/admin.yaml
+npx @redocly/cli@2 lint spec/openapi/inference.yaml spec/openapi/admin.yaml spec/openapi/distribution.yaml
 ```
 
 ## Client TypeScript

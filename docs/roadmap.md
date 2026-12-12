@@ -33,3 +33,31 @@ ciascuna, partendo da ciò che toglie lo snapshot manuale:
    provider xAI e Google, `/v1/embeddings`.
 
 Rinviato dalla fase 5b: la prova reale di Claude Code, da ripetere con credito API pagato.
+
+### Fase 6.1: piano di controllo minimo (in corso)
+
+**Dentro:**
+
+- PostgreSQL con migrazioni applicate all'avvio del `control-plane`
+  ([ADR-0010](adr/0010-postgresql-database-configurazione.md)).
+- Setup iniziale con token monouso; primo token di accesso all'admin di installazione
+  ([ADR-0019](adr/0019-token-di-accesso-admin-api.md)).
+- Admin API per token di accesso, organizzazioni, progetti, chiavi (con rotazione e
+  revoca), provider, deployment, modelli logici, impostazioni di installazione (regole di
+  uscita), nodi e chiave di firma; versioni della configurazione e audit registrati a ogni
+  scrittura, con `ETag`/`If-Match`, `Idempotency-Key` e Problem Details.
+- Credenziali dei provider cifrate con la chiave master.
+- Compilazione dello snapshot dopo ogni scrittura e distribuzione firmata in pull ai nodi
+  ([ADR-0020](adr/0020-firma-snapshot-e-credenziale-dei-nodi.md)); propagazione per nodo.
+
+**Fuori, nelle sotto-fasi successive:** login OIDC, membri, inviti e identity provider
+(6.3), limiti, politica di logging, policy e listini (6.4), diff, rollback ed export/import,
+test di connessione dei provider. Le chiavi dei provider remoti restano configurate in
+Bifrost finché il piano di controllo non genera anche la sua configurazione.
+
+**Criterio di uscita:** partendo da un database vuoto, si completa il setup e si creano con
+l'Admin API organizzazione, progetto, chiave, provider, deployment e modello logico; un nodo
+`gateway` senza snapshot scritto a mano riceve lo snapshot firmato entro circa un secondo da
+ogni modifica e serve traffico con la chiave creata; una chiave revocata smette di
+funzionare entro pochi secondi; con il piano di controllo fermo il nodo continua a servire,
+anche dopo un riavvio; la propagazione mostra la versione applicata dal nodo.

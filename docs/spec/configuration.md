@@ -1,8 +1,10 @@
 # Specifica: configurazione, snapshot e primo avvio
 
-**Stato: snapshot v0.1 definito** ([JSON Schema](../../spec/schemas/snapshot/0.1/snapshot.schema.json),
-[esempio](../../spec/fixtures/snapshot/0.1/example.json)). Da specificare: schema
-dell'export della configurazione e protocollo di distribuzione.
+**Stato: snapshot v0.1 e protocollo di distribuzione definiti**
+([JSON Schema](../../spec/schemas/snapshot/0.1/snapshot.schema.json),
+[esempio](../../spec/fixtures/snapshot/0.1/example.json),
+[contratto della distribuzione](../../spec/openapi/distribution.yaml)). Da specificare:
+schema dell'export della configurazione.
 
 ## Tre tipi di configurazione
 
@@ -25,9 +27,11 @@ Nomi confermati dallo scheletro ([`crates/config`](../../crates/config/src/lib.r
 
 Un nodo `gateway` non legge il database: gli servono solo `GATEWAY_CONTROL_PLANE_URL`, da
 cui scarica lo snapshot, `GATEWAY_LISTEN` (predefinito `0.0.0.0:8080`) e
-`GATEWAY_SNAPSHOT_PATH`, il percorso della copia locale dello snapshot. La credenziale con
-cui il nodo si presenta al piano di controllo e la chiave pubblica per verificare la firma
-degli snapshot sono da definire con il protocollo di distribuzione.
+`GATEWAY_SNAPSHOT_PATH`, il percorso della copia locale dello snapshot,
+`GATEWAY_NODE_TOKEN`, la credenziale con cui il nodo si presenta al piano di controllo, e
+`GATEWAY_SNAPSHOT_PUBLIC_KEY`, la chiave pubblica con cui verifica la firma degli snapshot
+([ADR-0020](../adr/0020-firma-snapshot-e-credenziale-dei-nodi.md)). Token e chiave si
+ottengono dall'Admin API (`/installation/nodes`, `/installation/snapshot-signing-key`).
 
 ## Stato desiderato e versioni
 
@@ -64,9 +68,27 @@ Finché la distribuzione non esiste, il nodo legge la sua copia su disco da
 ([sviluppo](../development.md#prova-del-poc)). È la stessa copia locale che ADR-0014 prevede
 per ripartire senza piano di controllo: con la distribuzione cambierà solo chi la scrive.
 
-Distribuzione: pull con attesa lunga su HTTP (`If-None-Match` con l'`ETag` dello snapshot,
-fino a 30 secondi), snapshot firmato e conservato su disco dal nodo
-([ADR-0014](../adr/0014-distribuzione-snapshot-pull.md)).
+### Protocollo di distribuzione
+
+Contratto: [spec/openapi/distribution.yaml](../../spec/openapi/distribution.yaml)
+([ADR-0014](../adr/0014-distribuzione-snapshot-pull.md),
+[ADR-0020](../adr/0020-firma-snapshot-e-credenziale-dei-nodi.md)).
+
+1. Il nodo chiama `GET /distribution/v1/snapshot` con il suo token, l'`ETag` dello
+   snapshot che serve in `If-None-Match` e la versione applicata in
+   `x-gateway-applied-version`.
+2. Se esiste uno snapshot più nuovo riceve subito `200` con corpo, `ETag`
+   (`"sha256:<hex>"`) e firma Ed25519 in `x-gateway-snapshot-signature`; altrimenti la
+   richiesta resta aperta fino a 30 secondi e si chiude con `304`.
+3. Il nodo verifica firma, hash e schema, rifiuta una versione più vecchia di quella in uso,
+   scrive corpo e firma su disco e sostituisce lo snapshot in memoria in modo atomico. Poi
+   richiama subito.
+4. Se il piano di controllo non risponde o rifiuta il token, il nodo continua con lo
+   snapshot che ha e riprova con attesa crescente (fino a 30 secondi).
+
+Lo snapshot è uno per installazione e la sua `version` è un contatore dell'installazione.
+Il piano di controllo ne compila uno nuovo dopo ogni scrittura che cambia ciò che serve al
+piano dati, e lo conserva nel database insieme alla firma.
 
 ## Primo avvio
 

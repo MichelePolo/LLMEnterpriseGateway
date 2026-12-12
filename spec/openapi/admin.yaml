@@ -65,6 +65,7 @@ servers:
         default: https://gateway.example.com
 security:
   - gatewayToken: []
+  - accessToken: []
 tags:
   - name: Session
     description: The logged-in user and their permissions.
@@ -122,6 +123,65 @@ paths:
         '4XX': {$ref: '#/components/responses/Problem'}
         default: {$ref: '#/components/responses/Problem'}
 
+  /me/access-tokens:
+    get:
+      operationId: listAccessTokens
+      tags: [Session]
+      summary: Personal access tokens of the current user
+      x-required-role: any
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: Tokens, without secrets.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AccessTokenPage'}
+        '4XX': {$ref: '#/components/responses/Problem'}
+        default: {$ref: '#/components/responses/Problem'}
+    post:
+      operationId: createAccessToken
+      tags: [Session]
+      summary: Create a personal access token
+      description: |
+        The token acts with the permissions of the current user, never more. The secret is
+        returned only in this response; the control plane stores only its hash.
+      x-required-role: any
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/AccessTokenInput'}
+      responses:
+        '201':
+          description: Token created, with its secret shown once.
+          headers:
+            Location: {$ref: '#/components/headers/Location'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AccessTokenWithSecret'}
+        '4XX': {$ref: '#/components/responses/Problem'}
+        default: {$ref: '#/components/responses/Problem'}
+  /me/access-tokens/{token_id}:
+    parameters:
+      - name: token_id
+        in: path
+        required: true
+        schema: {$ref: '#/components/schemas/Id'}
+    delete:
+      operationId: revokeAccessToken
+      tags: [Session]
+      summary: Revoke a personal access token
+      description: Takes effect at once; revocation cannot be undone.
+      x-required-role: any
+      responses:
+        '204': {$ref: '#/components/responses/NoContent'}
+        '4XX': {$ref: '#/components/responses/Problem'}
+        default: {$ref: '#/components/responses/Problem'}
+
   # -------------------------------------------------------------------- setup
   /setup:
     get:
@@ -152,7 +212,8 @@ paths:
         Accepted only with the one-time setup token printed in the control plane logs and
         only while no administrator exists. On success the token is invalidated, the
         installation administrator, the `default` organization and project are created,
-        and the OIDC provider is configured.
+        the OIDC provider is configured if given, and the administrator receives a first
+        personal access token (ADR-0019).
       security:
         - setupToken: []
       x-required-role: setup-token
@@ -265,6 +326,90 @@ paths:
             schema: {$ref: '#/components/schemas/InstallationSettings'}
       responses:
         '200': {$ref: '#/components/responses/InstallationSettings'}
+        '4XX': {$ref: '#/components/responses/Problem'}
+        default: {$ref: '#/components/responses/Problem'}
+
+  /installation/nodes:
+    get:
+      operationId: listNodes
+      tags: [Installation]
+      summary: Data plane nodes and the snapshot version each one applied
+      x-required-role: installation_admin
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: Nodes, without secrets.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/NodePage'}
+        '4XX': {$ref: '#/components/responses/Problem'}
+        default: {$ref: '#/components/responses/Problem'}
+    post:
+      operationId: createNode
+      tags: [Installation]
+      summary: Register a data plane node and get its token
+      description: |
+        Returns the `lgw_node_...` token once (ADR-0020); the node reads it from its
+        `GATEWAY_NODE_TOKEN` startup parameter to fetch snapshots.
+      x-required-role: installation_admin
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/NodeInput'}
+      responses:
+        '201':
+          description: Node registered, with its token shown once.
+          headers:
+            Location: {$ref: '#/components/headers/Location'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/NodeWithToken'}
+        '4XX': {$ref: '#/components/responses/Problem'}
+        default: {$ref: '#/components/responses/Problem'}
+  /installation/nodes/{node_id}:
+    parameters:
+      - name: node_id
+        in: path
+        required: true
+        schema: {$ref: '#/components/schemas/Id'}
+    delete:
+      operationId: revokeNode
+      tags: [Installation]
+      summary: Revoke a node token
+      description: The node keeps serving with its last snapshot but receives no new ones.
+      x-required-role: installation_admin
+      responses:
+        '204': {$ref: '#/components/responses/NoContent'}
+        '4XX': {$ref: '#/components/responses/Problem'}
+        default: {$ref: '#/components/responses/Problem'}
+  /installation/snapshot-signing-key:
+    get:
+      operationId: getSnapshotSigningKey
+      tags: [Installation]
+      summary: Public key that nodes use to verify snapshots
+      description: Copy it into the `GATEWAY_SNAPSHOT_PUBLIC_KEY` startup parameter of each node (ADR-0020).
+      x-required-role: installation_admin
+      responses:
+        '200':
+          description: Public key.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [algorithm, public_key]
+                properties:
+                  algorithm:
+                    type: string
+                    const: ed25519
+                  public_key:
+                    type: string
+                    description: Raw 32-byte public key, base64 encoded.
+                additionalProperties: false
         '4XX': {$ref: '#/components/responses/Problem'}
         default: {$ref: '#/components/responses/Problem'}
 
@@ -1794,6 +1939,12 @@ components:
       type: http
       scheme: bearer
       description: One-time token printed in the control plane logs at first start.
+    accessToken:
+      type: http
+      scheme: bearer
+      description: |
+        Personal access token `lgw_adm_...` (ADR-0019): same permissions as its user,
+        mandatory expiry, created and revoked under `/me/access-tokens`.
 
   parameters:
     OrgId:
@@ -2227,7 +2378,7 @@ components:
     # ------------------------------------------------------------------ setup
     SetupRequest:
       type: object
-      required: [administrator, identity_provider]
+      required: [administrator]
       properties:
         administrator:
           type: object
@@ -2247,14 +2398,122 @@ components:
       additionalProperties: false
     SetupResult:
       type: object
-      required: [organization_id, project_id, identity_provider_id, login_url]
+      required: [organization_id, project_id, administrator_id, access_token]
       properties:
         organization_id: {$ref: '#/components/schemas/Id'}
         project_id: {$ref: '#/components/schemas/Id'}
-        identity_provider_id: {$ref: '#/components/schemas/Id'}
+        administrator_id: {$ref: '#/components/schemas/Id'}
+        access_token: {$ref: '#/components/schemas/AccessTokenWithSecret'}
+        identity_provider_id:
+          description: Present when an identity provider was configured.
+          oneOf:
+            - $ref: '#/components/schemas/Id'
+            - type: 'null'
         login_url:
+          description: Present when an identity provider was configured.
+          oneOf:
+            - type: string
+              format: uri
+            - type: 'null'
+
+    # ------------------------------------------------------------ access tokens
+    AccessTokenInput:
+      type: object
+      required: [name]
+      properties:
+        name:
           type: string
-          format: uri
+          minLength: 1
+          maxLength: 200
+        expires_in_days:
+          type: integer
+          minimum: 1
+          maximum: 365
+          default: 90
+      additionalProperties: false
+    AccessToken:
+      allOf:
+        - $ref: '#/components/schemas/ResourceMeta'
+        - type: object
+          required: [user_id, name, prefix, last_four, expires_at, revoked]
+          properties:
+            user_id: {$ref: '#/components/schemas/Id'}
+            name: {type: string}
+            prefix:
+              type: string
+              description: Public start of the token, for example `lgw_adm_ab12`.
+            last_four: {type: string}
+            expires_at: {$ref: '#/components/schemas/Timestamp'}
+            revoked: {type: boolean}
+            last_used_at:
+              oneOf:
+                - $ref: '#/components/schemas/Timestamp'
+                - type: 'null'
+    AccessTokenWithSecret:
+      allOf:
+        - $ref: '#/components/schemas/AccessToken'
+        - type: object
+          required: [secret]
+          properties:
+            secret:
+              type: string
+              description: The full token. Returned only once, at creation.
+    AccessTokenPage:
+      type: object
+      required: [data, next_cursor]
+      properties:
+        data:
+          type: array
+          items: {$ref: '#/components/schemas/AccessToken'}
+        next_cursor:
+          type: [string, 'null']
+
+    # -------------------------------------------------------------------- nodes
+    NodeInput:
+      type: object
+      required: [name]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+      additionalProperties: false
+    Node:
+      allOf:
+        - $ref: '#/components/schemas/ResourceMeta'
+        - type: object
+          required: [name, prefix, revoked]
+          properties:
+            name: {type: string}
+            prefix:
+              type: string
+              description: Public start of the token, for example `lgw_node_ab12`.
+            revoked: {type: boolean}
+            last_seen_at:
+              oneOf:
+                - $ref: '#/components/schemas/Timestamp'
+                - type: 'null'
+            applied_snapshot_version:
+              description: Snapshot version the node last reported as applied.
+              type: [integer, 'null']
+    NodeWithToken:
+      allOf:
+        - $ref: '#/components/schemas/Node'
+        - type: object
+          required: [token]
+          properties:
+            token:
+              type: string
+              description: The full node token. Returned only once, at creation.
+    NodePage:
+      type: object
+      required: [data, next_cursor]
+      properties:
+        data:
+          type: array
+          items: {$ref: '#/components/schemas/Node'}
+        next_cursor:
+          type: [string, 'null']
 
     # ---------------------------------------------------------- organizations
     OrganizationStatus:

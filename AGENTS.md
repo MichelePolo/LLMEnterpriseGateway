@@ -86,9 +86,9 @@ Violare uno di questi punti richiede un nuovo ADR approvato, non una modifica al
   `python3 spec/tools/validate_canonical.py spec/schemas/canonical/0.1 spec/fixtures/canonical/0.1`
 - Controllare i file OpenAPI e i casi dei dialetti (richiede anche PyYAML):
   `python3 spec/tools/check_openapi.py spec/openapi/inference.yaml --fixtures spec/fixtures/canonical/0.1`
-  e `python3 spec/tools/check_openapi.py spec/openapi/admin.yaml`
+  e `python3 spec/tools/check_openapi.py spec/openapi/admin.yaml` (idem per `distribution.yaml`)
 - Validare snapshot ed eventi di consumo: `python3 spec/tools/validate_documents.py`
-- Linter OpenAPI standard: `npx @redocly/cli@2 lint spec/openapi/inference.yaml spec/openapi/admin.yaml`
+- Linter OpenAPI standard: `npx @redocly/cli@2 lint spec/openapi/*.yaml`
 
 - Rust: `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`,
   `cargo test --workspace`

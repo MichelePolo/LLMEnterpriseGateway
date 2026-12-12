@@ -1,0 +1,111 @@
+openapi: 3.1.0
+info:
+  title: LLM Enterprise Gateway - Snapshot distribution
+  version: 0.1.0
+  summary: How data plane nodes fetch the configuration snapshot from the control plane.
+  description: |
+    Internal contract between the `control-plane` and the `gateway` nodes (ADR-0014,
+    ADR-0020). Nodes pull the snapshot with long polling; the control plane is never in
+    the request path, and a node keeps serving with its last valid snapshot when this API
+    is unreachable or refuses it.
+
+    - **One snapshot per installation.** A node serves every tenant. `version` is an
+      installation counter, distinct from the configuration versions of each
+      organization.
+    - **Signed.** The body is signed with Ed25519 over its exact bytes. The node verifies
+      the signature with the public key of its `GATEWAY_SNAPSHOT_PUBLIC_KEY` startup
+      parameter, then validates the body against the snapshot JSON Schema, and refuses a
+      snapshot whose `version` is lower than the one it serves.
+    - **Long polling.** The node sends the `ETag` of the snapshot it serves in
+      `If-None-Match`. A newer snapshot is returned at once; otherwise the request is held
+      open up to `wait` seconds and ends with `304`. The node then asks again.
+    - **Propagation.** Each request reports the version the node has applied, which feeds
+      `GET /organizations/{org}/config/propagation` of the Admin API.
+  license:
+    name: Apache-2.0
+    identifier: Apache-2.0
+servers:
+  - url: '{baseUrl}'
+    variables:
+      baseUrl:
+        default: https://control-plane.gateway.internal
+        description: Control plane URL, the `GATEWAY_CONTROL_PLANE_URL` of the node.
+security:
+  - nodeToken: []
+tags:
+  - name: Distribution
+    description: Snapshot delivery to data plane nodes.
+paths:
+  /distribution/v1/snapshot:
+    get:
+      operationId: getSnapshot
+      tags: [Distribution]
+      summary: Current snapshot, or 304 after waiting for a newer one
+      parameters:
+        - name: If-None-Match
+          in: header
+          description: ETag of the snapshot the node serves. Absent on the first request.
+          schema: {type: string, examples: ['"sha256:9f86d081884c7d65"']}
+        - name: wait
+          in: query
+          description: Seconds to wait for a newer snapshot before answering 304.
+          schema: {type: integer, minimum: 0, maximum: 30, default: 30}
+        - name: x-gateway-applied-version
+          in: header
+          description: Snapshot version the node has applied, absent if none.
+          schema: {type: integer, minimum: 0}
+      responses:
+        '200':
+          description: A snapshot newer than the one in If-None-Match.
+          headers:
+            ETag:
+              description: '`"sha256:<hex>"` of the body.'
+              schema: {type: string}
+            x-gateway-snapshot-version:
+              description: The `version` field of the body.
+              schema: {type: integer}
+            x-gateway-snapshot-signature:
+              description: '`ed25519=<base64>` signature of the exact body bytes.'
+              schema: {type: string}
+          content:
+            application/json:
+              schema:
+                description: Snapshot document, schema `spec/schemas/snapshot/0.1/snapshot.schema.json`.
+                type: object
+        '304':
+          description: No newer snapshot within the wait time.
+        '401':
+          description: Missing, unknown or revoked node token.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Problem'}
+        '503':
+          description: No snapshot has been compiled yet (empty installation).
+          headers:
+            Retry-After:
+              schema: {type: integer}
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Problem'}
+        default:
+          description: Error.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Problem'}
+components:
+  securitySchemes:
+    nodeToken:
+      type: http
+      scheme: bearer
+      description: '`lgw_node_...` token created with the Admin API (`/installation/nodes`).'
+  schemas:
+    Problem:
+      type: object
+      description: RFC 9457 Problem Details.
+      required: [type, title, status]
+      properties:
+        type: {type: string}
+        title: {type: string}
+        status: {type: integer}
+        detail: {type: string}
+        code: {type: string}
