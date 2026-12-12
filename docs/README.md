@@ -34,6 +34,7 @@ interroghi solo `DBA_TABLES` o `DBA_INDEXES` a seconda di cosa cerchi.
 | [spec/inference-api.md](spec/inference-api.md) | API pubblica: Chat Completions, Messages, Responses, models, embeddings | v0.1 |
 | [spec/admin-api.md](spec/admin-api.md) | API di amministrazione: risorse, versioni, audit | v0.1 |
 | [spec/spi.md](spec/spi.md) | Interfacce di estensione: ProviderAdapter, Filter, RoutingStrategy, EventSink | Trait v0.1 in bozza |
+| [spec/bifrost.md](spec/bifrost.md) | Cosa Bifrost lascia passare intatto, rotte e regole dell'adattatore | Verificato su v2.9.1 |
 | [spec/configuration.md](spec/configuration.md) | Snapshot di configurazione, versioni, export/import, primo avvio | Da specificare |
 
 ## Livello 2: aree trasversali

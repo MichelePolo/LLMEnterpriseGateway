@@ -9,6 +9,7 @@ poi questi file, nello stesso commit.
 | [schemas/canonical/0.1/](schemas/canonical/0.1/) | JSON Schema (draft 2020-12) del modello canonico v0.1 |
 | [fixtures/canonical/0.1/](fixtures/canonical/0.1/README.md) | Casi di andata e ritorno tra i tre dialetti e il modello canonico |
 | [tools/validate_canonical.py](tools/validate_canonical.py) | Valida i casi contro lo schema e controlla le invarianti degli stream |
+| [tools/probe_bifrost.py](tools/probe_bifrost.py) | Verifica con chiavi reali che cosa Bifrost lascia passare intatto ([dettagli](../docs/spec/bifrost.md)) |
 | [../crates/canonical/tests/fixtures.rs](../crates/canonical/tests/fixtures.rs) | Stessi controlli in Rust, più l'andata e ritorno dei casi attraverso i tipi del gateway (`cargo test -p lgw-canonical`) |
 | [openapi/inference.yaml](openapi/inference.yaml) | OpenAPI 3.1 dell'API di inferenza ([prosa](../docs/spec/inference-api.md)) |
 | [openapi/admin.yaml](openapi/admin.yaml) | OpenAPI 3.1 dell'Admin API ([prosa](../docs/spec/admin-api.md)) |

@@ -10,3 +10,6 @@ node_modules/
 dist/
 __pycache__/
 *.pyc
+
+# Local overrides of the dev compose (may hold tokens): never committed
+deploy/dev/compose.override.yaml

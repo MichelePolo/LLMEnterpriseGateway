@@ -3,9 +3,16 @@
 //! Invariant 2: this is the only crate that knows Bifrost exists. Token counts, costs
 //! and quotas are never read from Bifrost; they come from our metering.
 //!
+//! Routing rules (ADR-0018, docs/spec/bifrost.md):
+//! - `anthropic` and `openai` families go only to Bifrost's passthrough routes
+//!   (`/anthropic_passthrough/...`, `/openai_passthrough/...`): this adapter translates the
+//!   canonical model to the provider's native format itself. The integration routes
+//!   silently retry without replayed reasoning and drop unknown fields and beta headers.
+//! - other families use the unified `/v1/chat/completions` route.
+//! - response headers from Bifrost and the provider never reach the client (allow-list).
+//!
 //! Skeleton only: every call returns `unsupported_feature` until the translation is
-//! written and the pass-through checks of phase 4 are done (encrypted reasoning,
-//! freeform tools, beta headers).
+//! written.
 
 use async_trait::async_trait;
 use lgw_canonical::{CanonicalError, CanonicalRequest, CanonicalResponse, ProviderFamily};

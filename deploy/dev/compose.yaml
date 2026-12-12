@@ -27,9 +27,9 @@ services:
 
   # Provider engine behind the bifrost ProviderAdapter (ADR-0001). In production it is a
   # per-node sidecar reachable only locally; here it is published on 8090 to inspect it.
-  # Pin the tag before relying on behaviour checks.
+  # Pinned: the pass-through checks in docs/spec/bifrost.md ran on this version.
   bifrost:
-    image: maximhq/bifrost:latest
+    image: maximhq/bifrost:v2.9.1
     environment:
       APP_PORT: "8080"
     ports:

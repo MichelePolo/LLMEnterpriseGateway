@@ -30,8 +30,9 @@ esce dalla memoria; strumenti a testo libero evitati a monte con `supports_freef
 
 | Domanda | Blocca | Note |
 | --- | --- | --- |
-| Bifrost preserva corpo e header `anthropic-*` per l'inoltro fedele di Claude Code, o serve un adattatore Anthropic nativo? | Fase 4 | Da verificare sul codice e con test |
-| Bifrost supporta Responses in ingresso e in uscita, con ragionamento cifrato e strumenti a testo libero? | Fase 4 | Determina se Codex passa da Bifrost o da un adattatore OpenAI nativo |
+| Bifrost preserva corpo e header `anthropic-*` per l'inoltro fedele di Claude Code, o serve un adattatore Anthropic nativo? | Risolta | Sì, solo sulla rotta passthrough ([spec/bifrost.md](spec/bifrost.md), [ADR-0018](adr/0018-bifrost-rotte-passthrough.md)) |
+| Bifrost supporta Responses in ingresso e in uscita, con ragionamento cifrato e strumenti a testo libero? | Risolta | Sì sulla rotta passthrough; la rotta di integrazione scarta in silenzio il ragionamento rifiutato ([spec/bifrost.md](spec/bifrost.md)) |
+| Bifrost è fedele anche per Google, xAI e i modelli locali? | Fase 5 | Da verificare famiglia per famiglia con chiavi o modelli disponibili |
 | Quale CLI Chat Completions usare come riferimento (Aider, OpenCode, Continue)? | Fase 5b | |
 | Supporto a Antigravity e Gemini CLI: quale dialetto usano verso un gateway? | Fase 6 | |
 | Codex verso modelli non OpenAI: lo permettiamo, con quale avviso di qualità? | Fase 5b | |

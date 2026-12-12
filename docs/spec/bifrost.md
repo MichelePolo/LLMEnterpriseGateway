@@ -1,0 +1,94 @@
+# Specifica: uso di Bifrost
+
+**Stato: verificato su Bifrost v2.9.1** (immagine `maximhq/bifrost:v2.9.1`, digest
+`sha256:f258ac00…`), il 2026-12-12, con chiavi reali Anthropic e OpenAI. La scelta delle
+rotte è nell'[ADR-0018](../adr/0018-bifrost-rotte-passthrough.md).
+
+Bifrost è il motore dietro l'adattatore `bifrost` ([ADR-0001](../adr/0001-piano-dati-ibrido-bifrost.md)).
+Questo documento dice che cosa Bifrost lascia passare intatto, quali rotte usa
+l'adattatore e quali regole deve rispettare.
+
+## Le due famiglie di rotte
+
+| Rotta | Esempio | Cosa fa Bifrost |
+| --- | --- | --- |
+| Integrazione | `/anthropic/v1/messages`, `/openai/v1/responses` | Rilegge la richiesta nei propri tipi e la riscrive verso il provider |
+| Passthrough | `/anthropic_passthrough/v1/messages`, `/openai_passthrough/v1/responses` | Inoltra corpo e header del client, aggiunge solo la chiave del provider |
+
+## Risultati della verifica
+
+Ogni controllo "negativo" (firma alterata, campo sconosciuto, beta inesistente) deve
+tornare con l'errore del provider: se torna 200, Bifrost ha cambiato la richiesta.
+
+| Controllo | Integrazione | Passthrough |
+| --- | --- | --- |
+| **Anthropic Messages** (`claude-haiku-4-5`) | | |
+| Blocco `thinking` con firma nella risposta | Sì | Sì |
+| Ciclo di strumenti con il blocco firmato rimandato | Accettato | Accettato |
+| Firma alterata | **Accettata**: Bifrost ripete la chiamata senza il ragionamento, senza dirlo | Rifiutata dal provider |
+| Firma mancante | **Accettata** | Rifiutata dal provider |
+| Campo sconosciuto nel corpo | **Scartato** | Rifiutato dal provider |
+| Header `anthropic-beta` | **Non inoltrato** | Inoltrato |
+| Stream con `thinking_delta` e `signature_delta` | Sì, nomi degli eventi intatti | Sì |
+| `cache_control` sui blocchi (lettura dalla cache alla seconda chiamata) | Sì | Sì |
+| `count_tokens` | Sì | Non provato |
+| **OpenAI Responses** (`gpt-5.4-nano`, `store: false`) | | |
+| `reasoning.encrypted_content` nella risposta | Sì | Sì |
+| Ragionamento cifrato rimandato al turno dopo | Accettato | Accettato |
+| Ragionamento cifrato alterato | **Accettato**: ripetuta senza il ragionamento, senza dirlo | Rifiutato dal provider |
+| Strumento a testo libero (`custom`) | Sì | Sì |
+| Campo sconosciuto nel corpo | **Scartato** | Rifiutato dal provider |
+| **OpenAI Chat Completions** (`gpt-4o-mini`) | | |
+| `n: 2` | Due scelte | Due scelte |
+| Stream con `include_usage` | Usage nell'ultimo pezzo | Usage nell'ultimo pezzo |
+| Campo sconosciuto nel corpo | **Scartato** | Rifiutato dal provider |
+| Usage | Riscritto nella forma di Bifrost | Quello del provider |
+
+Il ripiego silenzioso compare solo nei log di Bifrost, come avviso "retrying once without
+it". Per il client la risposta sembra normale, ma il modello ha perso il proprio
+ragionamento precedente. Il modello canonico chiede invece che una perdita del genere sia
+esplicita (`opaque_reasoning_dropped`).
+
+**Header di risposta.** Entrambe le rotte restituiscono al chiamante gli header del
+provider e di Bifrost: limiti di frequenza, `anthropic-organization-id`,
+`anthropic-workspace-id`, `x-bifrost-routing-info-key` (il nome della chiave usata) e
+altri. Sono informazioni interne che non devono arrivare ai client del gateway.
+
+**Non verificato:** Google, xAI e i modelli locali (nessuna chiave in questa prova), header
+`anthropic-beta` sulla rotta di integrazione con la lista di header ammessi di Bifrost,
+blocchi `redacted_thinking`.
+
+## Regole per l'adattatore `bifrost`
+
+1. **Anthropic e OpenAI solo sulle rotte passthrough.** L'adattatore traduce dal modello
+   canonico al formato nativo del provider con le
+   [mappature](canonical-mappings.md) già specificate (Messages, Responses, Chat
+   Completions) e invia a `/<famiglia>_passthrough/...`.
+2. **Le altre famiglie** passano dalla rotta unificata `/v1/chat/completions` con il nome
+   `<provider>/<modello>`. Per ciascuna va verificata la fedeltà prima di dichiararne le
+   capacità.
+3. **Mai le rotte di integrazione `/anthropic` e `/openai`**, per via del ripiego
+   silenzioso.
+4. **Header di risposta in lista bianca.** Verso il client passano solo gli header che il
+   gateway decide (`content-type`, i nostri `x-request-id` e `retry-after`); tutto il resto
+   si scarta. I limiti di frequenza del provider si leggono nell'adattatore per l'health
+   checker, non si inoltrano.
+5. **Header di richiesta.** L'adattatore inoltra solo gli header del provider ammessi
+   dalla politica di inoltro (per esempio `anthropic-beta` per Claude Code) e non manda
+   mai credenziali del client: la chiave la aggiunge Bifrost.
+6. **Usage dalla risposta del provider**, letto dal nostro metering (invariante 2).
+7. **Versione fissata.** Il docker compose usa una versione precisa. A ogni aggiornamento
+   si ripete la verifica con lo script qui sotto prima di cambiare versione.
+
+## Ripetere la verifica
+
+Servono un Bifrost locale con le chiavi inserite dalla sua interfaccia
+([development.md](../development.md#bifrost-in-locale)) e l'obbligo di chiavi virtuali spento:
+
+```bash
+python3 spec/tools/probe_bifrost.py
+```
+
+Lo script fa una ventina di chiamate a modelli piccoli (pochi centesimi), stampa la tabella
+dei controlli per le due rotte e fallisce se la rotta passthrough non è fedele. Non legge
+né stampa chiavi.
