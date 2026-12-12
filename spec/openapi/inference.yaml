@@ -1,0 +1,1227 @@
+openapi: 3.1.0
+info:
+  title: LLM Enterprise Gateway - Inference API
+  version: 0.1.0
+  summary: Vendor-neutral front door speaking the OpenAI and Anthropic dialects.
+  description: |
+    Public inference API of the gateway. An existing OpenAI or Anthropic client works by
+    changing only the base URL and the key.
+
+    ## How to read this contract
+
+    The request and response bodies belong to the upstream dialects (OpenAI Chat
+    Completions, OpenAI Responses, Anthropic Messages). This file does **not** copy the
+    upstream schemas: it documents the fields the gateway reads, enforces or changes, and
+    leaves every body open (`additionalProperties: true`). Unknown fields are never
+    rejected by the gateway, because clients such as Claude Code send new fields together
+    with `anthropic-beta` headers before any schema catches up. Whether a field is
+    supported by the selected deployment is decided after routing, from the deployment
+    capabilities, and reported with the error code `unsupported_feature`.
+
+    For the full semantics of each body see the upstream references linked in each
+    operation. Internally every request is translated to the canonical model
+    (`spec/schemas/canonical/0.1`).
+
+    ## Streaming
+
+    Streaming responses use `text/event-stream`. Events are sent as soon as they are
+    produced, never buffered. The event sequence of each dialect is described in the
+    operation; the gateway always emits the complete sequence up to the terminal event, or
+    a dialect error event.
+
+    ## Gateway-specific behaviour
+
+    - `model` is a **logical model** configured in the gateway, never a physical
+      deployment.
+    - Errors use the body format of the called dialect. In faithful forwarding mode
+      (Anthropic Messages towards Anthropic) the provider error body is returned unchanged.
+    - `Retry-After` is always an integer number of seconds.
+    - Every response carries `x-gateway-request-id`.
+  license:
+    name: Proprietary
+    identifier: LicenseRef-Proprietary
+externalDocs:
+  description: Inference API specification (Italian)
+  url: https://github.com/MichelePolo/LLMEnterpriseGateway/blob/main/docs/spec/inference-api.md
+servers:
+  - url: '{baseUrl}'
+    description: Public URL of the gateway, configured at startup.
+    variables:
+      baseUrl:
+        default: https://gateway.example.com
+security:
+  - bearerAuth: []
+  - apiKeyHeader: []
+tags:
+  - name: OpenAI Chat Completions
+    externalDocs:
+      url: https://platform.openai.com/docs/api-reference/chat
+  - name: OpenAI Responses
+    description: Stateless only (`store=false`) in the first release.
+    externalDocs:
+      url: https://platform.openai.com/docs/api-reference/responses
+  - name: Anthropic Messages
+    externalDocs:
+      url: https://docs.anthropic.com/en/api/messages
+  - name: Models
+  - name: Embeddings
+    externalDocs:
+      url: https://platform.openai.com/docs/api-reference/embeddings
+
+paths:
+  /v1/chat/completions:
+    post:
+      operationId: createChatCompletion
+      tags: [OpenAI Chat Completions]
+      summary: Create a chat completion (OpenAI dialect)
+      description: |
+        Streaming (`stream: true`) returns `chat.completion.chunk` objects as SSE `data:`
+        lines, terminated by `data: [DONE]`. With `stream_options.include_usage` the last
+        chunk before `[DONE]` carries `usage` and an empty `choices` array.
+
+        `n > 1` is accepted only when the logical model allows it and the selected
+        deployment supports it natively (`supports_n`, `max_n`); otherwise the request
+        fails with `unsupported_feature`. No fan-out is ever simulated.
+      parameters:
+        - $ref: '#/components/parameters/OpenAIOrganization'
+        - $ref: '#/components/parameters/OpenAIProject'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChatCompletionRequest'
+      responses:
+        '200':
+          description: Completion, or SSE stream when `stream` is true.
+          headers:
+            x-gateway-request-id:
+              $ref: '#/components/headers/GatewayRequestId'
+            x-gateway-deployment:
+              $ref: '#/components/headers/GatewayDeployment'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChatCompletion'
+            text/event-stream:
+              schema:
+                type: string
+                description: |
+                  SSE stream. Each event is `data: <chat.completion.chunk JSON>`; the
+                  stream ends with `data: [DONE]`. A failure after the stream started is
+                  sent as `data: {"error": {...}}` followed by the end of the stream.
+              x-sse-item:
+                $ref: '#/components/schemas/ChatCompletionChunk'
+        '400': {$ref: '#/components/responses/OpenAIBadRequest'}
+        '401': {$ref: '#/components/responses/OpenAIUnauthorized'}
+        '403': {$ref: '#/components/responses/OpenAIForbidden'}
+        '404': {$ref: '#/components/responses/OpenAINotFound'}
+        '429': {$ref: '#/components/responses/OpenAITooManyRequests'}
+        '500': {$ref: '#/components/responses/OpenAIServerError'}
+        '502': {$ref: '#/components/responses/OpenAIServerError'}
+        '503': {$ref: '#/components/responses/OpenAIServerError'}
+        '504': {$ref: '#/components/responses/OpenAIServerError'}
+
+  /v1/responses:
+    post:
+      operationId: createResponse
+      tags: [OpenAI Responses]
+      summary: Create a model response, stateless (OpenAI dialect)
+      description: |
+        Only the stateless mode is available in the first release: the whole history
+        travels in `input` on every turn, as OpenAI Codex CLI does. `store: true` and
+        `previous_response_id` fail with `unsupported_feature`.
+
+        Streaming events: `response.created`, `response.in_progress`,
+        `response.output_item.added`, content and argument deltas
+        (`response.output_text.delta`, `response.function_call_arguments.delta`,
+        `response.custom_tool_call_input.delta`, `response.reasoning_summary_text.delta`,
+        ...), `response.output_item.done` carrying the **complete** item, then exactly one
+        terminal event among `response.completed`, `response.incomplete`,
+        `response.failed`, or `error`. Every SSE event has both the `event:` line and a
+        JSON `data:` line whose `type` equals the event name.
+
+        Reasoning items with `encrypted_content` are returned to the provider and model
+        that produced them; towards any other provider they are dropped and a warning is
+        recorded. Free-form tools (`type: custom`) towards deployments without
+        `supports_freeform_tools` are translated or rejected according to the logical
+        model's `freeform_fallback`.
+      parameters:
+        - $ref: '#/components/parameters/OpenAIOrganization'
+        - $ref: '#/components/parameters/OpenAIProject'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ResponseRequest'
+      responses:
+        '200':
+          description: Response object, or SSE stream when `stream` is true.
+          headers:
+            x-gateway-request-id:
+              $ref: '#/components/headers/GatewayRequestId'
+            x-gateway-deployment:
+              $ref: '#/components/headers/GatewayDeployment'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResponseObject'
+            text/event-stream:
+              schema:
+                type: string
+                description: SSE stream of Responses events, see the operation description.
+              x-sse-item:
+                $ref: '#/components/schemas/ResponseStreamEvent'
+        '400': {$ref: '#/components/responses/OpenAIBadRequest'}
+        '401': {$ref: '#/components/responses/OpenAIUnauthorized'}
+        '403': {$ref: '#/components/responses/OpenAIForbidden'}
+        '404': {$ref: '#/components/responses/OpenAINotFound'}
+        '429': {$ref: '#/components/responses/OpenAITooManyRequests'}
+        '500': {$ref: '#/components/responses/OpenAIServerError'}
+        '502': {$ref: '#/components/responses/OpenAIServerError'}
+        '503': {$ref: '#/components/responses/OpenAIServerError'}
+        '504': {$ref: '#/components/responses/OpenAIServerError'}
+
+  /v1/messages:
+    post:
+      operationId: createMessage
+      tags: [Anthropic Messages]
+      summary: Create a message (Anthropic dialect)
+      description: |
+        Towards Anthropic deployments the gateway works in **faithful forwarding** mode:
+        authentication, policy, quotas and metering use the canonical translation, but the
+        original body and the `anthropic-version` / `anthropic-beta` headers are sent to
+        the provider unchanged, and the provider response (stream, errors,
+        `anthropic-ratelimit-*`, `retry-after`, `x-should-retry`) comes back unchanged.
+        Towards other providers the body is translated through the canonical model.
+
+        Query parameters such as `?beta=true` (sent by Claude Code and the Anthropic SDK
+        beta client) do not change routing.
+
+        Streaming events: `message_start`, then for each block `content_block_start`,
+        `content_block_delta`*, `content_block_stop`, then `message_delta` and
+        `message_stop`. `ping` events may appear anywhere and are always forwarded. An
+        `error` event ends the stream on failure.
+      parameters:
+        - $ref: '#/components/parameters/AnthropicVersion'
+        - $ref: '#/components/parameters/AnthropicBeta'
+        - $ref: '#/components/parameters/BetaQuery'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MessageRequest'
+      responses:
+        '200':
+          description: Message, or SSE stream when `stream` is true.
+          headers:
+            x-gateway-request-id:
+              $ref: '#/components/headers/GatewayRequestId'
+            x-gateway-deployment:
+              $ref: '#/components/headers/GatewayDeployment'
+            request-id:
+              $ref: '#/components/headers/AnthropicRequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Message'
+            text/event-stream:
+              schema:
+                type: string
+                description: SSE stream of Messages events, see the operation description.
+              x-sse-item:
+                $ref: '#/components/schemas/MessageStreamEvent'
+        '400': {$ref: '#/components/responses/AnthropicBadRequest'}
+        '401': {$ref: '#/components/responses/AnthropicUnauthorized'}
+        '403': {$ref: '#/components/responses/AnthropicForbidden'}
+        '404': {$ref: '#/components/responses/AnthropicNotFound'}
+        '413': {$ref: '#/components/responses/AnthropicError'}
+        '429': {$ref: '#/components/responses/AnthropicTooManyRequests'}
+        '500': {$ref: '#/components/responses/AnthropicError'}
+        '502': {$ref: '#/components/responses/AnthropicError'}
+        '503': {$ref: '#/components/responses/AnthropicError'}
+        '504': {$ref: '#/components/responses/AnthropicError'}
+        '529': {$ref: '#/components/responses/AnthropicError'}
+
+  /v1/messages/count_tokens:
+    post:
+      operationId: countMessageTokens
+      tags: [Anthropic Messages]
+      summary: Count input tokens of a message request (Anthropic dialect)
+      description: |
+        Used by Claude Code for context accounting. Towards Anthropic deployments it is
+        forwarded faithfully. Towards other providers the gateway returns its own estimate
+        computed by the metering tokenizer of the target model; the estimate is marked with
+        the response header `x-gateway-token-count: estimated`.
+      externalDocs:
+        url: https://docs.anthropic.com/en/api/messages-count-tokens
+      parameters:
+        - $ref: '#/components/parameters/AnthropicVersion'
+        - $ref: '#/components/parameters/AnthropicBeta'
+        - $ref: '#/components/parameters/BetaQuery'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CountTokensRequest'
+      responses:
+        '200':
+          description: Token count.
+          headers:
+            x-gateway-request-id:
+              $ref: '#/components/headers/GatewayRequestId'
+            x-gateway-token-count:
+              description: '`exact` when computed by the provider, `estimated` otherwise.'
+              schema:
+                type: string
+                enum: [exact, estimated]
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CountTokensResponse'
+        '400': {$ref: '#/components/responses/AnthropicBadRequest'}
+        '401': {$ref: '#/components/responses/AnthropicUnauthorized'}
+        '403': {$ref: '#/components/responses/AnthropicForbidden'}
+        '404': {$ref: '#/components/responses/AnthropicNotFound'}
+        '429': {$ref: '#/components/responses/AnthropicTooManyRequests'}
+        '500': {$ref: '#/components/responses/AnthropicError'}
+
+  /v1/models:
+    get:
+      operationId: listModels
+      tags: [Models]
+      summary: List the logical models visible to the key
+      description: |
+        One body serves both dialects: it contains the fields of the OpenAI list
+        (`object`, `data[].object`, `created`, `owned_by`) and of the Anthropic list
+        (`data[].type`, `display_name`, `created_at`, `has_more`, `first_id`,
+        `last_id`). Each SDK reads its own fields and ignores the others, so the gateway
+        does not need to guess the dialect from headers.
+
+        The list contains only the logical models the key may use. Pagination is not
+        needed in the first release: all models are returned and `has_more` is false.
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          description: Accepted for Anthropic compatibility (Claude Code sends `limit=1000`) and ignored.
+          schema:
+            type: integer
+            minimum: 1
+        - name: after_id
+          in: query
+          required: false
+          description: Accepted for Anthropic compatibility and ignored.
+          schema:
+            type: string
+        - name: before_id
+          in: query
+          required: false
+          description: Accepted for Anthropic compatibility and ignored.
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Logical models.
+          headers:
+            x-gateway-request-id:
+              $ref: '#/components/headers/GatewayRequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ModelList'
+        '401': {$ref: '#/components/responses/OpenAIUnauthorized'}
+
+  /v1/models/{model}:
+    get:
+      operationId: retrieveModel
+      tags: [Models]
+      summary: Retrieve one logical model
+      parameters:
+        - name: model
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Logical model.
+          headers:
+            x-gateway-request-id:
+              $ref: '#/components/headers/GatewayRequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Model'
+        '401': {$ref: '#/components/responses/OpenAIUnauthorized'}
+        '404': {$ref: '#/components/responses/OpenAINotFound'}
+
+  /v1/embeddings:
+    post:
+      operationId: createEmbedding
+      tags: [Embeddings]
+      summary: Create embeddings (OpenAI dialect)
+      parameters:
+        - $ref: '#/components/parameters/OpenAIOrganization'
+        - $ref: '#/components/parameters/OpenAIProject'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EmbeddingRequest'
+      responses:
+        '200':
+          description: Embeddings.
+          headers:
+            x-gateway-request-id:
+              $ref: '#/components/headers/GatewayRequestId'
+            x-gateway-deployment:
+              $ref: '#/components/headers/GatewayDeployment'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EmbeddingResponse'
+        '400': {$ref: '#/components/responses/OpenAIBadRequest'}
+        '401': {$ref: '#/components/responses/OpenAIUnauthorized'}
+        '403': {$ref: '#/components/responses/OpenAIForbidden'}
+        '404': {$ref: '#/components/responses/OpenAINotFound'}
+        '429': {$ref: '#/components/responses/OpenAITooManyRequests'}
+        '500': {$ref: '#/components/responses/OpenAIServerError'}
+        '502': {$ref: '#/components/responses/OpenAIServerError'}
+        '503': {$ref: '#/components/responses/OpenAIServerError'}
+        '504': {$ref: '#/components/responses/OpenAIServerError'}
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      description: 'Gateway key as `Authorization: Bearer <key>` (OpenAI style, and Claude Code with `ANTHROPIC_AUTH_TOKEN`).'
+    apiKeyHeader:
+      type: apiKey
+      in: header
+      name: x-api-key
+      description: Gateway key as `x-api-key` (Anthropic style). Both schemes are accepted on every endpoint.
+
+  parameters:
+    AnthropicVersion:
+      name: anthropic-version
+      in: header
+      required: false
+      description: Forwarded unchanged to Anthropic deployments. Defaults to the version configured for the deployment when absent.
+      schema:
+        type: string
+        examples: ['2023-06-01']
+    AnthropicBeta:
+      name: anthropic-beta
+      in: header
+      required: false
+      description: Comma-separated beta flags. Forwarded unchanged to Anthropic deployments, never filtered value by value.
+      schema:
+        type: string
+    BetaQuery:
+      name: beta
+      in: query
+      required: false
+      description: Sent by Claude Code and the Anthropic SDK beta client. Ignored by routing.
+      schema:
+        type: string
+    OpenAIOrganization:
+      name: OpenAI-Organization
+      in: header
+      required: false
+      description: Accepted and ignored. Tenancy comes from the gateway key.
+      schema:
+        type: string
+    OpenAIProject:
+      name: OpenAI-Project
+      in: header
+      required: false
+      description: Accepted and ignored. Tenancy comes from the gateway key.
+      schema:
+        type: string
+
+  headers:
+    GatewayRequestId:
+      description: Request id, the same found in traces, audit and usage events.
+      schema:
+        type: string
+    GatewayDeployment:
+      description: Deployment that served the request. Present only when the tenant policy allows disclosing it.
+      schema:
+        type: string
+    AnthropicRequestId:
+      description: Anthropic-style request id. The provider value in faithful forwarding mode, otherwise equal to `x-gateway-request-id`.
+      schema:
+        type: string
+    RetryAfter:
+      description: Seconds to wait before retrying. Always an integer, never an HTTP date.
+      schema:
+        type: integer
+        minimum: 0
+    ShouldRetry:
+      description: '`true` or `false`. Provider value forwarded unchanged when present; set by the gateway for its own errors.'
+      schema:
+        type: string
+        enum: ['true', 'false']
+    RateLimitLimitRequests:
+      description: OpenAI-style rate limit header, from the gateway quota of the key.
+      schema:
+        type: integer
+    RateLimitRemainingRequests:
+      description: OpenAI-style rate limit header, from the gateway quota of the key.
+      schema:
+        type: integer
+    RateLimitResetRequests:
+      description: OpenAI-style rate limit header (duration such as `6s`).
+      schema:
+        type: string
+
+  responses:
+    OpenAIBadRequest:
+      description: Invalid body, or feature not supported by the selected deployment (`code` = `unsupported_feature`).
+      headers:
+        x-gateway-request-id: {$ref: '#/components/headers/GatewayRequestId'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/OpenAIErrorResponse'}
+    OpenAIUnauthorized:
+      description: Missing or invalid key (`code` = `invalid_api_key`).
+      headers:
+        x-gateway-request-id: {$ref: '#/components/headers/GatewayRequestId'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/OpenAIErrorResponse'}
+    OpenAIForbidden:
+      description: Model or operation not allowed for the key (`type` = `permission_error`).
+      headers:
+        x-gateway-request-id: {$ref: '#/components/headers/GatewayRequestId'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/OpenAIErrorResponse'}
+    OpenAINotFound:
+      description: Unknown logical model (`code` = `model_not_found`).
+      headers:
+        x-gateway-request-id: {$ref: '#/components/headers/GatewayRequestId'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/OpenAIErrorResponse'}
+    OpenAITooManyRequests:
+      description: Rate limit (`type` = `rate_limit_error`) or quota exhausted (`code` = `insufficient_quota`).
+      headers:
+        x-gateway-request-id: {$ref: '#/components/headers/GatewayRequestId'}
+        retry-after: {$ref: '#/components/headers/RetryAfter'}
+        x-ratelimit-limit-requests: {$ref: '#/components/headers/RateLimitLimitRequests'}
+        x-ratelimit-remaining-requests: {$ref: '#/components/headers/RateLimitRemainingRequests'}
+        x-ratelimit-reset-requests: {$ref: '#/components/headers/RateLimitResetRequests'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/OpenAIErrorResponse'}
+    OpenAIServerError:
+      description: |
+        Provider or gateway failure. 502/503 when every deployment of the route failed,
+        504 on provider timeout, 500 for internal errors.
+      headers:
+        x-gateway-request-id: {$ref: '#/components/headers/GatewayRequestId'}
+        retry-after: {$ref: '#/components/headers/RetryAfter'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/OpenAIErrorResponse'}
+    AnthropicBadRequest:
+      description: Invalid body, or feature not supported by the selected deployment (`error.code` = `unsupported_feature`).
+      headers:
+        x-gateway-request-id: {$ref: '#/components/headers/GatewayRequestId'}
+        request-id: {$ref: '#/components/headers/AnthropicRequestId'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/AnthropicErrorResponse'}
+    AnthropicUnauthorized:
+      description: Missing or invalid key (`authentication_error`).
+      headers:
+        x-gateway-request-id: {$ref: '#/components/headers/GatewayRequestId'}
+        request-id: {$ref: '#/components/headers/AnthropicRequestId'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/AnthropicErrorResponse'}
+    AnthropicForbidden:
+      description: Model or operation not allowed for the key (`permission_error`).
+      headers:
+        x-gateway-request-id: {$ref: '#/components/headers/GatewayRequestId'}
+        request-id: {$ref: '#/components/headers/AnthropicRequestId'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/AnthropicErrorResponse'}
+    AnthropicNotFound:
+      description: Unknown logical model (`not_found_error`).
+      headers:
+        x-gateway-request-id: {$ref: '#/components/headers/GatewayRequestId'}
+        request-id: {$ref: '#/components/headers/AnthropicRequestId'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/AnthropicErrorResponse'}
+    AnthropicTooManyRequests:
+      description: Rate limit or quota exhausted (`rate_limit_error`). In faithful forwarding mode `anthropic-ratelimit-*` headers are forwarded unchanged.
+      headers:
+        x-gateway-request-id: {$ref: '#/components/headers/GatewayRequestId'}
+        request-id: {$ref: '#/components/headers/AnthropicRequestId'}
+        retry-after: {$ref: '#/components/headers/RetryAfter'}
+        x-should-retry: {$ref: '#/components/headers/ShouldRetry'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/AnthropicErrorResponse'}
+    AnthropicError:
+      description: |
+        Provider or gateway failure (`api_error`, `overloaded_error` with 529,
+        `request_too_large` with 413). In faithful forwarding mode the provider body is
+        returned unchanged.
+      headers:
+        x-gateway-request-id: {$ref: '#/components/headers/GatewayRequestId'}
+        request-id: {$ref: '#/components/headers/AnthropicRequestId'}
+        retry-after: {$ref: '#/components/headers/RetryAfter'}
+        x-should-retry: {$ref: '#/components/headers/ShouldRetry'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/AnthropicErrorResponse'}
+
+  schemas:
+    LogicalModelName:
+      type: string
+      minLength: 1
+      description: Name of a logical model configured in the gateway (for example `coding-top`), never a physical deployment.
+      examples: [coding-top]
+
+    # ---------------------------------------------------------------- errors
+    GatewayErrorCode:
+      type: string
+      description: |
+        Gateway error codes, from the canonical error categories. Providers may return
+        other codes, which are forwarded as they are.
+      enum:
+        - invalid_api_key
+        - permission_denied
+        - model_not_found
+        - invalid_request
+        - unsupported_feature
+        - rate_limited
+        - insufficient_quota
+        - provider_overloaded
+        - provider_error
+        - timeout
+        - internal
+    OpenAIErrorResponse:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [message, type]
+          properties:
+            message:
+              type: string
+            type:
+              type: string
+              examples: [invalid_request_error, permission_error, rate_limit_error, server_error]
+            param:
+              type: [string, 'null']
+            code:
+              anyOf:
+                - $ref: '#/components/schemas/GatewayErrorCode'
+                - type: string
+                - type: 'null'
+          additionalProperties: true
+      additionalProperties: true
+    AnthropicErrorResponse:
+      type: object
+      required: [type, error]
+      properties:
+        type:
+          const: error
+        error:
+          type: object
+          required: [type, message]
+          properties:
+            type:
+              type: string
+              examples: [invalid_request_error, authentication_error, permission_error, not_found_error, rate_limit_error, api_error, overloaded_error]
+            message:
+              type: string
+            code:
+              description: Added by the gateway to its own errors only. Absent in provider bodies forwarded unchanged.
+              $ref: '#/components/schemas/GatewayErrorCode'
+          additionalProperties: true
+        request_id:
+          type: string
+      additionalProperties: true
+
+    # ---------------------------------------------------- chat completions
+    ChatCompletionRequest:
+      type: object
+      description: OpenAI Chat Completions request. Only the fields the gateway reads or enforces are listed.
+      required: [model, messages]
+      properties:
+        model:
+          $ref: '#/components/schemas/LogicalModelName'
+        messages:
+          type: array
+          minItems: 1
+          items:
+            type: object
+            required: [role]
+            properties:
+              role:
+                type: string
+                enum: [system, developer, user, assistant, tool, function]
+            additionalProperties: true
+        stream:
+          type: boolean
+          default: false
+        stream_options:
+          type: object
+          properties:
+            include_usage:
+              type: boolean
+          additionalProperties: true
+        n:
+          type: integer
+          minimum: 1
+          default: 1
+          description: Values above 1 need `supports_n` on the deployment and are capped by `max_n` of the logical model.
+        tools:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+        tool_choice: {}
+        parallel_tool_calls:
+          type: boolean
+        response_format:
+          type: object
+          additionalProperties: true
+        max_tokens:
+          type: integer
+          minimum: 1
+        max_completion_tokens:
+          type: integer
+          minimum: 1
+        reasoning_effort:
+          type: string
+        temperature:
+          type: number
+        top_p:
+          type: number
+        seed:
+          type: integer
+        logprobs:
+          type: boolean
+        user:
+          type: string
+          description: Recorded as end-user id in audit and usage events.
+        metadata:
+          type: object
+          additionalProperties:
+            type: string
+      additionalProperties: true
+    ChatCompletion:
+      type: object
+      required: [id, object, created, model, choices]
+      properties:
+        id:
+          type: string
+        object:
+          const: chat.completion
+        created:
+          type: integer
+        model:
+          type: string
+          description: The logical model name requested by the client.
+        choices:
+          type: array
+          items:
+            type: object
+            required: [index, message, finish_reason]
+            properties:
+              index:
+                type: integer
+              message:
+                type: object
+                additionalProperties: true
+              finish_reason:
+                type: [string, 'null']
+                examples: [stop, length, tool_calls, content_filter]
+            additionalProperties: true
+        usage:
+          $ref: '#/components/schemas/OpenAIChatUsage'
+      additionalProperties: true
+    ChatCompletionChunk:
+      type: object
+      required: [id, object, created, model, choices]
+      properties:
+        id:
+          type: string
+        object:
+          const: chat.completion.chunk
+        created:
+          type: integer
+        model:
+          type: string
+        choices:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+        usage:
+          oneOf:
+            - $ref: '#/components/schemas/OpenAIChatUsage'
+            - type: 'null'
+      additionalProperties: true
+    OpenAIChatUsage:
+      type: object
+      description: Computed by the gateway metering, not copied from the provider.
+      required: [prompt_tokens, completion_tokens, total_tokens]
+      properties:
+        prompt_tokens:
+          type: integer
+          description: Includes cached tokens (OpenAI convention).
+        completion_tokens:
+          type: integer
+        total_tokens:
+          type: integer
+        prompt_tokens_details:
+          type: object
+          properties:
+            cached_tokens:
+              type: integer
+          additionalProperties: true
+        completion_tokens_details:
+          type: object
+          properties:
+            reasoning_tokens:
+              type: integer
+          additionalProperties: true
+      additionalProperties: true
+
+    # ------------------------------------------------------------ responses
+    ResponseRequest:
+      type: object
+      description: OpenAI Responses request, stateless mode. Only the fields the gateway reads or enforces are listed.
+      required: [model, input]
+      properties:
+        model:
+          $ref: '#/components/schemas/LogicalModelName'
+        input:
+          oneOf:
+            - type: string
+            - type: array
+              items:
+                type: object
+                description: Input item (`message`, `reasoning`, `function_call`, `function_call_output`, `custom_tool_call`, `custom_tool_call_output`, ...).
+                additionalProperties: true
+        instructions:
+          type: string
+        store:
+          type: boolean
+          description: Must be false or absent. Defaults to false in the gateway (unlike OpenAI). `true` fails with `unsupported_feature`.
+        previous_response_id:
+          type: string
+          description: Not supported in the first release; fails with `unsupported_feature`.
+        stream:
+          type: boolean
+          default: false
+        tools:
+          type: array
+          items:
+            type: object
+            required: [type]
+            properties:
+              type:
+                type: string
+                description: '`function`, `custom` (free-form, optionally with a grammar), `namespace`, or a hosted tool such as `web_search`.'
+            additionalProperties: true
+        tool_choice: {}
+        parallel_tool_calls:
+          type: boolean
+        reasoning:
+          type: object
+          properties:
+            effort:
+              type: string
+            summary:
+              type: string
+          additionalProperties: true
+        include:
+          type: array
+          items:
+            type: string
+            examples: [reasoning.encrypted_content]
+        text:
+          type: object
+          additionalProperties: true
+        max_output_tokens:
+          type: integer
+          minimum: 1
+        temperature:
+          type: number
+        top_p:
+          type: number
+        prompt_cache_key:
+          type: string
+          description: Forwarded to providers that support it; otherwise ignored.
+        service_tier:
+          type: string
+        metadata:
+          type: object
+          additionalProperties:
+            type: string
+        user:
+          type: string
+      additionalProperties: true
+    ResponseObject:
+      type: object
+      required: [id, object, created_at, status, model, output]
+      properties:
+        id:
+          type: string
+        object:
+          const: response
+        created_at:
+          type: integer
+        status:
+          type: string
+          enum: [completed, incomplete, failed, in_progress]
+        model:
+          type: string
+        output:
+          type: array
+          items:
+            type: object
+            required: [type]
+            properties:
+              type:
+                type: string
+            additionalProperties: true
+        incomplete_details:
+          type: [object, 'null']
+          additionalProperties: true
+        usage:
+          $ref: '#/components/schemas/ResponsesUsage'
+      additionalProperties: true
+    ResponsesUsage:
+      type: object
+      description: Computed by the gateway metering, not copied from the provider.
+      required: [input_tokens, output_tokens, total_tokens]
+      properties:
+        input_tokens:
+          type: integer
+          description: Includes cached tokens (OpenAI convention).
+        input_tokens_details:
+          type: object
+          properties:
+            cached_tokens:
+              type: integer
+          additionalProperties: true
+        output_tokens:
+          type: integer
+        output_tokens_details:
+          type: object
+          properties:
+            reasoning_tokens:
+              type: integer
+          additionalProperties: true
+        total_tokens:
+          type: integer
+      additionalProperties: true
+    ResponseStreamEvent:
+      type: object
+      required: [type]
+      properties:
+        type:
+          type: string
+          examples: [response.created, response.output_item.added, response.output_text.delta, response.output_item.done, response.completed]
+        sequence_number:
+          type: integer
+      additionalProperties: true
+
+    # ------------------------------------------------------------- messages
+    MessageRequest:
+      type: object
+      description: Anthropic Messages request. Only the fields the gateway reads or enforces are listed; everything else is forwarded intact.
+      required: [model, max_tokens, messages]
+      properties:
+        model:
+          $ref: '#/components/schemas/LogicalModelName'
+        max_tokens:
+          type: integer
+          minimum: 1
+        messages:
+          type: array
+          items:
+            type: object
+            required: [role, content]
+            properties:
+              role:
+                type: string
+                enum: [user, assistant]
+              content:
+                oneOf:
+                  - type: string
+                  - type: array
+                    items:
+                      type: object
+                      additionalProperties: true
+            additionalProperties: true
+        system:
+          description: String or array of blocks. Never converted to a string by the gateway.
+          oneOf:
+            - type: string
+            - type: array
+              items:
+                type: object
+                additionalProperties: true
+        stream:
+          type: boolean
+          default: false
+        tools:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+        tool_choice:
+          type: object
+          additionalProperties: true
+        thinking:
+          type: object
+          additionalProperties: true
+        temperature:
+          type: number
+        top_p:
+          type: number
+        top_k:
+          type: integer
+        stop_sequences:
+          type: array
+          items:
+            type: string
+        metadata:
+          type: object
+          properties:
+            user_id:
+              type: string
+              description: Recorded as end-user id in audit and usage events.
+          additionalProperties: true
+      additionalProperties: true
+    Message:
+      type: object
+      required: [id, type, role, content, model, stop_reason, usage]
+      properties:
+        id:
+          type: string
+        type:
+          const: message
+        role:
+          const: assistant
+        content:
+          type: array
+          items:
+            type: object
+            required: [type]
+            properties:
+              type:
+                type: string
+            additionalProperties: true
+        model:
+          type: string
+        stop_reason:
+          type: [string, 'null']
+          examples: [end_turn, max_tokens, stop_sequence, tool_use, pause_turn, refusal]
+        stop_sequence:
+          type: [string, 'null']
+        usage:
+          $ref: '#/components/schemas/AnthropicUsage'
+      additionalProperties: true
+    AnthropicUsage:
+      type: object
+      description: |
+        Anthropic convention: `input_tokens` excludes cached tokens. In faithful forwarding
+        mode the provider value is returned; the gateway metering keeps its own count.
+      required: [input_tokens, output_tokens]
+      properties:
+        input_tokens:
+          type: integer
+        output_tokens:
+          type: integer
+        cache_creation_input_tokens:
+          type: [integer, 'null']
+        cache_read_input_tokens:
+          type: [integer, 'null']
+      additionalProperties: true
+    MessageStreamEvent:
+      type: object
+      required: [type]
+      properties:
+        type:
+          type: string
+          enum: [message_start, content_block_start, content_block_delta, content_block_stop, message_delta, message_stop, ping, error]
+      additionalProperties: true
+    CountTokensRequest:
+      type: object
+      description: Same shape as a Messages request without `max_tokens` and `stream`.
+      required: [model, messages]
+      properties:
+        model:
+          $ref: '#/components/schemas/LogicalModelName'
+        messages:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+        system:
+          oneOf:
+            - type: string
+            - type: array
+              items:
+                type: object
+                additionalProperties: true
+        tools:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+        tool_choice:
+          type: object
+          additionalProperties: true
+        thinking:
+          type: object
+          additionalProperties: true
+      additionalProperties: true
+    CountTokensResponse:
+      type: object
+      required: [input_tokens]
+      properties:
+        input_tokens:
+          type: integer
+          minimum: 0
+      additionalProperties: true
+
+    # --------------------------------------------------------------- models
+    Model:
+      type: object
+      description: A logical model, with the fields of both the OpenAI and the Anthropic model object.
+      required: [id, object, created, owned_by, type, display_name, created_at]
+      properties:
+        id:
+          $ref: '#/components/schemas/LogicalModelName'
+        object:
+          const: model
+          description: OpenAI field.
+        created:
+          type: integer
+          description: OpenAI field, Unix seconds.
+        owned_by:
+          type: string
+          description: OpenAI field. Always the organization of the key.
+        type:
+          const: model
+          description: Anthropic field.
+        display_name:
+          type: string
+          description: Anthropic field, also read by Claude Code model discovery.
+        created_at:
+          type: string
+          format: date-time
+          description: Anthropic field, RFC 3339.
+        description:
+          type: string
+          description: Optional, read by Claude Code model discovery.
+      additionalProperties: true
+    ModelList:
+      type: object
+      required: [object, data, has_more]
+      properties:
+        object:
+          const: list
+          description: OpenAI field.
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/Model'
+        has_more:
+          const: false
+          description: Anthropic field.
+        first_id:
+          type: [string, 'null']
+          description: Anthropic field.
+        last_id:
+          type: [string, 'null']
+          description: Anthropic field.
+      additionalProperties: true
+
+    # ----------------------------------------------------------- embeddings
+    EmbeddingRequest:
+      type: object
+      required: [model, input]
+      properties:
+        model:
+          $ref: '#/components/schemas/LogicalModelName'
+        input:
+          description: Text, array of texts, or array of token arrays.
+          oneOf:
+            - type: string
+            - type: array
+              items:
+                type: string
+            - type: array
+              items:
+                type: integer
+            - type: array
+              items:
+                type: array
+                items:
+                  type: integer
+        encoding_format:
+          type: string
+          enum: [float, base64]
+          default: float
+        dimensions:
+          type: integer
+          minimum: 1
+        user:
+          type: string
+      additionalProperties: true
+    EmbeddingResponse:
+      type: object
+      required: [object, data, model, usage]
+      properties:
+        object:
+          const: list
+        data:
+          type: array
+          items:
+            type: object
+            required: [object, index, embedding]
+            properties:
+              object:
+                const: embedding
+              index:
+                type: integer
+              embedding:
+                oneOf:
+                  - type: array
+                    items:
+                      type: number
+                  - type: string
+                    description: Base64 when `encoding_format` is `base64`.
+        model:
+          type: string
+        usage:
+          type: object
+          required: [prompt_tokens, total_tokens]
+          properties:
+            prompt_tokens:
+              type: integer
+            total_tokens:
+              type: integer
+      additionalProperties: true
