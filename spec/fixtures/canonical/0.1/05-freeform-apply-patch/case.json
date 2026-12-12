@@ -1,0 +1,26 @@
+{
+  "schema_version": "0.1.0",
+  "case": "05-freeform-apply-patch",
+  "description": "Strumento apply_patch di Codex: forma nativa e traduzione verso provider senza strumenti a testo libero.",
+  "dialects": [
+    "responses",
+    "messages",
+    "chat_completions"
+  ],
+  "files": {
+    "responses.request.json": "richiesta di Codex",
+    "canonical.request.json": "forma canonica attesa",
+    "messages.provider-request.translated.json": "richiesta verso Anthropic con freeform_fallback = translate",
+    "chat_completions.provider-request.translated.json": "richiesta verso un backend Chat Completions con freeform_fallback = translate",
+    "canonical.response.translated.json": "risposta canonica dopo la ritraduzione della chiamata"
+  },
+  "expectations": [
+    "Verso un deployment con supports_freeform_tools (OpenAI) lo strumento custom passa nativo e la richiesta torna identica.",
+    "Con freeform_fallback = translate lo strumento diventa una funzione con un solo parametro stringa input e la grammatica in descrizione.",
+    "La chiamata restituita dal provider ({input: patch}) torna tool_use con kind text e raw = patch, e verso Codex diventa custom_tool_call.",
+    "La risposta porta un warning feature_approximated.",
+    "Con freeform_fallback = reject la richiesta fallisce con errore unsupported_feature (vedi caso 11 per la forma dell'errore).",
+    "Il ragionamento cifrato non c'è in questo caso: vedi casi 06 e 07.",
+    "Valori come max_tokens e thinking della richiesta tradotta vengono dal catalogo del deployment, non dal client."
+  ]
+}

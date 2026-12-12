@@ -1,0 +1,94 @@
+{
+  "id": "req_06m",
+  "model": "coding-top",
+  "messages": [
+    {
+      "role": "user",
+      "content": [
+        {
+          "type": "text",
+          "text": "Quanti file ci sono?"
+        }
+      ]
+    },
+    {
+      "role": "assistant",
+      "content": [
+        {
+          "type": "reasoning",
+          "text": "Uso ls.",
+          "opaque": {
+            "origin": {
+              "family": "anthropic",
+              "deployment": "dep_anthropic_main",
+              "model": "claude-x"
+            },
+            "signature": "EqQBCkYIARgCKkB..."
+          }
+        },
+        {
+          "type": "tool_use",
+          "call_id": "toolu_1",
+          "name": "run",
+          "input": {
+            "kind": "json",
+            "raw": "{\"cmd\":\"ls | wc -l\"}",
+            "value": {
+              "cmd": "ls | wc -l"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "role": "tool",
+      "content": [
+        {
+          "type": "tool_result",
+          "call_id": "toolu_1",
+          "tool_kind": "function",
+          "content": [
+            {
+              "type": "text",
+              "text": "42"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "tools": [
+    {
+      "kind": "function",
+      "name": "run",
+      "description": "Esegue un comando",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "cmd": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "cmd"
+        ]
+      }
+    }
+  ],
+  "generation": {
+    "max_output_tokens": 4096
+  },
+  "reasoning": {
+    "mode": "budget",
+    "budget_tokens": 2048
+  },
+  "stream": false,
+  "client": {
+    "dialect": "messages",
+    "api_key_id": "key_test_01",
+    "tenant": {
+      "organization_id": "org_default",
+      "project_id": "prj_default"
+    }
+  }
+}

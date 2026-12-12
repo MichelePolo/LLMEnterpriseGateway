@@ -1,0 +1,58 @@
+[
+  {
+    "type": "response_start",
+    "id": "resp_10",
+    "model": "research",
+    "deployment": {
+      "family": "anthropic",
+      "deployment": "dep_anthropic_main",
+      "model": "claude-x"
+    }
+  },
+  {
+    "type": "block_start",
+    "index": 0,
+    "block": {
+      "type": "hosted_tool_call",
+      "call_id": "srvtoolu_1",
+      "tool": "web_search"
+    }
+  },
+  {
+    "type": "block_end",
+    "index": 0,
+    "block": {
+      "type": "hosted_tool_call",
+      "call_id": "srvtoolu_1",
+      "tool": "web_search",
+      "origin": {
+        "family": "anthropic",
+        "deployment": "dep_anthropic_main",
+        "model": "claude-x"
+      },
+      "payload": {
+        "type": "server_tool_use",
+        "id": "srvtoolu_1",
+        "name": "web_search",
+        "input": {
+          "query": "gateway LLM"
+        }
+      }
+    }
+  },
+  {
+    "type": "choice_end",
+    "stop_reason": "pause"
+  },
+  {
+    "type": "response_end",
+    "usage": {
+      "input_tokens": 500,
+      "output_tokens": 20,
+      "units": {
+        "web_search_requests": 1
+      },
+      "source": "provider"
+    }
+  }
+]

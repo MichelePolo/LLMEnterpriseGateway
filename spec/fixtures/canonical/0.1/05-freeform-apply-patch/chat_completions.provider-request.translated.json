@@ -1,0 +1,57 @@
+{
+  "model": "qwen-coder",
+  "stream": true,
+  "stream_options": {
+    "include_usage": true
+  },
+  "parallel_tool_calls": false,
+  "tools": [
+    {
+      "type": "function",
+      "function": {
+        "name": "apply_patch",
+        "description": "Use this tool to edit files.\n\nIl parametro input deve rispettare questa grammatica Lark:\nstart: begin_patch hunk+ end_patch\nbegin_patch: \"*** Begin Patch\" LF\n...",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "input": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "input"
+          ]
+        }
+      }
+    }
+  ],
+  "messages": [
+    {
+      "role": "system",
+      "content": "You are a coding agent..."
+    },
+    {
+      "role": "user",
+      "content": "Rinomina foo in bar"
+    },
+    {
+      "role": "assistant",
+      "content": null,
+      "tool_calls": [
+        {
+          "id": "call_p1",
+          "type": "function",
+          "function": {
+            "name": "apply_patch",
+            "arguments": "{\"input\":\"*** Begin Patch\\n*** Update File: src/lib.rs\\n@@\\n-fn foo() {}\\n+fn bar() {}\\n*** End Patch\\n\"}"
+          }
+        }
+      ]
+    },
+    {
+      "role": "tool",
+      "tool_call_id": "call_p1",
+      "content": "Success. Updated src/lib.rs"
+    }
+  ]
+}

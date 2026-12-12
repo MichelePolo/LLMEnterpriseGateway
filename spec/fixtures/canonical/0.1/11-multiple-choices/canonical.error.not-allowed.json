@@ -1,0 +1,6 @@
+{
+  "category": "unsupported_feature",
+  "retryable": false,
+  "field": "n",
+  "message": "Il modello logico chat-fast non consente n > 1"
+}

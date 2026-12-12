@@ -1,0 +1,84 @@
+{
+  "id": "req_05",
+  "model": "gpt-x-codex",
+  "system": [
+    {
+      "type": "text",
+      "text": "You are a coding agent..."
+    }
+  ],
+  "messages": [
+    {
+      "role": "user",
+      "content": [
+        {
+          "type": "text",
+          "text": "Rinomina foo in bar"
+        }
+      ]
+    },
+    {
+      "role": "assistant",
+      "content": [
+        {
+          "type": "tool_use",
+          "call_id": "call_p1",
+          "name": "apply_patch",
+          "input": {
+            "kind": "text",
+            "raw": "*** Begin Patch\n*** Update File: src/lib.rs\n@@\n-fn foo() {}\n+fn bar() {}\n*** End Patch\n"
+          }
+        }
+      ]
+    },
+    {
+      "role": "tool",
+      "content": [
+        {
+          "type": "tool_result",
+          "call_id": "call_p1",
+          "tool_kind": "freeform",
+          "content": [
+            {
+              "type": "text",
+              "text": "Success. Updated src/lib.rs"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "tools": [
+    {
+      "kind": "freeform",
+      "name": "apply_patch",
+      "description": "Use this tool to edit files.",
+      "format": {
+        "syntax": "lark",
+        "definition": "start: begin_patch hunk+ end_patch\nbegin_patch: \"*** Begin Patch\" LF\n..."
+      }
+    }
+  ],
+  "tool_choice": "auto",
+  "parallel_tool_calls": false,
+  "reasoning": {
+    "mode": "effort",
+    "effort": "medium",
+    "summary": "auto",
+    "include_opaque": true
+  },
+  "cache": {
+    "key": "thread_abc"
+  },
+  "stream": true,
+  "client": {
+    "dialect": "responses",
+    "api_key_id": "key_test_01",
+    "tenant": {
+      "organization_id": "org_default",
+      "project_id": "prj_default"
+    },
+    "user_agent": "codex_cli_rs/0.x",
+    "session_hint": "thread_abc"
+  }
+}

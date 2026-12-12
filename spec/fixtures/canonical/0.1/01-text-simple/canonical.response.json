@@ -1,0 +1,30 @@
+{
+  "id": "resp_01",
+  "provider_response_id": "msg_prov_01",
+  "model": "chat-fast",
+  "deployment": {
+    "family": "anthropic",
+    "deployment": "dep_anthropic_main",
+    "model": "claude-x"
+  },
+  "choices": [
+    {
+      "index": 0,
+      "stop_reason": "end_turn",
+      "output": {
+        "role": "assistant",
+        "content": [
+          {
+            "type": "text",
+            "text": "Sono un assistente."
+          }
+        ]
+      }
+    }
+  ],
+  "usage": {
+    "input_tokens": 18,
+    "output_tokens": 6,
+    "source": "provider"
+  }
+}

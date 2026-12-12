@@ -1,0 +1,45 @@
+{
+  "id": "req_08",
+  "model": "chat-fast",
+  "messages": [
+    {
+      "role": "user",
+      "content": [
+        {
+          "type": "text",
+          "text": "Meteo a Roma in JSON"
+        }
+      ]
+    }
+  ],
+  "output_format": {
+    "type": "json_schema",
+    "name": "weather",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "city": {
+          "type": "string"
+        },
+        "temp_c": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "city",
+        "temp_c"
+      ],
+      "additionalProperties": false
+    },
+    "strict": true
+  },
+  "stream": false,
+  "client": {
+    "dialect": "chat_completions",
+    "api_key_id": "key_test_01",
+    "tenant": {
+      "organization_id": "org_default",
+      "project_id": "prj_default"
+    }
+  }
+}

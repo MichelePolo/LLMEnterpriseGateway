@@ -77,8 +77,11 @@ Violare uno di questi punti richiede un nuovo ADR approvato, non una modifica al
 
 ## Comandi
 
-Ancora nessuno: verranno aggiunti qui quando nascerà lo scheletro del repository
-(workspace Cargo, app React, docker compose di sviluppo).
+- Validare schema e casi del modello canonico (richiede `jsonschema` >= 4.18):
+  `python3 spec/tools/validate_canonical.py spec/schemas/canonical/0.1 spec/fixtures/canonical/0.1`
+
+Build e test arriveranno con lo scheletro del repository (workspace Cargo, app React,
+docker compose di sviluppo). I contratti eseguibili stanno in [spec/](spec/README.md).
 
 ## Mantenere questo file
 

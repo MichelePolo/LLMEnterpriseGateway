@@ -1,0 +1,19 @@
+{
+  "model": "chat-fast",
+  "instructions": "Rispondi in italiano.",
+  "input": [
+    {
+      "type": "message",
+      "role": "user",
+      "content": [
+        {
+          "type": "input_text",
+          "text": "Ciao, chi sei?"
+        }
+      ]
+    }
+  ],
+  "max_output_tokens": 256,
+  "temperature": 0.2,
+  "store": false
+}

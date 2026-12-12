@@ -1,0 +1,65 @@
+{
+  "model": "claude-x",
+  "max_tokens": 8192,
+  "stream": true,
+  "system": "You are a coding agent...",
+  "thinking": {
+    "type": "adaptive"
+  },
+  "tools": [
+    {
+      "name": "apply_patch",
+      "description": "Use this tool to edit files.\n\nIl parametro input deve rispettare questa grammatica Lark:\nstart: begin_patch hunk+ end_patch\nbegin_patch: \"*** Begin Patch\" LF\n...",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "input": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "input"
+        ]
+      }
+    }
+  ],
+  "messages": [
+    {
+      "role": "user",
+      "content": [
+        {
+          "type": "text",
+          "text": "Rinomina foo in bar"
+        }
+      ]
+    },
+    {
+      "role": "assistant",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "call_p1",
+          "name": "apply_patch",
+          "input": {
+            "input": "*** Begin Patch\n*** Update File: src/lib.rs\n@@\n-fn foo() {}\n+fn bar() {}\n*** End Patch\n"
+          }
+        }
+      ]
+    },
+    {
+      "role": "user",
+      "content": [
+        {
+          "type": "tool_result",
+          "tool_use_id": "call_p1",
+          "content": [
+            {
+              "type": "text",
+              "text": "Success. Updated src/lib.rs"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

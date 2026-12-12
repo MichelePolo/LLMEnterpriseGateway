@@ -1,0 +1,20 @@
+{
+  "schema_version": "0.1.0",
+  "case": "07-provider-switch-drops-opaque",
+  "description": "La conversazione del caso 06 (Responses) viene instradata, ad esempio per fallback, verso Anthropic.",
+  "dialects": [
+    "responses",
+    "messages"
+  ],
+  "files": {
+    "canonical.request.json": "canonico in ingresso",
+    "canonical.request.routed-to-anthropic.json": "canonico dopo la regola sul ragionamento opaco",
+    "messages.provider-request.json": "richiesta verso Anthropic",
+    "expected-warnings.json": "avvisi attesi nella risposta"
+  },
+  "expectations": [
+    "La parte opaca (encrypted) si scarta perché l'origine è diversa dal deployment scelto; il riassunto resta nel canonico.",
+    "Verso Anthropic un blocco reasoning senza firma non si può inviare come thinking: si omette (Anthropic accetta turni assistant senza thinking).",
+    "La risposta porta il warning opaque_reasoning_dropped."
+  ]
+}

@@ -1,0 +1,45 @@
+# Casi di andata e ritorno del modello canonico v0.1
+
+Ogni cartella è un caso. `case.json` descrive il caso, i file e le aspettative verificabili.
+I file `canonical.*` sono validati contro lo [schema](../../../schemas/canonical/0.1/); gli
+altri sono nel formato dei dialetti esterni, scritti a partire dai riferimenti ufficiali e
+dal sorgente di Codex, e vanno riverificati quando si scrivono gli adattatori.
+
+## Convenzioni dei nomi
+
+| File | Significato |
+| --- | --- |
+| `<dialetto>.request.json` | Richiesta del client (`chat_completions`, `messages`, `responses`) |
+| `canonical.request[.<dialetto>].json` | Forma canonica attesa dopo l'adattatore di ingresso |
+| `canonical.response*.json` | Risposta canonica prodotta dall'adattatore del provider |
+| `<dialetto>.response.json` | Risposta attesa verso il client |
+| `canonical.stream.json` | Sequenza di eventi canonici |
+| `<dialetto>.stream.sse` | Stream SSE atteso verso il client |
+| `<dialetto>.provider-request*.json` | Richiesta che il gateway invia al provider |
+| `canonical.error*.json`, `<dialetto>.error*.json` | Errore canonico e sua forma verso il client |
+
+Gli id (`req_*`, `resp_*`) e i campi generati al momento, come `created`, sono assegnati dal
+gateway: il confronto li ignora.
+
+## Casi
+
+| Caso | Cosa verifica | Dialetti |
+| --- | --- | --- |
+| [01-text-simple](01-text-simple/case.json) | Testo semplice, non in streaming; estrazione del system | tutti |
+| [02-text-streaming](02-text-streaming/case.json) | Streaming di testo con keepalive; `output_item.done` completo | tutti |
+| [03-system-cache-blocks](03-system-cache-blocks/case.json) | System a blocchi con marcatori di cache e header da inoltrare (Claude Code) | Messages |
+| [04-parallel-tool-calls](04-parallel-tool-calls/case.json) | Tool call parallele, risultati con errore, raggruppamento dei ruoli | tutti |
+| [05-freeform-apply-patch](05-freeform-apply-patch/case.json) | `apply_patch` di Codex nativo e tradotto (`freeform_fallback = translate`) | Responses → Messages, Chat |
+| [06-reasoning-opaque-roundtrip](06-reasoning-opaque-roundtrip/case.json) | Firma e ragionamento cifrato restituiti allo stesso modello | Messages, Responses |
+| [07-provider-switch-drops-opaque](07-provider-switch-drops-opaque/case.json) | Cambio di provider: la parte opaca si scarta con avviso | Responses → Messages |
+| [08-structured-output](08-structured-output/case.json) | Output strutturato con schema | Chat, Responses |
+| [09-client-abort](09-client-abort/case.json) | Interruzione del client: stream troncato e consumo stimato | tutti |
+| [10-pause-turn](10-pause-turn/case.json) | `pause_turn` e strumento ospitato | Messages |
+| [11-multiple-choices](11-multiple-choices/case.json) | `n = 2` in streaming ed errore quando non consentito | Chat |
+
+## Cosa manca
+
+- **Sessioni registrate reali** di Claude Code e Codex: si catturano nella fase 5b, quando il
+  gateway esiste, e si aggiungono qui come casi `2x-session-*`.
+- **Output strutturato verso Anthropic**: da aggiungere al caso 08 con la forma presa dal
+  riferimento ufficiale al momento dell'adattatore.

@@ -1,0 +1,21 @@
+{
+  "schema_version": "0.1.0",
+  "case": "11-multiple-choices",
+  "description": "n = 2 in streaming su un modello logico che lo consente, e la stessa richiesta su uno che non lo consente.",
+  "dialects": [
+    "chat_completions"
+  ],
+  "files": {
+    "chat_completions.request.json": "richiesta del client",
+    "canonical.request.json": "forma canonica",
+    "canonical.stream.json": "stream canonico con due scelte alternate",
+    "chat_completions.stream.sse": "stream verso il client",
+    "canonical.error.not-allowed.json": "errore canonico se il modello logico non consente n > 1",
+    "chat_completions.error.not-allowed.json": "errore verso il client (HTTP 400)"
+  },
+  "expectations": [
+    "Gli eventi delle due scelte si alternano; dentro ogni scelta valgono le regole d'ordine.",
+    "Il router considera solo deployment con supports_n.",
+    "L'usage è complessivo: output delle due scelte sommato, input contato una volta."
+  ]
+}

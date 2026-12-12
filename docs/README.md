@@ -51,6 +51,11 @@ interroghi solo `DBA_TABLES` o `DBA_INDEXES` a seconda di cosa cerchi.
 il contesto, la decisione e le conseguenze di una scelta. Si legge quando serve il
 *perché*, non il *cosa*.
 
+## Contratti eseguibili
+
+[../spec/README.md](../spec/README.md): JSON Schema del modello canonico, casi di andata e
+ritorno e script di validazione.
+
 ## Fonte
 
 Il contenuto deriva dal documento di architettura

@@ -1,0 +1,9 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/MichelePolo/LLMEnterpriseGateway/spec/schemas/canonical/0.1/stream.schema.json",
+  "title": "Sequenza di eventi di stream (modello canonico v0.1)",
+  "description": "Le invarianti d'ordine (primo e ultimo evento, coppie block_start/block_end, block_end uguale alla somma dei delta) non sono esprimibili in JSON Schema e sono verificate dalla suite di conformità.",
+  "type": "array",
+  "minItems": 1,
+  "items": { "$ref": "canonical.schema.json#/$defs/StreamEvent" }
+}

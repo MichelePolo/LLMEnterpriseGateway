@@ -1,6 +1,7 @@
 # Specifica: modello canonico (v0.1)
 
-**Stato: v0.1 approvata.** Prossimo passo: JSON Schema e casi di round-trip. Questo documento definisce entità, campi e regole del formato
+**Stato: v0.1 approvata**, con [JSON Schema](../../spec/schemas/canonical/0.1/) e
+[casi di andata e ritorno](../../spec/fixtures/canonical/0.1/README.md). Questo documento definisce entità, campi e regole del formato
 interno del gateway. Le tabelle campo per campo verso i tre dialetti esterni sono in
 [canonical-mappings.md](canonical-mappings.md). Il JSON Schema e i tipi Rust verranno
 generati da questa specifica una volta approvata.
@@ -375,10 +376,13 @@ canonica:
 
 ## Deliverable successivi
 
-1. Revisione di questa bozza e chiusura delle domande aperte.
-2. JSON Schema in `spec/schemas/canonical/` e tipi Rust nel crate `canonical`.
-3. Casi di round-trip per ciascun dialetto, incluse sessioni registrate di Claude Code e
-   Codex.
+1. ~~Revisione della bozza e chiusura delle domande aperte.~~ Fatto.
+2. ~~JSON Schema~~ in [spec/schemas/canonical/0.1/](../../spec/schemas/canonical/0.1/). Fatto.
+   Tipi Rust nel crate `canonical`: con lo scheletro del repository (fase 4).
+3. ~~Casi di andata e ritorno per ciascun dialetto~~ in
+   [spec/fixtures/canonical/0.1/](../../spec/fixtures/canonical/0.1/README.md). Fatto.
+   Sessioni registrate di Claude Code e Codex: fase 5b.
+4. Mappatura verso il formato di Bifrost: fase 4, dopo la verifica di cosa Bifrost preserva.
 
 ## Domande aperte
 

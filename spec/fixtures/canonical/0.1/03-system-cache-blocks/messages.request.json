@@ -1,0 +1,33 @@
+{
+  "model": "coding-top",
+  "max_tokens": 1024,
+  "system": [
+    {
+      "type": "text",
+      "text": "x-anthropic-billing-header: attribution"
+    },
+    {
+      "type": "text",
+      "text": "Sei un agente di coding. Regole lunghe...",
+      "cache_control": {
+        "type": "ephemeral"
+      }
+    }
+  ],
+  "messages": [
+    {
+      "role": "user",
+      "content": [
+        {
+          "type": "text",
+          "text": "Leggi il README",
+          "cache_control": {
+            "type": "ephemeral",
+            "ttl": "1h"
+          }
+        }
+      ]
+    }
+  ],
+  "stream": true
+}
