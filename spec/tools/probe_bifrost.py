@@ -1,0 +1,178 @@
+"""Verifica che cosa Bifrost lascia passare intatto verso Anthropic e OpenAI.
+
+Uso: python3 spec/tools/probe_bifrost.py [--base http://127.0.0.1:8090] [--ollama-model nimble:latest]
+
+Richiede un Bifrost locale (deploy/dev/compose.yaml) con chiavi Anthropic e OpenAI inserite
+dalla sua interfaccia e l'obbligo di chiavi virtuali spento. Lo script non legge né stampa
+chiavi. Ogni controllo gira sulla rotta di integrazione e su quella passthrough di Bifrost.
+Costo: una ventina di chiamate a modelli piccoli, pochi centesimi.
+
+Il risultato atteso per un inoltro fedele è che il provider veda la richiesta come l'ha
+scritta il client: i controlli "negativi" (firma alterata, campo sconosciuto, beta
+inesistente) devono quindi tornare con l'errore del provider, non con 200.
+"""
+import argparse, copy, json, sys, urllib.error, urllib.request
+
+ANTHROPIC_MODEL = "claude-haiku-4-5"
+OPENAI_REASONING_MODEL = "gpt-5.4-nano"
+OPENAI_CHAT_MODEL = "gpt-4o-mini"
+AH = {"anthropic-version": "2023-06-01"}
+
+
+def post(base, path, body, headers=None):
+    h = {"content-type": "application/json", **(headers or {})}
+    req = urllib.request.Request(base + path, data=json.dumps(body).encode(), headers=h, method="POST")
+    try:
+        with urllib.request.urlopen(req, timeout=120) as r:
+            status, raw = r.status, r.read().decode()
+    except urllib.error.HTTPError as e:
+        status, raw = e.code, e.read().decode()
+    try:
+        return status, json.loads(raw)
+    except ValueError:
+        return status, raw
+
+
+def sse_types(raw):
+    out = []
+    for line in raw.splitlines():
+        if line.startswith("data: ") and line[6:] != "[DONE]":
+            d = json.loads(line[6:])
+            t = d.get("type", "")
+            if t == "content_block_delta":
+                t += ":" + d["delta"]["type"]
+            if not out or out[-1] != t:
+                out.append(t)
+    return out
+
+
+def tamper(s, at=40):
+    return s[:at] + ("A" if s[at] != "A" else "B") + s[at + 1:]
+
+
+def anthropic_checks(base, route):
+    p = f"/{route}/v1/messages"
+    small = {"model": ANTHROPIC_MODEL, "max_tokens": 4, "messages": [{"role": "user", "content": "hi"}]}
+    tool = {"name": "get_weather", "description": "Weather for a city",
+            "input_schema": {"type": "object", "properties": {"city": {"type": "string"}}, "required": ["city"]}}
+    first = {"model": ANTHROPIC_MODEL, "max_tokens": 1500, "thinking": {"type": "enabled", "budget_tokens": 1024},
+             "tools": [tool], "messages": [{"role": "user", "content": "Weather in Rome? Use the tool."}]}
+    st, r1 = post(base, p, first, AH)
+    content = r1["content"]
+    tu = next(b for b in content if b["type"] == "tool_use")
+
+    def turn2(c):
+        return {**first, "messages": first["messages"] + [
+            {"role": "assistant", "content": c},
+            {"role": "user", "content": [{"type": "tool_result", "tool_use_id": tu["id"], "content": "18 C"}]}]}
+
+    bad = copy.deepcopy(content)
+    nosig = copy.deepcopy(content)
+    for b in bad:
+        if b["type"] == "thinking":
+            b["signature"] = tamper(b["signature"])
+    for b in nosig:
+        b.pop("signature", None)
+    st_stream, raw = post(base, p, {**small, "max_tokens": 1200, "stream": True,
+                                    "thinking": {"type": "enabled", "budget_tokens": 1024}}, AH)
+    events = sse_types(raw) if isinstance(raw, str) else []
+    cache = {**small, "system": [{"type": "text", "text": "Gateway notes. " * 2800,
+                                  "cache_control": {"type": "ephemeral"}}]}
+    post(base, p, cache, AH)
+    _, rc = post(base, p, cache, AH)
+    return [
+        ("A1 thinking + signature in response", any(b["type"] == "thinking" and b.get("signature") for b in content), True),
+        ("A2 signed thinking accepted on tool loop", post(base, p, turn2(content), AH)[0], 200),
+        ("A3 tampered signature rejected", post(base, p, turn2(bad), AH)[0], 400),
+        ("A4 missing signature rejected", post(base, p, turn2(nosig), AH)[0], 400),
+        ("A5 unknown body field rejected", post(base, p, {**small, "bogus_top": 1}, AH)[0], 400),
+        ("A6 anthropic-beta header forwarded (bogus beta rejected)",
+         post(base, p, small, {**AH, "anthropic-beta": "not-a-real-beta-2099-01-01"})[0], 400),
+        ("A7 stream has thinking_delta and signature_delta",
+         {"content_block_delta:thinking_delta", "content_block_delta:signature_delta"} <= set(events), True),
+        ("A8 cache_control honoured (cache read on 2nd call)",
+         (rc.get("usage", {}).get("cache_read_input_tokens") or 0) > 0 if isinstance(rc, dict) else False, True),
+    ]
+
+
+def openai_checks(base, route):
+    p = f"/{route}/v1/responses"
+    base_req = {"model": OPENAI_REASONING_MODEL, "store": False, "include": ["reasoning.encrypted_content"],
+                "reasoning": {"effort": "low"}, "max_output_tokens": 600,
+                "input": [{"role": "user", "content": "Is 391 prime? Five words."}]}
+    _, r = post(base, p, base_req)
+    out = r.get("output", []) if isinstance(r, dict) else []
+    bad = copy.deepcopy(out)
+    for o in bad:
+        if o.get("encrypted_content"):
+            o["encrypted_content"] = tamper(o["encrypted_content"], 50)
+    follow = lambda items: {**base_req, "input": base_req["input"] + items + [{"role": "user", "content": "And 397?"}]}
+    custom = {"model": OPENAI_REASONING_MODEL, "store": False, "reasoning": {"effort": "low"}, "max_output_tokens": 300,
+              "tools": [{"type": "custom", "name": "shout", "description": "Raw text in capitals."}],
+              "tool_choice": "required", "input": [{"role": "user", "content": "Shout hello with the tool."}]}
+    _, rcu = post(base, p, custom)
+    chat = f"/{route}/v1/chat/completions"
+    chat_req = {"model": OPENAI_CHAT_MODEL, "max_tokens": 8, "messages": [{"role": "user", "content": "A color?"}]}
+    _, rn = post(base, chat, {**chat_req, "n": 2})
+    return [
+        ("O1 encrypted reasoning in response", any(o.get("encrypted_content") for o in out), True),
+        ("O2 encrypted reasoning accepted when replayed", post(base, p, follow(out))[0], 200),
+        ("O3 tampered encrypted reasoning rejected", post(base, p, follow(bad))[0], 400),
+        ("O4 custom (freeform) tool call returned",
+         any(o.get("type") == "custom_tool_call" for o in rcu.get("output", [])) if isinstance(rcu, dict) else False, True),
+        ("O5 unknown body field rejected", post(base, p, {**base_req, "bogus_top": 1})[0], 400),
+        ("O6 chat completions n=2 returns two choices", len(rn.get("choices", [])) if isinstance(rn, dict) else 0, 2),
+    ]
+
+
+def ollama_checks(base, model):
+    """Ollama has no passthrough route in Bifrost: only the unified routes are checked."""
+    m = f"ollama/{model}"
+    chat = {"model": m, "max_tokens": 300, "messages": [{"role": "user", "content": "Say ok."}]}
+    _, r = post(base, "/v1/chat/completions", chat)
+    msg = r["choices"][0]["message"] if isinstance(r, dict) and r.get("choices") else {}
+    _, rn = post(base, "/v1/chat/completions", {**chat, "n": 2})
+    tool = {"type": "function", "function": {"name": "get_weather", "parameters": {
+        "type": "object", "properties": {"city": {"type": "string"}}, "required": ["city"]}}}
+    _, rt = post(base, "/v1/chat/completions", {**chat, "max_tokens": 600, "tools": [tool],
+                                                "messages": [{"role": "user", "content": "Weather in Rome? Use the tool."}]})
+    _, rp = post(base, "/openai_passthrough/v1/chat/completions", {**chat, "max_tokens": 5})
+    return [
+        ("L1 chat completions answers", bool(msg), True),
+        ("L2 reasoning returned as text", any(msg.get(k) for k in ("reasoning", "reasoning_content")), True),
+        ("L3 function tool call", bool(rt.get("choices", [{}])[0].get("message", {}).get("tool_calls")) if isinstance(rt, dict) else False, True),
+        ("L4 n=2 (Ollama returns one choice)", len(rn.get("choices", [])) if isinstance(rn, dict) else 0, 1),
+        ("L5 openai_passthrough does not reach Ollama", isinstance(rp, dict) and "choices" not in rp, True),
+    ]
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--base", default="http://127.0.0.1:8090")
+    ap.add_argument("--ollama-model", help="also check a local Ollama model configured in Bifrost")
+    args = ap.parse_args()
+    failures = 0
+    for family, fn, routes in (("anthropic", anthropic_checks, ("anthropic", "anthropic_passthrough")),
+                               ("openai", openai_checks, ("openai", "openai_passthrough"))):
+        results = {route: fn(args.base, route) for route in routes}
+        print(f"\n{family:10} | {'check':58} | " + " | ".join(f"{r:22}" for r in routes))
+        for i, (name, _, expected) in enumerate(results[routes[0]]):
+            cells = []
+            for route in routes:
+                got = results[route][i][1]
+                ok = got == expected
+                cells.append(f"{'ok' if ok else 'NO'} ({got})".ljust(22))
+                failures += 0 if ok or route != routes[1] else 1
+            print(f"{'':10} | {name:58} | " + " | ".join(cells))
+    if args.ollama_model:
+        print(f"\nollama     | {'check (unified routes only)':58} | result")
+        for name, got, expected in ollama_checks(args.base, args.ollama_model):
+            ok = got == expected
+            failures += 0 if ok else 1
+            print(f"{'':10} | {name:58} | {'ok' if ok else 'NO'} ({got})")
+    print(f"\nfailures: {failures}")
+    sys.exit(1 if failures else 0)
+
+
+if __name__ == "__main__":
+    main()

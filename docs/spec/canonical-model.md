@@ -382,7 +382,9 @@ canonica:
 3. ~~Casi di andata e ritorno per ciascun dialetto~~ in
    [spec/fixtures/canonical/0.1/](../../spec/fixtures/canonical/0.1/README.md). Fatto.
    Sessioni registrate di Claude Code e Codex: fase 5b.
-4. Mappatura verso il formato di Bifrost: fase 4, dopo la verifica di cosa Bifrost preserva.
+4. ~~Mappatura verso il formato di Bifrost.~~ Non serve un formato Bifrost: per Anthropic e
+   OpenAI l'adattatore usa le rotte passthrough con le mappature verso i formati nativi
+   ([spec/bifrost.md](bifrost.md)).
 
 ## Domande aperte
 

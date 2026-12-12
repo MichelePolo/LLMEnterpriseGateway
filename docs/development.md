@@ -37,6 +37,30 @@ cd console && npm install && npm run dev              # console su localhost:517
 ```
 
 Con più nodi serve anche lo store dei contatori: `--profile multinode` avvia Valkey.
+
+### Bifrost in locale
+
+Le chiavi dei provider si inseriscono dall'interfaccia di Bifrost su
+http://localhost:8090 (*Model Providers*): restano nel volume `bifrost-data`, fuori dal
+repository. Per lo sviluppo va spento l'obbligo di chiavi virtuali per l'inferenza.
+Dalla v2.9 l'interfaccia chiede `BIFROST_SETUP_TOKEN`: si imposta in
+`deploy/dev/compose.override.yaml`, file locale ignorato da git:
+
+```yaml
+services:
+  bifrost:
+    environment:
+      BIFROST_SETUP_TOKEN: <un valore scelto da te>
+```
+
+Con `-f` Compose non legge l'override da solo: va indicato anche lui.
+
+```bash
+docker compose -f deploy/dev/compose.yaml -f deploy/dev/compose.override.yaml up -d
+```
+
+Per fermare i servizi senza perdere le chiavi si usa `down` con gli stessi `-f`, senza `-v`. Se il tuo Ollama ascolta solo su `127.0.0.1`, aggiungi `-f deploy/dev/compose.ollama.yaml` per
+provarlo attraverso Bifrost ([dettagli](spec/bifrost.md#ollama)). La verifica di fedeltà è in [spec/bifrost.md](spec/bifrost.md#ripetere-la-verifica).
 Bifrost è pubblicato su `127.0.0.1:8090` solo per ispezionarlo; in produzione è un sidecar
 raggiungibile solo dal suo nodo. Il server di sviluppo della console inoltra `/admin` al
 `control-plane`.
