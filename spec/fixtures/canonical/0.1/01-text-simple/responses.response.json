@@ -1,6 +1,7 @@
 {
   "id": "resp_01",
   "object": "response",
+  "created_at": 1765497600,
   "status": "completed",
   "model": "chat-fast",
   "output": [

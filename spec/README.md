@@ -9,6 +9,8 @@ poi questi file, nello stesso commit.
 | [schemas/canonical/0.1/](schemas/canonical/0.1/) | JSON Schema (draft 2020-12) del modello canonico v0.1 |
 | [fixtures/canonical/0.1/](fixtures/canonical/0.1/README.md) | Casi di andata e ritorno tra i tre dialetti e il modello canonico |
 | [tools/validate_canonical.py](tools/validate_canonical.py) | Valida i casi contro lo schema e controlla le invarianti degli stream |
+| [openapi/inference.yaml](openapi/inference.yaml) | OpenAPI 3.1 dell'API di inferenza ([prosa](../docs/spec/inference-api.md)) |
+| [tools/check_openapi.py](tools/check_openapi.py) | Controllo strutturale dei file OpenAPI e dei casi dei dialetti contro i loro schemi |
 
 ## Schemi del modello canonico
 
@@ -32,9 +34,15 @@ controlla lo script di validazione.
 ## Validare
 
 ```bash
-pip install "jsonschema>=4.18"
+pip install "jsonschema>=4.18" pyyaml
 python3 spec/tools/validate_canonical.py spec/schemas/canonical/0.1 spec/fixtures/canonical/0.1
+python3 spec/tools/check_openapi.py spec/openapi/inference.yaml --fixtures spec/fixtures/canonical/0.1
 ```
 
-Lo script è uno strumento temporaneo della fase di specifica. Con lo scheletro del
+`check_openapi.py` (richiede anche PyYAML) non è un validatore OpenAPI completo: controlla
+versione, riferimenti interni, validità di ogni schema come JSON Schema 2020-12, unicità degli
+`operationId`, parametri di percorso, e valida i file dei dialetti dei casi contro gli schemi
+dell'API. Un linter standard (ad esempio Redocly o Spectral) lo sostituirà in CI.
+
+Gli script sono strumenti temporanei della fase di specifica. Con lo scheletro del
 repository la stessa verifica passerà ai test Rust del crate `canonical` e alla CI.
