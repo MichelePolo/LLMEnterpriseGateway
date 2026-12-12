@@ -54,6 +54,7 @@ security:
   - apiKeyHeader: []
 tags:
   - name: OpenAI Chat Completions
+    description: OpenAI Chat Completions dialect.
     externalDocs:
       url: https://platform.openai.com/docs/api-reference/chat
   - name: OpenAI Responses
@@ -61,10 +62,13 @@ tags:
     externalDocs:
       url: https://platform.openai.com/docs/api-reference/responses
   - name: Anthropic Messages
+    description: Anthropic Messages dialect, with faithful forwarding towards Anthropic.
     externalDocs:
       url: https://docs.anthropic.com/en/api/messages
   - name: Models
+    description: Logical models visible to the key, in a body valid for both dialects.
   - name: Embeddings
+    description: OpenAI embeddings dialect.
     externalDocs:
       url: https://platform.openai.com/docs/api-reference/embeddings
 

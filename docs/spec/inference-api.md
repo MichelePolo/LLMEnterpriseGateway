@@ -1,7 +1,7 @@
 # Specifica: Inference API (front door)
 
-**Stato: v0.1 in revisione.** Contratto: [spec/openapi/inference.yaml](../../spec/openapi/inference.yaml)
-(OpenAPI 3.1). Resta da compilare la matrice di compatibilità in fondo.
+**Stato: v0.1.** Contratto: [spec/openapi/inference.yaml](../../spec/openapi/inference.yaml)
+(OpenAPI 3.1). La matrice di compatibilità è in fondo.
 
 L'API pubblica che usano i software esterni. Obiettivo: un client OpenAI o Anthropic
 esistente funziona cambiando solo URL base e chiave.
@@ -110,10 +110,65 @@ un numero intero di secondi, mai una data, come richiesto da Claude Code.
 | `x-ratelimit-*` | Dialetto OpenAI, 429 | Dalla quota della chiave nel gateway |
 | `anthropic-ratelimit-*` | Dialetto Anthropic in inoltro fedele | Inoltrati invariati dal provider |
 
-## Matrice di compatibilità (da compilare)
+## Matrice di compatibilità
 
-Colonne aggiuntive per dialetto di ingresso (Chat Completions, Messages, Responses).
-Righe: funzioni (tool, tool in streaming, strumenti a testo libero, ragionamento cifrato, vision, documenti PDF, thinking, prompt caching
-esplicito, output strutturato JSON, logprobs, n > 1, seed). Colonne: famiglie di provider
-(Anthropic, OpenAI, xAI, Google, OpenAI-compatibili). Valori: nativo, tradotto,
-non supportato.
+Stato: v0.1, dicembre 2026. È il punto di partenza delle **capacità per famiglia di
+provider** che l'Admin API assegna ai nuovi deployment (`Capabilities` in
+[admin.yaml](../../spec/openapi/admin.yaml)); l'admin le può sovrascrivere per singolo
+deployment. Le celle "?" vanno verificate con la suite di conformità (fase 4) prima di
+dichiararle; fino ad allora valgono come "non supportato".
+
+Legenda: **N** nativo · **T** tradotto o approssimato dal gateway · **✗** non supportato
+(parametro scartato con avviso o errore `unsupported_feature`, secondo le regole del
+[modello canonico](canonical-model.md)) · **?** da verificare.
+
+### Per famiglia di provider
+
+| Funzione | Anthropic | OpenAI | xAI | Google | vLLM | Ollama | LM Studio |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Strumenti (function calling) | N | N | N | N | N (con parser del modello) | N | N |
+| Strumenti in streaming | N | N | N | N | N | ? | ? |
+| Strumenti a testo libero con grammatica | T | N (Responses) | T | T | T | T | T |
+| Ragionamento cifrato o firmato | N (firma) | N (`encrypted_content`) | N (`encrypted_content`) | N (thought signature) | ✗ | ✗ | ✗ |
+| Ragionamento esteso (thinking) | N | N (solo riassunto) | N | N | N (testo in chiaro, se il modello lo produce) | N (idem) | ? |
+| Immagini in ingresso | N | N | N | N | N (modelli multimodali) | N (idem) | N (idem) |
+| Documenti PDF | N | N | ? | N | ✗ | ✗ | ✗ |
+| Prompt caching esplicito (`cache_control`) | N | T (cache automatica, `prompt_cache_key`) | T (cache automatica, `prompt_cache_key`) | T (cache implicita) | T (cache dei prefissi automatica) | ✗ | ✗ |
+| Output strutturato con schema JSON | N | N | N | N | N (decodifica guidata) | N | N |
+| Logprobs | ✗ | N (modelli non di ragionamento) | ? | ? | N | ✗ | ? |
+| Più risposte (`n > 1`) | ✗ | N (solo Chat Completions) | ? | ? (`candidateCount`) | N | ✗ | ? |
+| Seed | ✗ | N (Chat Completions, senza garanzia) | ? | ? | N | N | ? |
+
+Note:
+
+- "Strumenti a testo libero" **T** significa traduzione in funzione con un parametro stringa,
+  oppure rifiuto se il modello logico ha `freeform_fallback: reject`.
+- "Ragionamento cifrato" torna solo allo stesso provider e modello; verso altri si scarta
+  con avviso (caso 07 dei [test del modello canonico](../../spec/fixtures/canonical/0.1/README.md)).
+- "Prompt caching" **T**: i marcatori `cache_control` non hanno equivalente e vengono tolti;
+  la cache del provider lavora comunque sui prefissi, e il consumo di token in cache si legge
+  dall'`usage` normalizzato.
+- Gli endpoint OpenAI-compatibili di Google ignorano in silenzio i parametri che non
+  conoscono: per questo l'adattatore Google parla l'API nativa, non quella compatibile.
+
+### Per dialetto di ingresso
+
+Alcune funzioni si possono esprimere solo in certi dialetti: un client non può chiedere ciò
+che il suo dialetto non sa dire.
+
+| Funzione | Chat Completions | Messages | Responses |
+| --- | --- | --- | --- |
+| Strumenti a testo libero | ✗ | ✗ | N (`custom`) |
+| Ragionamento cifrato o firmato da restituire | ✗ | N (`thinking` con firma) | N (`reasoning` con `encrypted_content`) |
+| Marcatori di caching esplicito | ✗ | N (`cache_control`) | ✗ (`prompt_cache_key` sì) |
+| Più risposte (`n > 1`) | N | ✗ | ✗ |
+| Logprobs e seed | N | ✗ | ✗ (logprobs tramite `include`, ?) |
+| Documenti PDF | N (`file`) | N (`document`) | N (`input_file`) |
+
+Fonti consultate (dicembre 2026): documentazione ufficiale di
+[xAI sul ragionamento](https://docs.grok.com/developers/model-capabilities/text/reasoning) e
+sulle [best practice](https://docs.x.ai/developers/model-capabilities/text/best-practices),
+[compatibilità OpenAI di Gemini](https://ai.google.dev/gemini-api/docs/openai),
+[compatibilità OpenAI di Ollama](https://docs.ollama.com/api/openai-compatibility); per
+Anthropic e OpenAI i riferimenti già citati in [clients.md](../clients.md) e nelle
+[mappature](canonical-mappings.md).

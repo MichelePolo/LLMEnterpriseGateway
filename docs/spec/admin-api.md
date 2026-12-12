@@ -1,6 +1,6 @@
 # Specifica: Admin API
 
-**Stato: v0.1 in revisione.** Contratto: [spec/openapi/admin.yaml](../../spec/openapi/admin.yaml)
+**Stato: v0.1.** Contratto: [spec/openapi/admin.yaml](../../spec/openapi/admin.yaml)
 (OpenAPI 3.1), da cui si genera il client TypeScript della console.
 
 L'Admin API è l'unica porta per cambiare lo stato del sistema
@@ -100,10 +100,13 @@ tenant, un rollback deve toccare solo l'organizzazione che lo chiede.
 
 ## Verifica
 
-Il contratto passa il controllo strutturale di
-[check_openapi.py](../../spec/tools/check_openapi.py). Il client TypeScript non è ancora stato
-generato: il generatore richiede un pacchetto npm, da eseguire con lo scheletro del
-repository o con un permesso esplicito.
+- Linter standard (Redocly, regole `recommended`, configurazione in
+  [redocly.yaml](../../redocly.yaml)): 0 errori, 0 avvisi.
+- Controllo strutturale di [check_openapi.py](../../spec/tools/check_openapi.py): 0 errori.
+- Client TypeScript generato con `openapi-typescript` e compilato con `tsc --strict` insieme a
+  un esempio d'uso con `openapi-fetch`. Va generato con `--default-non-nullable=false`:
+  altrimenti i campi con un valore di default diventano obbligatori anche nelle richieste
+  (comandi in [spec/README.md](../../spec/README.md#client-typescript)).
 
 ## Da decidere
 

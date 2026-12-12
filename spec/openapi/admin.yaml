@@ -67,24 +67,43 @@ security:
   - gatewayToken: []
 tags:
   - name: Session
+    description: The logged-in user and their permissions.
   - name: Setup
+    description: First-run setup, protected by a one-time token.
   - name: Installation
+    description: Installation-wide settings, reserved to the installation administrator.
   - name: Organizations
+    description: Top-level tenants.
   - name: Projects
+    description: Groups of keys inside an organization, for budgets and chargeback.
   - name: Keys
+    description: API keys used by external software; secrets shown once.
   - name: Members
+    description: People, roles and invitations.
   - name: Identity providers
+    description: OIDC providers used to log in to the console.
   - name: Providers
+    description: Connections to vendors and self-hosted servers, with their credentials.
   - name: Deployments
+    description: Models offered by a provider, with their capabilities.
   - name: Logical models
+    description: Stable model names exposed to clients, with their routes.
   - name: Pricing
+    description: Price lists used by the metering to compute cost.
   - name: Limits
+    description: Budgets and rate limits at organization, project and key level.
   - name: Logging policy
+    description: Payload logging policy with ceiling-style inheritance (ADR-0005).
   - name: Access policies
+    description: Attribute-based access rules written as policy as code.
   - name: Configuration
+    description: Versions, diff, rollback, propagation, export and import.
   - name: Audit
+    description: Immutable log of changes, logins and payload reads.
   - name: Usage
+    description: Aggregated usage and cost from the gateway metering.
   - name: Payloads
+    description: Recorded request and response payloads; every read is audited.
 
 paths:
   # ------------------------------------------------------------------ session
@@ -100,6 +119,7 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/CurrentUser'}
+        '4XX': {$ref: '#/components/responses/Problem'}
         default: {$ref: '#/components/responses/Problem'}
 
   # -------------------------------------------------------------------- setup
@@ -122,6 +142,7 @@ paths:
                   required:
                     type: boolean
                     description: True until the first administrator exists.
+        '4XX': {$ref: '#/components/responses/Problem'}
         default: {$ref: '#/components/responses/Problem'}
     post:
       operationId: completeSetup
@@ -148,6 +169,7 @@ paths:
               schema: {$ref: '#/components/schemas/SetupResult'}
         '409':
           $ref: '#/components/responses/Problem'
+        '4XX': {$ref: '#/components/responses/Problem'}
         default: {$ref: '#/components/responses/Problem'}
 
   # ------------------------------------------------------------ organizations
@@ -166,6 +188,7 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/OrganizationPage'}
+        '4XX': {$ref: '#/components/responses/Problem'}
         default: {$ref: '#/components/responses/Problem'}
     post:
       operationId: createOrganization
@@ -182,6 +205,7 @@ paths:
             schema: {$ref: '#/components/schemas/OrganizationInput'}
       responses:
         '201': {$ref: '#/components/responses/OrganizationCreated'}
+        '4XX': {$ref: '#/components/responses/Problem'}
         default: {$ref: '#/components/responses/Problem'}
   /organizations/{org_id}:
     parameters:
@@ -193,6 +217,7 @@ paths:
       x-required-role: org_viewer
       responses:
         '200': {$ref: '#/components/responses/Organization'}
+        '4XX': {$ref: '#/components/responses/Problem'}
         default: {$ref: '#/components/responses/Problem'}
     patch:
       operationId: updateOrganization
@@ -210,6 +235,7 @@ paths:
             schema: {$ref: '#/components/schemas/OrganizationPatch'}
       responses:
         '200': {$ref: '#/components/responses/Organization'}
+        '4XX': {$ref: '#/components/responses/Problem'}
         default: {$ref: '#/components/responses/Problem'}
 
   # ------------------------------------------------------------- installation
@@ -221,6 +247,7 @@ paths:
       x-required-role: installation_admin
       responses:
         '200': {$ref: '#/components/responses/InstallationSettings'}
+        '4XX': {$ref: '#/components/responses/Problem'}
         default: {$ref: '#/components/responses/Problem'}
     put:
       operationId: setInstallationSettings
@@ -238,6 +265,7 @@ paths:
             schema: {$ref: '#/components/schemas/InstallationSettings'}
       responses:
         '200': {$ref: '#/components/responses/InstallationSettings'}
+        '4XX': {$ref: '#/components/responses/Problem'}
         default: {$ref: '#/components/responses/Problem'}
 
   /organizations/{org_id}/email-domains:
@@ -271,6 +299,7 @@ paths:
               additionalProperties: false
       responses:
         '200': {$ref: '#/components/responses/Organization'}
+        '4XX': {$ref: '#/components/responses/Problem'}
         default: {$ref: '#/components/responses/Problem'}
 
   # ----------------------------------------------------------------- projects
@@ -291,6 +320,7 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/ProjectPage'}
+        '4XX': {$ref: '#/components/responses/Problem'}
         default: {$ref: '#/components/responses/Problem'}
     post:
       operationId: createProject
@@ -307,6 +337,7 @@ paths:
             schema: {$ref: '#/components/schemas/ProjectInput'}
       responses:
         '201': {$ref: '#/components/responses/ProjectCreated'}
+        '4XX': {$ref: '#/components/responses/Problem'}
         default: {$ref: '#/components/responses/Problem'}
   /organizations/{org_id}/projects/{project_id}:
     parameters:
@@ -319,6 +350,7 @@ paths:
       x-required-role: project_viewer
       responses:
         '200': {$ref: '#/components/responses/Project'}
+        '4XX': {$ref: '#/components/responses/Problem'}
         default: {$ref: '#/components/responses/Problem'}
     patch:
       operationId: updateProject
@@ -335,6 +367,7 @@ paths:
             schema: {$ref: '#/components/schemas/ProjectPatch'}
       responses:
         '200': {$ref: '#/components/responses/Project'}
+        '4XX': {$ref: '#/components/responses/Problem'}
         default: {$ref: '#/components/responses/Problem'}
     delete:
       operationId: archiveProject
@@ -347,6 +380,7 @@ paths:
         - $ref: '#/components/parameters/ChangeReason'
       responses:
         '204': {$ref: '#/components/responses/NoContent'}
+        '4XX': {$ref: '#/components/responses/Problem'}
         default: {$ref: '#/components/responses/Problem'}
 
   # --------------------------------------------------------------------- keys
@@ -371,6 +405,7 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/ApiKeyPage'}
+        '4XX': {$ref: '#/components/responses/Problem'}
         default: {$ref: '#/components/responses/Problem'}
     post:
       operationId: createKey
@@ -399,6 +434,7 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/ApiKeyWithSecret'}
+        '4XX': {$ref: '#/components/responses/Problem'}
         default: {$ref: '#/components/responses/Problem'}
   /organizations/{org_id}/projects/{project_id}/keys/{key_id}:
     parameters:
@@ -412,6 +448,7 @@ paths:
       x-required-role: project_viewer
       responses:
         '200': {$ref: '#/components/responses/ApiKey'}
+        '4XX': {$ref: '#/components/responses/Problem'}
         default: {$ref: '#/components/responses/Problem'}
     patch:
       operationId: updateKey
@@ -428,6 +465,7 @@ paths:
             schema: {$ref: '#/components/schemas/ApiKeyPatch'}
       responses:
         '200': {$ref: '#/components/responses/ApiKey'}
+        '4XX': {$ref: '#/components/responses/Problem'}
         default: {$ref: '#/components/responses/Problem'}
   /organizations/{org_id}/projects/{project_id}/keys/{key_id}/rotate:
     parameters:
@@ -465,6 +503,7 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/ApiKeyWithSecret'}
+        '4XX': {$ref: '#/components/responses/Problem'}
         default: {$ref: '#/components/responses/Problem'}
   /organizations/{org_id}/projects/{project_id}/keys/{key_id}/revoke:
     parameters:
@@ -482,6 +521,7 @@ paths:
         - $ref: '#/components/parameters/ChangeReason'
       responses:
         '200': {$ref: '#/components/responses/ApiKey'}
+        '4XX': {$ref: '#/components/responses/Problem'}
         default: {$ref: '#/components/responses/Problem'}
 
   # ------------------------------------------------------------------ members
@@ -502,6 +542,7 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/MembershipPage'}
+        '4XX': {$ref: '#/components/responses/Problem'}
         default: {$ref: '#/components/responses/Problem'}
   /organizations/{org_id}/members/{user_id}:
     parameters:
@@ -514,6 +555,7 @@ paths:
       x-required-role: org_admin
       responses:
         '200': {$ref: '#/components/responses/Membership'}
+        '4XX': {$ref: '#/components/responses/Problem'}
         default: {$ref: '#/components/responses/Problem'}
     patch:
       operationId: updateOrganizationMember
@@ -530,6 +572,7 @@ paths:
             schema: {$ref: '#/components/schemas/MembershipPatch'}
       responses:
         '200': {$ref: '#/components/responses/Membership'}
+        '4XX': {$ref: '#/components/responses/Problem'}
         default: {$ref: '#/components/responses/Problem'}
     delete:
       operationId: removeOrganizationMember
@@ -542,6 +585,7 @@ paths:
         - $ref: '#/components/parameters/ChangeReason'
       responses:
         '204': {$ref: '#/components/responses/NoContent'}
+        '4XX': {$ref: '#/components/responses/Problem'}
         default: {$ref: '#/components/responses/Problem'}
   /organizations/{org_id}/invitations:
     parameters:
@@ -560,6 +604,7 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/InvitationPage'}
+        '4XX': {$ref: '#/components/responses/Problem'}
         default: {$ref: '#/components/responses/Problem'}
     post:
       operationId: createInvitation
@@ -584,6 +629,7 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/Invitation'}
+        '4XX': {$ref: '#/components/responses/Problem'}
         default: {$ref: '#/components/responses/Problem'}
   /organizations/{org_id}/invitations/{invitation_id}:
     parameters:
@@ -599,6 +645,7 @@ paths:
       x-required-role: org_admin
       responses:
         '204': {$ref: '#/components/responses/NoContent'}
+        '4XX': {$ref: '#/components/responses/Problem'}
         default: {$ref: '#/components/responses/Problem'}
 
   # ------------------------------------------------------- identity providers
@@ -622,6 +669,7 @@ paths:
                   data:
                     type: array
                     items: {$ref: '#/components/schemas/IdentityProvider'}
+        '4XX': {$ref: '#/components/responses/Problem'}
         default: {$ref: '#/components/responses/Problem'}
     post:
       operationId: createIdentityProvider
@@ -650,6 +698,7 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/IdentityProvider'}
+        '4XX': {$ref: '#/components/responses/Problem'}
         default: {$ref: '#/components/responses/Problem'}
   /organizations/{org_id}/identity-providers/{idp_id}:
     parameters:
@@ -671,6 +720,7 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/IdentityProvider'}
+        '4XX': {$ref: '#/components/responses/Problem'}
         default: {$ref: '#/components/responses/Problem'}
     patch:
       operationId: updateIdentityProvider
@@ -695,6 +745,7 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/IdentityProvider'}
+        '4XX': {$ref: '#/components/responses/Problem'}
         default: {$ref: '#/components/responses/Problem'}
     delete:
       operationId: deleteIdentityProvider
@@ -707,6 +758,7 @@ paths:
         - $ref: '#/components/parameters/ChangeReason'
       responses:
         '204': {$ref: '#/components/responses/NoContent'}
+        '4XX': {$ref: '#/components/responses/Problem'}
         default: {$ref: '#/components/responses/Problem'}
 
   # ---------------------------------------------------------------- providers
@@ -727,6 +779,7 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/ProviderPage'}
+        '4XX': {$ref: '#/components/responses/Problem'}
         default: {$ref: '#/components/responses/Problem'}
     post:
       operationId: createProvider
@@ -743,6 +796,7 @@ paths:
             schema: {$ref: '#/components/schemas/ProviderInput'}
       responses:
         '201': {$ref: '#/components/responses/ProviderCreated'}
+        '4XX': {$ref: '#/components/responses/Problem'}
         default: {$ref: '#/components/responses/Problem'}
   /organizations/{org_id}/provider-tests:
     parameters:
@@ -768,6 +822,7 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/ProviderTestResult'}
+        '4XX': {$ref: '#/components/responses/Problem'}
         default: {$ref: '#/components/responses/Problem'}
   /organizations/{org_id}/providers/{provider_id}:
     parameters:
@@ -780,6 +835,7 @@ paths:
       x-required-role: org_admin
       responses:
         '200': {$ref: '#/components/responses/Provider'}
+        '4XX': {$ref: '#/components/responses/Problem'}
         default: {$ref: '#/components/responses/Problem'}
     patch:
       operationId: updateProvider
@@ -800,6 +856,7 @@ paths:
             schema: {$ref: '#/components/schemas/ProviderPatch'}
       responses:
         '200': {$ref: '#/components/responses/Provider'}
+        '4XX': {$ref: '#/components/responses/Problem'}
         default: {$ref: '#/components/responses/Problem'}
     delete:
       operationId: deleteProvider
@@ -812,6 +869,7 @@ paths:
         - $ref: '#/components/parameters/ChangeReason'
       responses:
         '204': {$ref: '#/components/responses/NoContent'}
+        '4XX': {$ref: '#/components/responses/Problem'}
         default: {$ref: '#/components/responses/Problem'}
   /organizations/{org_id}/providers/{provider_id}/test:
     parameters:
@@ -828,6 +886,7 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/ProviderTestResult'}
+        '4XX': {$ref: '#/components/responses/Problem'}
         default: {$ref: '#/components/responses/Problem'}
 
   # -------------------------------------------------------------- deployments
@@ -849,6 +908,7 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/DeploymentPage'}
+        '4XX': {$ref: '#/components/responses/Problem'}
         default: {$ref: '#/components/responses/Problem'}
     post:
       operationId: createDeployment
@@ -866,6 +926,7 @@ paths:
             schema: {$ref: '#/components/schemas/DeploymentInput'}
       responses:
         '201': {$ref: '#/components/responses/DeploymentCreated'}
+        '4XX': {$ref: '#/components/responses/Problem'}
         default: {$ref: '#/components/responses/Problem'}
   /organizations/{org_id}/providers/{provider_id}/deployments/{deployment_id}:
     parameters:
@@ -879,6 +940,7 @@ paths:
       x-required-role: org_admin
       responses:
         '200': {$ref: '#/components/responses/Deployment'}
+        '4XX': {$ref: '#/components/responses/Problem'}
         default: {$ref: '#/components/responses/Problem'}
     patch:
       operationId: updateDeployment
@@ -895,6 +957,7 @@ paths:
             schema: {$ref: '#/components/schemas/DeploymentPatch'}
       responses:
         '200': {$ref: '#/components/responses/Deployment'}
+        '4XX': {$ref: '#/components/responses/Problem'}
         default: {$ref: '#/components/responses/Problem'}
     delete:
       operationId: deleteDeployment
@@ -907,6 +970,7 @@ paths:
         - $ref: '#/components/parameters/ChangeReason'
       responses:
         '204': {$ref: '#/components/responses/NoContent'}
+        '4XX': {$ref: '#/components/responses/Problem'}
         default: {$ref: '#/components/responses/Problem'}
 
   # ----------------------------------------------------------- logical models
@@ -927,6 +991,7 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/LogicalModelPage'}
+        '4XX': {$ref: '#/components/responses/Problem'}
         default: {$ref: '#/components/responses/Problem'}
     post:
       operationId: createLogicalModel
@@ -943,6 +1008,7 @@ paths:
             schema: {$ref: '#/components/schemas/LogicalModelInput'}
       responses:
         '201': {$ref: '#/components/responses/LogicalModelCreated'}
+        '4XX': {$ref: '#/components/responses/Problem'}
         default: {$ref: '#/components/responses/Problem'}
   /organizations/{org_id}/models/{model_id}:
     parameters:
@@ -955,6 +1021,7 @@ paths:
       x-required-role: project_viewer
       responses:
         '200': {$ref: '#/components/responses/LogicalModel'}
+        '4XX': {$ref: '#/components/responses/Problem'}
         default: {$ref: '#/components/responses/Problem'}
     patch:
       operationId: updateLogicalModel
@@ -971,6 +1038,7 @@ paths:
             schema: {$ref: '#/components/schemas/LogicalModelPatch'}
       responses:
         '200': {$ref: '#/components/responses/LogicalModel'}
+        '4XX': {$ref: '#/components/responses/Problem'}
         default: {$ref: '#/components/responses/Problem'}
     delete:
       operationId: deleteLogicalModel
@@ -982,6 +1050,7 @@ paths:
         - $ref: '#/components/parameters/ChangeReason'
       responses:
         '204': {$ref: '#/components/responses/NoContent'}
+        '4XX': {$ref: '#/components/responses/Problem'}
         default: {$ref: '#/components/responses/Problem'}
 
   # ------------------------------------------------------------------ pricing
@@ -1002,6 +1071,7 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/PriceListPage'}
+        '4XX': {$ref: '#/components/responses/Problem'}
         default: {$ref: '#/components/responses/Problem'}
     post:
       operationId: createPriceList
@@ -1026,6 +1096,7 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/PriceList'}
+        '4XX': {$ref: '#/components/responses/Problem'}
         default: {$ref: '#/components/responses/Problem'}
   /organizations/{org_id}/price-lists/{price_list_id}:
     parameters:
@@ -1047,6 +1118,7 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/PriceList'}
+        '4XX': {$ref: '#/components/responses/Problem'}
         default: {$ref: '#/components/responses/Problem'}
 
   # ------------------------------------------------------------------- limits
@@ -1060,6 +1132,7 @@ paths:
       x-required-role: project_viewer
       responses:
         '200': {$ref: '#/components/responses/Limits'}
+        '4XX': {$ref: '#/components/responses/Problem'}
         default: {$ref: '#/components/responses/Problem'}
     put:
       operationId: setOrganizationLimits
@@ -1076,6 +1149,7 @@ paths:
             schema: {$ref: '#/components/schemas/Limits'}
       responses:
         '200': {$ref: '#/components/responses/Limits'}
+        '4XX': {$ref: '#/components/responses/Problem'}
         default: {$ref: '#/components/responses/Problem'}
   /organizations/{org_id}/projects/{project_id}/limits:
     parameters:
@@ -1088,6 +1162,7 @@ paths:
       x-required-role: project_viewer
       responses:
         '200': {$ref: '#/components/responses/Limits'}
+        '4XX': {$ref: '#/components/responses/Problem'}
         default: {$ref: '#/components/responses/Problem'}
     put:
       operationId: setProjectLimits
@@ -1105,6 +1180,7 @@ paths:
             schema: {$ref: '#/components/schemas/Limits'}
       responses:
         '200': {$ref: '#/components/responses/Limits'}
+        '4XX': {$ref: '#/components/responses/Problem'}
         default: {$ref: '#/components/responses/Problem'}
   /organizations/{org_id}/projects/{project_id}/keys/{key_id}/limits:
     parameters:
@@ -1118,6 +1194,7 @@ paths:
       x-required-role: project_viewer
       responses:
         '200': {$ref: '#/components/responses/Limits'}
+        '4XX': {$ref: '#/components/responses/Problem'}
         default: {$ref: '#/components/responses/Problem'}
     put:
       operationId: setKeyLimits
@@ -1135,6 +1212,7 @@ paths:
             schema: {$ref: '#/components/schemas/Limits'}
       responses:
         '200': {$ref: '#/components/responses/Limits'}
+        '4XX': {$ref: '#/components/responses/Problem'}
         default: {$ref: '#/components/responses/Problem'}
   /organizations/{org_id}/projects/{project_id}/keys/{key_id}/effective-settings:
     parameters:
@@ -1153,6 +1231,7 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/EffectiveSettings'}
+        '4XX': {$ref: '#/components/responses/Problem'}
         default: {$ref: '#/components/responses/Problem'}
   /organizations/{org_id}/settings-previews:
     parameters:
@@ -1176,6 +1255,7 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/SettingsPreview'}
+        '4XX': {$ref: '#/components/responses/Problem'}
         default: {$ref: '#/components/responses/Problem'}
 
   # ----------------------------------------------------------- logging policy
@@ -1189,6 +1269,7 @@ paths:
       x-required-role: project_viewer
       responses:
         '200': {$ref: '#/components/responses/LoggingPolicy'}
+        '4XX': {$ref: '#/components/responses/Problem'}
         default: {$ref: '#/components/responses/Problem'}
     put:
       operationId: setOrganizationLoggingPolicy
@@ -1205,6 +1286,7 @@ paths:
             schema: {$ref: '#/components/schemas/LoggingPolicy'}
       responses:
         '200': {$ref: '#/components/responses/LoggingPolicy'}
+        '4XX': {$ref: '#/components/responses/Problem'}
         default: {$ref: '#/components/responses/Problem'}
   /organizations/{org_id}/projects/{project_id}/logging-policy:
     parameters:
@@ -1217,6 +1299,7 @@ paths:
       x-required-role: project_viewer
       responses:
         '200': {$ref: '#/components/responses/LoggingPolicy'}
+        '4XX': {$ref: '#/components/responses/Problem'}
         default: {$ref: '#/components/responses/Problem'}
     put:
       operationId: setProjectLoggingPolicy
@@ -1237,6 +1320,7 @@ paths:
             schema: {$ref: '#/components/schemas/LoggingPolicy'}
       responses:
         '200': {$ref: '#/components/responses/LoggingPolicy'}
+        '4XX': {$ref: '#/components/responses/Problem'}
         default: {$ref: '#/components/responses/Problem'}
   /organizations/{org_id}/projects/{project_id}/keys/{key_id}/logging-policy:
     parameters:
@@ -1250,6 +1334,7 @@ paths:
       x-required-role: project_viewer
       responses:
         '200': {$ref: '#/components/responses/LoggingPolicy'}
+        '4XX': {$ref: '#/components/responses/Problem'}
         default: {$ref: '#/components/responses/Problem'}
     put:
       operationId: setKeyLoggingPolicy
@@ -1267,6 +1352,7 @@ paths:
             schema: {$ref: '#/components/schemas/LoggingPolicy'}
       responses:
         '200': {$ref: '#/components/responses/LoggingPolicy'}
+        '4XX': {$ref: '#/components/responses/Problem'}
         default: {$ref: '#/components/responses/Problem'}
 
   # ---------------------------------------------------------- access policies
@@ -1287,6 +1373,7 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/AccessPolicyPage'}
+        '4XX': {$ref: '#/components/responses/Problem'}
         default: {$ref: '#/components/responses/Problem'}
     post:
       operationId: createAccessPolicy
@@ -1311,6 +1398,7 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/AccessPolicy'}
+        '4XX': {$ref: '#/components/responses/Problem'}
         default: {$ref: '#/components/responses/Problem'}
   /organizations/{org_id}/policies/{policy_id}:
     parameters:
@@ -1332,6 +1420,7 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/AccessPolicy'}
+        '4XX': {$ref: '#/components/responses/Problem'}
         default: {$ref: '#/components/responses/Problem'}
     patch:
       operationId: updateAccessPolicy
@@ -1355,6 +1444,7 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/AccessPolicy'}
+        '4XX': {$ref: '#/components/responses/Problem'}
         default: {$ref: '#/components/responses/Problem'}
     delete:
       operationId: deleteAccessPolicy
@@ -1366,6 +1456,7 @@ paths:
         - $ref: '#/components/parameters/ChangeReason'
       responses:
         '204': {$ref: '#/components/responses/NoContent'}
+        '4XX': {$ref: '#/components/responses/Problem'}
         default: {$ref: '#/components/responses/Problem'}
 
   # ------------------------------------------------------------ configuration
@@ -1386,6 +1477,7 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/ConfigVersionPage'}
+        '4XX': {$ref: '#/components/responses/Problem'}
         default: {$ref: '#/components/responses/Problem'}
   /organizations/{org_id}/config/versions/{version}:
     parameters:
@@ -1402,6 +1494,7 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/ConfigVersion'}
+        '4XX': {$ref: '#/components/responses/Problem'}
         default: {$ref: '#/components/responses/Problem'}
   /organizations/{org_id}/config/versions/{version}/diff:
     parameters:
@@ -1426,6 +1519,7 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/ConfigDiff'}
+        '4XX': {$ref: '#/components/responses/Problem'}
         default: {$ref: '#/components/responses/Problem'}
   /organizations/{org_id}/config/versions/{version}/rollback:
     parameters:
@@ -1458,6 +1552,7 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/ConfigVersion'}
+        '4XX': {$ref: '#/components/responses/Problem'}
         default: {$ref: '#/components/responses/Problem'}
   /organizations/{org_id}/config/propagation:
     parameters:
@@ -1482,6 +1577,7 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/ConfigPropagation'}
+        '4XX': {$ref: '#/components/responses/Problem'}
         default: {$ref: '#/components/responses/Problem'}
   /organizations/{org_id}/config/export:
     parameters:
@@ -1510,6 +1606,7 @@ paths:
             application/yaml:
               schema:
                 type: string
+        '4XX': {$ref: '#/components/responses/Problem'}
         default: {$ref: '#/components/responses/Problem'}
   /organizations/{org_id}/config/import:
     parameters:
@@ -1558,6 +1655,7 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/ImportResult'}
+        '4XX': {$ref: '#/components/responses/Problem'}
         default: {$ref: '#/components/responses/Problem'}
 
   # -------------------------------------------------------------------- audit
@@ -1599,6 +1697,7 @@ paths:
               schema:
                 type: string
                 description: One audit event per line, for export. Pagination still applies.
+        '4XX': {$ref: '#/components/responses/Problem'}
         default: {$ref: '#/components/responses/Problem'}
 
   # -------------------------------------------------------------------- usage
@@ -1654,6 +1753,7 @@ paths:
             text/csv:
               schema:
                 type: string
+        '4XX': {$ref: '#/components/responses/Problem'}
         default: {$ref: '#/components/responses/Problem'}
 
   # ----------------------------------------------------------------- payloads
@@ -1680,6 +1780,7 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/Payload'}
+        '4XX': {$ref: '#/components/responses/Problem'}
         default: {$ref: '#/components/responses/Problem'}
 
 components:

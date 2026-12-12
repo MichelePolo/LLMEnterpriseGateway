@@ -46,5 +46,23 @@ versione, riferimenti interni, validità di ogni schema come JSON Schema 2020-12
 `operationId`, parametri di percorso, chiavi YAML duplicate, presenza di `x-required-role`, e valida i file dei dialetti dei casi contro gli schemi
 dell'API. Un linter standard (ad esempio Redocly o Spectral) lo sostituirà in CI.
 
+Linter standard (configurazione in [redocly.yaml](../redocly.yaml)):
+
+```bash
+npx @redocly/cli@2 lint spec/openapi/inference.yaml spec/openapi/admin.yaml
+```
+
+## Client TypeScript
+
+Il client della console si genera dall'Admin API. Il codice generato non sta nel repository
+finché non esiste l'app React (fase 4).
+
+```bash
+npx openapi-typescript@7 spec/openapi/admin.yaml -o admin.d.ts --default-non-nullable=false
+```
+
+`--default-non-nullable=false` è necessario: senza, i campi con un valore di default
+diventano obbligatori anche nei corpi delle richieste. I tipi si usano con `openapi-fetch`.
+
 Gli script sono strumenti temporanei della fase di specifica. Con lo scheletro del
 repository la stessa verifica passerà ai test Rust del crate `canonical` e alla CI.
