@@ -77,7 +77,7 @@ tenant, un rollback deve toccare solo l'organizzazione che lo chiede.
 
 | Rischio | Regola nel contratto |
 | --- | --- |
-| Un admin di organizzazione configura un identity provider ostile e si impossessa di utenti di altre organizzazioni | L'identità di una persona è la coppia (`issuer`, `sub`) del token, mai l'email. Un identity provider fa entrare solo nella sua organizzazione, solo con email verificata e in domini che l'organizzazione possiede; i domini li assegna solo l'admin di installazione e ognuno appartiene a una sola organizzazione. La stessa persona da un altro provider è un utente diverso, salvo collegamento esplicito e auditato |
+| Un admin di organizzazione configura un identity provider ostile e si impossessa di utenti di altre organizzazioni | L'identità di una persona è la coppia (`issuer`, `sub`) del token, mai l'email. Un identity provider fa entrare solo nella sua organizzazione, solo con email verificata e in domini che l'organizzazione possiede; i domini li assegna solo l'admin di installazione, ognuno appartiene a una sola organizzazione, e si confrontano solo in forma canonica (minuscolo, IDNA A-label). Rollback e import non toccano mai domini e lista di uscita, e rivalidano gli identity provider. La stessa persona da un altro provider è un utente diverso, salvo collegamento esplicito e auditato |
 | Il test di connessione o il traffico usati per raggiungere servizi interni (SSRF) | Destinazione controllata dopo la risoluzione DNS e a ogni connessione, redirect non seguiti, metadati cloud e link-local sempre vietati. Reti private e loopback solo se presenti nella lista di installazione, gestita dall'admin di installazione: serve per vLLM, Ollama e LM Studio interni. Errori con codici fissi, mai il corpo della risposta remota |
 | Una credenziale salvata viene spedita a un host diverso cambiando `base_url` | Cambiare `base_url` o `family` richiede una nuova credenziale nella stessa richiesta. Rollback e import che cambierebbero la destinazione staccano la credenziale e disattivano il provider |
 
@@ -95,6 +95,8 @@ tenant, un rollback deve toccare solo l'organizzazione che lo chiede.
 | `base_url` o `family` cambiati senza nuova credenziale | `422 credential_destination_changed` |
 | Domini di un identity provider fuori da quelli dell'organizzazione | `422 domain_not_allowed` |
 | Dominio già di un'altra organizzazione | `409 domain_claimed` |
+| Dominio non in forma canonica (minuscolo, IDNA A-label, senza punto finale) | `422 domain_not_canonical` |
+| Import con domini o lista di uscita diversi da quelli attuali | `403 installation_scope` |
 
 ## Verifica
 
