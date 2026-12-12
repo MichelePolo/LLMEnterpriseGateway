@@ -26,3 +26,10 @@ discussione.
 | [0007](0007-documentazione-per-agenti.md) | Documentazione a progressive disclosure con AGENTS.md unico | Accettato |
 | [0008](0008-client-cli-coding-e-responses.md) | CLI di coding come client di prima classe, Responses nel primo rilascio | Accettato |
 | [0009](0009-admin-di-installazione.md) | Admin di installazione sopra le organizzazioni | Accettato |
+| [0010](0010-postgresql-database-configurazione.md) | PostgreSQL come unico database della configurazione | Accettato |
+| [0011](0011-store-contatori-protocollo-redis.md) | Store dei contatori con protocollo Redis, opzionale | Accettato |
+| [0012](0012-ledger-consumi-postgresql.md) | Ledger dei consumi su PostgreSQL, dietro un'interfaccia | Accettato |
+| [0013](0013-eventi-senza-broker.md) | Eventi senza broker nel primo rilascio | Accettato |
+| [0014](0014-distribuzione-snapshot-pull.md) | Distribuzione degli snapshot in pull con attesa lunga | Accettato |
+| [0015](0015-cedar-motore-di-policy.md) | Cedar come motore di policy | Accettato |
+| [0016](0016-plugin-compilati-nel-binario.md) | Plugin compilati nel binario nel primo rilascio | Accettato |

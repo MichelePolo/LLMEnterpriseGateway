@@ -3,14 +3,15 @@
 Il gateway scala in orizzontale perché il piano dati non ha stato: per raddoppiare la
 capacità si raddoppiano i nodi. Lo stato vive fuori, in tre posti con esigenze diverse.
 
-| Stato | Esigenza | Tipo di storage | Candidati (da decidere) |
+| Stato | Esigenza | Tipo di storage | Scelta |
 | --- | --- | --- | --- |
-| Configurazione (tenant, ruoli, rotte, policy) | Consistenza, transazioni, poche scritture | Relazionale | PostgreSQL |
-| Contatori di quota e rate limit | Latenza bassissima, scritture continue | Key-value in memoria, distribuito | Redis, Valkey |
-| Consumi, tracce, payload | Grandi volumi, append-only, analisi | Colonnare e object storage | ClickHouse, storage S3-compatibile |
+| Configurazione (tenant, ruoli, rotte, policy) | Consistenza, transazioni, poche scritture | Relazionale | PostgreSQL 16+ ([ADR-0010](../adr/0010-postgresql-database-configurazione.md)) |
+| Contatori di quota e rate limit | Latenza bassissima, scritture continue | Key-value in memoria, distribuito | Protocollo Redis, Valkey; opzionale con un nodo ([ADR-0011](../adr/0011-store-contatori-protocollo-redis.md)) |
+| Consumi, tracce, payload | Grandi volumi, append-only, analisi | Relazionale partizionato, poi colonnare | PostgreSQL nel primo rilascio, ClickHouse dopo ([ADR-0012](../adr/0012-ledger-consumi-postgresql.md)); payload store da decidere con lo scheletro |
 
-I candidati sono indicativi: la scelta va fissata in un ADR prima dello scheletro
-(vedi [open-questions.md](../open-questions.md)).
+Gli eventi arrivano senza broker nel primo rilascio
+([ADR-0013](../adr/0013-eventi-senza-broker.md)) e lo snapshot si distribuisce in pull con
+attesa lunga ([ADR-0014](../adr/0014-distribuzione-snapshot-pull.md)).
 
 ## Scelte che tengono veloce il percorso caldo
 
@@ -30,7 +31,7 @@ I candidati sono indicativi: la scelta va fissata in un ADR prima dello scheletr
 | Guasto | Comportamento |
 | --- | --- |
 | Piano di controllo giù | Il traffico continua con l'ultimo snapshot; la console non è disponibile |
-| Event bus giù | Eventi su buffer locale su disco, rispediti al ritorno del bus |
+| Piano di controllo irraggiungibile per gli eventi | Eventi su buffer locale su disco, rispediti al ritorno |
 | Store dei contatori giù | Solo bucket locali; il limite globale diventa approssimato |
 | Sidecar Bifrost giù su un nodo | Il nodo si dichiara non pronto (readiness) e l'edge lo esclude |
 | Provider lento o in errore | Circuit breaker aperto, fallback al deployment successivo della rotta |

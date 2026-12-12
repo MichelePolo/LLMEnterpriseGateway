@@ -48,13 +48,13 @@ esce dalla memoria; strumenti a testo libero evitati a monte con `supports_freef
 
 | Domanda | Blocca | Candidati |
 | --- | --- | --- |
-| Database relazionale | Fase 3 | PostgreSQL |
-| Store dei contatori di quota | Fase 3 | Redis, Valkey, oppure solo PostgreSQL nel primo rilascio |
-| Event bus | Fase 3 | NATS JetStream, Kafka/Redpanda, oppure tabella outbox nel primo rilascio |
-| Database del ledger | Fase 3 | ClickHouse, oppure PostgreSQL nel primo rilascio |
-| Motore di policy | Fase 3 | Cedar (Rust nativo), OPA/Rego, regole interne nel primo rilascio |
-| Caricamento dei plugin SPI | Fase 3 | Compilati nel binario, WebAssembly, processi gRPC |
-| Distribuzione degli snapshot: push o pull? | Fase 3 | |
+| Database relazionale | Risolta | PostgreSQL 16+ ([ADR-0010](adr/0010-postgresql-database-configurazione.md)) |
+| Store dei contatori di quota | Risolta | Protocollo Redis, Valkey di riferimento, opzionale ([ADR-0011](adr/0011-store-contatori-protocollo-redis.md)) |
+| Event bus | Risolta | Nessun broker: buffer su disco, CloudEvents HTTP, outbox ([ADR-0013](adr/0013-eventi-senza-broker.md)) |
+| Database del ledger | Risolta | PostgreSQL dietro interfaccia ([ADR-0012](adr/0012-ledger-consumi-postgresql.md)) |
+| Motore di policy | Risolta | Cedar ([ADR-0015](adr/0015-cedar-motore-di-policy.md)) |
+| Caricamento dei plugin SPI | Risolta | Compilati nel binario; WebAssembly come strada futura ([ADR-0016](adr/0016-plugin-compilati-nel-binario.md)) |
+| Distribuzione degli snapshot: push o pull? | Risolta | Pull con attesa lunga, snapshot firmato ([ADR-0014](adr/0014-distribuzione-snapshot-pull.md)) |
 | Raggruppamento dei componenti in processi | Fase 4 | Proposta in [architecture/components.md](architecture/components.md) |
 
 ## Dashboard

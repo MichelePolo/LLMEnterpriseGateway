@@ -40,8 +40,9 @@ Il Config Distributor compila lo stato desiderato in uno snapshot per il piano d
   pronto.
 - Lo stesso processo genera la configurazione di Bifrost per il sidecar di ogni nodo.
 
-Distribuzione: push (stream) o pull (polling con ETag), da decidere. Il modello di
-riferimento è xDS di Envoy.
+Distribuzione: pull con attesa lunga su HTTP (`If-None-Match` con l'`ETag` dello snapshot,
+fino a 30 secondi), snapshot firmato e conservato su disco dal nodo
+([ADR-0014](../adr/0014-distribuzione-snapshot-pull.md)).
 
 ## Primo avvio
 
