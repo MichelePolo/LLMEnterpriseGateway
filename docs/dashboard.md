@@ -10,7 +10,7 @@ propria e non parla mai con il database o con Bifrost.
 | Area | Cosa si gestisce | Chi può farlo |
 | --- | --- | --- |
 | Provider ed endpoint | Tipo di provider, URL base (anche Ollama, vLLM, LM Studio), credenziali, timeout, test di connessione, stato di salute | Admin di organizzazione |
-| Modelli e rotte | Modelli logici, deployment, pesi, fallback, prezzi per token, capacità (tool, vision, thinking, più risposte...), interruttori per modello logico come "consenti più risposte" | Admin di organizzazione |
+| Modelli e rotte | Modelli logici, deployment, pesi, fallback, prezzi per token, capacità (tool, vision, thinking, più risposte...), interruttori per modello logico come "consenti più risposte" e comportamento con strumenti a testo libero ("traduci" o "rifiuta") | Admin di organizzazione |
 | Organizzazioni, progetti, chiavi | Creazione, budget e rate limit a cascata, modelli consentiti, emissione, rotazione e revoca delle chiavi | Admin di organizzazione e di progetto |
 | Utenti e accessi | Inviti, ruoli, IdP OIDC (Google), mappatura gruppi → ruoli, domini ammessi | Admin di organizzazione |
 | Policy e logging | Regole di accesso, politica dei payload con ereditarietà e blocchi | Admin di organizzazione e di progetto |

@@ -7,7 +7,7 @@ lavoro esplorativo dichiarato.
 | Fase | Contenuto | Criterio di uscita | Stato |
 | --- | --- | --- | --- |
 | 0. Fondamenta | Documentazione di progetto, ADR delle cinque decisioni, regole per gli agenti | Questo repository | Fatto |
-| 1. Modello canonico | JSON Schema e mappature verso Chat Completions, Anthropic Messages, Responses, Bifrost | Specifica rivista; casi di round-trip scritti | In corso: bozza v0.1 |
+| 1. Modello canonico | JSON Schema e mappature verso Chat Completions, Anthropic Messages, Responses, Bifrost | Specifica rivista; JSON Schema e casi di round-trip scritti | In corso: specifica v0.1 approvata |
 | 2. Specifiche OpenAPI | `inference.yaml` (tre dialetti più `count_tokens`) e `admin.yaml` | File validi; client TypeScript generabile | Da fare |
 | 3. Decisioni infrastrutturali | ADR su database, store dei contatori, bus, motore di policy, caricamento plugin | ADR accettati | Da fare |
 | 4. Scheletro del repository | Workspace Cargo con un crate per componente, app React, docker compose con Bifrost sidecar, CI | Build e test verdi in CI | Da fare |
@@ -17,6 +17,6 @@ lavoro esplorativo dichiarato.
 
 ## Prossimo passo consigliato
 
-**Chiudere la fase 1:** rivedere la bozza del [modello canonico](spec/canonical-model.md) e
-le [mappature](spec/canonical-mappings.md), confermare le proposte elencate in
-[open-questions.md](open-questions.md#modello-canonico), poi produrre il JSON Schema.
+**Completare la fase 1:** la specifica del [modello canonico](spec/canonical-model.md) e le
+[mappature](spec/canonical-mappings.md) sono approvate. Restano da produrre il JSON Schema in
+`spec/schemas/canonical/` e i casi di round-trip elencati nelle mappature.

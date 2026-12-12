@@ -29,8 +29,8 @@ interroghi solo `DBA_TABLES` o `DBA_INDEXES` a seconda di cosa cerchi.
 
 | Documento | Cosa contiene | Stato |
 | --- | --- | --- |
-| [spec/canonical-model.md](spec/canonical-model.md) | Il formato interno di richieste, risposte, stream, usage | Bozza v0.1 da rivedere |
-| [spec/canonical-mappings.md](spec/canonical-mappings.md) | Traduzioni campo per campo verso Chat Completions, Messages, Responses | Bozza v0.1 da rivedere |
+| [spec/canonical-model.md](spec/canonical-model.md) | Il formato interno di richieste, risposte, stream, usage | v0.1 approvata |
+| [spec/canonical-mappings.md](spec/canonical-mappings.md) | Traduzioni campo per campo verso Chat Completions, Messages, Responses | v0.1 approvata |
 | [spec/inference-api.md](spec/inference-api.md) | API pubblica: Chat Completions, Messages, models, embeddings | Da specificare |
 | [spec/admin-api.md](spec/admin-api.md) | API di amministrazione: risorse, versioni, audit | Da specificare |
 | [spec/spi.md](spec/spi.md) | Interfacce di estensione: ProviderAdapter, Filter, RoutingStrategy, EventSink | Da specificare |

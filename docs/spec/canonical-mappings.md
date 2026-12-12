@@ -1,4 +1,4 @@
-# Specifica: mappature del modello canonico (v0.1, bozza)
+# Specifica: mappature del modello canonico (v0.1)
 
 Tabelle di traduzione tra il [modello canonico](canonical-model.md) e i tre dialetti di
 ingresso. Legenda: **=** corrispondenza diretta, **~** approssimazione documentata,
@@ -81,7 +81,7 @@ cache dei prompt di Anthropic non dipende dalla forma testuale, quindi non ci so
 | Canonico | Chat Completions | Anthropic Messages | Responses |
 | --- | --- | --- | --- |
 | `function` | `{type: function, function: {name, description, parameters, strict}}` = | `{name, description, input_schema, strict}` = | `{type: function, name, description, parameters, strict}` = |
-| `freeform` | funzione con parametro stringa ~ | strumento con parametro stringa ~ | `{type: custom, format: {type: grammar, syntax, definition}}` = |
+| `freeform` | funzione con parametro stringa ~ (solo con `freeform_fallback = translate`) | strumento con parametro stringa ~ (idem) | `{type: custom, format: {type: grammar, syntax, definition}}` = |
 | `namespace` | nome appiattito `namespace__name` ~ | nome appiattito ~ | `{type: namespace, ...}` = |
 | `hosted` | ✗ | strumenti server di Anthropic = | `web_search`, `tool_search` = |
 | `defer_loading` | ✗ | `defer_loading` = (con il relativo header beta) | `defer_loading` = |

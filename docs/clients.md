@@ -109,7 +109,7 @@ completo.
 | --- | --- |
 | Endpoint | `POST /v1/responses` in streaming; Chat Completions non è utilizzabile da Codex |
 | Ragionamento | Gli elementi `reasoning` con `encrypted_content` vanno restituiti intatti al provider che li ha generati; verso un provider diverso vanno scartati (Codex stesso conosce il caso "model_mismatch") |
-| Strumenti a testo libero | Verso provider che non li supportano si traducono in una funzione con un unico parametro stringa e si ritraducono in `custom_tool_call` nella risposta |
+| Strumenti a testo libero | Instradati di preferenza ai deployment con `supports_freeform_tools`; altrimenti tradotti in funzione con un parametro stringa (default) o rifiutati, secondo il modello logico ([dettagli](spec/canonical-model.md#strumenti-a-testo-libero-verso-provider-che-non-li-supportano)). Codex invia `apply_patch` solo a modelli che riconosce come OpenAI |
 | Strumenti ospitati | `web_search`, `tool_search`: solo verso provider che li offrono; altrimenti vanno rimossi dalla richiesta |
 | Elementi completi | Ogni elemento di output deve chiudersi con `response.output_item.done` contenente l'elemento intero |
 | Timeout | Codex attende fino a 300 secondi di inattività sullo stream per default (`stream_idle_timeout_ms`) |

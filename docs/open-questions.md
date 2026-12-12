@@ -9,14 +9,14 @@ Confermate con Michele (2026-12-11) e riportate nella
 [bozza v0.1](spec/canonical-model.md#scelte-di-fondo): ruolo `tool` separato, ragionamento
 cifrato solo verso lo stesso provider e modello, campionamento non supportato scartato con
 avviso (funzioni che cambiano il significato in errore), `n > 1` solo nativo dove il
-deployment ha `supports_n`. Restano aperte:
+deployment ha `supports_n`. Confermate il 2026-12-12: versione dello schema solo dove il dato
+esce dalla memoria; strumenti a testo libero evitati a monte con `supports_freeform_tools`, poi
+"traduci" (default) o "rifiuta". Restano aperte, ma non bloccano la specifica:
 
 | Domanda | Proposta in bozza | Blocca |
 | --- | --- | --- |
-| Valore iniziale della capacità `supports_n` per Ollama, LM Studio, xAI, Google | Da verificare sulla documentazione di ciascuno | Fase 1 |
-| Versionamento | Versione dello schema nello snapshot e negli eventi, non nei messaggi | Fase 1 |
-| Strumenti a testo libero verso provider che non li supportano | Funzione con un solo parametro stringa | Fase 1 |
-| Scala unificata di `effort` e corrispondenza con budget di token Anthropic | Da tarare per modello nel catalogo | Fase 1 |
+| Valore iniziale delle capacità `supports_n` e `supports_freeform_tools` per Ollama, LM Studio, xAI, Google | Da verificare sulla documentazione di ciascuno | Fase 5 (catalogo) |
+| Scala unificata di `effort` e corrispondenza con budget di token Anthropic | Da tarare per modello nel catalogo | Fase 5 (catalogo) |
 
 ## Inference API
 
