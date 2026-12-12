@@ -1,6 +1,6 @@
-# Specifica: modello canonico (v0.1, bozza)
+# Specifica: modello canonico (v0.1)
 
-**Stato: bozza, scelte di fondo confermate.** Questo documento definisce entità, campi e regole del formato
+**Stato: v0.1 approvata.** Prossimo passo: JSON Schema e casi di round-trip. Questo documento definisce entità, campi e regole del formato
 interno del gateway. Le tabelle campo per campo verso i tre dialetti esterni sono in
 [canonical-mappings.md](canonical-mappings.md). Il JSON Schema e i tipi Rust verranno
 generati da questa specifica una volta approvata.
@@ -30,8 +30,7 @@ Con N dialetti di ingresso e M provider servono N + M traduttori invece di N × 
 
 ## Scelte di fondo
 
-Confermate con Michele il 2026-12-11, salvo versionamento e strumenti a testo libero, ancora
-proposte (vedi [open-questions.md](../open-questions.md#modello-canonico)).
+Tutte confermate con Michele tra l'11 e il 12 dicembre 2026.
 
 | Scelta | Decisione | Motivo |
 | --- | --- | --- |
@@ -41,7 +40,8 @@ proposte (vedi [open-questions.md](../open-questions.md#modello-canonico)).
 | Argomenti degli strumenti | Conservati come **testo grezzo** più valore JSON letto quando valido | Responses e Chat li trasmettono come stringa; riserializzare cambierebbe i byte e romperebbe le cache dei prompt |
 | Più risposte (`n > 1`) | Supportato **solo in modo nativo**, sui deployment che dichiarano la capacità `supports_n` e sui modelli logici dove l'admin lo abilita; mai simulato con più chiamate. Altrove errore `unsupported_feature` | Lo offrono solo alcuni backend (OpenAI, vLLM); simularlo moltiplicherebbe chiamate, costi e complessità degli stream. Vedi [Più risposte](#più-risposte-n--1) |
 | Parametri non supportati da un deployment | Parametri di campionamento (temperatura, top-p, seed...) **scartati con avviso**; funzioni che cambiano il significato (strumenti, output strutturato, immagini) **errore** | Un'approssimazione silenziosa su una funzione è peggio di un errore chiaro |
-| Versione | Versione semantica dello schema (`0.1.0`), registrata nello snapshot e negli eventi, non in ogni messaggio | Il canonico non esce mai dal gateway: basta sapere con quale versione è stato prodotto un evento registrato |
+| Versione | Versione semantica dello schema (`0.1.0`) scritta **solo dove il dato esce dalla memoria**: vedi [Versionamento](#versionamento) | In memoria il binario conosce già il proprio formato; servono versioni solo sulle copie che sopravvivono alla richiesta |
+| Strumenti a testo libero verso provider che non li supportano | Evitati a monte con la capacità `supports_freeform_tools`; altrimenti "traduci" (default) o "rifiuta" per modello logico: vedi [Strumenti a testo libero](#strumenti-a-testo-libero-verso-provider-che-non-li-supportano) | I casi buoni restano nativi, un fallback non rompe la sessione |
 
 ## Entità
 
@@ -145,10 +145,26 @@ cambia modello.
 | `defer_loading` | booleano | Caricamento differito degli strumenti (Claude Code e Codex) |
 | `cache` | marcatore | Marcatore di cache sull'ultimo strumento (Anthropic) |
 
-**Strumenti `freeform` verso provider che non li supportano:** si traducono in una funzione
-con un solo parametro stringa `input` e la descrizione arricchita con la grammatica; la
-chiamata di ritorno torna `freeform`. È un'approssimazione da segnalare nella matrice di
-compatibilità.
+#### Strumenti a testo libero verso provider che non li supportano
+
+Codex invia strumenti `freeform` (come `apply_patch`) solo a modelli che riconosce come
+OpenAI o che un catalogo dichiara capaci; con un modello sconosciuto modifica i file via
+shell. Il caso reale è quindi un modello logico con nome da GPT instradato, anche per
+fallback, verso un deployment senza supporto.
+
+1. **Capacità `supports_freeform_tools`** per deployment nel catalogo (sì per OpenAI, no per
+   gli altri come valore iniziale, modificabile dall'admin).
+2. **Routing:** una richiesta che contiene strumenti `freeform` preferisce i deployment con
+   la capacità, fallback compreso.
+3. **Se nessun deployment capace è disponibile**, decide l'impostazione del modello logico
+   `freeform_fallback`:
+   - `translate` (default): lo strumento diventa una funzione con un solo parametro stringa
+     `input`, la grammatica va nella descrizione, la chiamata di ritorno torna `freeform`.
+     La risposta porta un avviso (`warnings` e header) e si incrementa una metrica.
+   - `reject`: errore `unsupported_feature`.
+4. **Più avanti:** un catalogo modelli compatibile con Codex, pubblicato dal gateway, dirà a
+   Codex per ogni modello logico se offrire `apply_patch` o usare la shell, evitando il
+   problema alla radice.
 
 ### `ToolChoice`
 
@@ -296,6 +312,29 @@ Comportamento:
    il consumo effettivo è l'usage riportato dal provider, che somma i token di output di
    tutte le scelte (l'input si paga una volta).
 6. **Logging dei payload:** se abilitato, registra tutte le scelte.
+
+### Versionamento
+
+Il modello canonico ha una versione semantica (`MAJOR.MINOR.PATCH`, ora `0.1.0`). Gli
+oggetti in memoria non la portano. La versione si scrive solo dove il dato esce dalla
+memoria, sempre attraverso un'unica funzione di serializzazione verificata dai test:
+
+| Punto di uscita | Dove sta la versione |
+| --- | --- |
+| Payload store | Intestazione di ogni record |
+| Eventi di consumo e audit | Attributo `dataschema` di CloudEvents |
+| Sessioni registrate e casi di test | Intestazione del file |
+| Plugin SPI | Versione del modello che il plugin dichiara di supportare, verificata al caricamento |
+
+Regole:
+
+- **Versione minore:** solo campi o tipi aggiunti. Chi legge ignora ciò che non conosce, quindi
+  i dati salvati restano leggibili senza conversioni.
+- **Versione maggiore:** cambio incompatibile. Si accompagna a un convertitore per i record
+  salvati, come una migrazione di schema, e a un nuovo ADR.
+
+Analogia: una riga nel buffer cache non porta versione; un dump di `expdp` e l'header di un
+datafile sì.
 
 ### `Extensions`
 
