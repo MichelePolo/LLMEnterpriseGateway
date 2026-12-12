@@ -146,7 +146,9 @@ paths:
       summary: Create a personal access token
       description: |
         The token acts with the permissions of the current user, never more. The secret is
-        returned only in this response; the control plane stores only its hash.
+        returned only in this response; the control plane stores only its hash. A token
+        created while authenticated with another personal access token expires no later
+        than that token (ADR-0019), so tokens cannot extend their own lifetime.
       x-required-role: any
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
@@ -163,6 +165,16 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/AccessTokenWithSecret'}
+        '4XX': {$ref: '#/components/responses/Problem'}
+        default: {$ref: '#/components/responses/Problem'}
+    delete:
+      operationId: revokeAllAccessTokens
+      tags: [Session]
+      summary: Revoke every personal access token of the current user
+      description: Includes the token used for this call, if any. Takes effect at once.
+      x-required-role: any
+      responses:
+        '204': {$ref: '#/components/responses/NoContent'}
         '4XX': {$ref: '#/components/responses/Problem'}
         default: {$ref: '#/components/responses/Problem'}
   /me/access-tokens/{token_id}:

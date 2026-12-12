@@ -113,7 +113,7 @@ pub fn admit(
 ) -> Result<(Vec<Target>, Vec<FallbackOn>), CanonicalError> {
     let model = runtime
         .snapshot
-        .model(&request.model)
+        .model(&key.organization_id, &request.model)
         .filter(|m| m.visible_to(&key.project_id))
         .ok_or_else(|| {
             simple(

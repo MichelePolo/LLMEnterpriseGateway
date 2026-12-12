@@ -1,4 +1,4 @@
-//! Configuration snapshot of the data plane (schema `spec/schemas/snapshot/0.1`).
+//! Configuration snapshot of the data plane (schema `spec/schemas/snapshot/0.2`).
 //!
 //! A node keeps one [`Snapshot`] in memory and serves every request from it, without
 //! touching a database (invariant 4). Loading validates the document against the JSON
@@ -12,10 +12,10 @@ use sha2::{Digest, Sha256};
 /// JSON Schema of the snapshot, compiled into the binary so that a node never accepts a
 /// document the control plane could not have produced.
 pub const SNAPSHOT_SCHEMA: &str =
-    include_str!("../../../spec/schemas/snapshot/0.1/snapshot.schema.json");
+    include_str!("../../../spec/schemas/snapshot/0.2/snapshot.schema.json");
 
 /// Supported `schema_version`.
-pub const SNAPSHOT_SCHEMA_VERSION: &str = "0.1.0";
+pub const SNAPSHOT_SCHEMA_VERSION: &str = "0.2.0";
 
 /// Why a snapshot was refused.
 #[derive(Debug, thiserror::Error)]
@@ -91,6 +91,7 @@ pub struct SidecarAddress {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Provider {
     pub id: String,
+    pub organization_id: String,
     pub family: ProviderFamily,
     pub adapter: AdapterKind,
     pub base_url: Option<String>,
@@ -121,6 +122,7 @@ pub struct Capabilities {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Deployment {
     pub id: String,
+    pub organization_id: String,
     pub provider_id: String,
     pub upstream_model: String,
     pub capabilities: Capabilities,
@@ -167,6 +169,7 @@ pub enum FreeformFallback {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct LogicalModel {
     pub name: String,
+    pub organization_id: String,
     pub display_name: Option<String>,
     pub description: Option<String>,
     #[serde(default)]
@@ -267,6 +270,10 @@ pub struct Snapshot {
 }
 
 /// Hash format of client keys in the snapshot.
+fn model_key(organization_id: &str, name: &str) -> String {
+    format!("{organization_id}\u{0}{name}")
+}
+
 pub fn hash_api_key(key: &str) -> String {
     format!("sha256:{}", hex::encode(Sha256::digest(key.as_bytes())))
 }
@@ -312,7 +319,13 @@ impl Snapshot {
     fn index(document: SnapshotDocument, hash: String) -> Result<Self, SnapshotError> {
         let providers = index(&document.providers, |p| &p.id, "provider")?;
         let deployments = index(&document.deployments, |d| &d.id, "deployment")?;
-        let models = index(&document.models, |m| &m.name, "model")?;
+        // A model name is unique within its organization, not across the installation.
+        let model_keys: Vec<String> = document
+            .models
+            .iter()
+            .map(|m| model_key(&m.organization_id, &m.name))
+            .collect();
+        let models = index(&model_keys, |k| k, "model")?;
         index(&document.keys, |k| &k.id, "key")?;
         let keys_by_hash = index(&document.keys, |k| &k.hash, "key hash")?;
         let mut bifrost_needed = false;
@@ -334,9 +347,12 @@ impl Snapshot {
             ));
         }
         for d in &document.deployments {
-            if !providers.contains_key(&d.provider_id) {
+            let same_org = providers
+                .get(&d.provider_id)
+                .is_some_and(|&i| document.providers[i].organization_id == d.organization_id);
+            if !same_org {
                 return Err(SnapshotError::Reference(format!(
-                    "deployment `{}` references unknown provider `{}`",
+                    "deployment `{}` references unknown provider `{}` or one of another organization",
                     d.id, d.provider_id
                 )));
             }
@@ -344,9 +360,13 @@ impl Snapshot {
         for m in &document.models {
             let mut seen = HashSet::new();
             for t in &m.route.targets {
-                if !deployments.contains_key(&t.deployment_id) || !seen.insert(&t.deployment_id) {
+                // A route never crosses organizations (ADR-0004).
+                let same_org = deployments
+                    .get(&t.deployment_id)
+                    .is_some_and(|&i| document.deployments[i].organization_id == m.organization_id);
+                if !same_org || !seen.insert(&t.deployment_id) {
                     return Err(SnapshotError::Reference(format!(
-                        "model `{}` has an unknown or repeated target `{}`",
+                        "model `{}` has an unknown, foreign or repeated target `{}`",
                         m.name, t.deployment_id
                     )));
                 }
@@ -374,9 +394,11 @@ impl Snapshot {
             .map(|&i| &self.document.keys[i])
     }
 
-    /// Logical model by name.
-    pub fn model(&self, name: &str) -> Option<&LogicalModel> {
-        self.models.get(name).map(|&i| &self.document.models[i])
+    /// Logical model of an organization, by name.
+    pub fn model(&self, organization_id: &str, name: &str) -> Option<&LogicalModel> {
+        self.models
+            .get(&model_key(organization_id, name))
+            .map(|&i| &self.document.models[i])
     }
 
     /// Deployment by id.
@@ -396,7 +418,11 @@ impl Snapshot {
         self.document
             .models
             .iter()
-            .filter(|m| m.visible_to(&key.project_id) && key.allows(&m.name))
+            .filter(|m| {
+                m.organization_id == key.organization_id
+                    && m.visible_to(&key.project_id)
+                    && key.allows(&m.name)
+            })
             .collect()
     }
 
@@ -415,7 +441,7 @@ impl Snapshot {
 mod tests {
     use super::*;
 
-    const EXAMPLE: &str = include_str!("../../../spec/fixtures/snapshot/0.1/example.json");
+    const EXAMPLE: &str = include_str!("../../../spec/fixtures/snapshot/0.2/example.json");
 
     fn with_key(key: &str) -> Vec<u8> {
         EXAMPLE
@@ -435,7 +461,11 @@ mod tests {
         assert!(snap.key("lgw_other").is_none());
         assert_eq!(snap.models_for(key).len(), 2);
         assert_eq!(
-            snap.model("local-chat").unwrap().route.targets[0].deployment_id,
+            snap.model("org_default01", "local-chat")
+                .unwrap()
+                .route
+                .targets[0]
+                .deployment_id,
             "dep_ollamanimble"
         );
         assert!(snap.hash.starts_with("sha256:"));
@@ -452,10 +482,9 @@ mod tests {
 
     #[test]
     fn dangling_targets_are_refused() {
-        let raw = EXAMPLE.replace(
-            "{ \"deployment_id\": \"dep_claudehaiku\", \"priority\": 1, \"weight\": 1 }",
-            "{ \"deployment_id\": \"dep_missing0001\", \"priority\": 1, \"weight\": 1 }",
-        );
+        let mut doc: serde_json::Value = serde_json::from_str(EXAMPLE).unwrap();
+        doc["models"][0]["route"]["targets"][0]["deployment_id"] = "dep_missing0001".into();
+        let raw = doc.to_string();
         assert!(matches!(
             Snapshot::from_json(raw.as_bytes()),
             Err(SnapshotError::Reference(_))
@@ -490,5 +519,60 @@ mod tests {
         key.expires_at = None;
         key.status = KeyStatus::Revoked;
         assert!(!key.is_usable_at(now));
+    }
+
+    /// The example with a second organization that copies the first one's entities.
+    fn two_orgs(cross: bool) -> Vec<u8> {
+        let mut doc: serde_json::Value = serde_json::from_str(EXAMPLE).unwrap();
+        for kind in ["providers", "deployments", "models"] {
+            let copies: Vec<serde_json::Value> = doc[kind]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|e| {
+                    let mut e = e.clone();
+                    e["organization_id"] = "org_second0001".into();
+                    if let Some(id) = e["id"].as_str() {
+                        e["id"] = format!("{id}x").into();
+                    }
+                    if let Some(p) = e["provider_id"].as_str() {
+                        e["provider_id"] = format!("{p}x").into();
+                    }
+                    if !cross && e.get("route").is_some() {
+                        for t in e["route"]["targets"].as_array_mut().into_iter().flatten() {
+                            let d = t["deployment_id"].as_str().unwrap().to_string();
+                            t["deployment_id"] = format!("{d}x").into();
+                        }
+                    }
+                    e
+                })
+                .collect();
+            doc[kind].as_array_mut().unwrap().extend(copies);
+        }
+        serde_json::to_vec(&doc).unwrap()
+    }
+
+    #[test]
+    fn model_names_are_scoped_by_organization() {
+        let snap = Snapshot::from_json(&two_orgs(false)).unwrap();
+        let mine = snap.model("org_default01", "local-chat").unwrap();
+        let theirs = snap.model("org_second0001", "local-chat").unwrap();
+        assert_ne!(
+            mine.route.targets[0].deployment_id,
+            theirs.route.targets[0].deployment_id
+        );
+        let key = snap.document.keys[0].clone();
+        assert!(
+            snap.models_for(&key)
+                .iter()
+                .all(|m| m.organization_id == "org_default01")
+        );
+    }
+
+    #[test]
+    fn routes_never_cross_organizations() {
+        // The second organization's models target the first one's deployments.
+        let err = Snapshot::from_json(&two_orgs(true)).unwrap_err();
+        assert!(err.to_string().contains("foreign"), "{err}");
     }
 }

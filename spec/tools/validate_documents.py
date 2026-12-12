@@ -2,7 +2,7 @@
 
 Uso: python3 spec/tools/validate_documents.py
 
-Controlla spec/fixtures/snapshot/0.1/*.json contro lo schema dello snapshot e ogni evento
+Controlla spec/fixtures/snapshot/0.2/*.json contro lo schema dello snapshot e ogni evento
 di consumo (spec/fixtures/events/0.1/*.json e gli expected-usage-event.json dei casi del
 modello canonico) contro lo schema degli eventi. Esce con codice 1 al primo errore.
 """
@@ -12,7 +12,7 @@ from jsonschema import Draft202012Validator
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 SETS = [
-    ("spec/schemas/snapshot/0.1/snapshot.schema.json", ["spec/fixtures/snapshot/0.1/*.json"]),
+    ("spec/schemas/snapshot/0.2/snapshot.schema.json", ["spec/fixtures/snapshot/0.2/*.json"]),
     ("spec/schemas/events/0.1/usage.schema.json", ["spec/fixtures/events/0.1/*.json", "spec/fixtures/canonical/0.1/*/expected-usage-event.json"]),
 ]
 

@@ -1,8 +1,8 @@
 # Specifica: configurazione, snapshot e primo avvio
 
-**Stato: snapshot v0.1 e protocollo di distribuzione definiti**
-([JSON Schema](../../spec/schemas/snapshot/0.1/snapshot.schema.json),
-[esempio](../../spec/fixtures/snapshot/0.1/example.json),
+**Stato: snapshot v0.2 e protocollo di distribuzione definiti**
+([JSON Schema](../../spec/schemas/snapshot/0.2/snapshot.schema.json),
+[esempio](../../spec/fixtures/snapshot/0.2/example.json),
 [contratto della distribuzione](../../spec/openapi/distribution.yaml)). Da specificare:
 schema dell'export della configurazione.
 
@@ -59,8 +59,16 @@ logici (rotta con strategia, bersagli, `fallback_on`, `max_attempts`), chiavi (h
 `sha256:<hex>`, tenant, stato, scadenza, modelli ammessi). Limiti, politica di logging,
 policy e listini si aggiungeranno come campi nuovi in versioni minori successive.
 
+La versione 0.2 aggiunge `organization_id` a provider, deployment e modelli logici
+(invariante 6). Il nome di un modello logico è unico solo dentro la sua organizzazione: il
+nodo cerca il modello con l'organizzazione della chiave, e uno snapshot in cui una rotta
+punta a un deployment di un'altra organizzazione, o un deployment a un provider di
+un'altra organizzazione, viene rifiutato. Senza questo campo due organizzazioni con un
+modello `claude-fast` si sarebbero contese lo stesso nome.
+
 Il nodo valida lo snapshot contro lo schema e controlla i riferimenti interni (ogni
-deployment punta a un provider esistente, ogni bersaglio a un deployment): uno snapshot non
+deployment punta a un provider esistente della stessa organizzazione, ogni bersaglio a un
+deployment della stessa organizzazione): uno snapshot non
 valido viene rifiutato e il nodo resta non pronto.
 
 Finché la distribuzione non esiste, il nodo legge la sua copia su disco da

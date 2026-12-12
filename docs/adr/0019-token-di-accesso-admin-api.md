@@ -21,6 +21,10 @@ e con i suoi stessi permessi, mai di più.
   e mostra prefisso e ultime quattro cifre, come per le chiavi del gateway.
 - Si creano e revocano dall'Admin API (`/me/access-tokens`); il segreto si vede una volta
   sola, alla creazione. Scadenza obbligatoria, al massimo 365 giorni (default 90).
+- Un token creato autenticandosi con un altro token personale **non può scadere dopo di
+  lui**: un token non può allungarsi la vita da solo creando successori. Con l'OIDC il
+  limite resta la scadenza massima. Un'operazione revoca in un colpo tutti i token
+  dell'utente.
 - Il setup iniziale crea l'amministratore di installazione e gli rilascia il **primo token**
   nella risposta. Configurare l'identity provider nel setup diventa facoltativo finché
   il login OIDC non esiste.

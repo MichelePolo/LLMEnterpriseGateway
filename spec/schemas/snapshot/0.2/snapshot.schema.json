@@ -1,0 +1,404 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/MichelePolo/LLMEnterpriseGateway/spec/schemas/snapshot/0.2/snapshot.schema.json",
+  "title": "Snapshot di configurazione del piano dati v0.1",
+  "description": "Ciò che un nodo gateway tiene in memoria per servire il traffico senza leggere il database. Generato dal Config Distributor dallo stato desiderato: limiti e politiche sono già risolti, i segreti non compaiono mai (solo hash delle chiavi; le chiavi dei vendor restano nel sidecar o nel vault). Specifica: docs/spec/configuration.md#snapshot.",
+  "$comment": "schema_version 0.1.0. Sottoinsieme della fase 5: chiavi, provider, deployment, modelli logici e rotte. Limiti, policy, logging e listini arrivano in versioni minori successive.",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "version",
+    "generated_at",
+    "providers",
+    "deployments",
+    "models",
+    "keys"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "const": "0.2.0"
+    },
+    "version": {
+      "description": "Versione della configurazione da cui è generato (ConfigVersion dell'Admin API).",
+      "type": "integer",
+      "minimum": 1
+    },
+    "generated_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "sidecars": {
+      "description": "Indirizzi locali dei sidecar, uguali su ogni nodo.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "bifrost": {
+          "type": "object",
+          "required": [
+            "base_url"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "base_url": {
+              "$ref": "#/$defs/HttpUrl"
+            }
+          }
+        }
+      }
+    },
+    "providers": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Provider"
+      }
+    },
+    "deployments": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Deployment"
+      }
+    },
+    "models": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/LogicalModel"
+      }
+    },
+    "keys": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/ApiKey"
+      }
+    }
+  },
+  "$defs": {
+    "Id": {
+      "description": "Identificatore opaco con prefisso di tipo, come nell'Admin API.",
+      "type": "string",
+      "pattern": "^[a-z]{2,5}_[A-Za-z0-9]{8,40}$"
+    },
+    "HttpUrl": {
+      "type": "string",
+      "pattern": "^https?://[^\\s/]+(/[^\\s]*)?$"
+    },
+    "ProviderFamily": {
+      "type": "string",
+      "enum": [
+        "anthropic",
+        "openai",
+        "xai",
+        "google",
+        "openai_compatible",
+        "ollama",
+        "vllm",
+        "lmstudio"
+      ]
+    },
+    "Provider": {
+      "type": "object",
+      "required": [
+        "id",
+        "organization_id",
+        "family",
+        "adapter",
+        "timeouts"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "organization_id": {
+          "$ref": "#/$defs/Id",
+          "description": "Organization that owns the entity (ADR-0004)."
+        },
+        "family": {
+          "$ref": "#/$defs/ProviderFamily"
+        },
+        "adapter": {
+          "description": "ProviderAdapter che serve il provider, scelto dal distributore secondo ADR-0018: bifrost per i provider remoti, openai_compatible per i modelli locali.",
+          "type": "string",
+          "enum": [
+            "bifrost",
+            "openai_compatible"
+          ]
+        },
+        "base_url": {
+          "description": "Indirizzo del server per l'adattatore openai_compatible (senza /v1). Con bifrost non serve: si usa il sidecar.",
+          "$ref": "#/$defs/HttpUrl"
+        },
+        "timeouts": {
+          "$ref": "#/$defs/Timeouts"
+        }
+      }
+    },
+    "Timeouts": {
+      "type": "object",
+      "required": [
+        "connect_ms",
+        "first_byte_ms",
+        "stream_idle_ms",
+        "total_ms"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "connect_ms": {
+          "type": "integer",
+          "minimum": 100
+        },
+        "first_byte_ms": {
+          "type": "integer",
+          "minimum": 100
+        },
+        "stream_idle_ms": {
+          "type": "integer",
+          "minimum": 1000
+        },
+        "total_ms": {
+          "type": "integer",
+          "minimum": 1000
+        }
+      }
+    },
+    "Capabilities": {
+      "description": "Capacità effettive (default della famiglia più override), con gli stessi nomi dell'Admin API. Un valore assente vale false.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "chat": {
+          "type": "boolean"
+        },
+        "tools": {
+          "type": "boolean"
+        },
+        "parallel_tool_calls": {
+          "type": "boolean"
+        },
+        "vision": {
+          "type": "boolean"
+        },
+        "reasoning": {
+          "type": "boolean"
+        },
+        "opaque_reasoning": {
+          "type": "boolean"
+        },
+        "structured_output": {
+          "type": "boolean"
+        },
+        "prompt_caching": {
+          "type": "boolean"
+        },
+        "supports_n": {
+          "type": "boolean"
+        },
+        "supports_freeform_tools": {
+          "type": "boolean"
+        },
+        "max_output_tokens": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "context_window": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "Deployment": {
+      "type": "object",
+      "required": [
+        "id",
+        "organization_id",
+        "provider_id",
+        "upstream_model",
+        "capabilities"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "organization_id": {
+          "$ref": "#/$defs/Id",
+          "description": "Organization that owns the entity (ADR-0004)."
+        },
+        "provider_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "upstream_model": {
+          "type": "string",
+          "minLength": 1
+        },
+        "capabilities": {
+          "$ref": "#/$defs/Capabilities"
+        }
+      }
+    },
+    "FallbackOn": {
+      "type": "string",
+      "enum": [
+        "connect_error",
+        "timeout",
+        "rate_limited",
+        "overloaded",
+        "server_error"
+      ]
+    },
+    "Route": {
+      "type": "object",
+      "required": [
+        "strategy",
+        "targets",
+        "fallback_on",
+        "max_attempts"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "strategy": {
+          "type": "string",
+          "minLength": 1
+        },
+        "targets": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": [
+              "deployment_id",
+              "priority",
+              "weight"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "deployment_id": {
+                "$ref": "#/$defs/Id"
+              },
+              "priority": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "weight": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
+          }
+        },
+        "fallback_on": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FallbackOn"
+          },
+          "uniqueItems": true
+        },
+        "max_attempts": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "LogicalModel": {
+      "type": "object",
+      "required": [
+        "name",
+        "organization_id",
+        "route"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$",
+          "description": "Model name clients use. Unique within its organization."
+        },
+        "organization_id": {
+          "$ref": "#/$defs/Id",
+          "description": "Organization that owns the entity (ADR-0004)."
+        },
+        "display_name": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "allow_multiple_choices": {
+          "type": "boolean"
+        },
+        "max_n": {
+          "type": "integer",
+          "minimum": 2,
+          "maximum": 128
+        },
+        "freeform_fallback": {
+          "type": "string",
+          "enum": [
+            "translate",
+            "reject"
+          ]
+        },
+        "project_ids": {
+          "description": "Progetti che vedono il modello; assente = tutti.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Id"
+          }
+        },
+        "route": {
+          "$ref": "#/$defs/Route"
+        }
+      }
+    },
+    "ApiKey": {
+      "type": "object",
+      "required": [
+        "id",
+        "hash",
+        "organization_id",
+        "project_id",
+        "status"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "hash": {
+          "description": "SHA-256 della chiave completa, in esadecimale minuscolo con prefisso. Le chiavi hanno entropia alta, quindi un hash veloce basta (docs/security.md#chiavi-per-i-software-esterni).",
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        "organization_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "project_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "active",
+            "expiring",
+            "expired",
+            "revoked"
+          ]
+        },
+        "expires_at": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time"
+        },
+        "allowed_models": {
+          "description": "Nomi dei modelli logici ammessi, già risolti; assente = tutti quelli visibili al progetto.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  }
+}
