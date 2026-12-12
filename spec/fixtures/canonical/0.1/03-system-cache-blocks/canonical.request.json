@@ -1,0 +1,48 @@
+{
+  "id": "req_03",
+  "model": "coding-top",
+  "system": [
+    {
+      "type": "text",
+      "text": "x-anthropic-billing-header: attribution"
+    },
+    {
+      "type": "text",
+      "text": "Sei un agente di coding. Regole lunghe...",
+      "cache": {
+        "ttl_seconds": 300
+      }
+    }
+  ],
+  "messages": [
+    {
+      "role": "user",
+      "content": [
+        {
+          "type": "text",
+          "text": "Leggi il README",
+          "cache": {
+            "ttl_seconds": 3600
+          }
+        }
+      ]
+    }
+  ],
+  "generation": {
+    "max_output_tokens": 1024
+  },
+  "stream": true,
+  "client": {
+    "dialect": "messages",
+    "api_key_id": "key_test_01",
+    "tenant": {
+      "organization_id": "org_default",
+      "project_id": "prj_default"
+    },
+    "user_agent": "claude-cli/2.1",
+    "forwardable_headers": {
+      "anthropic-version": "2023-06-01",
+      "anthropic-beta": "context-management-2025-06-27"
+    }
+  }
+}

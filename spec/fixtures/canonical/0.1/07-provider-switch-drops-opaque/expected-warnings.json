@@ -1,0 +1,7 @@
+[
+  {
+    "code": "opaque_reasoning_dropped",
+    "field": "messages[1].content[0]",
+    "message": "Ragionamento cifrato prodotto da openai/dep_openai_main scartato: la richiesta va a anthropic/dep_anthropic_main"
+  }
+]

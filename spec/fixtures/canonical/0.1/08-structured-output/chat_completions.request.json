@@ -1,0 +1,32 @@
+{
+  "model": "chat-fast",
+  "messages": [
+    {
+      "role": "user",
+      "content": "Meteo a Roma in JSON"
+    }
+  ],
+  "response_format": {
+    "type": "json_schema",
+    "json_schema": {
+      "name": "weather",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "city": {
+            "type": "string"
+          },
+          "temp_c": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "city",
+          "temp_c"
+        ],
+        "additionalProperties": false
+      },
+      "strict": true
+    }
+  }
+}

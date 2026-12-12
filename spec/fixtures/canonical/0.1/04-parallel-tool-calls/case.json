@@ -1,0 +1,22 @@
+{
+  "schema_version": "0.1.0",
+  "case": "04-parallel-tool-calls",
+  "description": "Due tool call parallele e i loro risultati, uno in errore.",
+  "dialects": [
+    "chat_completions",
+    "messages",
+    "responses"
+  ],
+  "files": {
+    "<dialetto>.request.json": "richiesta del client",
+    "canonical.request.<dialetto>.json": "forma canonica attesa"
+  },
+  "expectations": [
+    "Tre forme diverse convergono sugli stessi messaggi canonici: assistant con due tool_use, tool con due tool_result.",
+    "Chat: N messaggi tool diventano un unico messaggio canonico tool; all'uscita si espandono di nuovo.",
+    "Messages: i tool_result nel messaggio user diventano un messaggio canonico tool; all'uscita si fondono in user.",
+    "Responses: function_call e function_call_output consecutivi si raggruppano.",
+    "Messages: input oggetto -> raw come serializzazione compatta; Chat e Responses: raw = stringa ricevuta, byte per byte.",
+    "is_error esiste solo in Messages: da Chat e Responses non arriva, e verso di loro si perde (approssimazione documentata)."
+  ]
+}

@@ -1,0 +1,18 @@
+{
+  "schema_version": "0.1.0",
+  "case": "03-system-cache-blocks",
+  "description": "Prompt di sistema in blocchi con marcatori di cache, come lo invia Claude Code.",
+  "dialects": [
+    "messages"
+  ],
+  "files": {
+    "messages.request.json": "richiesta del client",
+    "canonical.request.json": "forma canonica attesa"
+  },
+  "expectations": [
+    "I blocchi di system non vengono mai fusi in una stringa e restano nello stesso ordine: il primo blocco di attribuzione resta il primo.",
+    "cache_control senza ttl diventa ttl_seconds 300; ttl 1h diventa 3600.",
+    "Verso un deployment Anthropic con inoltro fedele si inoltra il corpo originale: il canonico serve a policy e metering.",
+    "Gli header anthropic-version e anthropic-beta finiscono in forwardable_headers e arrivano al provider invariati."
+  ]
+}

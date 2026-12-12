@@ -1,0 +1,18 @@
+{
+  "schema_version": "0.1.0",
+  "case": "06-reasoning-opaque-roundtrip",
+  "description": "Ragionamento con firma (Messages) o cifrato (Responses) restituito al turno successivo verso lo stesso modello.",
+  "dialects": [
+    "messages",
+    "responses"
+  ],
+  "files": {
+    "<dialetto>.request.json": "richiesta del client",
+    "canonical.request.<dialetto>.json": "forma canonica attesa"
+  },
+  "expectations": [
+    "signature ed encrypted_content viaggiano intatti in opaque, con l'origine: il deployment che li ha prodotti, ricavato dalla risposta precedente registrata in sessione o, in assenza, dal deployment scelto per questa richiesta.",
+    "Verso lo stesso deployment la richiesta in uscita è identica all'originale: stessi byte di arguments (spazio compreso in Responses), stessa firma.",
+    "L'origine nel canonico è un'informazione interna del gateway: non compare mai verso il client."
+  ]
+}

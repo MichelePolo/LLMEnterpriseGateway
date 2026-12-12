@@ -1,0 +1,76 @@
+[
+  {
+    "type": "response_start",
+    "id": "resp_11",
+    "model": "chat-fast",
+    "deployment": {
+      "family": "openai",
+      "deployment": "dep_openai_main",
+      "model": "gpt-x"
+    }
+  },
+  {
+    "type": "block_start",
+    "choice": 0,
+    "index": 0,
+    "block": {
+      "type": "text"
+    }
+  },
+  {
+    "type": "block_start",
+    "choice": 1,
+    "index": 0,
+    "block": {
+      "type": "text"
+    }
+  },
+  {
+    "type": "text_delta",
+    "choice": 1,
+    "index": 0,
+    "text": "Micio"
+  },
+  {
+    "type": "text_delta",
+    "choice": 0,
+    "index": 0,
+    "text": "Tigre"
+  },
+  {
+    "type": "block_end",
+    "choice": 0,
+    "index": 0,
+    "block": {
+      "type": "text",
+      "text": "Tigre"
+    }
+  },
+  {
+    "type": "choice_end",
+    "choice": 0,
+    "stop_reason": "end_turn"
+  },
+  {
+    "type": "block_end",
+    "choice": 1,
+    "index": 0,
+    "block": {
+      "type": "text",
+      "text": "Micio"
+    }
+  },
+  {
+    "type": "choice_end",
+    "choice": 1,
+    "stop_reason": "end_turn"
+  },
+  {
+    "type": "response_end",
+    "usage": {
+      "input_tokens": 10,
+      "output_tokens": 4,
+      "source": "provider"
+    }
+  }
+]

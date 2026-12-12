@@ -1,0 +1,20 @@
+{
+  "schema_version": "0.1.0",
+  "case": "09-client-abort",
+  "description": "Il client chiude la connessione a metà stream.",
+  "dialects": [
+    "chat_completions",
+    "messages",
+    "responses"
+  ],
+  "files": {
+    "canonical.stream.json": "eventi emessi prima della chiusura",
+    "expected-usage-event.json": "evento di consumo atteso (forma indicativa; lo schema degli eventi è della fase 2)"
+  },
+  "expectations": [
+    "Il gateway annulla subito la chiamata al provider (nessun token generato inutilmente).",
+    "Lo stream canonico resta senza block_end e response_end: è l'unica eccezione ammessa alle invarianti, marcata dall'esito client_aborted.",
+    "Il consumo viene comunque registrato: usage riportato dal provider se arriva, altrimenti stimato (source = estimated).",
+    "L'evento porta dataschema con la versione dello schema, come deciso per il versionamento."
+  ]
+}

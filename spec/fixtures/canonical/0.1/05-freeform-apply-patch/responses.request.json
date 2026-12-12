@@ -1,0 +1,51 @@
+{
+  "model": "gpt-x-codex",
+  "instructions": "You are a coding agent...",
+  "store": false,
+  "stream": true,
+  "tool_choice": "auto",
+  "parallel_tool_calls": false,
+  "reasoning": {
+    "effort": "medium",
+    "summary": "auto"
+  },
+  "include": [
+    "reasoning.encrypted_content"
+  ],
+  "prompt_cache_key": "thread_abc",
+  "tools": [
+    {
+      "type": "custom",
+      "name": "apply_patch",
+      "description": "Use this tool to edit files.",
+      "format": {
+        "type": "grammar",
+        "syntax": "lark",
+        "definition": "start: begin_patch hunk+ end_patch\nbegin_patch: \"*** Begin Patch\" LF\n..."
+      }
+    }
+  ],
+  "input": [
+    {
+      "type": "message",
+      "role": "user",
+      "content": [
+        {
+          "type": "input_text",
+          "text": "Rinomina foo in bar"
+        }
+      ]
+    },
+    {
+      "type": "custom_tool_call",
+      "call_id": "call_p1",
+      "name": "apply_patch",
+      "input": "*** Begin Patch\n*** Update File: src/lib.rs\n@@\n-fn foo() {}\n+fn bar() {}\n*** End Patch\n"
+    },
+    {
+      "type": "custom_tool_call_output",
+      "call_id": "call_p1",
+      "output": "Success. Updated src/lib.rs"
+    }
+  ]
+}

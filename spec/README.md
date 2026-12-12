@@ -1,0 +1,40 @@
+# Contratti eseguibili
+
+Questa cartella contiene i contratti in forma leggibile dalle macchine. La specifica in
+prosa sta in [docs/spec/](../docs/spec/): se i due divergono, si corregge prima la prosa e
+poi questi file, nello stesso commit.
+
+| Percorso | Contenuto |
+| --- | --- |
+| [schemas/canonical/0.1/](schemas/canonical/0.1/) | JSON Schema (draft 2020-12) del modello canonico v0.1 |
+| [fixtures/canonical/0.1/](fixtures/canonical/0.1/README.md) | Casi di andata e ritorno tra i tre dialetti e il modello canonico |
+| [tools/validate_canonical.py](tools/validate_canonical.py) | Valida i casi contro lo schema e controlla le invarianti degli stream |
+
+## Schemi del modello canonico
+
+| File | Valida |
+| --- | --- |
+| `canonical.schema.json` | Tutte le definizioni condivise (`$defs`) |
+| `request.schema.json` | `CanonicalRequest` |
+| `response.schema.json` | `CanonicalResponse` |
+| `stream-event.schema.json` | Un singolo `StreamEvent` |
+| `stream.schema.json` | Una sequenza di eventi |
+| `error.schema.json` | `CanonicalError` |
+
+La versione dello schema è nel percorso (`0.1`). Una nuova versione minore aggiunge una
+cartella e lascia intatta la precedente, così i dati salvati restano verificabili
+([versionamento](../docs/spec/canonical-model.md#versionamento)).
+
+Le invarianti d'ordine degli stream (primo e ultimo evento, coppie di inizio e fine blocco,
+blocco finale uguale alla somma dei delta) non si possono esprimere in JSON Schema: le
+controlla lo script di validazione.
+
+## Validare
+
+```bash
+pip install "jsonschema>=4.18"
+python3 spec/tools/validate_canonical.py spec/schemas/canonical/0.1 spec/fixtures/canonical/0.1
+```
+
+Lo script è uno strumento temporaneo della fase di specifica. Con lo scheletro del
+repository la stessa verifica passerà ai test Rust del crate `canonical` e alla CI.

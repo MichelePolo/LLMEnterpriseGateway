@@ -1,0 +1,16 @@
+data: {"id":"resp_11","object":"chat.completion.chunk","created":1765497600,"model":"chat-fast","choices":[{"index":0,"delta":{"role":"assistant","content":""},"finish_reason":null}]}
+
+data: {"id":"resp_11","object":"chat.completion.chunk","created":1765497600,"model":"chat-fast","choices":[{"index":1,"delta":{"role":"assistant","content":""},"finish_reason":null}]}
+
+data: {"id":"resp_11","object":"chat.completion.chunk","created":1765497600,"model":"chat-fast","choices":[{"index":1,"delta":{"content":"Micio"},"finish_reason":null}]}
+
+data: {"id":"resp_11","object":"chat.completion.chunk","created":1765497600,"model":"chat-fast","choices":[{"index":0,"delta":{"content":"Tigre"},"finish_reason":null}]}
+
+data: {"id":"resp_11","object":"chat.completion.chunk","created":1765497600,"model":"chat-fast","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}
+
+data: {"id":"resp_11","object":"chat.completion.chunk","created":1765497600,"model":"chat-fast","choices":[{"index":1,"delta":{},"finish_reason":"stop"}]}
+
+data: {"id":"resp_11","object":"chat.completion.chunk","created":1765497600,"model":"chat-fast","choices":[],"usage":{"prompt_tokens":10,"completion_tokens":4,"total_tokens":14}}
+
+data: [DONE]
+

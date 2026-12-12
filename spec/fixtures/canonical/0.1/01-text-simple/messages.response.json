@@ -1,0 +1,18 @@
+{
+  "id": "resp_01",
+  "type": "message",
+  "role": "assistant",
+  "model": "chat-fast",
+  "content": [
+    {
+      "type": "text",
+      "text": "Sono un assistente."
+    }
+  ],
+  "stop_reason": "end_turn",
+  "stop_sequence": null,
+  "usage": {
+    "input_tokens": 18,
+    "output_tokens": 6
+  }
+}

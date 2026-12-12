@@ -1,0 +1,52 @@
+[
+  {
+    "type": "response_start",
+    "id": "resp_02",
+    "model": "chat-fast",
+    "deployment": {
+      "family": "anthropic",
+      "deployment": "dep_anthropic_main",
+      "model": "claude-x"
+    }
+  },
+  {
+    "type": "block_start",
+    "index": 0,
+    "block": {
+      "type": "text"
+    }
+  },
+  {
+    "type": "text_delta",
+    "index": 0,
+    "text": "Ciao"
+  },
+  {
+    "type": "keepalive"
+  },
+  {
+    "type": "text_delta",
+    "index": 0,
+    "text": " Michele"
+  },
+  {
+    "type": "block_end",
+    "index": 0,
+    "block": {
+      "type": "text",
+      "text": "Ciao Michele"
+    }
+  },
+  {
+    "type": "choice_end",
+    "stop_reason": "end_turn"
+  },
+  {
+    "type": "response_end",
+    "usage": {
+      "input_tokens": 12,
+      "output_tokens": 3,
+      "source": "provider"
+    }
+  }
+]

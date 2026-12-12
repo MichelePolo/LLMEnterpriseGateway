@@ -1,0 +1,22 @@
+{
+  "schema_version": "0.1.0",
+  "case": "01-text-simple",
+  "description": "Una domanda di testo, risposta non in streaming, nei tre dialetti.",
+  "dialects": [
+    "chat_completions",
+    "messages",
+    "responses"
+  ],
+  "files": {
+    "canonical.request.<dialetto>.json": "forma canonica attesa dalla richiesta in quel dialetto",
+    "<dialetto>.request.json": "richiesta del client",
+    "canonical.response.json": "risposta canonica prodotta dall'adattatore del provider",
+    "<dialetto>.response.json": "risposta attesa verso il client"
+  },
+  "expectations": [
+    "Ingresso: <dialetto>.request.json -> canonical.request.<dialetto>.json, con id e client assegnati dal gateway.",
+    "Uscita: canonical.response.json -> <dialetto>.response.json.",
+    "Il system si estrae dal messaggio system (Chat) e da instructions (Responses).",
+    "Il campo created di Chat Completions è generato al momento: il confronto lo ignora."
+  ]
+}

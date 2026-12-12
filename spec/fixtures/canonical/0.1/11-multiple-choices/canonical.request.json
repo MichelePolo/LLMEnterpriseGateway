@@ -1,0 +1,27 @@
+{
+  "id": "req_11",
+  "model": "chat-fast",
+  "messages": [
+    {
+      "role": "user",
+      "content": [
+        {
+          "type": "text",
+          "text": "Un nome per un gatto"
+        }
+      ]
+    }
+  ],
+  "generation": {
+    "n": 2
+  },
+  "stream": true,
+  "client": {
+    "dialect": "chat_completions",
+    "api_key_id": "key_test_01",
+    "tenant": {
+      "organization_id": "org_default",
+      "project_id": "prj_default"
+    }
+  }
+}

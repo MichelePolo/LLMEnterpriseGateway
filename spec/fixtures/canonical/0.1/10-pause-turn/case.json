@@ -1,0 +1,18 @@
+{
+  "schema_version": "0.1.0",
+  "case": "10-pause-turn",
+  "description": "Turno sospeso dal provider durante uno strumento ospitato (Messages).",
+  "dialects": [
+    "messages"
+  ],
+  "files": {
+    "canonical.stream.json": "sequenza canonica",
+    "messages.stream.sse": "stream verso il client"
+  },
+  "expectations": [
+    "pause_turn diventa stop_reason pause; il client riprende rimandando la conversazione così com'è.",
+    "Gli strumenti ospitati passano come payload grezzo e solo verso la stessa famiglia di provider.",
+    "Le ricerche web finiscono in usage.units per il calcolo del costo.",
+    "Il delta input_json_delta di uno strumento ospitato non ha un evento canonico dedicato: il payload completo arriva in block_end."
+  ]
+}

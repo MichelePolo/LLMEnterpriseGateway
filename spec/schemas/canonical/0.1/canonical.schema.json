@@ -1,0 +1,768 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/MichelePolo/LLMEnterpriseGateway/spec/schemas/canonical/0.1/canonical.schema.json",
+  "title": "Modello canonico LLM Enterprise Gateway v0.1",
+  "description": "Definizioni condivise del modello canonico. Specifica: docs/spec/canonical-model.md. Gli schemi di ingresso (request, response, stream-event, error) fanno riferimento a queste definizioni.",
+  "$comment": "schema_version 0.1.0",
+  "$defs": {
+    "Id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+    },
+    "Extensions": {
+      "description": "Campi non ancora rappresentati dal modello, per dialetto o provider. Un adattatore legge solo la propria chiave.",
+      "type": "object",
+      "propertyNames": { "pattern": "^[a-z][a-z0-9_]*$" },
+      "additionalProperties": true
+    },
+    "CacheMarker": {
+      "description": "Marcatore di cache del prompt: la sua presenza chiede di mettere in cache il prefisso fino a questo punto.",
+      "type": "object",
+      "properties": {
+        "ttl_seconds": { "type": "integer", "minimum": 1 }
+      },
+      "additionalProperties": false
+    },
+    "ProviderFamily": {
+      "type": "string",
+      "enum": ["openai", "anthropic", "xai", "google", "openai_compatible", "other"]
+    },
+    "ProviderOrigin": {
+      "type": "object",
+      "required": ["family", "deployment"],
+      "properties": {
+        "family": { "$ref": "#/$defs/ProviderFamily" },
+        "deployment": { "$ref": "#/$defs/Id" },
+        "model": { "type": "string" }
+      },
+      "additionalProperties": false
+    },
+
+    "CanonicalRequest": {
+      "type": "object",
+      "required": ["id", "model", "messages", "stream", "client"],
+      "properties": {
+        "id": { "$ref": "#/$defs/Id" },
+        "model": { "type": "string", "minLength": 1 },
+        "system": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/TextBlock" }
+        },
+        "messages": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/Message" }
+        },
+        "tools": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/ToolDefinition" }
+        },
+        "tool_choice": { "$ref": "#/$defs/ToolChoice" },
+        "parallel_tool_calls": { "type": "boolean" },
+        "generation": { "$ref": "#/$defs/GenerationParams" },
+        "reasoning": { "$ref": "#/$defs/ReasoningParams" },
+        "output_format": { "$ref": "#/$defs/OutputFormat" },
+        "stream": { "type": "boolean" },
+        "cache": { "$ref": "#/$defs/CacheParams" },
+        "client": { "$ref": "#/$defs/ClientContext" },
+        "ext": { "$ref": "#/$defs/Extensions" }
+      },
+      "additionalProperties": false
+    },
+    "CacheParams": {
+      "type": "object",
+      "properties": {
+        "key": { "type": "string" },
+        "ttl_seconds": { "type": "integer", "minimum": 1 }
+      },
+      "additionalProperties": false
+    },
+    "ClientContext": {
+      "description": "Informazioni sul chiamante. Il corpo originale per l'inoltro fedele resta in memoria e non fa parte dello schema.",
+      "type": "object",
+      "required": ["dialect", "api_key_id"],
+      "properties": {
+        "dialect": { "type": "string", "enum": ["chat_completions", "messages", "responses"] },
+        "api_key_id": { "$ref": "#/$defs/Id" },
+        "tenant": {
+          "type": "object",
+          "required": ["organization_id", "project_id"],
+          "properties": {
+            "organization_id": { "$ref": "#/$defs/Id" },
+            "project_id": { "$ref": "#/$defs/Id" }
+          },
+          "additionalProperties": false
+        },
+        "user_agent": { "type": "string" },
+        "session_hint": { "type": "string" },
+        "forwardable_headers": {
+          "type": "object",
+          "additionalProperties": { "type": "string" }
+        },
+        "metadata": {
+          "type": "object",
+          "additionalProperties": { "type": "string" }
+        }
+      },
+      "additionalProperties": false
+    },
+
+    "Role": { "type": "string", "enum": ["user", "assistant", "tool"] },
+    "Message": {
+      "type": "object",
+      "required": ["role", "content"],
+      "properties": {
+        "role": { "$ref": "#/$defs/Role" },
+        "content": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/ContentBlock" }
+        },
+        "phase": { "type": "string" }
+      },
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": { "properties": { "role": { "const": "tool" } } },
+          "then": { "properties": { "content": { "items": { "$ref": "#/$defs/ToolResultBlock" } } } }
+        },
+        {
+          "if": { "properties": { "role": { "const": "user" } } },
+          "then": {
+            "properties": {
+              "content": {
+                "items": {
+                  "anyOf": [
+                    { "$ref": "#/$defs/TextBlock" },
+                    { "$ref": "#/$defs/ImageBlock" },
+                    { "$ref": "#/$defs/DocumentBlock" },
+                    { "$ref": "#/$defs/HostedToolResultBlock" }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": { "properties": { "role": { "const": "assistant" } } },
+          "then": {
+            "properties": {
+              "content": {
+                "items": {
+                  "anyOf": [
+                    { "$ref": "#/$defs/TextBlock" },
+                    { "$ref": "#/$defs/ToolUseBlock" },
+                    { "$ref": "#/$defs/ReasoningBlock" },
+                    { "$ref": "#/$defs/RedactedReasoningBlock" },
+                    { "$ref": "#/$defs/HostedToolCallBlock" },
+                    { "$ref": "#/$defs/HostedToolResultBlock" },
+                    { "$ref": "#/$defs/RefusalBlock" }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+
+    "ContentBlock": {
+      "type": "object",
+      "required": ["type"],
+      "properties": {
+        "type": {
+          "enum": [
+            "text", "image", "document", "tool_use", "tool_result", "reasoning",
+            "redacted_reasoning", "hosted_tool_call", "hosted_tool_result", "refusal"
+          ]
+        }
+      },
+      "oneOf": [
+        { "$ref": "#/$defs/TextBlock" },
+        { "$ref": "#/$defs/ImageBlock" },
+        { "$ref": "#/$defs/DocumentBlock" },
+        { "$ref": "#/$defs/ToolUseBlock" },
+        { "$ref": "#/$defs/ToolResultBlock" },
+        { "$ref": "#/$defs/ReasoningBlock" },
+        { "$ref": "#/$defs/RedactedReasoningBlock" },
+        { "$ref": "#/$defs/HostedToolCallBlock" },
+        { "$ref": "#/$defs/HostedToolResultBlock" },
+        { "$ref": "#/$defs/RefusalBlock" }
+      ]
+    },
+    "TextBlock": {
+      "type": "object",
+      "required": ["type", "text"],
+      "properties": {
+        "type": { "const": "text" },
+        "text": { "type": "string" },
+        "citations": { "type": "array", "items": { "type": "object" } },
+        "cache": { "$ref": "#/$defs/CacheMarker" },
+        "ext": { "$ref": "#/$defs/Extensions" }
+      },
+      "additionalProperties": false
+    },
+    "MediaSource": {
+      "oneOf": [
+        {
+          "type": "object",
+          "required": ["kind", "url"],
+          "properties": {
+            "kind": { "const": "url" },
+            "url": { "type": "string", "format": "uri" },
+            "detail": { "type": "string" }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": ["kind", "media_type", "data"],
+          "properties": {
+            "kind": { "const": "base64" },
+            "media_type": { "type": "string" },
+            "data": { "type": "string", "contentEncoding": "base64" },
+            "detail": { "type": "string" }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": ["kind", "file_id"],
+          "properties": {
+            "kind": { "const": "file" },
+            "file_id": { "type": "string" }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": ["kind", "text"],
+          "properties": {
+            "kind": { "const": "text" },
+            "text": { "type": "string" },
+            "media_type": { "type": "string" }
+          },
+          "additionalProperties": false
+        }
+      ]
+    },
+    "ImageBlock": {
+      "type": "object",
+      "required": ["type", "source"],
+      "properties": {
+        "type": { "const": "image" },
+        "source": { "$ref": "#/$defs/MediaSource" },
+        "cache": { "$ref": "#/$defs/CacheMarker" },
+        "ext": { "$ref": "#/$defs/Extensions" }
+      },
+      "additionalProperties": false
+    },
+    "DocumentBlock": {
+      "type": "object",
+      "required": ["type", "source"],
+      "properties": {
+        "type": { "const": "document" },
+        "source": { "$ref": "#/$defs/MediaSource" },
+        "title": { "type": "string" },
+        "cache": { "$ref": "#/$defs/CacheMarker" },
+        "ext": { "$ref": "#/$defs/Extensions" }
+      },
+      "additionalProperties": false
+    },
+    "ToolInput": {
+      "type": "object",
+      "required": ["kind", "raw"],
+      "properties": {
+        "kind": { "enum": ["json", "text"] },
+        "raw": { "type": "string", "description": "Byte esatti ricevuti: è ciò che si restituisce al provider d'origine." },
+        "value": { "description": "Valore letto da raw quando kind = json ed è valido." }
+      },
+      "additionalProperties": false,
+      "if": { "properties": { "kind": { "const": "text" } } },
+      "then": { "not": { "required": ["value"] } }
+    },
+    "ToolUseBlock": {
+      "type": "object",
+      "required": ["type", "call_id", "name", "input"],
+      "properties": {
+        "type": { "const": "tool_use" },
+        "call_id": { "$ref": "#/$defs/Id" },
+        "name": { "type": "string", "minLength": 1 },
+        "namespace": { "type": "string" },
+        "input": { "$ref": "#/$defs/ToolInput" },
+        "item_id": { "type": "string", "description": "Id dell'elemento lato provider, se diverso da call_id (Responses)." },
+        "cache": { "$ref": "#/$defs/CacheMarker" },
+        "ext": { "$ref": "#/$defs/Extensions" }
+      },
+      "additionalProperties": false
+    },
+    "ToolResultBlock": {
+      "type": "object",
+      "required": ["type", "call_id", "content"],
+      "properties": {
+        "type": { "const": "tool_result" },
+        "call_id": { "$ref": "#/$defs/Id" },
+        "tool_kind": { "enum": ["function", "freeform"], "description": "Tipo dello strumento chiamato, per ricostruire function_call_output o custom_tool_call_output." },
+        "content": {
+          "type": "array",
+          "items": {
+            "anyOf": [
+              { "$ref": "#/$defs/TextBlock" },
+              { "$ref": "#/$defs/ImageBlock" },
+              { "$ref": "#/$defs/DocumentBlock" }
+            ]
+          }
+        },
+        "is_error": { "type": "boolean" },
+        "cache": { "$ref": "#/$defs/CacheMarker" },
+        "ext": { "$ref": "#/$defs/Extensions" }
+      },
+      "additionalProperties": false
+    },
+    "OpaqueReasoning": {
+      "type": "object",
+      "required": ["origin"],
+      "properties": {
+        "origin": { "$ref": "#/$defs/ProviderOrigin" },
+        "signature": { "type": "string" },
+        "encrypted": { "type": "string" },
+        "item_id": { "type": "string" }
+      },
+      "additionalProperties": false,
+      "anyOf": [
+        { "required": ["signature"] },
+        { "required": ["encrypted"] }
+      ]
+    },
+    "ReasoningBlock": {
+      "type": "object",
+      "required": ["type"],
+      "properties": {
+        "type": { "const": "reasoning" },
+        "text": { "type": "string" },
+        "summary": { "type": "array", "items": { "type": "string" } },
+        "opaque": { "$ref": "#/$defs/OpaqueReasoning" },
+        "ext": { "$ref": "#/$defs/Extensions" }
+      },
+      "additionalProperties": false
+    },
+    "RedactedReasoningBlock": {
+      "type": "object",
+      "required": ["type", "opaque"],
+      "properties": {
+        "type": { "const": "redacted_reasoning" },
+        "opaque": { "$ref": "#/$defs/OpaqueReasoning" },
+        "ext": { "$ref": "#/$defs/Extensions" }
+      },
+      "additionalProperties": false
+    },
+    "HostedToolCallBlock": {
+      "type": "object",
+      "required": ["type", "call_id", "tool", "origin", "payload"],
+      "properties": {
+        "type": { "const": "hosted_tool_call" },
+        "call_id": { "$ref": "#/$defs/Id" },
+        "tool": { "type": "string" },
+        "origin": { "$ref": "#/$defs/ProviderOrigin" },
+        "payload": { "description": "Elemento grezzo del provider." },
+        "ext": { "$ref": "#/$defs/Extensions" }
+      },
+      "additionalProperties": false
+    },
+    "HostedToolResultBlock": {
+      "type": "object",
+      "required": ["type", "call_id", "tool", "origin", "payload"],
+      "properties": {
+        "type": { "const": "hosted_tool_result" },
+        "call_id": { "$ref": "#/$defs/Id" },
+        "tool": { "type": "string" },
+        "origin": { "$ref": "#/$defs/ProviderOrigin" },
+        "payload": { "description": "Elemento grezzo del provider." },
+        "ext": { "$ref": "#/$defs/Extensions" }
+      },
+      "additionalProperties": false
+    },
+    "RefusalBlock": {
+      "type": "object",
+      "required": ["type", "text"],
+      "properties": {
+        "type": { "const": "refusal" },
+        "text": { "type": "string" },
+        "ext": { "$ref": "#/$defs/Extensions" }
+      },
+      "additionalProperties": false
+    },
+
+    "ToolDefinition": {
+      "type": "object",
+      "required": ["kind", "name"],
+      "properties": {
+        "kind": { "enum": ["function", "freeform", "hosted"] },
+        "name": { "type": "string", "minLength": 1 },
+        "namespace": { "type": "string" },
+        "description": { "type": "string" },
+        "parameters": { "type": "object", "description": "JSON Schema dei parametri (solo function)." },
+        "strict": { "type": "boolean" },
+        "format": {
+          "type": "object",
+          "required": ["syntax"],
+          "properties": {
+            "syntax": { "type": "string", "description": "Ad esempio lark, regex, text." },
+            "definition": { "type": "string" }
+          },
+          "additionalProperties": false
+        },
+        "hosted": {
+          "type": "object",
+          "required": ["tool"],
+          "properties": {
+            "tool": { "type": "string" },
+            "family": { "$ref": "#/$defs/ProviderFamily" },
+            "config": { "type": "object" }
+          },
+          "additionalProperties": false
+        },
+        "defer_loading": { "type": "boolean" },
+        "cache": { "$ref": "#/$defs/CacheMarker" },
+        "ext": { "$ref": "#/$defs/Extensions" }
+      },
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": { "properties": { "kind": { "const": "function" } } },
+          "then": { "required": ["parameters"], "not": { "anyOf": [{ "required": ["format"] }, { "required": ["hosted"] }] } }
+        },
+        {
+          "if": { "properties": { "kind": { "const": "freeform" } } },
+          "then": { "required": ["format"], "not": { "anyOf": [{ "required": ["parameters"] }, { "required": ["hosted"] }] } }
+        },
+        {
+          "if": { "properties": { "kind": { "const": "hosted" } } },
+          "then": { "required": ["hosted"] }
+        }
+      ]
+    },
+    "ToolChoice": {
+      "oneOf": [
+        { "enum": ["auto", "none", "required"] },
+        {
+          "type": "object",
+          "required": ["tool"],
+          "properties": {
+            "tool": { "type": "string" },
+            "namespace": { "type": "string" }
+          },
+          "additionalProperties": false
+        }
+      ]
+    },
+    "GenerationParams": {
+      "type": "object",
+      "properties": {
+        "max_output_tokens": { "type": "integer", "minimum": 1 },
+        "temperature": { "type": "number", "minimum": 0 },
+        "top_p": { "type": "number", "minimum": 0, "maximum": 1 },
+        "top_k": { "type": "integer", "minimum": 1 },
+        "stop": { "type": "array", "items": { "type": "string" } },
+        "seed": { "type": "integer" },
+        "n": { "type": "integer", "minimum": 1, "default": 1 },
+        "presence_penalty": { "type": "number" },
+        "frequency_penalty": { "type": "number" },
+        "verbosity": { "enum": ["low", "medium", "high"] },
+        "service_tier": { "type": "string" }
+      },
+      "additionalProperties": false
+    },
+    "ReasoningParams": {
+      "type": "object",
+      "required": ["mode"],
+      "properties": {
+        "mode": { "enum": ["off", "budget", "adaptive", "effort"] },
+        "effort": { "enum": ["minimal", "low", "medium", "high", "max"] },
+        "budget_tokens": { "type": "integer", "minimum": 1 },
+        "summary": { "enum": ["auto", "concise", "detailed"] },
+        "include_opaque": { "type": "boolean" }
+      },
+      "additionalProperties": false,
+      "allOf": [
+        { "if": { "properties": { "mode": { "const": "budget" } } }, "then": { "required": ["budget_tokens"] } },
+        { "if": { "properties": { "mode": { "const": "effort" } } }, "then": { "required": ["effort"] } }
+      ]
+    },
+    "OutputFormat": {
+      "oneOf": [
+        {
+          "type": "object",
+          "required": ["type"],
+          "properties": { "type": { "enum": ["text", "json_object"] } },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": ["type", "name", "schema"],
+          "properties": {
+            "type": { "const": "json_schema" },
+            "name": { "type": "string" },
+            "schema": { "type": "object" },
+            "strict": { "type": "boolean" }
+          },
+          "additionalProperties": false
+        }
+      ]
+    },
+
+    "CanonicalResponse": {
+      "type": "object",
+      "required": ["id", "model", "choices", "usage"],
+      "properties": {
+        "id": { "$ref": "#/$defs/Id" },
+        "provider_response_id": { "type": "string" },
+        "model": { "type": "string" },
+        "deployment": { "$ref": "#/$defs/ProviderOrigin" },
+        "choices": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/Choice" }
+        },
+        "usage": { "$ref": "#/$defs/Usage" },
+        "warnings": { "type": "array", "items": { "$ref": "#/$defs/Warning" } },
+        "ext": { "$ref": "#/$defs/Extensions" }
+      },
+      "additionalProperties": false
+    },
+    "Choice": {
+      "type": "object",
+      "required": ["index", "output", "stop_reason"],
+      "properties": {
+        "index": { "type": "integer", "minimum": 0 },
+        "output": {
+          "allOf": [
+            { "$ref": "#/$defs/Message" },
+            { "properties": { "role": { "const": "assistant" } } }
+          ]
+        },
+        "stop_reason": { "$ref": "#/$defs/StopReason" }
+      },
+      "additionalProperties": false
+    },
+    "Warning": {
+      "type": "object",
+      "required": ["code", "message"],
+      "properties": {
+        "code": { "enum": ["parameter_dropped", "feature_approximated", "opaque_reasoning_dropped", "hosted_tool_removed"] },
+        "message": { "type": "string" },
+        "field": { "type": "string" }
+      },
+      "additionalProperties": false
+    },
+    "StopReason": {
+      "enum": ["end_turn", "max_tokens", "stop_sequence", "tool_use", "pause", "refusal", "content_filter", "context_exceeded"]
+    },
+    "Usage": {
+      "description": "Campi di input non sovrapposti: input totale = input_tokens + cache_read_tokens + cache_write_tokens.",
+      "type": "object",
+      "required": ["input_tokens", "output_tokens", "source"],
+      "properties": {
+        "input_tokens": { "type": "integer", "minimum": 0 },
+        "cache_read_tokens": { "type": "integer", "minimum": 0 },
+        "cache_write_tokens": { "type": "integer", "minimum": 0 },
+        "cache_write_ttl_seconds": { "type": "integer", "minimum": 1 },
+        "output_tokens": { "type": "integer", "minimum": 0 },
+        "reasoning_tokens": { "type": "integer", "minimum": 0 },
+        "units": {
+          "type": "object",
+          "additionalProperties": { "type": "number", "minimum": 0 }
+        },
+        "source": { "enum": ["provider", "estimated"] }
+      },
+      "additionalProperties": false
+    },
+
+    "StreamEvent": {
+      "type": "object",
+      "required": ["type"],
+      "properties": {
+        "type": {
+          "enum": [
+            "response_start", "block_start", "text_delta", "tool_input_delta", "reasoning_delta",
+            "reasoning_summary_delta", "opaque_delta", "block_end", "usage", "keepalive",
+            "choice_end", "response_end", "error"
+          ]
+        }
+      },
+      "oneOf": [
+        {
+          "properties": {
+            "type": { "const": "response_start" },
+            "id": { "$ref": "#/$defs/Id" },
+            "model": { "type": "string" },
+            "deployment": { "$ref": "#/$defs/ProviderOrigin" }
+          },
+          "required": ["type", "id", "model"],
+          "additionalProperties": false
+        },
+        {
+          "properties": {
+            "type": { "const": "block_start" },
+            "choice": { "$ref": "#/$defs/ChoiceIndex" },
+            "index": { "$ref": "#/$defs/BlockIndex" },
+            "block": { "$ref": "#/$defs/BlockHeader" }
+          },
+          "required": ["type", "index", "block"],
+          "additionalProperties": false
+        },
+        {
+          "properties": {
+            "type": { "const": "text_delta" },
+            "choice": { "$ref": "#/$defs/ChoiceIndex" },
+            "index": { "$ref": "#/$defs/BlockIndex" },
+            "text": { "type": "string" }
+          },
+          "required": ["type", "index", "text"],
+          "additionalProperties": false
+        },
+        {
+          "properties": {
+            "type": { "const": "tool_input_delta" },
+            "choice": { "$ref": "#/$defs/ChoiceIndex" },
+            "index": { "$ref": "#/$defs/BlockIndex" },
+            "raw": { "type": "string" }
+          },
+          "required": ["type", "index", "raw"],
+          "additionalProperties": false
+        },
+        {
+          "properties": {
+            "type": { "const": "reasoning_delta" },
+            "choice": { "$ref": "#/$defs/ChoiceIndex" },
+            "index": { "$ref": "#/$defs/BlockIndex" },
+            "text": { "type": "string" }
+          },
+          "required": ["type", "index", "text"],
+          "additionalProperties": false
+        },
+        {
+          "properties": {
+            "type": { "const": "reasoning_summary_delta" },
+            "choice": { "$ref": "#/$defs/ChoiceIndex" },
+            "index": { "$ref": "#/$defs/BlockIndex" },
+            "summary_index": { "type": "integer", "minimum": 0 },
+            "text": { "type": "string" }
+          },
+          "required": ["type", "index", "summary_index", "text"],
+          "additionalProperties": false
+        },
+        {
+          "properties": {
+            "type": { "const": "opaque_delta" },
+            "choice": { "$ref": "#/$defs/ChoiceIndex" },
+            "index": { "$ref": "#/$defs/BlockIndex" },
+            "signature": { "type": "string" },
+            "encrypted": { "type": "string" }
+          },
+          "required": ["type", "index"],
+          "anyOf": [{ "required": ["signature"] }, { "required": ["encrypted"] }],
+          "additionalProperties": false
+        },
+        {
+          "properties": {
+            "type": { "const": "block_end" },
+            "choice": { "$ref": "#/$defs/ChoiceIndex" },
+            "index": { "$ref": "#/$defs/BlockIndex" },
+            "block": { "$ref": "#/$defs/ContentBlock" }
+          },
+          "required": ["type", "index", "block"],
+          "additionalProperties": false
+        },
+        {
+          "properties": {
+            "type": { "const": "usage" },
+            "usage": { "$ref": "#/$defs/Usage" }
+          },
+          "required": ["type", "usage"],
+          "additionalProperties": false
+        },
+        {
+          "properties": { "type": { "const": "keepalive" } },
+          "required": ["type"],
+          "additionalProperties": false
+        },
+        {
+          "properties": {
+            "type": { "const": "choice_end" },
+            "choice": { "$ref": "#/$defs/ChoiceIndex" },
+            "stop_reason": { "$ref": "#/$defs/StopReason" }
+          },
+          "required": ["type", "stop_reason"],
+          "additionalProperties": false
+        },
+        {
+          "properties": {
+            "type": { "const": "response_end" },
+            "usage": { "$ref": "#/$defs/Usage" },
+            "warnings": { "type": "array", "items": { "$ref": "#/$defs/Warning" } }
+          },
+          "required": ["type", "usage"],
+          "additionalProperties": false
+        },
+        {
+          "properties": {
+            "type": { "const": "error" },
+            "error": { "$ref": "#/$defs/CanonicalError" }
+          },
+          "required": ["type", "error"],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "ChoiceIndex": { "type": "integer", "minimum": 0, "default": 0 },
+    "BlockIndex": { "type": "integer", "minimum": 0 },
+    "BlockHeader": {
+      "description": "Blocco senza contenuto, annunciato da block_start.",
+      "type": "object",
+      "required": ["type"],
+      "properties": {
+        "type": {
+          "enum": ["text", "tool_use", "reasoning", "redacted_reasoning", "hosted_tool_call", "hosted_tool_result", "refusal"]
+        },
+        "call_id": { "$ref": "#/$defs/Id" },
+        "name": { "type": "string" },
+        "namespace": { "type": "string" },
+        "input_kind": { "enum": ["json", "text"] },
+        "item_id": { "type": "string" },
+        "tool": { "type": "string" }
+      },
+      "additionalProperties": false
+    },
+
+    "CanonicalError": {
+      "type": "object",
+      "required": ["category", "retryable", "message"],
+      "properties": {
+        "category": {
+          "enum": [
+            "authentication", "permission", "not_found", "invalid_request", "unsupported_feature",
+            "rate_limited", "quota_exceeded", "context_exceeded", "provider_error",
+            "provider_overloaded", "timeout", "content_filter", "internal"
+          ]
+        },
+        "retryable": { "type": "boolean" },
+        "retry_after": { "type": "integer", "minimum": 0 },
+        "message": { "type": "string" },
+        "field": { "type": "string" },
+        "provider": {
+          "type": "object",
+          "properties": {
+            "family": { "$ref": "#/$defs/ProviderFamily" },
+            "http_status": { "type": "integer" },
+            "code": { "type": "string" },
+            "body": { "description": "Corpo originale dell'errore del provider." }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

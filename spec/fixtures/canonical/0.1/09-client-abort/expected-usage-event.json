@@ -1,0 +1,16 @@
+{
+  "specversion": "1.0",
+  "type": "gateway.usage.v1",
+  "source": "/gateway/node-1",
+  "id": "evt_09",
+  "dataschema": "https://github.com/MichelePolo/LLMEnterpriseGateway/spec/schemas/canonical/0.1/canonical.schema.json#/$defs/Usage",
+  "data": {
+    "request_id": "req_09",
+    "outcome": "client_aborted",
+    "usage": {
+      "input_tokens": 40,
+      "output_tokens": 9,
+      "source": "estimated"
+    }
+  }
+}

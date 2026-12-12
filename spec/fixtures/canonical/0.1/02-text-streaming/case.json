@@ -1,0 +1,20 @@
+{
+  "schema_version": "0.1.0",
+  "case": "02-text-streaming",
+  "description": "Risposta di testo in streaming con un evento keepalive in mezzo.",
+  "dialects": [
+    "chat_completions",
+    "messages",
+    "responses"
+  ],
+  "files": {
+    "canonical.stream.json": "sequenza canonica",
+    "<dialetto>.stream.sse": "stream SSE atteso verso il client"
+  },
+  "expectations": [
+    "canonical.stream.json -> <dialetto>.stream.sse, evento per evento, senza buffering.",
+    "keepalive diventa ping in Messages e non compare in Chat e Responses (possono usare commenti SSE).",
+    "Chat Completions: il chunk finale con usage compare solo se il client ha chiesto stream_options.include_usage.",
+    "Responses: output_item.done porta l'elemento completo (requisito di Codex)."
+  ]
+}

@@ -1,0 +1,24 @@
+[
+  {
+    "type": "response_start",
+    "id": "resp_09",
+    "model": "chat-fast",
+    "deployment": {
+      "family": "openai",
+      "deployment": "dep_openai_main",
+      "model": "gpt-x"
+    }
+  },
+  {
+    "type": "block_start",
+    "index": 0,
+    "block": {
+      "type": "text"
+    }
+  },
+  {
+    "type": "text_delta",
+    "index": 0,
+    "text": "Ecco un elenco lungo: uno, due"
+  }
+]

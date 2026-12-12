@@ -1,0 +1,8 @@
+{
+  "error": {
+    "message": "Il modello logico chat-fast non consente n > 1",
+    "type": "invalid_request_error",
+    "param": "n",
+    "code": "unsupported_feature"
+  }
+}

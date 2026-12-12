@@ -1,0 +1,32 @@
+{
+  "id": "resp_01",
+  "object": "response",
+  "status": "completed",
+  "model": "chat-fast",
+  "output": [
+    {
+      "type": "message",
+      "id": "msg_01",
+      "role": "assistant",
+      "status": "completed",
+      "content": [
+        {
+          "type": "output_text",
+          "text": "Sono un assistente.",
+          "annotations": []
+        }
+      ]
+    }
+  ],
+  "usage": {
+    "input_tokens": 18,
+    "input_tokens_details": {
+      "cached_tokens": 0
+    },
+    "output_tokens": 6,
+    "output_tokens_details": {
+      "reasoning_tokens": 0
+    },
+    "total_tokens": 24
+  }
+}

@@ -1,0 +1,42 @@
+{
+  "id": "resp_05",
+  "model": "gpt-x-codex",
+  "deployment": {
+    "family": "anthropic",
+    "deployment": "dep_anthropic_main",
+    "model": "claude-x"
+  },
+  "choices": [
+    {
+      "index": 0,
+      "stop_reason": "tool_use",
+      "output": {
+        "role": "assistant",
+        "content": [
+          {
+            "type": "tool_use",
+            "call_id": "call_p2",
+            "name": "apply_patch",
+            "input": {
+              "kind": "text",
+              "raw": "*** Begin Patch\n*** Update File: src/lib.rs\n@@\n-fn foo() {}\n+fn bar() {}\n*** End Patch\n"
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "usage": {
+    "input_tokens": 900,
+    "cache_read_tokens": 3000,
+    "output_tokens": 80,
+    "source": "provider"
+  },
+  "warnings": [
+    {
+      "code": "feature_approximated",
+      "field": "tools[0]",
+      "message": "Strumento a testo libero tradotto in funzione per un deployment senza supports_freeform_tools"
+    }
+  ]
+}

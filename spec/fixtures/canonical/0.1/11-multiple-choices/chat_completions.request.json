@@ -1,0 +1,14 @@
+{
+  "model": "chat-fast",
+  "n": 2,
+  "stream": true,
+  "stream_options": {
+    "include_usage": true
+  },
+  "messages": [
+    {
+      "role": "user",
+      "content": "Un nome per un gatto"
+    }
+  ]
+}
