@@ -1,8 +1,14 @@
-//! Anthropic Messages dialect, provider side: the gateway speaks Messages to Anthropic
-//! (through Bifrost's passthrough route, ADR-0018).
+//! Anthropic Messages dialect.
 //!
-//! Mappings: `docs/spec/canonical-mappings.md`. The client side (Claude Code talking to
-//! `/v1/messages`) comes with phase 5b.
+//! - Provider side (this module): the gateway speaks Messages to Anthropic through Bifrost's
+//!   passthrough route (ADR-0018): request out, response and stream in.
+//! - Client side ([`ingress`]): requests from Claude Code and the Anthropic SDKs become
+//!   canonical, so that keys, routing, policy and metering work on one model. In faithful
+//!   mode (ADR-0008) the original body still goes to Anthropic.
+//!
+//! Mappings: `docs/spec/canonical-mappings.md`.
+
+pub mod ingress;
 
 use std::collections::HashSet;
 
@@ -475,7 +481,7 @@ fn empty_usage() -> Usage {
     }
 }
 
-fn to_block(
+pub(crate) fn to_block(
     v: &Value,
     origin: &ProviderOrigin,
     freeform: &HashSet<String>,

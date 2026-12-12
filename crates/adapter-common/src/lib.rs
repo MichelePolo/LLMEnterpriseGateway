@@ -13,6 +13,7 @@ use std::time::Duration;
 use eventsource_stream::Eventsource;
 use futures::{Stream, StreamExt};
 use lgw_canonical::{CanonicalError, ErrorCategory, ProviderErrorDetail, ProviderFamily};
+use lgw_spi::{RawBody, RawResponse};
 use serde_json::Value;
 
 /// `provider.code` of a connection failure (route condition `connect_error`).
@@ -282,6 +283,124 @@ pub fn sse(
     }))
 }
 
+/// Faithful mode: the provider's body as it is. A stream (`text/event-stream`) is passed on
+/// chunk by chunk with the stream timeouts; any other body is read whole within `total`.
+pub async fn raw_body(
+    resp: reqwest::Response,
+    idle: Duration,
+    total: Duration,
+    family: ProviderFamily,
+) -> Result<RawResponse, CanonicalError> {
+    let content_type = resp
+        .headers()
+        .get(reqwest::header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("application/json")
+        .to_string();
+    if !content_type.starts_with("text/event-stream") {
+        let bytes = match tokio::time::timeout(total, resp.bytes()).await {
+            Err(_) => {
+                return Err(error(
+                    ErrorCategory::Timeout,
+                    true,
+                    "the provider response took too long",
+                    family,
+                ));
+            }
+            Ok(Err(e)) => return Err(transport_error(&e, family)),
+            Ok(Ok(b)) => b,
+        };
+        return Ok(RawResponse {
+            content_type,
+            body: RawBody::Full(bytes),
+        });
+    }
+    let deadline = tokio::time::Instant::now() + total;
+    let mut chunks = resp.bytes_stream();
+    let stream = async_stream_lite(move |tx| async move {
+        loop {
+            let wait = idle.min(deadline.saturating_duration_since(tokio::time::Instant::now()));
+            let item = match tokio::time::timeout(wait, chunks.next()).await {
+                Err(_) => Err(error(
+                    ErrorCategory::Timeout,
+                    false,
+                    "the provider stream stalled or exceeded the total timeout",
+                    family,
+                )),
+                Ok(None) => return,
+                Ok(Some(Err(e))) => {
+                    tracing::warn!(error = %e, family = ?family, "broken provider stream");
+                    Err(error(
+                        ErrorCategory::ProviderError,
+                        false,
+                        "broken provider stream",
+                        family,
+                    ))
+                }
+                Ok(Some(Ok(b))) => Ok(b),
+            };
+            let last = item.is_err();
+            if tx.send(item).await.is_err() || last {
+                return;
+            }
+        }
+    });
+    Ok(RawResponse {
+        content_type,
+        body: RawBody::Stream(Box::pin(stream)),
+    })
+}
+
+/// Splits a byte stream into SSE events incrementally, for reading a stream that is
+/// relayed unchanged (faithful mode). Only `event:` and `data:` lines matter here.
+#[derive(Debug, Default)]
+pub struct SseSplitter {
+    buf: Vec<u8>,
+}
+
+impl SseSplitter {
+    /// Feeds a chunk; returns the events it completed.
+    pub fn push(&mut self, chunk: &[u8]) -> Vec<SseEvent> {
+        self.buf.extend_from_slice(chunk);
+        let mut out = vec![];
+        while let Some((end, sep)) = find_event_end(&self.buf) {
+            let raw: Vec<u8> = self.buf.drain(..end + sep).collect();
+            let text = String::from_utf8_lossy(&raw[..end]);
+            let mut ev = SseEvent {
+                event: String::new(),
+                data: String::new(),
+            };
+            for line in text.lines() {
+                if let Some(v) = line.strip_prefix("event:") {
+                    ev.event = v.trim_start().to_string();
+                } else if let Some(v) = line.strip_prefix("data:") {
+                    if !ev.data.is_empty() {
+                        ev.data.push('\n');
+                    }
+                    ev.data.push_str(v.strip_prefix(' ').unwrap_or(v));
+                }
+            }
+            if !ev.data.is_empty() || !ev.event.is_empty() {
+                out.push(ev);
+            }
+        }
+        out
+    }
+}
+
+/// Position and length of the first blank-line separator (`\n\n` or `\r\n\r\n`).
+fn find_event_end(buf: &[u8]) -> Option<(usize, usize)> {
+    (0..buf.len()).find_map(|i| {
+        if buf[i..].starts_with(b"\n\n") {
+            Some((i, 2))
+        } else if buf[i..].starts_with(b"\r\n\r\n") {
+            Some((i, 4))
+        } else {
+            None
+        }
+    })
+}
+
 /// Minimal generator: runs `f` in a task feeding a bounded channel. Dropping the
 /// returned stream drops the receiver, which ends the task at its next send.
 fn async_stream_lite<T, F, Fut>(f: F) -> impl Stream<Item = T> + Send
@@ -356,5 +475,26 @@ mod tests {
             (ErrorCategory::ProviderError, false)
         );
         assert_eq!(e.message, "the provider returned HTTP 401");
+    }
+
+    #[test]
+    fn sse_splitter_handles_split_chunks() {
+        let mut s = SseSplitter::default();
+        assert!(s.push(b"event: ping\ndata: {\"type\"").is_empty());
+        let evs = s.push(b":\"ping\"}\n\nevent: message_stop\r\ndata: {}\r\n\r\nda");
+        assert_eq!(
+            evs,
+            vec![
+                SseEvent {
+                    event: "ping".into(),
+                    data: "{\"type\":\"ping\"}".into()
+                },
+                SseEvent {
+                    event: "message_stop".into(),
+                    data: "{}".into()
+                },
+            ]
+        );
+        assert_eq!(s.push(b"ta: x\n\n")[0].data, "x");
     }
 }

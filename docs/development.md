@@ -12,7 +12,8 @@ Le scelte di fondo sono negli ADR [0002](adr/0002-rust-e-react.md),
 | `crates/spi` | I quattro trait di estensione: `ProviderAdapter`, `Filter`, `RoutingStrategy`, `EventSink` ([spec/spi.md](spec/spi.md)) |
 | `crates/config` | Parametri di avvio e snapshot: caricamento, validazione contro lo schema, indici, hash delle chiavi ([spec/configuration.md](spec/configuration.md)) |
 | `crates/dialect-chat` | Chat Completions: dal client al canonico e ritorno (ingress) e dal canonico ai provider OpenAI-compatibili (egress) |
-| `crates/dialect-messages` | Anthropic Messages verso il provider (per ora solo egress) |
+| `crates/dialect-messages` | Anthropic Messages: dal client al canonico (ingress, per Claude Code) e dal canonico al provider (egress) |
+| `crates/dialect-responses` | OpenAI Responses: dal client al canonico (ingress, per Codex CLI) e lettura di usage ed esito della risposta del provider |
 | `crates/adapter-common` | Trasporto HTTP condiviso dagli adattatori: timeout, SSE, errori canonici |
 | `crates/adapter-bifrost` | `ProviderAdapter` verso il sidecar Bifrost, unico crate che conosce Bifrost (invariante 2) |
 | `crates/adapter-openai-compatible` | `ProviderAdapter` nativo verso Ollama, vLLM, LM Studio |
@@ -95,7 +96,10 @@ Lo script scrive `deploy/dev/snapshot.local.json` con due modelli logici: `claud
 (Claude Haiku via Bifrost) e `local-chat` (Ollama, con Claude come ripiego se Ollama non
 risponde). Alla prima esecuzione crea anche una chiave casuale in
 `deploy/dev/gateway-key.local`; nel repository resta solo l'hash della chiave di esempio.
-Opzioni: `--ollama-model`, `--claude-model`, `--ollama-url`, `--bifrost-url`.
+Lo script aggiunge `codex-fast` (OpenAI via Bifrost, per Responses) e due alias con il nome
+del modello del provider (`claude-haiku-4-5`, `gpt-5.4-nano`), perché Claude Code e Codex
+scelgono i parametri dal nome del modello.
+Opzioni: `--ollama-model`, `--claude-model`, `--openai-model`, `--ollama-url`, `--bifrost-url`.
 
 ```bash
 curl -N http://127.0.0.1:8088/v1/chat/completions \
@@ -114,6 +118,39 @@ Verificato il 2026-12-12 con Claude Haiku 4.5 (testo, streaming, strumenti) e un
 Ollama locale. **Overhead** misurato con un provider finto che risponde subito, build di
 release, richieste non in streaming in sequenza sulla stessa connessione: circa 0,05 ms in
 più a p50 e 0,08 ms a p95 rispetto alla chiamata diretta. Lo streaming non è ancora misurato.
+
+### Claude Code e Codex verso il gateway
+
+Entrambe le CLI vanno lanciate con una configurazione separata: con la propria, Claude Code
+manda il token del login claude.ai al posto della chiave del gateway e Codex usa il login
+ChatGPT. Le cartelle `cc-config` e `codex-home` sono di sola prova, fuori dal repository.
+
+```bash
+K=$(cat deploy/dev/gateway-key.local)
+env -u ANTHROPIC_API_KEY CLAUDE_CONFIG_DIR=$HOME/.lgw/cc-config \
+  ANTHROPIC_BASE_URL=http://127.0.0.1:8088 ANTHROPIC_AUTH_TOKEN=$K \
+  claude --model claude-haiku-4-5
+```
+
+Per Codex, in `$HOME/.lgw/codex-home/config.toml`:
+
+```toml
+model = "gpt-5.4-nano"
+model_provider = "lgw"
+
+[model_providers.lgw]
+name = "LLM Enterprise Gateway"
+base_url = "http://127.0.0.1:8088/v1"
+env_key = "LGW_API_KEY"
+wire_api = "responses"
+```
+
+```bash
+env -u OPENAI_API_KEY CODEX_HOME=$HOME/.lgw/codex-home LGW_API_KEY=$K codex
+```
+
+Ogni turno lascia un evento di consumo con i token in cache e di ragionamento, e uno span
+con `lgw.faithful = true`.
 
 ## Verifiche
 

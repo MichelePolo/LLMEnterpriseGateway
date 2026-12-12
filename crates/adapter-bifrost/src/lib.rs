@@ -19,16 +19,19 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use futures::StreamExt;
-use lgw_adapter_common::{HttpClients, json_body, send, sse};
+use lgw_adapter_common::{HttpClients, json_body, raw_body, send, sse};
 use lgw_canonical::{
-    CanonicalError, CanonicalRequest, CanonicalResponse, ErrorCategory, ProviderFamily,
+    CanonicalError, CanonicalRequest, CanonicalResponse, Dialect, ErrorCategory, ProviderFamily,
     ProviderOrigin, StreamEvent, Warning,
 };
 use lgw_dialect_messages::{ANTHROPIC_VERSION, ProviderRequest, StreamParser, Target};
-use lgw_spi::{AdapterDescriptor, Deployment, EventStream, Health, ProviderAdapter, unsupported};
+use lgw_spi::{
+    AdapterDescriptor, Deployment, EventStream, Health, ProviderAdapter, RawRequest, RawResponse,
+    unsupported,
+};
 
 /// Client headers that may be forwarded to Anthropic (Claude Code needs the beta list).
-const FORWARDED_HEADERS: &[&str] = &["anthropic-beta"];
+const FORWARDED_HEADERS: &[&str] = &["anthropic-beta", "openai-beta"];
 
 /// `max_tokens` when neither the client nor the deployment says otherwise.
 const DEFAULT_MAX_TOKENS: u32 = 8192;
@@ -243,6 +246,81 @@ impl ProviderAdapter for BifrostAdapter {
             Err(_) => Health::Unhealthy,
         }
     }
+
+    fn can_forward(&self, d: &Deployment, dialect: Dialect) -> bool {
+        passthrough(d.family, dialect).is_some()
+    }
+
+    async fn forward(
+        &self,
+        d: &Deployment,
+        request: RawRequest,
+    ) -> Result<RawResponse, CanonicalError> {
+        let Some((route, prefix)) = passthrough(d.family, request.dialect) else {
+            return Err(unsupported(format!(
+                "bifrost adapter: no faithful mode for {:?} towards {:?}",
+                request.dialect, d.family
+            )));
+        };
+        if !request.path.starts_with(prefix) {
+            return Err(unsupported(format!(
+                "bifrost adapter: path {} is not forwarded",
+                request.path
+            )));
+        }
+        let url = format!(
+            "{}/{route}{}",
+            self.config.base_url.trim_end_matches('/'),
+            request.path
+        );
+        let mut rb = self
+            .clients
+            .get(d.timeouts.connect_ms)
+            .post(url)
+            .header(reqwest::header::CONTENT_TYPE, "application/json")
+            .body(request.body.clone());
+        if d.family == ProviderFamily::Anthropic {
+            let version = request
+                .headers
+                .get("anthropic-version")
+                .map_or(ANTHROPIC_VERSION, String::as_str);
+            rb = rb.header("anthropic-version", version);
+        }
+        for (k, v) in request
+            .headers
+            .iter()
+            .filter(|(k, _)| FORWARDED_HEADERS.contains(&k.as_str()))
+        {
+            rb = rb.header(k, v);
+        }
+        let resp = send(
+            rb,
+            Duration::from_millis(d.timeouts.first_byte_ms),
+            d.family,
+        )
+        .await?;
+        raw_body(
+            resp,
+            Duration::from_millis(d.timeouts.stream_idle_ms),
+            Duration::from_millis(d.timeouts.total_ms),
+            d.family,
+        )
+        .await
+    }
+}
+
+/// Bifrost passthrough route and accepted path prefix for a family and client dialect
+/// (ADR-0018): the client's own format goes to the provider that speaks it.
+fn passthrough(family: ProviderFamily, dialect: Dialect) -> Option<(&'static str, &'static str)> {
+    match (family, dialect) {
+        (ProviderFamily::Anthropic, Dialect::Messages) => {
+            Some(("anthropic_passthrough", "/v1/messages"))
+        }
+        (ProviderFamily::Openai, Dialect::Responses) => {
+            Some(("openai_passthrough", "/v1/responses"))
+        }
+        _ => None,
+    }
 }
 
 #[cfg(test)]
@@ -252,7 +330,7 @@ mod tests {
     use axum::http::HeaderMap;
     use axum::response::IntoResponse;
     use axum::routing::post;
-    use lgw_canonical::{ClientContext, ContentBlock, Dialect, Message, Role};
+    use lgw_canonical::{ClientContext, ContentBlock, Message, Role};
     use lgw_spi::{DeploymentHints, Timeouts};
 
     const SSE: &str = "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"msg_1\",\"usage\":{\"input_tokens\":9,\"output_tokens\":1}}}\n\n\

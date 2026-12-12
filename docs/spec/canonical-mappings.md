@@ -55,6 +55,11 @@ Regole di raggruppamento:
 - **Canonico → Anthropic:** un messaggio `tool` si fonde con il messaggio `user` successivo
   (o diventa un messaggio `user`), perché Anthropic richiede l'alternanza dei ruoli.
 - **Canonico → Chat:** un messaggio `tool` con N risultati diventa N messaggi `tool`.
+- **Anthropic → canonico:** i blocchi `tool_result` di un messaggio `user` diventano un
+  messaggio `tool`, nell'ordine in cui compaiono; il resto del messaggio resta `user`.
+  I messaggi con ruolo `system` dentro `messages`, che Claude Code invia anche se l'API
+  pubblica non li prevede, si aggiungono al prompt di sistema. In inoltro fedele il
+  provider riceve comunque il corpo originale.
 
 ## Blocchi di contenuto
 
@@ -133,7 +138,7 @@ campo `choice` degli eventi canonici.
 | --- | --- | --- | --- |
 | `input_tokens` | `prompt_tokens` − `prompt_tokens_details.cached_tokens` | `input_tokens` | `input_tokens` − `input_tokens_details.cached_tokens` |
 | `cache_read_tokens` | `prompt_tokens_details.cached_tokens` | `cache_read_input_tokens` | `input_tokens_details.cached_tokens` |
-| `cache_write_tokens` | ✗ (0) | `cache_creation_input_tokens` (con dettaglio per durata) | ✗ (0) |
+| `cache_write_tokens` | ✗ (0) | `cache_creation_input_tokens` (con dettaglio per durata) | `input_tokens_details.cache_write_tokens`, se presente (sottratto da `input_tokens`) |
 | `output_tokens` | `completion_tokens` | `output_tokens` | `output_tokens` |
 | `reasoning_tokens` | `completion_tokens_details.reasoning_tokens` | ✗ (compresi in `output_tokens`) | `output_tokens_details.reasoning_tokens` |
 
@@ -154,8 +159,9 @@ canonici.
 | `provider_error`, `internal` | 500 / 502 | `server_error` | `api_error` | come Chat |
 | `timeout` | 504 | `server_error` | `api_error` | come Chat |
 
-In modalità di inoltro fedele il corpo dell'errore del provider arriva al client senza
-modifiche, come richiesto da Claude Code.
+In modalità di inoltro fedele il corpo dell'errore del provider dovrebbe arrivare al client
+senza modifiche, come richiesto da Claude Code. Oggi il gateway conserva stato HTTP e tipo
+dell'errore ma riscrive il messaggio ([clients.md](../clients.md#claude-code)).
 
 ## Casi di round-trip da scrivere
 

@@ -13,9 +13,10 @@ osservabilità centralizzati. Tutto si configura da una dashboard web. Tra i cli
 classe ci sono le CLI di coding: Claude Code, Codex CLI e le CLI OpenAI-compatibili
 ([docs/clients.md](docs/clients.md)).
 
-**Fase attuale: dopo il proof of concept.** Il nodo `gateway` serve Chat Completions
-(anche in streaming) verso Ollama e Anthropic con chiave, fallback, evento di consumo e
-traccia OpenTelemetry; il piano di controllo e la console sono ancora scheletri. Il lavoro
+**Fase attuale: CLI di coding (5b).** Il nodo `gateway` serve Chat Completions (anche in
+streaming) verso Ollama e Anthropic, e Messages e Responses con inoltro fedele verso
+Anthropic e OpenAI (Claude Code, Codex), con chiave, fallback, evento di consumo e traccia
+OpenTelemetry; il piano di controllo e la console sono ancora scheletri. Il lavoro
 procede dai contratti verso il codice (vedi [roadmap](docs/roadmap.md)). Non scrivere codice
 applicativo se il task non lo chiede esplicitamente. Struttura e regole del codice:
 [docs/development.md](docs/development.md).

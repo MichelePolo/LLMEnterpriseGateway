@@ -9,6 +9,7 @@ members = [
     "crates/adapter-openai-compatible",
     "crates/dialect-chat",
     "crates/dialect-messages",
+    "crates/dialect-responses",
     "crates/gateway",
     "crates/control-plane",
 ]
@@ -29,13 +30,14 @@ lgw-adapter-bifrost = { path = "crates/adapter-bifrost" }
 lgw-adapter-openai-compatible = { path = "crates/adapter-openai-compatible" }
 lgw-dialect-chat = { path = "crates/dialect-chat" }
 lgw-dialect-messages = { path = "crates/dialect-messages" }
+lgw-dialect-responses = { path = "crates/dialect-responses" }
 
 anyhow = "1"
 async-trait = "0.1"
 axum = "0.8"
 futures = "0.3"
 serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+serde_json = { version = "1", features = ["raw_value"] }
 thiserror = "2"
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "signal", "time", "sync"] }
 tower = "0.5"

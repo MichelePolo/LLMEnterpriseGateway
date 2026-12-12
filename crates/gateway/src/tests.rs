@@ -54,14 +54,58 @@ data: {\"choices\":[],\"usage\":{\"prompt_tokens\":7,\"completion_tokens\":3,\"t
     .await
 }
 
+/// Anthropic stream as the passthrough route returns it (with a ping and an unknown event
+/// type, which a faithful relay must pass on untouched).
+const ANTHROPIC_SSE: &str = "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"msg_s\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"claude-haiku-4-5\",\"content\":[],\"usage\":{\"input_tokens\":20,\"cache_read_input_tokens\":100,\"output_tokens\":1}}}\n\n\
+event: ping\ndata: {\"type\": \"ping\"}\n\n\
+event: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n\n\
+event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"Ciao\"}}\n\n\
+event: future_event\ndata: {\"type\":\"future_event\",\"x\":1}\n\n\
+event: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":0}\n\n\
+event: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"},\"usage\":{\"output_tokens\":5}}\n\n\
+event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n";
+
+/// What the fake passthrough route saw for the last streaming request.
+static SEEN: Mutex<Option<(HeaderMap, String)>> = Mutex::new(None);
+
 async fn fake_bifrost() -> String {
-    serve(Router::new().route(
-        "/anthropic_passthrough/v1/messages",
-        post(|Json(body): Json<Value>| async move {
-            assert_eq!(body["model"], "claude-haiku-4-5");
-            Json(json!({"id": "msg_1", "content": [{"type": "text", "text": "Da Claude"}], "stop_reason": "end_turn", "usage": {"input_tokens": 11, "output_tokens": 4}}))
-        }),
-    ))
+    serve(
+        Router::new()
+            .route(
+                "/anthropic_passthrough/v1/messages",
+                post(|headers: HeaderMap, raw: String| async move {
+                    let body: Value = serde_json::from_str(&raw).unwrap();
+                    assert_eq!(body["model"], "claude-haiku-4-5");
+                    if body["stream"] == true {
+                        // Only one test streams through this route: no race on SEEN.
+                        *SEEN.lock().unwrap() = Some((headers, raw));
+                    }
+                    match body["messages"][0]["content"].as_str() {
+                        Some("overloaded") => (StatusCode::from_u16(529).unwrap(), [("retry-after", "3")], Json(json!({"type": "error", "error": {"type": "overloaded_error", "message": "Overloaded"}}))).into_response(),
+                        Some("bad credentials") => (StatusCode::UNAUTHORIZED, Json(json!({"type": "error", "error": {"type": "authentication_error", "message": "invalid x-api-key"}}))).into_response(),
+                        _ if body["stream"] == true => ([(header::CONTENT_TYPE, "text/event-stream"), (header::HeaderName::from_static("anthropic-organization-id"), "org-secret")], ANTHROPIC_SSE).into_response(),
+                        _ => Json(json!({"id": "msg_1", "type": "message", "role": "assistant", "content": [{"type": "text", "text": "Da Claude"}], "stop_reason": "end_turn", "usage": {"input_tokens": 11, "output_tokens": 4}})).into_response(),
+                    }
+                }),
+            )
+            .route("/anthropic_passthrough/v1/messages/count_tokens", post(|| async { Json(json!({"input_tokens": 42})) }))
+            .route(
+                "/openai_passthrough/v1/responses",
+                post(|raw: String| async move {
+                    let body: Value = serde_json::from_str(&raw).unwrap();
+                    assert_eq!(body["model"], "gpt-5.4-nano");
+                    // The client's items reach OpenAI unchanged.
+                    assert_eq!(body["input"][1]["encrypted_content"], "gAAAAABo...");
+                    assert_eq!(body["tools"][0]["type"], "custom");
+                    assert_eq!(body["store"], false);
+                    if body["stream"] == true {
+                        ([(header::CONTENT_TYPE, "text/event-stream")], RESPONSES_SSE).into_response()
+                    } else {
+                        Json(json!({"id": "resp_1", "object": "response", "status": "completed", "output": [{"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": "Da GPT"}]}], "usage": {"input_tokens": 30, "input_tokens_details": {"cached_tokens": 10}, "output_tokens": 6, "output_tokens_details": {"reasoning_tokens": 2}}})).into_response()
+                    }
+                }),
+            ),
+    )
     .await
 }
 
@@ -73,6 +117,22 @@ async fn node(ollama_url: &str) -> (Arc<AppState>, Arc<MemorySink>) {
         )
         .replace("http://127.0.0.1:11434", ollama_url)
         .replace("http://127.0.0.1:8090", &fake_bifrost().await);
+    // An OpenAI deployment for the Responses dialect, which the example snapshot lacks.
+    let mut doc: Value = serde_json::from_str(&raw).unwrap();
+    let mut provider = doc["providers"][0].clone();
+    provider["id"] = json!("prv_openai0001");
+    provider["family"] = json!("openai");
+    doc["providers"].as_array_mut().unwrap().push(provider);
+    let mut deployment = doc["deployments"][0].clone();
+    deployment["id"] = json!("dep_gpt54nano");
+    deployment["provider_id"] = json!("prv_openai0001");
+    deployment["upstream_model"] = json!("gpt-5.4-nano");
+    doc["deployments"].as_array_mut().unwrap().push(deployment);
+    let mut model = doc["models"][0].clone();
+    model["name"] = json!("codex-fast");
+    model["route"]["targets"][0]["deployment_id"] = json!("dep_gpt54nano");
+    doc["models"].as_array_mut().unwrap().push(model);
+    let raw = doc.to_string();
     let snapshot = Snapshot::from_json(raw.as_bytes()).unwrap();
     let sink = Arc::new(MemorySink::default());
     let metering = Metering::start("/gateway/test".into(), vec![sink.clone()]);
@@ -87,12 +147,25 @@ async fn call(
     body: Value,
     key: Option<&str>,
 ) -> (StatusCode, HeaderMap, String) {
-    let mut req = Request::post("/v1/chat/completions").header("content-type", "application/json");
+    call_at(state, "/v1/chat/completions", body.to_string(), key, &[]).await
+}
+
+async fn call_at(
+    state: &Arc<AppState>,
+    uri: &str,
+    body: String,
+    key: Option<&str>,
+    extra: &[(&str, &str)],
+) -> (StatusCode, HeaderMap, String) {
+    let mut req = Request::post(uri).header("content-type", "application/json");
+    for (k, v) in extra {
+        req = req.header(*k, *v);
+    }
     if let Some(k) = key {
         req = req.header("authorization", format!("Bearer {k}"));
     }
     let resp = app(state.clone())
-        .oneshot(req.body(Body::from(body.to_string())).unwrap())
+        .oneshot(req.body(Body::from(body)).unwrap())
         .await
         .unwrap();
     let (parts, body) = resp.into_parts();
@@ -229,6 +302,319 @@ async fn models_list_both_dialects() {
     assert_eq!(resp.status(), StatusCode::OK);
     let v: Value =
         serde_json::from_slice(&resp.into_body().collect().await.unwrap().to_bytes()).unwrap();
-    assert_eq!(v["data"].as_array().unwrap().len(), 2);
+    assert_eq!(v["data"].as_array().unwrap().len(), 3);
     assert_eq!(v["first_id"], "claude-fast");
+}
+
+// --- Messages (Claude Code), faithful mode -------------------------------------------
+
+const CLAUDE_CODE: &[(&str, &str)] = &[
+    ("anthropic-version", "2023-06-01"),
+    (
+        "anthropic-beta",
+        "interleaved-thinking-2025-05-14,context-management-2025-06-27",
+    ),
+    ("x-claude-code-session-id", "s1"),
+];
+
+/// A Claude Code style body: block system, an input whose key order must survive, and a
+/// field the canonical model does not know.
+fn claude_code_body(content: &str, stream: bool) -> String {
+    format!(
+        r#"{{"model":"claude-fast","max_tokens":64,"stream":{stream},"system":[{{"type":"text","text":"Sei Claude Code.","cache_control":{{"type":"ephemeral"}}}}],"context_management":{{"edits":[]}},"messages":[{{"role":"user","content":"{content}"}},{{"role":"assistant","content":[{{"type":"tool_use","id":"t1","name":"edit","input":{{"z":1,"a":2}}}}]}},{{"role":"user","content":[{{"type":"tool_result","tool_use_id":"t1","content":"ok"}}]}}]}}"#
+    )
+}
+
+fn seen() -> (HeaderMap, String) {
+    SEEN.lock()
+        .unwrap()
+        .clone()
+        .expect("the provider was called")
+}
+
+#[tokio::test]
+async fn messages_are_forwarded_faithfully() {
+    let (state, sink) = node(&fake_ollama().await).await;
+    let (status, headers, body) = call_at(
+        &state,
+        "/v1/messages?beta=true",
+        claude_code_body("Ciao", false),
+        Some(KEY),
+        CLAUDE_CODE,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert!(body.contains("Da Claude"));
+    assert!(headers.contains_key(REQUEST_ID_HEADER));
+    let ev = events(&sink, 1).await;
+    assert_eq!(ev[0].data["dialect"], "messages");
+    assert_eq!(ev[0].data["usage"]["input_tokens"], 11);
+}
+
+#[tokio::test]
+async fn messages_stream_is_relayed_byte_for_byte() {
+    let (state, sink) = node(&fake_ollama().await).await;
+    let (status, headers, body) = call_at(
+        &state,
+        "/v1/messages",
+        claude_code_body("Ciao", true),
+        Some(KEY),
+        CLAUDE_CODE,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(headers[header::CONTENT_TYPE], "text/event-stream");
+    assert!(
+        !headers.contains_key("anthropic-organization-id"),
+        "upstream headers never reach the client"
+    );
+    assert_eq!(body, ANTHROPIC_SSE);
+
+    let (up_headers, up_body) = seen();
+    assert_eq!(up_headers["anthropic-version"], "2023-06-01");
+    assert_eq!(
+        up_headers["anthropic-beta"],
+        "interleaved-thinking-2025-05-14,context-management-2025-06-27"
+    );
+    assert!(!up_headers.contains_key("x-claude-code-session-id"));
+    assert!(
+        !up_headers.contains_key("authorization"),
+        "the client's gateway key is not forwarded"
+    );
+    assert!(
+        up_body.contains(r#""input":{"z":1,"a":2}"#),
+        "nested JSON keeps its bytes: {up_body}"
+    );
+    assert!(up_body.contains(r#""context_management":{"edits":[]}"#));
+
+    let ev = events(&sink, 1).await;
+    let d = &ev[0].data;
+    assert_eq!(d["outcome"]["status"], "success");
+    assert_eq!(d["outcome"]["stop_reason"], "end_turn");
+    assert_eq!(d["usage"]["input_tokens"], 20);
+    assert_eq!(d["usage"]["cache_read_tokens"], 100);
+    assert_eq!(d["usage"]["output_tokens"], 5);
+}
+
+#[tokio::test]
+async fn messages_skip_deployments_without_faithful_mode() {
+    // local-chat prefers Ollama, which cannot take Messages unchanged: Claude answers.
+    let (state, _) = node(&fake_ollama().await).await;
+    let body = claude_code_body("Ciao", false).replace("claude-fast", "local-chat");
+    let (status, _, body) = call_at(&state, "/v1/messages", body, Some(KEY), CLAUDE_CODE).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert!(body.contains("Da Claude"));
+}
+
+#[tokio::test]
+async fn messages_errors_keep_anthropic_semantics() {
+    let (state, _) = node(&fake_ollama().await).await;
+    let (status, headers, body) = call_at(
+        &state,
+        "/v1/messages",
+        claude_code_body("overloaded", false),
+        Some(KEY),
+        CLAUDE_CODE,
+    )
+    .await;
+    assert_eq!(status.as_u16(), 529, "{body}");
+    let v: Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(v["type"], "error");
+    assert_eq!(v["error"]["type"], "overloaded_error");
+    assert_eq!(headers["retry-after"], "3");
+    assert_eq!(headers["x-should-retry"], "true");
+
+    // The gateway's own Anthropic credentials refused: not the client's fault.
+    let (status, _, body) = call_at(
+        &state,
+        "/v1/messages",
+        claude_code_body("bad credentials", false),
+        Some(KEY),
+        CLAUDE_CODE,
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_GATEWAY, "{body}");
+    assert!(!body.contains("x-api-key"));
+
+    let (status, _, body) = call_at(
+        &state,
+        "/v1/messages",
+        claude_code_body("Ciao", false),
+        None,
+        CLAUDE_CODE,
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    assert!(body.contains("authentication_error"));
+}
+
+#[tokio::test]
+async fn count_tokens_is_forwarded() {
+    let (state, _) = node(&fake_ollama().await).await;
+    let (status, _, body) = call_at(
+        &state,
+        "/v1/messages/count_tokens",
+        claude_code_body("Ciao", false),
+        Some(KEY),
+        CLAUDE_CODE,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body, r#"{"input_tokens":42}"#);
+}
+
+const RESPONSES_SSE: &str = "event: response.created\ndata: {\"type\":\"response.created\",\"response\":{\"id\":\"resp_2\"}}\n\nevent: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"output_index\":0,\"delta\":\"Ci\"}\n\nevent: response.completed\ndata: {\"type\":\"response.completed\",\"response\":{\"id\":\"resp_2\",\"status\":\"completed\",\"output\":[],\"usage\":{\"input_tokens\":50,\"output_tokens\":3}}}\n\n";
+
+/// A Codex-shaped request: encrypted reasoning sent back, a `custom` tool, `store: false`.
+fn codex_body(model: &str, stream: bool) -> String {
+    json!({
+        "model": model, "instructions": "You are Codex.", "store": false, "stream": stream,
+        "include": ["reasoning.encrypted_content"], "reasoning": {"effort": "low", "summary": "auto"},
+        "prompt_cache_key": "thread_1",
+        "tools": [{"type": "custom", "name": "apply_patch", "format": {"type": "grammar", "syntax": "lark", "definition": "start: x"}}],
+        "input": [
+            {"type": "message", "role": "user", "content": [{"type": "input_text", "text": "Ciao"}]},
+            {"type": "reasoning", "id": "rs_1", "summary": [], "encrypted_content": "gAAAAABo..."}
+        ]
+    })
+    .to_string()
+}
+
+#[tokio::test]
+async fn responses_are_forwarded_faithfully() {
+    let (state, sink) = node(&fake_ollama().await).await;
+    let (status, _, body) = call_at(
+        &state,
+        "/v1/responses",
+        codex_body("codex-fast", false),
+        Some(KEY),
+        &[("session_id", "s1")],
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let v: Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(v["id"], "resp_1");
+    let d = &events(&sink, 1).await[0].data;
+    assert_eq!(d["deployment"]["provider_family"], "openai");
+    assert_eq!(d["usage"]["input_tokens"], 20);
+    assert_eq!(d["usage"]["cache_read_tokens"], 10);
+    assert_eq!(d["usage"]["reasoning_tokens"], 2);
+}
+
+#[tokio::test]
+async fn responses_stream_is_relayed_byte_for_byte() {
+    let (state, sink) = node(&fake_ollama().await).await;
+    let (status, headers, body) = call_at(
+        &state,
+        "/v1/responses",
+        codex_body("codex-fast", true),
+        Some(KEY),
+        &[],
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(headers[header::CONTENT_TYPE], "text/event-stream");
+    assert_eq!(body, RESPONSES_SSE);
+    let d = &events(&sink, 1).await[0].data;
+    assert_eq!(d["outcome"]["status"], "success");
+    assert_eq!(d["outcome"]["stop_reason"], "end_turn");
+    assert_eq!(d["usage"]["input_tokens"], 50);
+}
+
+#[tokio::test]
+async fn responses_need_a_deployment_that_speaks_them() {
+    // claude-fast only has Anthropic: no faithful route for Responses yet.
+    let (state, _) = node(&fake_ollama().await).await;
+    let (status, _, body) = call_at(
+        &state,
+        "/v1/responses",
+        codex_body("claude-fast", false),
+        Some(KEY),
+        &[],
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert!(body.contains("responses"), "{body}");
+}
+
+#[tokio::test]
+async fn provider_state_shared_by_tenants_is_refused() {
+    let (state, sink) = node(&fake_ollama().await).await;
+    let with = |field: &str, value: Value| {
+        let mut b: Value = serde_json::from_str(&codex_body("codex-fast", false)).unwrap();
+        b[field] = value;
+        b.to_string()
+    };
+    for body in [
+        with("previous_response_id", json!("resp_of_someone_else")),
+        with("store", json!(true)),
+        with("background", json!(true)),
+        with("conversation", json!("conv_1")),
+    ] {
+        let (status, _, text) = call_at(&state, "/v1/responses", body, Some(KEY), &[]).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{text}");
+        assert!(text.contains("unsupported_feature"), "{text}");
+    }
+    let mut file: Value = serde_json::from_str(&codex_body("codex-fast", false)).unwrap();
+    file["input"][0]["content"] = json!([{"type": "input_file", "file_id": "file_x"}]);
+    let (status, _, _) = call_at(&state, "/v1/responses", file.to_string(), Some(KEY), &[]).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    // Nested references, whatever their JSON type, are refused too.
+    let mut tool: Value = serde_json::from_str(&codex_body("codex-fast", false)).unwrap();
+    tool["tools"] = json!([{"type": "code_interpreter", "container": {"type": "auto", "file_ids": ["file_x"]}}]);
+    let (status, _, _) = call_at(&state, "/v1/responses", tool.to_string(), Some(KEY), &[]).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let mut b: Value = serde_json::from_str(&claude_code_body("Ciao", false)).unwrap();
+    b["container"] = json!("container_x");
+    let (status, _, text) = call_at(
+        &state,
+        "/v1/messages",
+        b.to_string(),
+        Some(KEY),
+        CLAUDE_CODE,
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{text}");
+    // Exemptions follow position, not content: a top-level "type" exempts nothing.
+    let mut sneaky: Value = serde_json::from_str(&codex_body("codex-fast", false)).unwrap();
+    sneaky["type"] = json!("tool_use");
+    sneaky["input"][0]["content"] = json!([{"type": "input_file", "file_id": "file_x"}]);
+    let (status, _, _) = call_at(&state, "/v1/responses", sneaky.to_string(), Some(KEY), &[]).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let mut nested: Value = serde_json::from_str(&codex_body("codex-fast", false)).unwrap();
+    nested["input"][0]["parameters"] = json!({"file_id": "file_x"});
+    let (status, _, _) = call_at(&state, "/v1/responses", nested.to_string(), Some(KEY), &[]).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    // A duplicate key could be read differently by the provider: refused before any check.
+    let dup = codex_body("codex-fast", false).replacen('{', r#"{"store":true,"#, 1);
+    let (status, _, text) = call_at(&state, "/v1/responses", dup, Some(KEY), &[]).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{text}");
+    assert_eq!(events(&sink, 10).await.len(), 10);
+}
+
+#[tokio::test]
+async fn responses_are_never_stored_by_the_provider() {
+    let (state, _) = node(&fake_ollama().await).await;
+    let mut b: Value = serde_json::from_str(&codex_body("codex-fast", false)).unwrap();
+    b.as_object_mut().unwrap().remove("store");
+    let (status, _, text) = call_at(&state, "/v1/responses", b.to_string(), Some(KEY), &[]).await;
+    assert_eq!(status, StatusCode::OK, "{text}");
+    // null is not a way around it: store is always forced to false.
+    b["store"] = Value::Null;
+    let (status, _, text) = call_at(&state, "/v1/responses", b.to_string(), Some(KEY), &[]).await;
+    assert_eq!(status, StatusCode::OK, "{text}");
+}
+
+#[tokio::test]
+async fn client_schemas_may_use_resource_names() {
+    // A function of the client may well have a parameter called file_id.
+    let (state, _) = node(&fake_ollama().await).await;
+    let b = claude_code_body("Ciao", false).replacen(
+        r#""messages":"#,
+        r#""tools":[{"name":"open","input_schema":{"type":"object","properties":{"file_id":{"type":"string"}}}}],"messages":"#,
+        1,
+    )
+    .replace(r#"{"z":1,"a":2}"#, r#"{"file_id":"mine"}"#);
+    let (status, _, text) = call_at(&state, "/v1/messages", b, Some(KEY), CLAUDE_CODE).await;
+    assert_eq!(status, StatusCode::OK, "{text}");
 }
