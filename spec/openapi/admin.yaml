@@ -32,6 +32,26 @@ info:
       last characters.
     - **Authorization.** Every operation states the minimum role in `x-required-role`.
       The policy decision point may restrict further with attribute-based rules.
+
+    ## Security rules
+
+    - **Human identity** is the pair (`issuer`, `sub`) of the OIDC token, never the email.
+      An identity provider belongs to one organization and logs people only into that
+      organization. It admits only tokens with `email_verified: true` and an email in its
+      `allowed_email_domains`; those domains must also be among the organization's own.
+      The same person arriving from another identity provider is a different user unless
+      the two identities are linked by an explicit, audited verification.
+    - **Outbound calls** (provider tests and traffic) follow the installation egress rules:
+      the destination is checked after DNS resolution and on every connection; redirects
+      are not followed; cloud metadata and link-local addresses are always refused;
+      loopback and private networks are allowed only if listed in the installation egress
+      allowlist, managed by the installation administrator. Errors return fixed codes,
+      never the remote response body.
+    - **Credentials stay bound to their destination.** Changing the `base_url` or the
+      `family` of a provider without sending a new credential in the same request is
+      refused (`422 credential_destination_changed`). Rollback and import that would
+      change the destination of a provider detach its credential and disable the provider
+      until a new credential is set.
   license:
     name: Proprietary
     identifier: LicenseRef-Proprietary
@@ -48,6 +68,7 @@ security:
 tags:
   - name: Session
   - name: Setup
+  - name: Installation
   - name: Organizations
   - name: Projects
   - name: Keys
@@ -188,6 +209,34 @@ paths:
             schema: {$ref: '#/components/schemas/OrganizationPatch'}
       responses:
         '200': {$ref: '#/components/responses/Organization'}
+        default: {$ref: '#/components/responses/Problem'}
+
+  # ------------------------------------------------------------- installation
+  /installation/settings:
+    get:
+      operationId: getInstallationSettings
+      tags: [Installation]
+      summary: Installation-wide settings
+      x-required-role: installation_admin
+      responses:
+        '200': {$ref: '#/components/responses/InstallationSettings'}
+        default: {$ref: '#/components/responses/Problem'}
+    put:
+      operationId: setInstallationSettings
+      tags: [Installation]
+      summary: Replace the installation-wide settings
+      description: Changes are audited at installation level; they are not part of any organization version.
+      x-required-role: installation_admin
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+        - $ref: '#/components/parameters/ChangeReason'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/InstallationSettings'}
+      responses:
+        '200': {$ref: '#/components/responses/InstallationSettings'}
         default: {$ref: '#/components/responses/Problem'}
 
   # ----------------------------------------------------------------- projects
@@ -479,7 +528,10 @@ paths:
       operationId: createInvitation
       tags: [Members]
       summary: Invite a person by email
-      description: The person becomes a member at the first OIDC login with that email.
+      description: |
+        The invitation is accepted at the first login of a person whose verified email
+        matches, through an identity provider of this organization. The membership is then
+        bound to that identity (`issuer`, `sub`), not to the email.
       x-required-role: org_admin
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
@@ -538,6 +590,11 @@ paths:
       operationId: createIdentityProvider
       tags: [Identity providers]
       summary: Add an OIDC identity provider
+      description: |
+        The provider can log people only into this organization. Its
+        `allowed_email_domains` must be a subset of the organization's
+        (`422 domain_not_allowed`); adding a domain to the organization is an
+        installation administrator decision when more organizations exist.
       x-required-role: org_admin
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
@@ -656,7 +713,11 @@ paths:
       operationId: testProviderDraft
       tags: [Providers]
       summary: Test a provider configuration before saving it
-      description: Nothing is stored; the credential is used for this call only.
+      description: |
+        Nothing is stored; the credential is used for this call only. The destination
+        must pass the installation egress rules (`422 egress_denied` otherwise). The
+        result carries only a fixed error code and a short gateway message, never the
+        body returned by the remote host.
       x-required-role: org_admin
       requestBody:
         required: true
@@ -686,6 +747,10 @@ paths:
       operationId: updateProvider
       tags: [Providers]
       summary: Update a provider (credential included)
+      description: |
+        Changing `base_url` or `family` requires a new `credential` in the same request,
+        so that a stored secret is never sent to a new destination
+        (`422 credential_destination_changed`).
       x-required-role: org_admin
       parameters:
         - $ref: '#/components/parameters/IfMatch'
@@ -1334,7 +1399,9 @@ paths:
       summary: Apply an earlier version as a new version
       description: |
         History is never rewritten: the content of `version` becomes a new version.
-        Secrets are not part of versions, so the current credentials stay in place.
+        Secrets are not part of versions, so the current credentials stay in place,
+        except for providers whose destination would change: their credential is
+        detached and the provider is disabled until a new credential is set.
         `If-Match` carries the current version number, to avoid rolling back over a
         change made in the meantime.
       x-required-role: org_admin
@@ -1412,7 +1479,8 @@ paths:
       description: |
         With `dry_run=true` (the default) nothing changes and the response is the diff
         against the current version, for the preview. With `dry_run=false` the document
-        becomes a new version. Secrets referenced but missing are reported and must be
+        becomes a new version. Providers whose destination changes lose their credential
+        and are disabled, as for rollback. Secrets referenced but missing are reported and must be
         set afterwards.
       x-required-role: org_admin
       parameters:
@@ -1705,6 +1773,13 @@ components:
       description: Done.
       headers:
         x-gateway-config-version: {$ref: '#/components/headers/ConfigVersion'}
+    InstallationSettings:
+      description: Installation settings.
+      headers:
+        ETag: {$ref: '#/components/headers/ETag'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/InstallationSettings'}
     Organization:
       description: Organization.
       headers:
@@ -1922,6 +1997,38 @@ components:
         unless it is also a member. `org_admin` and `auditor` act on an organization;
         `project_admin`, `project_member`, `project_viewer` on a project.
       enum: [installation_admin, org_admin, auditor, project_admin, project_member, project_viewer]
+
+    # ----------------------------------------------------------- installation
+    InstallationSettings:
+      type: object
+      properties:
+        egress_allowlist:
+          type: array
+          description: |
+            Private or loopback destinations that providers may reach (self-hosted vLLM,
+            Ollama, LM Studio). Public addresses need no entry. Cloud metadata and
+            link-local ranges are refused even if listed.
+          items:
+            type: object
+            required: [cidr_or_host]
+            properties:
+              cidr_or_host:
+                type: string
+                examples: [10.20.0.0/16, ollama.internal, 127.0.0.1/32]
+              ports:
+                type: array
+                items:
+                  type: integer
+                  minimum: 1
+                  maximum: 65535
+              organization_ids:
+                type: array
+                description: Organizations allowed to use this entry. Empty means all.
+                items: {$ref: '#/components/schemas/Id'}
+              note:
+                type: string
+            additionalProperties: false
+      additionalProperties: false
 
     # ---------------------------------------------------------------- session
     CurrentUser:
@@ -2341,7 +2448,6 @@ components:
       additionalProperties: false
     IdentityProviderInput:
       type: object
-      required: [kind, display_name, issuer, client_id, client_secret]
       properties:
         kind:
           type: string
@@ -2363,6 +2469,8 @@ components:
           default: [openid, email, profile]
         allowed_email_domains:
           type: array
+          minItems: 1
+          description: Must be a subset of the organization's domains. Only verified emails in these domains can log in.
           items:
             type: string
         group_role_mappings:
@@ -2371,6 +2479,7 @@ components:
         enabled:
           type: boolean
           default: true
+      required: [kind, display_name, issuer, client_id, client_secret, allowed_email_domains]
       additionalProperties: false
     IdentityProviderPatch:
       type: object
@@ -2496,7 +2605,7 @@ components:
           oneOf:
             - $ref: '#/components/schemas/SecretInput'
             - type: 'null'
-          description: A new value replaces the secret; `null` removes it.
+          description: A new value replaces the secret; `null` removes it. Mandatory when `base_url` changes.
         extra_headers:
           type: object
           additionalProperties:
@@ -2559,7 +2668,7 @@ components:
           properties:
             code:
               type: string
-              examples: [unreachable, tls_error, unauthorized, not_found, timeout]
+              enum: [unreachable, dns_error, tls_error, unauthorized, not_found, timeout, egress_denied, unexpected_response]
             message:
               type: string
     ProviderPage:

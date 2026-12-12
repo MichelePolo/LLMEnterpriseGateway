@@ -32,6 +32,7 @@ riga prima dell'update e avvisa se qualcun altro l'ha cambiata nel frattempo.
 | --- | --- | --- |
 | Utente corrente | `/me` | (sola lettura) |
 | Setup iniziale | `/setup` | Token monouso, solo prima del primo admin |
+| Impostazioni di installazione | `/installation/settings` (lista delle destinazioni interne consentite) | Admin di installazione |
 | Organizzazioni | `/organizations` | Admin di installazione per creare ([ADR-0009](../adr/0009-admin-di-installazione.md)); admin di organizzazione per modificare |
 | Progetti | `/organizations/{org}/projects` | Admin di organizzazione |
 | Chiavi | `.../projects/{project}/keys`, con `/rotate` e `/revoke` | Membro di progetto (vedi domande aperte) |
@@ -71,6 +72,14 @@ tenant, un rollback deve toccare solo l'organizzazione che lo chiede.
 - **Propagazione**: dopo ogni salvataggio la console mostra quanti nodi hanno applicato la
   versione.
 
+## Regole di sicurezza
+
+| Rischio | Regola nel contratto |
+| --- | --- |
+| Un admin di organizzazione configura un identity provider ostile e si impossessa di utenti di altre organizzazioni | L'identità di una persona è la coppia (`issuer`, `sub`) del token, mai l'email. Un identity provider fa entrare solo nella sua organizzazione, solo con email verificata e in domini che l'organizzazione possiede. La stessa persona da un altro provider è un utente diverso, salvo collegamento esplicito e auditato |
+| Il test di connessione o il traffico usati per raggiungere servizi interni (SSRF) | Destinazione controllata dopo la risoluzione DNS e a ogni connessione, redirect non seguiti, metadati cloud e link-local sempre vietati. Reti private e loopback solo se presenti nella lista di installazione, gestita dall'admin di installazione: serve per vLLM, Ollama e LM Studio interni. Errori con codici fissi, mai il corpo della risposta remota |
+| Una credenziale salvata viene spedita a un host diverso cambiando `base_url` | Cambiare `base_url` o `family` richiede una nuova credenziale nella stessa richiesta. Rollback e import che cambierebbero la destinazione staccano la credenziale e disattivano il provider |
+
 ## Regole di validazione importanti
 
 | Regola | Errore |
@@ -81,6 +90,9 @@ tenant, un rollback deve toccare solo l'organizzazione che lo chiede.
 | Si elimina un provider o un deployment ancora usato da una rotta | `409 provider_in_use`, `409 deployment_in_use` |
 | Si elimina l'ultimo identity provider con cui un admin può entrare | `409 last_identity_provider` |
 | Una policy di accesso non compila | `422 policy_invalid` |
+| Destinazione di un provider non consentita dalle regole di uscita | `422 egress_denied` |
+| `base_url` o `family` cambiati senza nuova credenziale | `422 credential_destination_changed` |
+| Domini di un identity provider fuori da quelli dell'organizzazione | `422 domain_not_allowed` |
 
 ## Verifica
 

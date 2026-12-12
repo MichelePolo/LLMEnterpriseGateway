@@ -11,6 +11,9 @@ funzione aggiunta.
 - L'Identity Broker valida il token dell'IdP, mappa gruppi, claim e domini in ruoli interni
   ed emette un **token del gateway** a breve durata.
 - Domini email ammessi configurabili per organizzazione.
+- L'identità di una persona è la coppia (`issuer`, `sub`) del token OIDC, mai l'email: un
+  identity provider fa entrare solo nella sua organizzazione, solo con email verificata e in
+  domini dell'organizzazione ([dettagli](spec/admin-api.md#regole-di-sicurezza)).
 - Provisioning automatico via SCIM 2.0: dopo il primo rilascio.
 
 ## Ruoli (RBAC)
@@ -68,4 +71,7 @@ e auditato.
 | Prompt con dati sensibili registrati | Default solo metadati, redazione, retention |
 | Accesso amministrativo non autorizzato | Solo OIDC, token brevi, RBAC + policy, audit |
 | Prompt injection verso strumenti | Fuori perimetro del primo rilascio; filtri guardrail come estensione |
+| Uso del gateway per raggiungere servizi interni (SSRF) | Regole di uscita: controllo dopo il DNS, niente redirect, metadati cloud vietati, reti private solo da lista di installazione |
+| Credenziale vendor inviata a un host scelto da chi la modifica | Cambio di destinazione solo con nuova credenziale; rollback e import staccano la credenziale |
+| Identity provider ostile configurato da un admin di organizzazione | Identità per (`issuer`, `sub`), domini verificati e limitati all'organizzazione |
 | Abuso del token di setup | Monouso, valido solo prima del primo admin, invalidato dopo l'uso |
