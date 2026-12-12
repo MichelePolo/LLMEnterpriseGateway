@@ -575,11 +575,21 @@ async fn provider_state_shared_by_tenants_is_refused() {
     )
     .await;
     assert_eq!(status, StatusCode::BAD_REQUEST, "{text}");
+    // Exemptions follow position, not content: a top-level "type" exempts nothing.
+    let mut sneaky: Value = serde_json::from_str(&codex_body("codex-fast", false)).unwrap();
+    sneaky["type"] = json!("tool_use");
+    sneaky["input"][0]["content"] = json!([{"type": "input_file", "file_id": "file_x"}]);
+    let (status, _, _) = call_at(&state, "/v1/responses", sneaky.to_string(), Some(KEY), &[]).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let mut nested: Value = serde_json::from_str(&codex_body("codex-fast", false)).unwrap();
+    nested["input"][0]["parameters"] = json!({"file_id": "file_x"});
+    let (status, _, _) = call_at(&state, "/v1/responses", nested.to_string(), Some(KEY), &[]).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
     // A duplicate key could be read differently by the provider: refused before any check.
     let dup = codex_body("codex-fast", false).replacen('{', r#"{"store":true,"#, 1);
     let (status, _, text) = call_at(&state, "/v1/responses", dup, Some(KEY), &[]).await;
     assert_eq!(status, StatusCode::BAD_REQUEST, "{text}");
-    assert_eq!(events(&sink, 8).await.len(), 8);
+    assert_eq!(events(&sink, 10).await.len(), 10);
 }
 
 #[tokio::test]
@@ -603,7 +613,8 @@ async fn client_schemas_may_use_resource_names() {
         r#""messages":"#,
         r#""tools":[{"name":"open","input_schema":{"type":"object","properties":{"file_id":{"type":"string"}}}}],"messages":"#,
         1,
-    );
+    )
+    .replace(r#"{"z":1,"a":2}"#, r#"{"file_id":"mine"}"#);
     let (status, _, text) = call_at(&state, "/v1/messages", b, Some(KEY), CLAUDE_CODE).await;
     assert_eq!(status, StatusCode::OK, "{text}");
 }

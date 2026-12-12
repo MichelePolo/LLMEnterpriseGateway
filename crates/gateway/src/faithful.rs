@@ -74,9 +74,23 @@ const PROVIDER_RESOURCE_KEYS: &[&str] = &[
     "container_id",
 ];
 
-/// Keys whose values are the client's own schemas or tool inputs: their contents are data
-/// of the client, not references the provider resolves.
-const CLIENT_DATA_KEYS: &[&str] = &["input_schema", "parameters", "schema"];
+/// Positions whose values are the client's own schemas or tool inputs: data of the
+/// client, not references the provider resolves. Positions only, never content: `#` is any
+/// array index. A key with one of these names anywhere else is checked like the rest.
+const CLIENT_DATA: &[&[&str]] = &[
+    &["tools", "#", "input_schema"],
+    &["tools", "#", "parameters"],
+    &["tools", "#", "tools", "#", "parameters"],
+    &["text", "format", "schema"],
+    &["output_config", "format", "schema"],
+];
+
+/// Tool inputs the model wrote in an earlier turn (Messages `tool_use` blocks).
+const TOOL_INPUT: &[&str] = &["messages", "#", "content", "#", "input"];
+
+fn at(path: &[&str], pattern: &[&str]) -> bool {
+    path.len() == pattern.len() && path.iter().zip(pattern).all(|(p, q)| p == q)
+}
 
 fn unsupported_state(field: &str, what: &str) -> CanonicalError {
     simple(
@@ -86,11 +100,11 @@ fn unsupported_state(field: &str, what: &str) -> CanonicalError {
     )
 }
 
-/// The first provider resource key found in `v`, skipping the client's own data.
-fn provider_resource(v: &Value) -> Option<&'static str> {
+/// The first provider resource key found in `v` (at `path`), skipping the client's own data.
+fn provider_resource<'a>(v: &'a Value, path: &mut Vec<&'a str>) -> Option<&'static str> {
     match v {
         Value::Object(o) => {
-            let tool_input = matches!(
+            let tool_use = matches!(
                 o.get("type").and_then(Value::as_str),
                 Some("tool_use" | "server_tool_use")
             );
@@ -98,16 +112,27 @@ fn provider_resource(v: &Value) -> Option<&'static str> {
                 if let Some(hit) = PROVIDER_RESOURCE_KEYS.iter().find(|r| **r == k.as_str()) {
                     return Some(hit);
                 }
-                if CLIENT_DATA_KEYS.contains(&k.as_str()) || (tool_input && k == "input") {
-                    continue;
-                }
-                if let Some(hit) = provider_resource(child) {
-                    return Some(hit);
+                path.push(k.as_str());
+                let skip =
+                    CLIENT_DATA.iter().any(|p| at(path, p)) || (tool_use && at(path, TOOL_INPUT));
+                let hit = if skip {
+                    None
+                } else {
+                    provider_resource(child, path)
+                };
+                path.pop();
+                if hit.is_some() {
+                    return hit;
                 }
             }
             None
         }
-        Value::Array(a) => a.iter().find_map(provider_resource),
+        Value::Array(a) => a.iter().find_map(|child| {
+            path.push("#");
+            let hit = provider_resource(child, path);
+            path.pop();
+            hit
+        }),
         _ => None,
     }
 }
@@ -191,7 +216,7 @@ pub fn check_tenant_scope(body: &[u8], stateful: &[&str]) -> Result<(), Canonica
             return Err(unsupported_state(field, field));
         }
     }
-    if let Some(key) = provider_resource(&body) {
+    if let Some(key) = provider_resource(&body, &mut vec![]) {
         return Err(unsupported_state(
             key,
             &format!("i riferimenti a risorse del provider ({key})"),

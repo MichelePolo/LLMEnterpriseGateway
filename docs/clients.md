@@ -82,8 +82,10 @@ provider, finché quello stato non sarà separato per tenant:
 - Responses: `store: true`, `previous_response_id`, `conversation`, `background`, `prompt`;
   `store` è sempre forzato a `false`, perché OpenAI altrimenti conserva la risposta;
 - entrambi: le chiavi `file_id`, `file_ids`, `vector_store_ids`, `container` e
-  `container_id` in qualunque punto del corpo, esclusi gli schemi del client
-  (`input_schema`, `parameters`, `schema`) e gli input delle sue chiamate di strumenti.
+  `container_id` in qualunque punto del corpo, salvo nelle posizioni che contengono dati
+  del client: gli schemi dei suoi strumenti e dell'output strutturato e gli input dei
+  blocchi `tool_use` già scritti. Le eccezioni dipendono solo dalla posizione nel corpo,
+  mai dal contenuto.
 
 Il controllo lavora sui byte che vengono inoltrati, non sulla vista canonica, e un corpo con
 chiavi duplicate viene rifiutato: il parser del provider potrebbe leggerne una copia
