@@ -9,7 +9,7 @@ lavoro esplorativo dichiarato.
 | 0. Fondamenta | Documentazione di progetto, ADR delle cinque decisioni, regole per gli agenti | Questo repository | Fatto |
 | 1. Modello canonico | Specifica, JSON Schema e mappature verso Chat Completions, Anthropic Messages, Responses | Specifica rivista; JSON Schema e casi di round-trip scritti e validati | Fatto (mappatura Bifrost spostata alla fase 4) |
 | 2. Specifiche OpenAPI | `inference.yaml` (tre dialetti più `count_tokens`) e `admin.yaml` | File validi; client TypeScript generabile | Fatto |
-| 3. Decisioni infrastrutturali | ADR su database, store dei contatori, bus, motore di policy, caricamento plugin | ADR accettati | Da fare |
+| 3. Decisioni infrastrutturali | ADR su database, store dei contatori, bus, motore di policy, caricamento plugin | ADR accettati | Fatto (ADR 0010-0016) |
 | 4. Scheletro del repository | Workspace Cargo con un crate per componente, app React, docker compose con Bifrost sidecar, CI; verifica di Bifrost e sua mappatura | Build e test verdi in CI | Da fare |
 | 5. Proof of concept verticale | Una chiave, Chat Completions in streaming via Bifrost verso Ollama e Anthropic, evento di consumo, traccia OpenTelemetry | Demo ripetibile con docker compose; misure di overhead | Da fare |
 | 5b. CLI di coding | Claude Code via Messages con inoltro fedele, Codex CLI via Responses, una CLI Chat Completions | Sessioni reali registrate funzionanti ([clients.md](clients.md#criteri-di-accettazione)) | Da fare |
@@ -17,7 +17,8 @@ lavoro esplorativo dichiarato.
 
 ## Prossimo passo consigliato
 
-**Fase 3, decisioni infrastrutturali.** Le specifiche OpenAPI sono chiuse
-([spec/openapi/](../spec/openapi/)): valide per il linter standard, con client TypeScript
-generabile e matrice di compatibilità compilata. Ora servono gli ADR su database, store dei
-contatori, bus, motore di policy e caricamento dei plugin ([open-questions.md](open-questions.md)).
+**Fase 4, scheletro del repository.** Le decisioni infrastrutturali sono negli ADR
+0010-0016: PostgreSQL, store dei contatori opzionale con protocollo Redis, eventi senza
+broker, snapshot in pull, Cedar, plugin compilati. Ora si crea il workspace Cargo con un
+crate per componente, l'app React, il docker compose di sviluppo con Bifrost e la CI, e si
+verifica che cosa Bifrost lascia passare intatto.

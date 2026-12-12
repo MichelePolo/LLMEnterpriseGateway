@@ -50,11 +50,11 @@ Requisiti: consegna almeno una volta, idempotenza tramite id dell'evento, backpr
 
 Esempi: ledger colonnare, SIEM, fatturazione, data lake.
 
-## Caricamento dei plugin (da decidere)
+## Caricamento dei plugin
 
-Opzioni: compilati nel binario e abilitati da configurazione (più semplice, primo
-rilascio), moduli WebAssembly, processi esterni via gRPC. Vedi
-[open-questions.md](../open-questions.md).
+Nel primo rilascio i plugin sono crate Rust compilati nel binario, scelti con le feature di
+Cargo e attivati dallo snapshot; WebAssembly è la strada dichiarata per i plugin di terze
+parti ([ADR-0016](../adr/0016-plugin-compilati-nel-binario.md)).
 
 ## Suite di conformità
 

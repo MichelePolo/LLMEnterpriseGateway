@@ -3317,11 +3317,11 @@ components:
           type: string
         language:
           type: string
-          description: Policy language of the decision point. The engine is still to be chosen (phase 3).
-          examples: [cedar, rego]
+          enum: [cedar]
+          description: Policy language (ADR-0015). Other values may be added by later decisions.
         source:
           type: string
-          description: Policy source code.
+          description: Cedar source, validated against the gateway Cedar schema before saving.
         enabled:
           type: boolean
           default: true

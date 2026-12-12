@@ -29,7 +29,8 @@ funzione aggiunta.
 | Lettore di payload | Permesso aggiuntivo | Leggere i payload registrati; ogni lettura è auditata |
 
 Sopra i ruoli, il PDP valuta regole ABAC (team, ambiente, costo, orario) scritte come
-policy as code. Motore candidato da decidere (vedi [open-questions.md](open-questions.md)).
+policy as code in Cedar, validate contro lo schema del gateway prima del salvataggio
+([ADR-0015](adr/0015-cedar-motore-di-policy.md)).
 
 ## Chiavi per i software esterni
 
