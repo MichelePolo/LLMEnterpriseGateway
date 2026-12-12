@@ -34,4 +34,4 @@ discussione.
 | [0015](0015-cedar-motore-di-policy.md) | Cedar come motore di policy | Accettato |
 | [0016](0016-plugin-compilati-nel-binario.md) | Plugin compilati nel binario nel primo rilascio | Accettato |
 | [0017](0017-console-shadcn-palette-semantica.md) | Console con shadcn/ui, palette semantica, i18n e temi | Accettato |
-| [0018](0018-bifrost-rotte-passthrough.md) | Adattatore Bifrost sulle rotte passthrough, modelli locali senza Bifrost | Proposto |
+| [0018](0018-bifrost-rotte-passthrough.md) | Adattatore Bifrost sulle rotte passthrough, modelli locali senza Bifrost | Accettato |

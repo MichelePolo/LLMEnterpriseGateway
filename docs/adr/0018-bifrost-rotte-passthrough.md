@@ -1,6 +1,6 @@
 # ADR-0018: Adattatore Bifrost sulle rotte passthrough, modelli locali senza Bifrost
 
-- **Stato:** Proposto
+- **Stato:** Accettato
 - **Data:** 2026-12-12
 - **Decisori:** Michele Polo
 
