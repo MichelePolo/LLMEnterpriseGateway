@@ -87,7 +87,6 @@
       }
     }
   ],
-  "parallel_tool_calls": true,
   "stream": false,
   "client": {
     "dialect": "messages",

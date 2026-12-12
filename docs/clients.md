@@ -54,7 +54,30 @@ metering lavorano sul modello canonico, ma verso Anthropic parte il corpo origin
 **Alias dei modelli.** Un modello logico del gateway con nome sconosciuto a Claude Code
 riceve i parametri dei modelli più recenti (ad esempio il thinking adattivo). Conviene che i
 modelli logici destinati a Claude Code mantengano nomi riconoscibili o che lo sviluppatore
-usi `modelOverrides` nelle impostazioni distribuite.
+usi `modelOverrides` nelle impostazioni distribuite. Verificato: con il nome `claude-fast`
+Claude Code manda thinking adattivo, `output_config.effort` e messaggi con ruolo `system`,
+che Claude Haiku 4.5 rifiuta; con un modello logico chiamato `claude-haiku-4-5` funziona.
+
+**Stato dell'implementazione (fase 5b).** `/v1/messages` e `/v1/messages/count_tokens`
+inoltrano in modo fedele verso i deployment Anthropic (rotta passthrough di Bifrost): il
+corpo cambia solo nel campo `model`, lo stream arriva al client byte per byte e una copia
+viene letta a lato per l'evento di consumo. Differenze ancora aperte rispetto ai requisiti
+sopra:
+
+- il corpo degli errori del provider non è inoltrato alla lettera: il gateway conserva
+  stato HTTP e `error.type` di Anthropic (per esempio 529 `overloaded_error`), aggiunge
+  `retry-after` e `x-should-retry`, ma scrive un proprio messaggio; un 401/403 di Anthropic
+  diventa 502, perché riguarda le credenziali del gateway e non la chiave del client;
+- gli header `anthropic-ratelimit-*` non arrivano al client
+  ([ADR-0018](adr/0018-bifrost-rotte-passthrough.md));
+- un modello logico senza deployment Anthropic risponde 400 `unsupported_feature`: la
+  traduzione da Messages verso altri provider non c'è ancora.
+
+**Attenzione al login di Claude Code.** Se lo sviluppatore ha fatto il login con un account
+claude.ai, Claude Code manda il token OAuth di quell'account al posto di
+`ANTHROPIC_AUTH_TOKEN`. Il gateway lo rifiuta senza registrarlo, ma il token esce comunque
+dalla macchina. Per usare il gateway serve una cartella di configurazione separata
+(`CLAUDE_CONFIG_DIR`) senza login, come in [development.md](development.md#claude-code-e-codex-verso-il-gateway).
 
 ## OpenAI Codex CLI
 
@@ -114,6 +137,13 @@ completo.
 | Elementi completi | Ogni elemento di output deve chiudersi con `response.output_item.done` contenente l'elemento intero |
 | Timeout | Codex attende fino a 300 secondi di inattività sullo stream per default (`stream_idle_timeout_ms`) |
 
+**Stato dell'implementazione (fase 5b).** `/v1/responses` inoltra in modo fedele verso i
+deployment OpenAI (rotta passthrough di Bifrost): ragionamento cifrato, strumenti `custom`
+e id degli elementi arrivano a OpenAI intatti, lo stream torna al client byte per byte e
+`prompt_cache_key` resta quello di Codex, quindi la cache del provider funziona. Verso
+deployment di altre famiglie il gateway risponde 400 `unsupported_feature`: la traduzione
+da Responses verso Anthropic o Ollama non c'è ancora.
+
 **Conseguenza architetturale.** Il modello canonico deve trasportare elementi di
 ragionamento opachi con la loro origine, strumenti a testo libero con grammatica e
 raggruppamenti in namespace ([spec/canonical-model.md](spec/canonical-model.md)). Verso
@@ -134,3 +164,9 @@ Per ogni client del primo rilascio, una sessione reale registrata deve funzionar
 attraverso il gateway: modifica di un file con strumenti, conversazione di più turni, uso
 del ragionamento, interruzione a metà stream da parte dell'utente. Le sessioni registrate
 entrano nella suite di conformità ([spec/spi.md](spec/spi.md#suite-di-conformità)).
+
+| Client | Esito (2026-12-12) |
+| --- | --- |
+| Codex CLI 0.171 | Superato con `gpt-5.4-nano`: modifica di un file con `apply_patch` e comandi, quattro turni con ragionamento cifrato rimandato e cache del prompt, interruzione a metà stream registrata come `client_aborted` |
+| Claude Code | Il gateway inoltra correttamente (verificato chiamando Bifrost direttamente), ma l'account Anthropic di sviluppo rifiuta le richieste con il beta `claude-code-20250219` ("credit balance too low") mentre accetta le altre: prova da ripetere quando l'account lo permette |
+| CLI Chat Completions | Da fare |

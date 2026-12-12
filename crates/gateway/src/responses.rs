@@ -1,0 +1,123 @@
+//! `POST /v1/responses`: the OpenAI Responses dialect, used by Codex CLI.
+//!
+//! Faithful mode only for now (ADR-0008): the request reaches deployments that speak
+//! Responses (OpenAI through Bifrost's passthrough route) with the client's own body, so
+//! encrypted reasoning, `custom` tools and the item ids Codex sends back are untouched.
+
+use std::collections::BTreeMap;
+use std::sync::Arc;
+use std::time::Instant;
+
+use axum::extract::State;
+use axum::http::{HeaderMap, header};
+use axum::response::Response;
+use bytes::Bytes;
+use lgw_canonical::{
+    CanonicalError, ClientContext, Dialect, ProviderFamily, ProviderOrigin, StreamEvent, Tenant,
+};
+use lgw_dialect_responses::observe::{self, StreamObserver};
+use serde_json::{Value, json};
+
+use crate::chat::error_response;
+use crate::faithful::{self, Dialectal, FullSummary, SideParser};
+use crate::pipeline::{Ctx, category_name, invalid, no_snapshot};
+use crate::{AppState, authenticate};
+
+/// Client headers OpenAI needs. Codex's own headers (`session_id`, `originator`...) stay here.
+const FORWARDED: &[&str] = &["openai-beta"];
+
+fn header_str<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
+    headers.get(name).and_then(|v| v.to_str().ok())
+}
+
+pub async fn responses(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    let ctx = Ctx {
+        state: &state,
+        request_id: format!("req_{}", uuid::Uuid::now_v7().simple()),
+        started: Instant::now(),
+        render: error_response,
+    };
+    let rid = ctx.request_id.as_str();
+    let Some(runtime) = state.runtime() else {
+        return error_response(rid, &no_snapshot());
+    };
+    let key = match authenticate(&runtime, &headers) {
+        Ok(k) => k.clone(),
+        Err(e) => return error_response(rid, &e),
+    };
+    let Ok(json) = serde_json::from_slice::<Value>(&body) else {
+        return error_response(rid, &invalid("the body is not valid JSON"));
+    };
+    let forwarded: BTreeMap<String, String> = FORWARDED
+        .iter()
+        .filter_map(|k| header_str(&headers, k).map(|v| (k.to_string(), v.to_string())))
+        .collect();
+    let client = ClientContext {
+        dialect: Dialect::Responses,
+        api_key_id: key.id.clone(),
+        tenant: Some(Tenant {
+            organization_id: key.organization_id.clone(),
+            project_id: key.project_id.clone(),
+        }),
+        user_agent: header_str(&headers, header::USER_AGENT.as_str()).map(str::to_string),
+        session_hint: header_str(&headers, "session_id")
+            .or_else(|| json.get("prompt_cache_key").and_then(Value::as_str))
+            .map(str::to_string),
+        forwardable_headers: (!forwarded.is_empty()).then(|| forwarded.clone()),
+        metadata: None,
+    };
+    // Encrypted reasoning sent back by the client: only OpenAI can read it, and faithful
+    // mode forwards it as it is. The origin matters for the canonical view only.
+    let origin = ProviderOrigin {
+        family: ProviderFamily::Openai,
+        deployment: "unknown".into(),
+        model: None,
+    };
+    let parsed = match lgw_dialect_responses::ingress::parse_request(
+        &json,
+        ctx.request_id.clone(),
+        client,
+        &origin,
+    ) {
+        Ok(p) => p,
+        Err(e) => return error_response(rid, &e),
+    };
+    if !parsed.dropped_fields.is_empty() {
+        tracing::debug!(request_id = rid, fields = ?parsed.dropped_fields, "fields outside the canonical model, forwarded unchanged");
+    }
+    let dialectal = Dialectal {
+        dialect: Dialect::Responses,
+        path: "/v1/responses",
+        headers: forwarded,
+        side_parser: |_, _| Box::new(ResponsesSide(StreamObserver::new())),
+        summarize: |v, _, _| FullSummary {
+            usage: observe::usage(v.get("usage")),
+            stop: Some(observe::stop_reason(v)),
+            response_id: v.get("id").and_then(Value::as_str).map(str::to_string),
+        },
+        sse_error,
+    };
+    faithful::serve(&ctx, &runtime, &key, &parsed.request, &body, dialectal).await
+}
+
+struct ResponsesSide(StreamObserver);
+
+impl SideParser for ResponsesSide {
+    fn on_event(&mut self, data: &Value) -> Vec<StreamEvent> {
+        self.0.on_event(data)
+    }
+
+    fn finish(&mut self) -> Vec<StreamEvent> {
+        self.0.finish()
+    }
+}
+
+/// The Responses in-stream `error` event, sent when the stream breaks after the first byte.
+fn sse_error(err: &CanonicalError) -> Bytes {
+    let data = json!({"type": "error", "code": category_name(err.category), "message": err.message, "param": err.field});
+    Bytes::from(format!("event: error\ndata: {data}\n\n"))
+}

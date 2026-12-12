@@ -118,3 +118,40 @@ fn streams_match_the_canonical_events() {
         assert_eq!(got, want, "{name}");
     }
 }
+
+fn client(dialect_case: &CanonicalRequest) -> lgw_canonical::ClientContext {
+    dialect_case.client.clone()
+}
+
+#[test]
+fn client_requests_become_canonical() {
+    let origin = lgw_canonical::ProviderOrigin {
+        family: lgw_canonical::ProviderFamily::Anthropic,
+        deployment: "dep_anthropic_main".into(),
+        model: Some("claude-x".into()),
+    };
+    for (name, expected) in [
+        ("01-text-simple", "canonical.request.messages.json"),
+        ("03-system-cache-blocks", "canonical.request.json"),
+        ("04-parallel-tool-calls", "canonical.request.messages.json"),
+        (
+            "06-reasoning-opaque-roundtrip",
+            "canonical.request.messages.json",
+        ),
+    ] {
+        let want: CanonicalRequest = serde_json::from_str(&case(name, expected)).unwrap();
+        let got = lgw_dialect_messages::ingress::parse_request(
+            &json(name, "messages.request.json"),
+            want.id.clone(),
+            client(&want),
+            &origin,
+        )
+        .unwrap_or_else(|e| panic!("{name}: {e}"));
+        assert_eq!(got.request, want, "{name}");
+        assert!(
+            got.dropped_fields.is_empty(),
+            "{name}: {:?}",
+            got.dropped_fields
+        );
+    }
+}

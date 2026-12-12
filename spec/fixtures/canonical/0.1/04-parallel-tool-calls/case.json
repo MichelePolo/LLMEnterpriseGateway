@@ -17,6 +17,7 @@
     "Messages: i tool_result nel messaggio user diventano un messaggio canonico tool; all'uscita si fondono in user.",
     "Responses: function_call e function_call_output consecutivi si raggruppano.",
     "Messages: input oggetto -> raw come serializzazione compatta; Chat e Responses: raw = stringa ricevuta, byte per byte.",
-    "is_error esiste solo in Messages: da Chat e Responses non arriva, e verso di loro si perde (approssimazione documentata)."
+    "is_error esiste solo in Messages: da Chat e Responses non arriva, e verso di loro si perde (approssimazione documentata).",
+    "Messages non dichiara parallel_tool_calls: nel canonico compare solo se il client invia tool_choice.disable_parallel_tool_use (false se true), altrimenti resta assente e vale il default del provider."
   ]
 }

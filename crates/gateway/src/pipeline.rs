@@ -1,0 +1,305 @@
+//! What every inference endpoint shares, whatever the client's dialect: the usage record,
+//! admission (model, key permissions, routing plan), provider spans and the stream meter.
+
+use std::time::Instant;
+
+use axum::response::Response;
+use lgw_canonical::{
+    CanonicalError, CanonicalRequest, Dialect, ErrorCategory, StopReason, StreamEvent, Usage,
+};
+use lgw_config::{ApiKey, FallbackOn};
+use tracing::{Span, field};
+
+use crate::AppState;
+use crate::metering::{Attempt, Metering, Status, UsageRecord, estimated_usage};
+use crate::runtime::{Runtime, Target};
+
+pub fn category_name(c: ErrorCategory) -> String {
+    serde_json::to_value(c)
+        .ok()
+        .and_then(|v| v.as_str().map(str::to_string))
+        .unwrap_or_default()
+}
+
+pub fn simple(
+    category: ErrorCategory,
+    message: impl Into<String>,
+    field: Option<&str>,
+) -> CanonicalError {
+    CanonicalError {
+        category,
+        retryable: false,
+        retry_after: None,
+        message: message.into(),
+        field: field.map(str::to_string),
+        provider: None,
+    }
+}
+
+pub fn invalid(message: &str) -> CanonicalError {
+    simple(ErrorCategory::InvalidRequest, message, None)
+}
+
+pub fn no_snapshot() -> CanonicalError {
+    CanonicalError {
+        retryable: true,
+        retry_after: Some(5),
+        ..simple(
+            ErrorCategory::ProviderOverloaded,
+            "the node has no configuration snapshot yet",
+            None,
+        )
+    }
+}
+
+/// Renders an error in the client's dialect.
+pub type Render = fn(&str, &CanonicalError) -> Response;
+
+/// One request on its way through the node.
+pub struct Ctx<'a> {
+    pub state: &'a AppState,
+    pub request_id: String,
+    pub started: Instant,
+    pub render: Render,
+}
+
+impl Ctx<'_> {
+    /// Records the failure and renders it.
+    pub fn fail(&self, mut record: UsageRecord, err: &CanonicalError) -> Response {
+        tracing::info!(request_id = %self.request_id, category = %category_name(err.category), message = %err.message, "request failed");
+        let resp = (self.render)(&self.request_id, err);
+        record.error_category = Some(category_name(err.category));
+        record.http_status = Some(resp.status().as_u16());
+        record.duration_ms = self.started.elapsed().as_millis() as u64;
+        self.state.metering.record(&record);
+        resp
+    }
+}
+
+/// A usage record for a request that has not reached a provider yet.
+pub fn new_record(
+    runtime: &Runtime,
+    key: &ApiKey,
+    request: &CanonicalRequest,
+    dialect: Dialect,
+) -> UsageRecord {
+    UsageRecord {
+        request_id: request.id.clone(),
+        config_version: runtime.snapshot.version(),
+        organization_id: key.organization_id.clone(),
+        project_id: key.project_id.clone(),
+        api_key_id: key.id.clone(),
+        model: request.model.clone(),
+        deployment: None,
+        dialect,
+        stream: request.stream,
+        usage: None,
+        status: Status::Error,
+        stop_reason: None,
+        error_category: None,
+        http_status: None,
+        attempts: vec![],
+        time_to_first_token_ms: None,
+        duration_ms: 0,
+    }
+}
+
+/// Model lookup, key permission and routing plan: the targets to try, best first, and when
+/// to move on to the next one.
+pub fn admit(
+    runtime: &Runtime,
+    key: &ApiKey,
+    request: &CanonicalRequest,
+) -> Result<(Vec<Target>, Vec<FallbackOn>), CanonicalError> {
+    let model = runtime
+        .snapshot
+        .model(&request.model)
+        .filter(|m| m.visible_to(&key.project_id))
+        .ok_or_else(|| {
+            simple(
+                ErrorCategory::NotFound,
+                format!("Il modello {} non esiste", request.model),
+                Some("model"),
+            )
+        })?;
+    if !key.allows(&model.name) {
+        return Err(simple(
+            ErrorCategory::Permission,
+            format!("La chiave non può usare il modello {}", model.name),
+            Some("model"),
+        ));
+    }
+    Ok((
+        runtime.plan(model, request)?,
+        model.route.fallback_on.clone(),
+    ))
+}
+
+/// Notes a successful attempt and the deployment that answered.
+pub fn record_success(record: &mut UsageRecord, t: &Target) {
+    record.attempts.push(Attempt {
+        deployment_id: t.deployment.id.clone(),
+        error_category: None,
+    });
+    record.deployment = Some((
+        t.deployment.id.clone(),
+        t.provider_family.as_str().into(),
+        t.deployment.upstream_model.clone(),
+    ));
+}
+
+/// Notes a failed attempt.
+pub fn record_failure(record: &mut UsageRecord, t: &Target, err: &CanonicalError) {
+    record.attempts.push(Attempt {
+        deployment_id: t.deployment.id.clone(),
+        error_category: Some(category_name(err.category)),
+    });
+}
+
+/// Span of one call to a provider, named and tagged after the OpenTelemetry GenAI
+/// conventions.
+pub fn provider_span(t: &Target, req: &CanonicalRequest) -> Span {
+    let g = req.generation.as_ref();
+    tracing::info_span!(
+        "chat",
+        otel.name = %format!("chat {}", t.deployment.upstream_model),
+        otel.kind = "client",
+        otel.status_code = field::Empty,
+        gen_ai.operation.name = "chat",
+        gen_ai.provider.name = t.provider_family.as_str(),
+        gen_ai.request.model = %t.deployment.upstream_model,
+        gen_ai.request.max_tokens = g.and_then(|g| g.max_output_tokens),
+        gen_ai.request.temperature = g.and_then(|g| g.temperature),
+        gen_ai.response.id = field::Empty,
+        gen_ai.response.model = field::Empty,
+        gen_ai.response.finish_reasons = field::Empty,
+        gen_ai.usage.input_tokens = field::Empty,
+        gen_ai.usage.output_tokens = field::Empty,
+        error.type = field::Empty,
+        lgw.request.id = %req.id,
+        lgw.deployment.id = %t.deployment.id,
+        lgw.model = %req.model,
+        lgw.faithful = field::Empty,
+    )
+}
+
+pub fn span_success(span: &Span, upstream_model: &str, usage: &Usage, stop: Option<StopReason>) {
+    span.record("gen_ai.response.model", upstream_model);
+    span.record(
+        "gen_ai.usage.input_tokens",
+        usage.input_tokens
+            + usage.cache_read_tokens.unwrap_or(0)
+            + usage.cache_write_tokens.unwrap_or(0),
+    );
+    span.record("gen_ai.usage.output_tokens", usage.output_tokens);
+    if let Some(s) = stop {
+        span.record(
+            "gen_ai.response.finish_reasons",
+            lgw_dialect_chat::finish_reason(s),
+        );
+    }
+}
+
+pub fn span_error(span: &Span, err: &CanonicalError) {
+    span.record("otel.status_code", "ERROR");
+    span.record("error.type", category_name(err.category).as_str());
+}
+
+/// Follows a stream towards the client and records its usage event exactly once: at the
+/// end of the response, on an error, or (if it is dropped first because the client went
+/// away) as `client_aborted` with estimated numbers.
+pub struct StreamMeter {
+    record: Option<UsageRecord>,
+    metering: Metering,
+    span: Span,
+    upstream_model: String,
+    started: Instant,
+    input_chars: usize,
+    output_chars: usize,
+}
+
+impl StreamMeter {
+    pub fn new(
+        record: UsageRecord,
+        metering: Metering,
+        span: Span,
+        upstream_model: String,
+        started: Instant,
+        input_chars: usize,
+    ) -> Self {
+        Self {
+            record: Some(record),
+            metering,
+            span,
+            upstream_model,
+            started,
+            input_chars,
+            output_chars: 0,
+        }
+    }
+
+    /// True until the usage event has been recorded.
+    pub fn is_open(&self) -> bool {
+        self.record.is_some()
+    }
+
+    fn finish(&mut self, status: Status, usage: Usage, error: Option<&CanonicalError>) {
+        let Some(mut record) = self.record.take() else {
+            return;
+        };
+        match error {
+            Some(e) => {
+                span_error(&self.span, e);
+                record.error_category = Some(category_name(e.category));
+            }
+            None => span_success(&self.span, &self.upstream_model, &usage, record.stop_reason),
+        }
+        record.status = status;
+        record.usage = Some(usage);
+        record.http_status = Some(200);
+        record.duration_ms = self.started.elapsed().as_millis() as u64;
+        self.metering.record(&record);
+    }
+
+    pub fn observe(&mut self, ev: &StreamEvent) {
+        let Some(record) = self.record.as_mut() else {
+            return;
+        };
+        let elapsed = self.started.elapsed().as_millis() as u64;
+        match ev {
+            StreamEvent::TextDelta { text, .. } | StreamEvent::ReasoningDelta { text, .. } => {
+                self.output_chars += text.len();
+                record.time_to_first_token_ms.get_or_insert(elapsed);
+            }
+            StreamEvent::ToolInputDelta { raw, .. } => {
+                self.output_chars += raw.len();
+                record.time_to_first_token_ms.get_or_insert(elapsed);
+            }
+            StreamEvent::ChoiceEnd { stop_reason, .. } => {
+                record.stop_reason.get_or_insert(*stop_reason);
+            }
+            StreamEvent::ResponseEnd { usage, warnings } => {
+                if let Some(w) = warnings {
+                    tracing::info!(request_id = %record.request_id, warnings = ?w, "translation warnings");
+                }
+                let usage = usage.clone();
+                self.finish(Status::Success, usage, None);
+            }
+            StreamEvent::Error { error } => {
+                let usage = estimated_usage(self.input_chars, self.output_chars);
+                let error = error.clone();
+                self.finish(Status::Error, usage, Some(&error));
+            }
+            _ => {}
+        }
+    }
+}
+
+impl Drop for StreamMeter {
+    fn drop(&mut self) {
+        if self.record.is_some() {
+            let usage = estimated_usage(self.input_chars, self.output_chars);
+            self.finish(Status::ClientAborted, usage, None);
+        }
+    }
+}

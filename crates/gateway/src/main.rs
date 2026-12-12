@@ -3,7 +3,11 @@
 //! queries a database on the hot path.
 
 mod chat;
+mod faithful;
+mod messages;
 mod metering;
+mod pipeline;
+mod responses;
 mod runtime;
 mod telemetry;
 
@@ -21,6 +25,7 @@ use tower_http::trace::TraceLayer;
 
 use crate::chat::error_response;
 use crate::metering::{Metering, StdoutSink};
+use crate::pipeline::no_snapshot;
 use crate::runtime::Runtime;
 
 /// Response header with the request id, the same as in traces and usage events.
@@ -89,6 +94,9 @@ fn app(state: Arc<AppState>) -> Router {
         .route("/healthz", get(|| async { "ok" }))
         .route("/readyz", get(readyz))
         .route("/v1/chat/completions", post(chat::chat_completions))
+        .route("/v1/messages", post(messages::messages))
+        .route("/v1/messages/count_tokens", post(messages::count_tokens))
+        .route("/v1/responses", post(responses::responses))
         .route("/v1/models", get(list_models))
         .route("/v1/models/{model}", get(get_model))
         .fallback(not_implemented)
@@ -120,17 +128,6 @@ fn model_entry(m: &LogicalModel) -> Value {
         v["description"] = json!(d);
     }
     v
-}
-
-fn no_snapshot() -> CanonicalError {
-    CanonicalError {
-        category: ErrorCategory::ProviderOverloaded,
-        retryable: true,
-        retry_after: Some(5),
-        message: "the node has no configuration snapshot yet".into(),
-        field: None,
-        provider: None,
-    }
 }
 
 async fn list_models(State(state): State<Arc<AppState>>, headers: HeaderMap) -> Response {

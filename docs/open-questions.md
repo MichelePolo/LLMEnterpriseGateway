@@ -24,7 +24,7 @@ esce dalla memoria; strumenti a testo libero evitati a monte con `supports_freef
 | --- | --- | --- |
 | Fallback dopo il primo token già inviato al client: vietato, o ripartenza con errore esplicito? | Fase 6 | Il PoC lo vieta: fallback solo prima del primo byte, poi errore nello stream |
 | Esporre al client il deployment effettivo? Sempre, mai, per policy? | Fase 2 | |
-| Alias con lo stesso nome dei modelli del provider: ammessi? | Fase 2 | Utile per client con nomi fissi |
+| Alias con lo stesso nome dei modelli del provider: ammessi? | Fase 6 | Proposta: sì. Claude Code e Codex scelgono i parametri della richiesta dal nome del modello; con un nome sconosciuto Claude Code manda parametri che i modelli più vecchi rifiutano (verificato in fase 5b) |
 
 ## Client CLI
 

@@ -20,10 +20,16 @@ Traduce dal [modello canonico](canonical-model.md) a un provider (o a un proxy) 
 | Errori | Restituisce sempre un errore canonico con flag di ritentabilità |
 | Salute | Sonda leggera usata dall'health checker |
 
-Implementate (fase 5): `bifrost`, solo verso la rotta passthrough Anthropic
-([ADR-0018](../adr/0018-bifrost-rotte-passthrough.md)), e `openai-compatible` nativo per Ollama,
-vLLM e LM Studio. Previste: OpenAI tramite passthrough di Bifrost, `anthropic` nativo,
-`litellm` (eventuale). Il nucleo passa all'adattatore un `Deployment` già risolto dallo
+| Inoltro fedele | Opzionale ([ADR-0008](../adr/0008-client-cli-coding-e-responses.md)): `can_forward(deployment, dialetto)` dice se il deployment accetta il corpo del client senza traduzione; `forward` lo inoltra e restituisce il corpo del provider, intero o come flusso di byte. Default: non supportato |
+
+Versione dell'SPI: 0.2.0 (la 0.2 aggiunge l'inoltro fedele, con default che non rompono gli
+adattatori esistenti).
+
+Implementate: `bifrost`, solo sulle rotte passthrough
+([ADR-0018](../adr/0018-bifrost-rotte-passthrough.md)): Anthropic per completamento e inoltro
+fedele di Messages, OpenAI per l'inoltro fedele di Responses; `openai-compatible` nativo per
+Ollama, vLLM e LM Studio. Previste: completamento canonico verso OpenAI, `anthropic`
+nativo, `litellm` (eventuale). Il nucleo passa all'adattatore un `Deployment` già risolto dallo
 snapshot (famiglia, modello del provider, URL, timeout, capacità utili alla traduzione).
 
 ## `Filter`

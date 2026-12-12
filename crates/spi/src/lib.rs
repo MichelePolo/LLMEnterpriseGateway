@@ -13,15 +13,18 @@ use std::pin::Pin;
 
 use async_trait::async_trait;
 use futures::Stream;
+use std::collections::BTreeMap;
+
+use bytes::Bytes;
 use lgw_canonical::{
-    CanonicalError, CanonicalRequest, CanonicalResponse, ErrorCategory, ProviderFamily,
+    CanonicalError, CanonicalRequest, CanonicalResponse, Dialect, ErrorCategory, ProviderFamily,
     StreamEvent, Tenant,
 };
 use serde::{Deserialize, Serialize};
 
 /// Version of the SPI. Bumped on any breaking change to these traits, so that a future
 /// WebAssembly host can declare which version it implements.
-pub const SPI_VERSION: &str = "0.1.0";
+pub const SPI_VERSION: &str = "0.2.0";
 
 /// Stream of canonical events returned by an adapter. Dropping it cancels the upstream
 /// request.
@@ -125,6 +128,53 @@ pub trait ProviderAdapter: Send + Sync {
 
     /// Light probe used by the health checker.
     async fn health(&self, deployment: &Deployment) -> Health;
+
+    /// True if [`ProviderAdapter::forward`] can send requests of this client dialect to
+    /// this deployment unchanged (faithful mode, ADR-0008).
+    fn can_forward(&self, _deployment: &Deployment, _dialect: Dialect) -> bool {
+        false
+    }
+
+    /// Faithful mode: sends the client's own body to the provider and returns the
+    /// provider's body as it is, streamed when it is a stream. The core has already
+    /// authenticated, routed and parsed the request to canonical form for policy and
+    /// metering; only the model name in `body` is the deployment's. Response headers are
+    /// never returned, only the body and its content type. Non-2xx responses are errors,
+    /// as for the other methods.
+    async fn forward(
+        &self,
+        _deployment: &Deployment,
+        _request: RawRequest,
+    ) -> Result<RawResponse, CanonicalError> {
+        Err(unsupported("this adapter has no faithful mode"))
+    }
+}
+
+/// A request for faithful mode.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RawRequest {
+    pub dialect: Dialect,
+    /// Path under the provider's API root, e.g. `/v1/messages` or `/v1/messages/count_tokens`.
+    pub path: String,
+    pub body: Bytes,
+    /// Client headers the provider needs (e.g. `anthropic-version`, `anthropic-beta`),
+    /// names in lower case. The adapter forwards only those it knows.
+    pub headers: BTreeMap<String, String>,
+}
+
+/// Stream of body bytes, with the stream timeouts already applied.
+pub type ByteStream = Pin<Box<dyn Stream<Item = Result<Bytes, CanonicalError>> + Send>>;
+
+/// The provider's body in faithful mode.
+pub enum RawBody {
+    Full(Bytes),
+    Stream(ByteStream),
+}
+
+/// A provider response in faithful mode.
+pub struct RawResponse {
+    pub content_type: String,
+    pub body: RawBody,
 }
 
 // ---------------------------------------------------------------------------
