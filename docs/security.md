@@ -40,6 +40,9 @@ policy as code in Cedar, validate contro lo schema del gateway prima del salvata
   hash lento come quelli delle password non serve, e il nodo verifica una chiave con una
   sola ricerca in memoria. Mostrate in chiaro una volta sola.
 - Appartengono a un progetto, con scadenza opzionale, modelli consentiti e limiti propri.
+- Il nodo controlla la scadenza da solo, senza aspettare lo snapshot successivo: una chiave
+  oltre `expires_at` è rifiutata anche se lo snapshot la dà ancora attiva, e una data
+  illeggibile la rifiuta.
 - Rotazione con periodo di sovrapposizione; revoca propagata con lo snapshot successivo.
 
 ## Segreti dei vendor
@@ -49,6 +52,12 @@ policy as code in Cedar, validate contro lo schema del gateway prima del salvata
 - Il piano dati e il sidecar Bifrost li ricevono cifrati e a tempo, mai in chiaro nella
   configurazione o nei log.
 - Mai inclusi negli export di configurazione.
+- Gli errori dei provider non arrivano al client così come sono: possono nominare l'account
+  del gateway presso il vendor (limiti di frequenza, credenziali rifiutate) o indirizzi
+  interni. Il client riceve il messaggio del provider solo per le richieste non valide, che
+  può correggere; negli altri casi un messaggio generico, e il dettaglio resta nei log del
+  nodo. Anche le intestazioni di risposta dei provider non si inoltrano
+  ([bifrost.md](spec/bifrost.md)).
 
 ## Payload e dati personali
 

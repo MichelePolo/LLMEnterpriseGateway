@@ -93,17 +93,22 @@ pub fn transport_error(e: &reqwest::Error, family: ProviderFamily) -> CanonicalE
         }
         err
     } else {
+        // The details (and the upstream URL) stay in the server logs, never in the message
+        // the client receives.
+        tracing::warn!(error = %e, family = ?family, "transport error towards the provider");
         error(
             ErrorCategory::ProviderError,
             true,
-            format!("transport error towards the provider: {e}"),
+            "transport error towards the provider",
             family,
         )
     }
 }
 
-/// Error for a non-2xx response. `body` is kept for diagnosis only; the message is the
-/// provider's own when it has one.
+/// Error for a non-2xx response. `body` is kept in `provider` for diagnosis and never
+/// rendered to the client. The provider's own message reaches the client only for errors
+/// the client can fix (invalid requests); for the others it may name the gateway's upstream
+/// account (rate limits, refused credentials), so the client gets a generic message.
 pub fn provider_error(
     status: u16,
     body: &[u8],
@@ -137,6 +142,16 @@ pub fn provider_error(
         429 => (ErrorCategory::RateLimited, true),
         503 | 529 => (ErrorCategory::ProviderOverloaded, true),
         _ => (ErrorCategory::ProviderError, status >= 500),
+    };
+    let message = match category {
+        ErrorCategory::InvalidRequest => message,
+        ErrorCategory::RateLimited => "the provider is rate limiting the gateway".to_string(),
+        ErrorCategory::ProviderOverloaded => "the provider is overloaded".to_string(),
+        ErrorCategory::Timeout => "timeout towards the provider".to_string(),
+        _ => {
+            tracing::warn!(status, message = %message, family = ?family, "provider error");
+            format!("the provider returned HTTP {status}")
+        }
     };
     CanonicalError {
         category,
@@ -237,11 +252,12 @@ pub fn sse(
                 }
                 Ok(None) => return,
                 Ok(Some(Err(e))) => {
+                    tracing::warn!(error = %e, family = ?family, "broken provider stream");
                     let _ = tx
                         .send(Err(error(
                             ErrorCategory::ProviderError,
                             false,
-                            format!("broken provider stream: {e}"),
+                            "broken provider stream",
                             family,
                         )))
                         .await;
@@ -306,7 +322,22 @@ mod tests {
             (e.category, e.retryable, e.retry_after),
             (ErrorCategory::RateLimited, true, Some(7))
         );
-        assert_eq!(e.message, "slow down");
+        // Rate-limit messages can name the gateway's upstream account: never passed on.
+        assert_eq!(e.message, "the provider is rate limiting the gateway");
+        assert_eq!(
+            e.provider.as_ref().unwrap().code.as_deref(),
+            Some("rate_limit_error")
+        );
+        let e = provider_error(
+            400,
+            br#"{"error":{"message":"max_tokens is too large"}}"#,
+            None,
+            ProviderFamily::Anthropic,
+        );
+        assert_eq!(
+            e.message, "max_tokens is too large",
+            "client-fixable errors keep the provider's message"
+        );
         let e = provider_error(400, b"not json", None, ProviderFamily::OpenaiCompatible);
         assert_eq!(
             (e.category, e.retryable),
@@ -314,10 +345,16 @@ mod tests {
         );
         let e = provider_error(529, b"{}", None, ProviderFamily::Anthropic);
         assert_eq!(e.category, ErrorCategory::ProviderOverloaded);
-        let e = provider_error(401, b"{}", None, ProviderFamily::Openai);
+        let e = provider_error(
+            401,
+            br#"{"error":{"message":"invalid x-api-key for org abc"}}"#,
+            None,
+            ProviderFamily::Openai,
+        );
         assert_eq!(
             (e.category, e.retryable),
             (ErrorCategory::ProviderError, false)
         );
+        assert_eq!(e.message, "the provider returned HTTP 401");
     }
 }

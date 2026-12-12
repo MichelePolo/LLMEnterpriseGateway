@@ -211,7 +211,23 @@ impl ApiKey {
     /// Active or in its rotation overlap. Expiry dates are enforced by the control plane,
     /// which republishes the key as `expired`.
     pub fn is_usable(&self) -> bool {
-        matches!(self.status, KeyStatus::Active | KeyStatus::Expiring)
+        self.is_usable_at(time::OffsetDateTime::now_utc())
+    }
+
+    /// Like [`ApiKey::is_usable`] at a given instant. A key past `expires_at` is refused
+    /// even if the snapshot still marks it active (snapshots can be old); an `expires_at`
+    /// that does not parse refuses the key (fail closed).
+    pub fn is_usable_at(&self, now: time::OffsetDateTime) -> bool {
+        if !matches!(self.status, KeyStatus::Active | KeyStatus::Expiring) {
+            return false;
+        }
+        match &self.expires_at {
+            None => true,
+            Some(t) => {
+                time::OffsetDateTime::parse(t, &time::format_description::well_known::Rfc3339)
+                    .is_ok_and(|exp| now < exp)
+            }
+        }
     }
 }
 
@@ -452,5 +468,27 @@ mod tests {
             hash_api_key("abc"),
             "sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
         );
+    }
+
+    #[test]
+    fn expired_keys_are_refused() {
+        let snap = Snapshot::from_json(&with_key("k")).unwrap();
+        let mut key = snap.key("k").unwrap().clone();
+        let now = time::OffsetDateTime::parse(
+            "2026-12-12T12:00:00Z",
+            &time::format_description::well_known::Rfc3339,
+        )
+        .unwrap();
+        key.expires_at = None;
+        assert!(key.is_usable_at(now));
+        key.expires_at = Some("2026-12-13T00:00:00Z".into());
+        assert!(key.is_usable_at(now));
+        key.expires_at = Some("2026-12-12T11:59:59Z".into());
+        assert!(!key.is_usable_at(now), "past expires_at");
+        key.expires_at = Some("not a date".into());
+        assert!(!key.is_usable_at(now), "unparsable expires_at fails closed");
+        key.expires_at = None;
+        key.status = KeyStatus::Revoked;
+        assert!(!key.is_usable_at(now));
     }
 }
