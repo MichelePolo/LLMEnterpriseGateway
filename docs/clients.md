@@ -73,6 +73,19 @@ sopra:
 - un modello logico senza deployment Anthropic risponde 400 `unsupported_feature`: la
   traduzione da Messages verso altri provider non c'è ancora.
 
+**Stato del provider e tenant.** In inoltro fedele il corpo del client parte con le
+credenziali del gateway, condivise da tutti i tenant del deployment. Per questo il gateway
+rifiuta con `unsupported_feature` tutto ciò che rimanda a stato conservato nell'account del
+provider, finché quello stato non sarà separato per tenant:
+
+- Messages: `container`, `mcp_servers`;
+- Responses: `store: true`, `previous_response_id`, `conversation`, `background`, `prompt`
+  (Responses senza `store` riceve `store: false`, perché OpenAI altrimenti conserva la risposta);
+- entrambi: sorgenti `file_id` e lo strumento ospitato `file_search` o con un `container`
+  già esistente.
+
+Codex e Claude Code non usano nessuno di questi campi.
+
 **Attenzione al login di Claude Code.** Se lo sviluppatore ha fatto il login con un account
 claude.ai, Claude Code manda il token OAuth di quell'account al posto di
 `ANTHROPIC_AUTH_TOKEN`. Il gateway lo rifiuta senza registrarlo, ma il token esce comunque

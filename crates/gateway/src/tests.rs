@@ -97,6 +97,7 @@ async fn fake_bifrost() -> String {
                     // The client's items reach OpenAI unchanged.
                     assert_eq!(body["input"][1]["encrypted_content"], "gAAAAABo...");
                     assert_eq!(body["tools"][0]["type"], "custom");
+                    assert_eq!(body["store"], false);
                     if body["stream"] == true {
                         ([(header::CONTENT_TYPE, "text/event-stream")], RESPONSES_SSE).into_response()
                     } else {
@@ -534,4 +535,49 @@ async fn responses_need_a_deployment_that_speaks_them() {
     .await;
     assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
     assert!(body.contains("responses"), "{body}");
+}
+
+#[tokio::test]
+async fn provider_state_shared_by_tenants_is_refused() {
+    let (state, sink) = node(&fake_ollama().await).await;
+    let with = |field: &str, value: Value| {
+        let mut b: Value = serde_json::from_str(&codex_body("codex-fast", false)).unwrap();
+        b[field] = value;
+        b.to_string()
+    };
+    for body in [
+        with("previous_response_id", json!("resp_of_someone_else")),
+        with("store", json!(true)),
+        with("background", json!(true)),
+        with("conversation", json!("conv_1")),
+    ] {
+        let (status, _, text) = call_at(&state, "/v1/responses", body, Some(KEY), &[]).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{text}");
+        assert!(text.contains("unsupported_feature"), "{text}");
+    }
+    let mut file: Value = serde_json::from_str(&codex_body("codex-fast", false)).unwrap();
+    file["input"][0]["content"] = json!([{"type": "input_file", "file_id": "file_x"}]);
+    let (status, _, _) = call_at(&state, "/v1/responses", file.to_string(), Some(KEY), &[]).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let mut b: Value = serde_json::from_str(&claude_code_body("Ciao", false)).unwrap();
+    b["container"] = json!("container_x");
+    let (status, _, text) = call_at(
+        &state,
+        "/v1/messages",
+        b.to_string(),
+        Some(KEY),
+        CLAUDE_CODE,
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{text}");
+    assert_eq!(events(&sink, 6).await.len(), 6);
+}
+
+#[tokio::test]
+async fn responses_are_never_stored_by_the_provider() {
+    let (state, _) = node(&fake_ollama().await).await;
+    let mut b: Value = serde_json::from_str(&codex_body("codex-fast", false)).unwrap();
+    b.as_object_mut().unwrap().remove("store");
+    let (status, _, text) = call_at(&state, "/v1/responses", b.to_string(), Some(KEY), &[]).await;
+    assert_eq!(status, StatusCode::OK, "{text}");
 }

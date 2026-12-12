@@ -27,8 +27,8 @@ use lgw_spi::{RawBody, RawRequest};
 use serde_json::Value;
 
 use crate::faithful::{
-    self, Dialectal, FullSummary, SideParser, faithful_targets, full_response, origin_of,
-    with_model,
+    self, Dialectal, FullSummary, SideParser, check_tenant_scope, faithful_targets, full_response,
+    origin_of, with_model,
 };
 use crate::pipeline::{Ctx, admit, invalid, no_snapshot, simple};
 use crate::runtime::Runtime;
@@ -36,6 +36,9 @@ use crate::{AppState, REQUEST_ID_HEADER, authenticate};
 
 /// Client headers Anthropic needs. Everything else (including `x-claude-code-*`) stays here.
 const FORWARDED: &[&str] = &["anthropic-version", "anthropic-beta"];
+
+/// Fields that refer to state in the shared Anthropic account (faithful::check_tenant_scope).
+const STATEFUL: &[&str] = &["container", "mcp_servers"];
 
 /// The error in Anthropic's shape. A provider error keeps Anthropic's own status and type
 /// (Claude Code reacts to them, e.g. 529 `overloaded_error`), except when Anthropic refused
@@ -222,6 +225,8 @@ pub async fn messages(
             }
         },
         sse_error,
+        stateful: STATEFUL,
+        defaults: &[],
     };
     faithful::serve(&ctx, &a.runtime, &a.key, &a.request, &body, dialectal).await
 }
@@ -255,14 +260,16 @@ pub async fn count_tokens(
         Ok(a) => a,
         Err(resp) => return resp,
     };
-    let targets = match admit(&a.runtime, &a.key, &a.request)
+    let json: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
+    let targets = match check_tenant_scope(&json, &a.request, STATEFUL)
+        .and_then(|()| admit(&a.runtime, &a.key, &a.request))
         .and_then(|(t, _)| faithful_targets(t, Dialect::Messages, &a.request.model))
     {
         Ok(t) => t,
         Err(e) => return error_response(&request_id, &e),
     };
     let t = &targets[0];
-    let raw = match with_model(&body, &t.deployment.upstream_model) {
+    let raw = match with_model(&body, &t.deployment.upstream_model, &[]) {
         Ok(b) => RawRequest {
             dialect: Dialect::Messages,
             path: "/v1/messages/count_tokens".into(),

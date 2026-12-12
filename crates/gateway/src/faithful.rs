@@ -56,6 +56,76 @@ pub struct Dialectal {
     pub summarize: fn(&Value, &Target, &CanonicalRequest) -> FullSummary,
     /// The dialect's in-stream error event, for a stream that breaks after the first byte.
     pub sse_error: fn(&CanonicalError) -> Bytes,
+    /// Top-level fields refused when set (not null or `false`): they point at state kept in
+    /// the provider account, which every tenant of the deployment shares.
+    pub stateful: &'static [&'static str],
+    /// Top-level fields set when the client left them out (raw JSON values), so that the
+    /// provider keeps nothing on its side (Responses stores by default).
+    pub defaults: &'static [(&'static str, &'static str)],
+}
+
+/// Hosted tools that read stores of the provider account (vector stores, containers).
+const STATEFUL_HOSTED_TOOLS: &[&str] = &["file_search"];
+
+fn unsupported_state(field: &str, what: &str) -> CanonicalError {
+    simple(
+        ErrorCategory::UnsupportedFeature,
+        format!("{what}: lo stato lato provider non è separato per tenant e non è supportato"),
+        Some(field),
+    )
+}
+
+fn has_file_source(v: &Value) -> bool {
+    match v {
+        Value::Object(o) => {
+            (o.get("kind").and_then(Value::as_str) == Some("file") && o.contains_key("file_id"))
+                || o.values().any(has_file_source)
+        }
+        Value::Array(a) => a.iter().any(has_file_source),
+        _ => false,
+    }
+}
+
+/// Faithful mode sends the client's body with the gateway's provider credentials, shared
+/// by every tenant of the deployment: anything that refers to state kept in that provider
+/// account (stored responses, conversations, files, vector stores, containers) would let
+/// one tenant reach another's data, or generate outside the metered request. Refused until
+/// provider state is scoped per tenant.
+pub fn check_tenant_scope(
+    body: &Value,
+    request: &CanonicalRequest,
+    stateful: &[&str],
+) -> Result<(), CanonicalError> {
+    for field in stateful {
+        if body
+            .get(*field)
+            .is_some_and(|v| !v.is_null() && *v != Value::Bool(false))
+        {
+            return Err(unsupported_state(field, field));
+        }
+    }
+    let messages = serde_json::to_value(&request.messages).unwrap_or(Value::Null);
+    if has_file_source(&messages) {
+        return Err(unsupported_state(
+            "messages",
+            "i riferimenti a file del provider (file_id)",
+        ));
+    }
+    for t in request.tools.iter().flatten() {
+        let Some(h) = &t.hosted else { continue };
+        let container_id = h
+            .config
+            .as_ref()
+            .and_then(|c| c.get("container"))
+            .is_some_and(Value::is_string);
+        if STATEFUL_HOSTED_TOOLS.contains(&h.tool.as_str()) || container_id {
+            return Err(unsupported_state(
+                "tools",
+                &format!("lo strumento ospitato {}", h.tool),
+            ));
+        }
+    }
+    Ok(())
 }
 
 pub fn origin_of(t: &Target) -> ProviderOrigin {
@@ -69,9 +139,20 @@ pub fn origin_of(t: &Target) -> ProviderOrigin {
 /// The body with `model` set to the deployment's model. Only the top level is re-encoded:
 /// every nested value keeps its exact bytes, so tool inputs and cached prefixes are
 /// unchanged.
-pub fn with_model(body: &Bytes, model: &str) -> Result<Bytes, CanonicalError> {
+pub fn with_model(
+    body: &Bytes,
+    model: &str,
+    defaults: &[(&str, &str)],
+) -> Result<Bytes, CanonicalError> {
     let mut top: BTreeMap<String, Box<RawValue>> =
         serde_json::from_slice(body).map_err(|_| invalid("the body is not a JSON object"))?;
+    for (k, v) in defaults {
+        if !top.contains_key(*k) {
+            let v =
+                RawValue::from_string((*v).to_string()).map_err(|_| invalid("invalid default"))?;
+            top.insert((*k).to_string(), v);
+        }
+    }
     let value = RawValue::from_string(serde_json::to_string(model).unwrap_or_default())
         .map_err(|_| invalid("invalid model"))?;
     top.insert("model".into(), value);
@@ -130,6 +211,12 @@ pub async fn serve(
     d: Dialectal,
 ) -> Response {
     let mut record = new_record(runtime, key, request, d.dialect);
+    let scoped = serde_json::from_slice::<Value>(body)
+        .map_err(|_| invalid("the body is not valid JSON"))
+        .and_then(|v| check_tenant_scope(&v, request, d.stateful));
+    if let Err(e) = scoped {
+        return ctx.fail(record, &e);
+    }
     let (targets, fallback_on) = match admit(runtime, key, request)
         .and_then(|(t, f)| Ok((faithful_targets(t, d.dialect, &request.model)?, f)))
     {
@@ -140,7 +227,7 @@ pub async fn serve(
         let span = provider_span(t, request);
         span.record("lgw.faithful", true);
         let last = i + 1 == targets.len();
-        let raw = match with_model(body, &t.deployment.upstream_model) {
+        let raw = match with_model(body, &t.deployment.upstream_model, d.defaults) {
             Ok(b) => RawRequest {
                 dialect: d.dialect,
                 path: d.path.into(),

@@ -26,6 +26,16 @@ use crate::{AppState, authenticate};
 /// Client headers OpenAI needs. Codex's own headers (`session_id`, `originator`...) stay here.
 const FORWARDED: &[&str] = &["openai-beta"];
 
+/// Fields that refer to state in the shared OpenAI account, or that move generation out of
+/// the metered request (`background`), per faithful::check_tenant_scope.
+const STATEFUL: &[&str] = &[
+    "store",
+    "previous_response_id",
+    "conversation",
+    "background",
+    "prompt",
+];
+
 fn header_str<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
     headers.get(name).and_then(|v| v.to_str().ok())
 }
@@ -100,6 +110,8 @@ pub async fn responses(
             response_id: v.get("id").and_then(Value::as_str).map(str::to_string),
         },
         sse_error,
+        stateful: STATEFUL,
+        defaults: &[("store", "false")],
     };
     faithful::serve(&ctx, &runtime, &key, &parsed.request, &body, dialectal).await
 }
