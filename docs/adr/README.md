@@ -33,3 +33,4 @@ discussione.
 | [0014](0014-distribuzione-snapshot-pull.md) | Distribuzione degli snapshot in pull con attesa lunga | Accettato |
 | [0015](0015-cedar-motore-di-policy.md) | Cedar come motore di policy | Accettato |
 | [0016](0016-plugin-compilati-nel-binario.md) | Plugin compilati nel binario nel primo rilascio | Accettato |
+| [0017](0017-console-shadcn-palette-semantica.md) | Console con shadcn/ui, palette semantica, i18n e temi | Accettato |

@@ -13,9 +13,11 @@ osservabilità centralizzati. Tutto si configura da una dashboard web. Tra i cli
 classe ci sono le CLI di coding: Claude Code, Codex CLI e le CLI OpenAI-compatibili
 ([docs/clients.md](docs/clients.md)).
 
-**Fase attuale: specifica.** Non esiste ancora codice applicativo. Il lavoro procede dai
-contratti verso il codice (vedi [roadmap](docs/roadmap.md)). Non scrivere codice
-applicativo se il task non lo chiede esplicitamente.
+**Fase attuale: scheletro del repository.** Esistono il workspace Cargo, la console e la
+CI, ma nessuna funzione del gateway è ancora implementata. Il lavoro procede dai contratti
+verso il codice (vedi [roadmap](docs/roadmap.md)). Non scrivere codice applicativo se il
+task non lo chiede esplicitamente. Struttura e regole del codice:
+[docs/development.md](docs/development.md).
 
 ## Come usare la documentazione (progressive disclosure)
 
@@ -57,7 +59,8 @@ Violare uno di questi punti richiede un nuovo ADR approvato, non una modifica al
 
 - Tutto il nostro codice (piano dati e piano di controllo): **Rust** (Tokio, Axum/Hyper,
   Reqwest, SQLx, OpenTelemetry). ([ADR-0002](docs/adr/0002-rust-e-react.md))
-- Console: **React + TypeScript**, client generato dalla specifica OpenAPI dell'Admin API.
+- Console: **React + TypeScript**, Vite, shadcn/ui, i18next, client generato dalla specifica
+  OpenAPI dell'Admin API. ([ADR-0017](docs/adr/0017-console-shadcn-palette-semantica.md))
 - Bifrost (Go) gira come sidecar per nodo, raggiunto via HTTP locale o socket Unix.
 
 ## Convenzioni
@@ -84,8 +87,14 @@ Violare uno di questi punti richiede un nuovo ADR approvato, non una modifica al
   e `python3 spec/tools/check_openapi.py spec/openapi/admin.yaml`
 - Linter OpenAPI standard: `npx @redocly/cli@2 lint spec/openapi/inference.yaml spec/openapi/admin.yaml`
 
-Build e test arriveranno con lo scheletro del repository (workspace Cargo, app React,
-docker compose di sviluppo). I contratti eseguibili stanno in [spec/](spec/README.md).
+- Rust: `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`,
+  `cargo test --workspace`
+- Console (in `console/`): `npm run lint`, `npm run typecheck`, `npm test`, `npm run build`
+- Dipendenze di sviluppo: `docker compose -f deploy/dev/compose.yaml up -d`
+
+I contratti eseguibili stanno in [spec/](spec/README.md). La console usa solo i ruoli della
+palette semantica e le chiavi di traduzione, mai colori o testi fissi
+([dettagli](docs/development.md#console)).
 
 ## Mantenere questo file
 

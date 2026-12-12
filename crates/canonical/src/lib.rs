@@ -1,0 +1,25 @@
+//! Canonical model v0.1 of the LLM Enterprise Gateway.
+//!
+//! These types mirror `spec/schemas/canonical/0.1` (the contract) and
+//! `docs/spec/canonical-model.md` (the prose). The JSON Schema stays the source of
+//! truth: the tests in `tests/fixtures.rs` validate every fixture against it and check
+//! that these types round-trip each fixture without losing or adding a field.
+//!
+//! Open parts of the model (`ext`, hosted tool payloads, JSON Schemas supplied by
+//! clients) are kept as [`serde_json::Value`].
+
+mod error;
+mod request;
+mod response;
+mod stream;
+
+pub use error::*;
+pub use request::*;
+pub use response::*;
+pub use stream::*;
+
+/// Version of the canonical model implemented by this crate.
+pub const SCHEMA_VERSION: &str = "0.1.0";
+
+/// Free-form extension object (`ext`): vendor fields the canonical model does not name.
+pub type Extensions = serde_json::Map<String, serde_json::Value>;

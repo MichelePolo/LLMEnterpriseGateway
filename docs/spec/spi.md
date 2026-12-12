@@ -1,7 +1,7 @@
 # Specifica: SPI di estensione
 
-**Stato: da specificare.** Deliverable: trait Rust documentati e suite di conformità per
-ciascuna interfaccia.
+**Stato: trait v0.1 in bozza** in [`crates/spi`](../../crates/spi/src/lib.rs). Manca la
+suite di conformità per ciascuna interfaccia.
 
 Quattro interfacce permettono di estendere il nucleo senza modificarlo. Il meccanismo è
 quello dei driver JDBC: il nucleo parla con l'interfaccia, il driver concreto si sceglie

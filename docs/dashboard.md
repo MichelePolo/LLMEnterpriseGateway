@@ -3,7 +3,9 @@
 Il prodotto si configura al 100% dalla dashboard web
 ([ADR-0006](adr/0006-admin-api-fonte-di-verita.md)). La console è un'app React +
 TypeScript, client puro dell'[Admin API](spec/admin-api.md): non ha logica di dominio
-propria e non parla mai con il database o con Bifrost.
+propria e non parla mai con il database o con Bifrost. Componenti, palette semantica, temi e
+traduzioni seguono l'[ADR-0017](adr/0017-console-shadcn-palette-semantica.md); le regole
+pratiche sono in [development.md](development.md#console).
 
 ## Aree
 

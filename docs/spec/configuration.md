@@ -19,7 +19,13 @@ protocollo di distribuzione.
 | Chiave di cifratura master | `GATEWAY_MASTER_KEY` | Oppure riferimento a un KMS |
 | URL pubblico | `GATEWAY_PUBLIC_URL` | Serve per i redirect OIDC e i link |
 
-I nomi sono proposte da confermare con lo scheletro del repository.
+Nomi confermati dallo scheletro ([`crates/config`](../../crates/config/src/lib.rs)). Il
+`control-plane` legge anche `GATEWAY_ADMIN_LISTEN` (predefinito `0.0.0.0:8081`).
+
+Un nodo `gateway` non legge il database: gli servono solo `GATEWAY_CONTROL_PLANE_URL`, da
+cui scarica lo snapshot, e `GATEWAY_LISTEN` (predefinito `0.0.0.0:8080`). La credenziale con
+cui il nodo si presenta al piano di controllo e la chiave pubblica per verificare la firma
+degli snapshot sono da definire con il protocollo di distribuzione.
 
 ## Stato desiderato e versioni
 

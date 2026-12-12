@@ -1,0 +1,18 @@
+[package]
+name = "lgw-spi"
+description = "Extension interfaces (SPI) of the gateway: ProviderAdapter, Filter, RoutingStrategy, EventSink."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+lgw-canonical.workspace = true
+async-trait.workspace = true
+futures.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

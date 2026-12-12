@@ -1,0 +1,52 @@
+{
+  "app": {
+    "name": "LLM Enterprise Gateway",
+    "skipToContent": "Skip to content"
+  },
+  "nav": {
+    "section": {
+      "gateway": "Gateway",
+      "governance": "Governance"
+    },
+    "overview": "Overview",
+    "organizations": "Organizations",
+    "keys": "API keys",
+    "providers": "Providers",
+    "models": "Models",
+    "policies": "Policies",
+    "usage": "Usage",
+    "audit": "Audit"
+  },
+  "theme": {
+    "label": "Theme",
+    "light": "Light",
+    "dark": "Dark",
+    "system": "System"
+  },
+  "language": {
+    "label": "Language"
+  },
+  "status": {
+    "healthy": "Healthy",
+    "degraded": "Degraded",
+    "down": "Unreachable",
+    "unknown": "Unknown"
+  },
+  "overview": {
+    "title": "Overview",
+    "description": "Status of the gateway and of the configured providers.",
+    "controlPlane": "Control plane",
+    "requests": "Requests (24 hours)",
+    "spend": "Spend (month)",
+    "noData": "No data"
+  },
+  "placeholder": {
+    "title": "Under construction",
+    "description": "This section will arrive with the Admin API implementation."
+  },
+  "notFound": {
+    "title": "Page not found",
+    "description": "The address does not match any section of the console.",
+    "back": "Back to the overview"
+  }
+}

@@ -1,0 +1,201 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+@import "@fontsource-variable/geist";
+
+@custom-variant dark (&:is(.dark *));
+
+@theme inline {
+    --font-heading: var(--font-sans);
+    --font-sans: 'Geist Variable', sans-serif;
+    --color-sidebar-ring: var(--sidebar-ring);
+    --color-sidebar-border: var(--sidebar-border);
+    --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+    --color-sidebar-accent: var(--sidebar-accent);
+    --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+    --color-sidebar-primary: var(--sidebar-primary);
+    --color-sidebar-foreground: var(--sidebar-foreground);
+    --color-sidebar: var(--sidebar);
+    --color-chart-5: var(--chart-5);
+    --color-chart-4: var(--chart-4);
+    --color-chart-3: var(--chart-3);
+    --color-chart-2: var(--chart-2);
+    --color-chart-1: var(--chart-1);
+    --color-ring: var(--ring);
+    --color-input: var(--input);
+    --color-border: var(--border);
+    --color-destructive: var(--destructive);
+    --color-destructive-foreground: var(--destructive-foreground);
+    --color-success: var(--success);
+    --color-success-foreground: var(--success-foreground);
+    --color-success-subtle: var(--success-subtle);
+    --color-success-subtle-foreground: var(--success-subtle-foreground);
+    --color-warning: var(--warning);
+    --color-warning-foreground: var(--warning-foreground);
+    --color-warning-subtle: var(--warning-subtle);
+    --color-warning-subtle-foreground: var(--warning-subtle-foreground);
+    --color-info: var(--info);
+    --color-info-foreground: var(--info-foreground);
+    --color-info-subtle: var(--info-subtle);
+    --color-info-subtle-foreground: var(--info-subtle-foreground);
+    --color-destructive-subtle: var(--destructive-subtle);
+    --color-destructive-subtle-foreground: var(--destructive-subtle-foreground);
+    --color-accent-foreground: var(--accent-foreground);
+    --color-accent: var(--accent);
+    --color-muted-foreground: var(--muted-foreground);
+    --color-muted: var(--muted);
+    --color-secondary-foreground: var(--secondary-foreground);
+    --color-secondary: var(--secondary);
+    --color-primary-foreground: var(--primary-foreground);
+    --color-primary: var(--primary);
+    --color-popover-foreground: var(--popover-foreground);
+    --color-popover: var(--popover);
+    --color-card-foreground: var(--card-foreground);
+    --color-card: var(--card);
+    --color-foreground: var(--foreground);
+    --color-background: var(--background);
+    --radius-sm: calc(var(--radius) * 0.6);
+    --radius-md: calc(var(--radius) * 0.8);
+    --radius-lg: var(--radius);
+    --radius-xl: calc(var(--radius) * 1.4);
+    --radius-2xl: calc(var(--radius) * 1.8);
+    --radius-3xl: calc(var(--radius) * 2.2);
+    --radius-4xl: calc(var(--radius) * 2.6);
+}
+
+/*
+ * Semantic palette of the console.
+ *
+ * Components use only these roles (bg-primary, text-muted-foreground, bg-success-subtle...),
+ * never raw colors: changing the brand or a theme means changing this file only.
+ * Every role has a foreground meant to sit on it with readable contrast.
+ *
+ * Roles beyond shadcn's defaults:
+ *   success / warning / info / destructive  status of an entity or an operation
+ *   *-subtle                                 tinted background for badges and banners
+ */
+:root {
+    color-scheme: light;
+    --radius: 0.625rem;
+
+    --background: oklch(0.99 0.002 250);
+    --foreground: oklch(0.18 0.02 255);
+    --card: oklch(1 0 0);
+    --card-foreground: var(--foreground);
+    --popover: oklch(1 0 0);
+    --popover-foreground: var(--foreground);
+
+    /* Brand: a calm blue, used for primary actions and the active navigation item. */
+    --primary: oklch(0.5 0.16 258);
+    --primary-foreground: oklch(0.98 0.01 258);
+    --secondary: oklch(0.955 0.008 255);
+    --secondary-foreground: oklch(0.25 0.03 255);
+    --muted: oklch(0.955 0.006 255);
+    --muted-foreground: oklch(0.5 0.02 255);
+    --accent: oklch(0.94 0.02 258);
+    --accent-foreground: oklch(0.3 0.08 258);
+
+    --success: oklch(0.5 0.13 155);
+    --success-foreground: oklch(0.98 0.02 155);
+    --success-subtle: oklch(0.95 0.04 155);
+    --success-subtle-foreground: oklch(0.38 0.1 155);
+    --warning: oklch(0.75 0.15 75);
+    --warning-foreground: oklch(0.25 0.06 75);
+    --warning-subtle: oklch(0.96 0.05 85);
+    --warning-subtle-foreground: oklch(0.45 0.11 65);
+    --info: oklch(0.5 0.12 235);
+    --info-foreground: oklch(0.98 0.02 230);
+    --info-subtle: oklch(0.95 0.03 230);
+    --info-subtle-foreground: oklch(0.4 0.1 235);
+    --destructive: oklch(0.56 0.21 27);
+    --destructive-foreground: oklch(0.98 0.02 27);
+    --destructive-subtle: oklch(0.95 0.03 25);
+    --destructive-subtle-foreground: oklch(0.45 0.17 27);
+
+    --border: oklch(0.91 0.008 255);
+    --input: oklch(0.88 0.01 255);
+    --ring: oklch(0.6 0.14 258);
+
+    --chart-1: oklch(0.55 0.16 258);
+    --chart-2: oklch(0.6 0.13 185);
+    --chart-3: oklch(0.7 0.15 75);
+    --chart-4: oklch(0.6 0.18 330);
+    --chart-5: oklch(0.55 0.12 145);
+
+    --sidebar: oklch(0.975 0.004 255);
+    --sidebar-foreground: var(--foreground);
+    --sidebar-primary: var(--primary);
+    --sidebar-primary-foreground: var(--primary-foreground);
+    --sidebar-accent: oklch(0.935 0.015 258);
+    --sidebar-accent-foreground: oklch(0.25 0.06 258);
+    --sidebar-border: var(--border);
+    --sidebar-ring: var(--ring);
+}
+
+.dark {
+    color-scheme: dark;
+
+    --background: oklch(0.16 0.012 255);
+    --foreground: oklch(0.95 0.006 255);
+    --card: oklch(0.2 0.014 255);
+    --card-foreground: var(--foreground);
+    --popover: oklch(0.21 0.014 255);
+    --popover-foreground: var(--foreground);
+
+    --primary: oklch(0.7 0.13 258);
+    --primary-foreground: oklch(0.16 0.03 258);
+    --secondary: oklch(0.26 0.014 255);
+    --secondary-foreground: var(--foreground);
+    --muted: oklch(0.25 0.012 255);
+    --muted-foreground: oklch(0.7 0.015 255);
+    --accent: oklch(0.28 0.03 258);
+    --accent-foreground: oklch(0.92 0.03 258);
+
+    --success: oklch(0.7 0.14 155);
+    --success-foreground: oklch(0.18 0.04 155);
+    --success-subtle: oklch(0.27 0.05 155);
+    --success-subtle-foreground: oklch(0.85 0.09 155);
+    --warning: oklch(0.8 0.14 80);
+    --warning-foreground: oklch(0.2 0.05 75);
+    --warning-subtle: oklch(0.3 0.05 75);
+    --warning-subtle-foreground: oklch(0.88 0.1 85);
+    --info: oklch(0.72 0.11 230);
+    --info-foreground: oklch(0.18 0.04 230);
+    --info-subtle: oklch(0.27 0.04 235);
+    --info-subtle-foreground: oklch(0.86 0.07 230);
+    --destructive: oklch(0.68 0.18 25);
+    --destructive-foreground: oklch(0.18 0.04 25);
+    --destructive-subtle: oklch(0.28 0.06 25);
+    --destructive-subtle-foreground: oklch(0.87 0.08 25);
+
+    --border: oklch(1 0 0 / 10%);
+    --input: oklch(1 0 0 / 15%);
+    --ring: oklch(0.62 0.12 258);
+
+    --chart-1: oklch(0.7 0.13 258);
+    --chart-2: oklch(0.72 0.11 185);
+    --chart-3: oklch(0.8 0.13 80);
+    --chart-4: oklch(0.72 0.15 330);
+    --chart-5: oklch(0.72 0.12 145);
+
+    --sidebar: oklch(0.18 0.013 255);
+    --sidebar-foreground: var(--foreground);
+    --sidebar-primary: var(--primary);
+    --sidebar-primary-foreground: var(--primary-foreground);
+    --sidebar-accent: oklch(0.26 0.025 258);
+    --sidebar-accent-foreground: oklch(0.93 0.03 258);
+    --sidebar-border: var(--border);
+    --sidebar-ring: var(--ring);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+    }
+  body {
+    @apply bg-background text-foreground;
+    }
+  html {
+    @apply font-sans;
+    }
+}
