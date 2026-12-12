@@ -17,6 +17,7 @@ funzione aggiunta.
 
 | Ruolo | Ambito | Può |
 | --- | --- | --- |
+| Admin di installazione | Installazione | Creare e disattivare organizzazioni e nominarne gli admin; non vede i dati interni delle organizzazioni se non ne è membro ([ADR-0009](adr/0009-admin-di-installazione.md)) |
 | Admin di organizzazione | Organizzazione | Tutto nell'organizzazione: provider, modelli, utenti, IdP, policy, limiti |
 | Admin di progetto | Progetto | Chiavi, limiti e logging del progetto entro i tetti dell'organizzazione |
 | Membro di progetto | Progetto | Creare e usare chiavi proprie del progetto (da confermare), vedere consumi |

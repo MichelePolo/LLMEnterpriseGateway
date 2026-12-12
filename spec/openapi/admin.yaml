@@ -1,0 +1,3360 @@
+openapi: 3.1.0
+info:
+  title: LLM Enterprise Gateway - Admin API
+  version: 0.1.0
+  summary: The only way to change the state of the gateway.
+  description: |
+    The Admin API is the single source of truth (ADR-0006). The web console is a pure
+    client of this API, and the same endpoints serve automation and export/import.
+
+    ## Conventions
+
+    - **Tenancy.** Paths follow the hierarchy Organization → Project → Key (ADR-0004).
+      Every resource carries its `organization_id`.
+    - **Identifiers.** Opaque strings with a type prefix (`org_`, `prj_`, `key_`, ...).
+      Names are for humans and may change; ids never change.
+    - **Optimistic concurrency.** Every resource has an `ETag`. Updates and deletes need
+      `If-Match`: a missing header gives `428`, a stale one gives `412`.
+    - **Partial updates** use JSON Merge Patch (RFC 7396, `application/merge-patch+json`).
+      Singleton settings (limits, logging policy) are replaced with `PUT`.
+    - **Versioned configuration.** Every successful write creates a new configuration
+      version of the organization, returned in the `x-gateway-config-version` header,
+      and an audit event. The optional `x-gateway-change-reason` header is stored with
+      the version.
+    - **Idempotent creation.** `POST` creations accept `Idempotency-Key`; a retry with the
+      same key returns the first result.
+    - **Pagination.** Cursor based: `limit` and `cursor` in, `next_cursor` out (`null` on
+      the last page). Filters are explicit query parameters; there is no free query.
+    - **Errors** use Problem Details (RFC 9457, `application/problem+json`) with a stable
+      `code`.
+    - **Secrets** (vendor credentials, OIDC client secrets) are write-only: they are sent
+      in requests and never returned. Responses show only whether a secret is set and its
+      last characters.
+    - **Authorization.** Every operation states the minimum role in `x-required-role`.
+      The policy decision point may restrict further with attribute-based rules.
+  license:
+    name: Proprietary
+    identifier: LicenseRef-Proprietary
+externalDocs:
+  description: Admin API specification (Italian)
+  url: https://github.com/MichelePolo/LLMEnterpriseGateway/blob/main/docs/spec/admin-api.md
+servers:
+  - url: '{baseUrl}/admin/v1'
+    variables:
+      baseUrl:
+        default: https://gateway.example.com
+security:
+  - gatewayToken: []
+tags:
+  - name: Session
+  - name: Setup
+  - name: Organizations
+  - name: Projects
+  - name: Keys
+  - name: Members
+  - name: Identity providers
+  - name: Providers
+  - name: Deployments
+  - name: Logical models
+  - name: Pricing
+  - name: Limits
+  - name: Logging policy
+  - name: Access policies
+  - name: Configuration
+  - name: Audit
+  - name: Usage
+  - name: Payloads
+
+paths:
+  # ------------------------------------------------------------------ session
+  /me:
+    get:
+      operationId: getCurrentUser
+      tags: [Session]
+      summary: Current user, memberships and effective permissions
+      x-required-role: any
+      responses:
+        '200':
+          description: Current user.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/CurrentUser'}
+        default: {$ref: '#/components/responses/Problem'}
+
+  # -------------------------------------------------------------------- setup
+  /setup:
+    get:
+      operationId: getSetupStatus
+      tags: [Setup]
+      summary: Whether the first-run setup is still required
+      security: []
+      x-required-role: none
+      responses:
+        '200':
+          description: Setup status.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [required]
+                properties:
+                  required:
+                    type: boolean
+                    description: True until the first administrator exists.
+        default: {$ref: '#/components/responses/Problem'}
+    post:
+      operationId: completeSetup
+      tags: [Setup]
+      summary: Create the first administrator and configure the first identity provider
+      description: |
+        Accepted only with the one-time setup token printed in the control plane logs and
+        only while no administrator exists. On success the token is invalidated, the
+        installation administrator, the `default` organization and project are created,
+        and the OIDC provider is configured.
+      security:
+        - setupToken: []
+      x-required-role: setup-token
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/SetupRequest'}
+      responses:
+        '201':
+          description: Setup completed.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/SetupResult'}
+        '409':
+          $ref: '#/components/responses/Problem'
+        default: {$ref: '#/components/responses/Problem'}
+
+  # ------------------------------------------------------------ organizations
+  /organizations:
+    get:
+      operationId: listOrganizations
+      tags: [Organizations]
+      summary: List the organizations visible to the caller
+      x-required-role: org_viewer
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: Organizations.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/OrganizationPage'}
+        default: {$ref: '#/components/responses/Problem'}
+    post:
+      operationId: createOrganization
+      tags: [Organizations]
+      summary: Create an organization
+      x-required-role: installation_admin
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/ChangeReason'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/OrganizationInput'}
+      responses:
+        '201': {$ref: '#/components/responses/OrganizationCreated'}
+        default: {$ref: '#/components/responses/Problem'}
+  /organizations/{org_id}:
+    parameters:
+      - $ref: '#/components/parameters/OrgId'
+    get:
+      operationId: getOrganization
+      tags: [Organizations]
+      summary: Get an organization
+      x-required-role: org_viewer
+      responses:
+        '200': {$ref: '#/components/responses/Organization'}
+        default: {$ref: '#/components/responses/Problem'}
+    patch:
+      operationId: updateOrganization
+      tags: [Organizations]
+      summary: Update an organization (name, status, settings)
+      x-required-role: org_admin
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+        - $ref: '#/components/parameters/ChangeReason'
+      requestBody:
+        required: true
+        content:
+          application/merge-patch+json:
+            schema: {$ref: '#/components/schemas/OrganizationPatch'}
+      responses:
+        '200': {$ref: '#/components/responses/Organization'}
+        default: {$ref: '#/components/responses/Problem'}
+
+  # ----------------------------------------------------------------- projects
+  /organizations/{org_id}/projects:
+    parameters:
+      - $ref: '#/components/parameters/OrgId'
+    get:
+      operationId: listProjects
+      tags: [Projects]
+      summary: List projects
+      x-required-role: project_viewer
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: Projects.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ProjectPage'}
+        default: {$ref: '#/components/responses/Problem'}
+    post:
+      operationId: createProject
+      tags: [Projects]
+      summary: Create a project
+      x-required-role: org_admin
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/ChangeReason'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ProjectInput'}
+      responses:
+        '201': {$ref: '#/components/responses/ProjectCreated'}
+        default: {$ref: '#/components/responses/Problem'}
+  /organizations/{org_id}/projects/{project_id}:
+    parameters:
+      - $ref: '#/components/parameters/OrgId'
+      - $ref: '#/components/parameters/ProjectId'
+    get:
+      operationId: getProject
+      tags: [Projects]
+      summary: Get a project
+      x-required-role: project_viewer
+      responses:
+        '200': {$ref: '#/components/responses/Project'}
+        default: {$ref: '#/components/responses/Problem'}
+    patch:
+      operationId: updateProject
+      tags: [Projects]
+      summary: Update a project
+      x-required-role: project_admin
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+        - $ref: '#/components/parameters/ChangeReason'
+      requestBody:
+        required: true
+        content:
+          application/merge-patch+json:
+            schema: {$ref: '#/components/schemas/ProjectPatch'}
+      responses:
+        '200': {$ref: '#/components/responses/Project'}
+        default: {$ref: '#/components/responses/Problem'}
+    delete:
+      operationId: archiveProject
+      tags: [Projects]
+      summary: Archive a project
+      description: Revokes all its keys. Usage, audit and configuration history are kept.
+      x-required-role: org_admin
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+        - $ref: '#/components/parameters/ChangeReason'
+      responses:
+        '204': {$ref: '#/components/responses/NoContent'}
+        default: {$ref: '#/components/responses/Problem'}
+
+  # --------------------------------------------------------------------- keys
+  /organizations/{org_id}/projects/{project_id}/keys:
+    parameters:
+      - $ref: '#/components/parameters/OrgId'
+      - $ref: '#/components/parameters/ProjectId'
+    get:
+      operationId: listKeys
+      tags: [Keys]
+      summary: List the keys of a project
+      x-required-role: project_viewer
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+        - name: status
+          in: query
+          schema: {$ref: '#/components/schemas/KeyStatus'}
+      responses:
+        '200':
+          description: Keys, without secrets.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ApiKeyPage'}
+        default: {$ref: '#/components/responses/Problem'}
+    post:
+      operationId: createKey
+      tags: [Keys]
+      summary: Create a key
+      description: The secret is returned only in this response. The gateway stores only its hash.
+      x-required-role: project_member
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/ChangeReason'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ApiKeyInput'}
+      responses:
+        '201':
+          description: Key created, with its secret shown once.
+          headers:
+            ETag: {$ref: '#/components/headers/ETag'}
+            Location: {$ref: '#/components/headers/Location'}
+            x-gateway-config-version: {$ref: '#/components/headers/ConfigVersion'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ApiKeyWithSecret'}
+        default: {$ref: '#/components/responses/Problem'}
+  /organizations/{org_id}/projects/{project_id}/keys/{key_id}:
+    parameters:
+      - $ref: '#/components/parameters/OrgId'
+      - $ref: '#/components/parameters/ProjectId'
+      - $ref: '#/components/parameters/KeyId'
+    get:
+      operationId: getKey
+      tags: [Keys]
+      summary: Get a key
+      x-required-role: project_viewer
+      responses:
+        '200': {$ref: '#/components/responses/ApiKey'}
+        default: {$ref: '#/components/responses/Problem'}
+    patch:
+      operationId: updateKey
+      tags: [Keys]
+      summary: Update name, expiry or allowed models of a key
+      x-required-role: project_member
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+        - $ref: '#/components/parameters/ChangeReason'
+      requestBody:
+        required: true
+        content:
+          application/merge-patch+json:
+            schema: {$ref: '#/components/schemas/ApiKeyPatch'}
+      responses:
+        '200': {$ref: '#/components/responses/ApiKey'}
+        default: {$ref: '#/components/responses/Problem'}
+  /organizations/{org_id}/projects/{project_id}/keys/{key_id}/rotate:
+    parameters:
+      - $ref: '#/components/parameters/OrgId'
+      - $ref: '#/components/parameters/ProjectId'
+      - $ref: '#/components/parameters/KeyId'
+    post:
+      operationId: rotateKey
+      tags: [Keys]
+      summary: Rotate a key with an overlap period
+      description: |
+        Creates a new key with the same settings and returns its secret once. The old key
+        keeps working until the end of the overlap period, then expires.
+      x-required-role: project_member
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+        - $ref: '#/components/parameters/ChangeReason'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                overlap_seconds:
+                  type: integer
+                  minimum: 0
+                  maximum: 2592000
+                  default: 86400
+      responses:
+        '201':
+          description: New key, with its secret shown once.
+          headers:
+            x-gateway-config-version: {$ref: '#/components/headers/ConfigVersion'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ApiKeyWithSecret'}
+        default: {$ref: '#/components/responses/Problem'}
+  /organizations/{org_id}/projects/{project_id}/keys/{key_id}/revoke:
+    parameters:
+      - $ref: '#/components/parameters/OrgId'
+      - $ref: '#/components/parameters/ProjectId'
+      - $ref: '#/components/parameters/KeyId'
+    post:
+      operationId: revokeKey
+      tags: [Keys]
+      summary: Revoke a key
+      description: Takes effect with the next snapshot, within seconds. Revocation cannot be undone.
+      x-required-role: project_member
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+        - $ref: '#/components/parameters/ChangeReason'
+      responses:
+        '200': {$ref: '#/components/responses/ApiKey'}
+        default: {$ref: '#/components/responses/Problem'}
+
+  # ------------------------------------------------------------------ members
+  /organizations/{org_id}/members:
+    parameters:
+      - $ref: '#/components/parameters/OrgId'
+    get:
+      operationId: listOrganizationMembers
+      tags: [Members]
+      summary: List organization members
+      x-required-role: org_admin
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: Members.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/MembershipPage'}
+        default: {$ref: '#/components/responses/Problem'}
+  /organizations/{org_id}/members/{user_id}:
+    parameters:
+      - $ref: '#/components/parameters/OrgId'
+      - $ref: '#/components/parameters/UserId'
+    get:
+      operationId: getOrganizationMember
+      tags: [Members]
+      summary: Get a member
+      x-required-role: org_admin
+      responses:
+        '200': {$ref: '#/components/responses/Membership'}
+        default: {$ref: '#/components/responses/Problem'}
+    patch:
+      operationId: updateOrganizationMember
+      tags: [Members]
+      summary: Change the roles of a member
+      x-required-role: org_admin
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+        - $ref: '#/components/parameters/ChangeReason'
+      requestBody:
+        required: true
+        content:
+          application/merge-patch+json:
+            schema: {$ref: '#/components/schemas/MembershipPatch'}
+      responses:
+        '200': {$ref: '#/components/responses/Membership'}
+        default: {$ref: '#/components/responses/Problem'}
+    delete:
+      operationId: removeOrganizationMember
+      tags: [Members]
+      summary: Remove a member from the organization
+      description: Keys belong to projects, not to people, so they keep working.
+      x-required-role: org_admin
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+        - $ref: '#/components/parameters/ChangeReason'
+      responses:
+        '204': {$ref: '#/components/responses/NoContent'}
+        default: {$ref: '#/components/responses/Problem'}
+  /organizations/{org_id}/invitations:
+    parameters:
+      - $ref: '#/components/parameters/OrgId'
+    get:
+      operationId: listInvitations
+      tags: [Members]
+      summary: List pending invitations
+      x-required-role: org_admin
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: Invitations.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/InvitationPage'}
+        default: {$ref: '#/components/responses/Problem'}
+    post:
+      operationId: createInvitation
+      tags: [Members]
+      summary: Invite a person by email
+      description: The person becomes a member at the first OIDC login with that email.
+      x-required-role: org_admin
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/ChangeReason'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/InvitationInput'}
+      responses:
+        '201':
+          description: Invitation created.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Invitation'}
+        default: {$ref: '#/components/responses/Problem'}
+  /organizations/{org_id}/invitations/{invitation_id}:
+    parameters:
+      - $ref: '#/components/parameters/OrgId'
+      - name: invitation_id
+        in: path
+        required: true
+        schema: {$ref: '#/components/schemas/Id'}
+    delete:
+      operationId: cancelInvitation
+      tags: [Members]
+      summary: Cancel an invitation
+      x-required-role: org_admin
+      responses:
+        '204': {$ref: '#/components/responses/NoContent'}
+        default: {$ref: '#/components/responses/Problem'}
+
+  # ------------------------------------------------------- identity providers
+  /organizations/{org_id}/identity-providers:
+    parameters:
+      - $ref: '#/components/parameters/OrgId'
+    get:
+      operationId: listIdentityProviders
+      tags: [Identity providers]
+      summary: List OIDC identity providers
+      x-required-role: org_admin
+      responses:
+        '200':
+          description: Identity providers.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items: {$ref: '#/components/schemas/IdentityProvider'}
+        default: {$ref: '#/components/responses/Problem'}
+    post:
+      operationId: createIdentityProvider
+      tags: [Identity providers]
+      summary: Add an OIDC identity provider
+      x-required-role: org_admin
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/ChangeReason'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/IdentityProviderInput'}
+      responses:
+        '201':
+          description: Identity provider created.
+          headers:
+            ETag: {$ref: '#/components/headers/ETag'}
+            x-gateway-config-version: {$ref: '#/components/headers/ConfigVersion'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/IdentityProvider'}
+        default: {$ref: '#/components/responses/Problem'}
+  /organizations/{org_id}/identity-providers/{idp_id}:
+    parameters:
+      - $ref: '#/components/parameters/OrgId'
+      - name: idp_id
+        in: path
+        required: true
+        schema: {$ref: '#/components/schemas/Id'}
+    get:
+      operationId: getIdentityProvider
+      tags: [Identity providers]
+      summary: Get an identity provider
+      x-required-role: org_admin
+      responses:
+        '200':
+          description: Identity provider.
+          headers:
+            ETag: {$ref: '#/components/headers/ETag'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/IdentityProvider'}
+        default: {$ref: '#/components/responses/Problem'}
+    patch:
+      operationId: updateIdentityProvider
+      tags: [Identity providers]
+      summary: Update an identity provider
+      x-required-role: org_admin
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+        - $ref: '#/components/parameters/ChangeReason'
+      requestBody:
+        required: true
+        content:
+          application/merge-patch+json:
+            schema: {$ref: '#/components/schemas/IdentityProviderPatch'}
+      responses:
+        '200':
+          description: Identity provider updated.
+          headers:
+            ETag: {$ref: '#/components/headers/ETag'}
+            x-gateway-config-version: {$ref: '#/components/headers/ConfigVersion'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/IdentityProvider'}
+        default: {$ref: '#/components/responses/Problem'}
+    delete:
+      operationId: deleteIdentityProvider
+      tags: [Identity providers]
+      summary: Remove an identity provider
+      description: Refused with `409` (`last_identity_provider`) if it is the last one able to log in an organization administrator.
+      x-required-role: org_admin
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+        - $ref: '#/components/parameters/ChangeReason'
+      responses:
+        '204': {$ref: '#/components/responses/NoContent'}
+        default: {$ref: '#/components/responses/Problem'}
+
+  # ---------------------------------------------------------------- providers
+  /organizations/{org_id}/providers:
+    parameters:
+      - $ref: '#/components/parameters/OrgId'
+    get:
+      operationId: listProviders
+      tags: [Providers]
+      summary: List providers and endpoints
+      x-required-role: org_admin
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: Providers.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ProviderPage'}
+        default: {$ref: '#/components/responses/Problem'}
+    post:
+      operationId: createProvider
+      tags: [Providers]
+      summary: Add a provider
+      x-required-role: org_admin
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/ChangeReason'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ProviderInput'}
+      responses:
+        '201': {$ref: '#/components/responses/ProviderCreated'}
+        default: {$ref: '#/components/responses/Problem'}
+  /organizations/{org_id}/provider-tests:
+    parameters:
+      - $ref: '#/components/parameters/OrgId'
+    post:
+      operationId: testProviderDraft
+      tags: [Providers]
+      summary: Test a provider configuration before saving it
+      description: Nothing is stored; the credential is used for this call only.
+      x-required-role: org_admin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ProviderInput'}
+      responses:
+        '200':
+          description: Test result (also when the connection fails).
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ProviderTestResult'}
+        default: {$ref: '#/components/responses/Problem'}
+  /organizations/{org_id}/providers/{provider_id}:
+    parameters:
+      - $ref: '#/components/parameters/OrgId'
+      - $ref: '#/components/parameters/ProviderId'
+    get:
+      operationId: getProvider
+      tags: [Providers]
+      summary: Get a provider
+      x-required-role: org_admin
+      responses:
+        '200': {$ref: '#/components/responses/Provider'}
+        default: {$ref: '#/components/responses/Problem'}
+    patch:
+      operationId: updateProvider
+      tags: [Providers]
+      summary: Update a provider (credential included)
+      x-required-role: org_admin
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+        - $ref: '#/components/parameters/ChangeReason'
+      requestBody:
+        required: true
+        content:
+          application/merge-patch+json:
+            schema: {$ref: '#/components/schemas/ProviderPatch'}
+      responses:
+        '200': {$ref: '#/components/responses/Provider'}
+        default: {$ref: '#/components/responses/Problem'}
+    delete:
+      operationId: deleteProvider
+      tags: [Providers]
+      summary: Remove a provider
+      description: Refused with `409` (`provider_in_use`) while deployments of this provider are targets of a route.
+      x-required-role: org_admin
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+        - $ref: '#/components/parameters/ChangeReason'
+      responses:
+        '204': {$ref: '#/components/responses/NoContent'}
+        default: {$ref: '#/components/responses/Problem'}
+  /organizations/{org_id}/providers/{provider_id}/test:
+    parameters:
+      - $ref: '#/components/parameters/OrgId'
+      - $ref: '#/components/parameters/ProviderId'
+    post:
+      operationId: testProvider
+      tags: [Providers]
+      summary: Test the connection of a saved provider
+      x-required-role: org_admin
+      responses:
+        '200':
+          description: Test result (also when the connection fails).
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ProviderTestResult'}
+        default: {$ref: '#/components/responses/Problem'}
+
+  # -------------------------------------------------------------- deployments
+  /organizations/{org_id}/providers/{provider_id}/deployments:
+    parameters:
+      - $ref: '#/components/parameters/OrgId'
+      - $ref: '#/components/parameters/ProviderId'
+    get:
+      operationId: listDeployments
+      tags: [Deployments]
+      summary: List the deployments of a provider
+      x-required-role: org_admin
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: Deployments.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/DeploymentPage'}
+        default: {$ref: '#/components/responses/Problem'}
+    post:
+      operationId: createDeployment
+      tags: [Deployments]
+      summary: Add a deployment (a model offered by the provider)
+      description: Capabilities not sent take the default of the provider family and can be overridden.
+      x-required-role: org_admin
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/ChangeReason'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/DeploymentInput'}
+      responses:
+        '201': {$ref: '#/components/responses/DeploymentCreated'}
+        default: {$ref: '#/components/responses/Problem'}
+  /organizations/{org_id}/providers/{provider_id}/deployments/{deployment_id}:
+    parameters:
+      - $ref: '#/components/parameters/OrgId'
+      - $ref: '#/components/parameters/ProviderId'
+      - $ref: '#/components/parameters/DeploymentId'
+    get:
+      operationId: getDeployment
+      tags: [Deployments]
+      summary: Get a deployment
+      x-required-role: org_admin
+      responses:
+        '200': {$ref: '#/components/responses/Deployment'}
+        default: {$ref: '#/components/responses/Problem'}
+    patch:
+      operationId: updateDeployment
+      tags: [Deployments]
+      summary: Update a deployment
+      x-required-role: org_admin
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+        - $ref: '#/components/parameters/ChangeReason'
+      requestBody:
+        required: true
+        content:
+          application/merge-patch+json:
+            schema: {$ref: '#/components/schemas/DeploymentPatch'}
+      responses:
+        '200': {$ref: '#/components/responses/Deployment'}
+        default: {$ref: '#/components/responses/Problem'}
+    delete:
+      operationId: deleteDeployment
+      tags: [Deployments]
+      summary: Remove a deployment
+      description: Refused with `409` (`deployment_in_use`) while it is a target of a route.
+      x-required-role: org_admin
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+        - $ref: '#/components/parameters/ChangeReason'
+      responses:
+        '204': {$ref: '#/components/responses/NoContent'}
+        default: {$ref: '#/components/responses/Problem'}
+
+  # ----------------------------------------------------------- logical models
+  /organizations/{org_id}/models:
+    parameters:
+      - $ref: '#/components/parameters/OrgId'
+    get:
+      operationId: listLogicalModels
+      tags: [Logical models]
+      summary: List logical models and their routes
+      x-required-role: project_viewer
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: Logical models.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/LogicalModelPage'}
+        default: {$ref: '#/components/responses/Problem'}
+    post:
+      operationId: createLogicalModel
+      tags: [Logical models]
+      summary: Create a logical model with its route
+      x-required-role: org_admin
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/ChangeReason'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/LogicalModelInput'}
+      responses:
+        '201': {$ref: '#/components/responses/LogicalModelCreated'}
+        default: {$ref: '#/components/responses/Problem'}
+  /organizations/{org_id}/models/{model_id}:
+    parameters:
+      - $ref: '#/components/parameters/OrgId'
+      - $ref: '#/components/parameters/ModelId'
+    get:
+      operationId: getLogicalModel
+      tags: [Logical models]
+      summary: Get a logical model
+      x-required-role: project_viewer
+      responses:
+        '200': {$ref: '#/components/responses/LogicalModel'}
+        default: {$ref: '#/components/responses/Problem'}
+    patch:
+      operationId: updateLogicalModel
+      tags: [Logical models]
+      summary: Update a logical model or its route
+      x-required-role: org_admin
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+        - $ref: '#/components/parameters/ChangeReason'
+      requestBody:
+        required: true
+        content:
+          application/merge-patch+json:
+            schema: {$ref: '#/components/schemas/LogicalModelPatch'}
+      responses:
+        '200': {$ref: '#/components/responses/LogicalModel'}
+        default: {$ref: '#/components/responses/Problem'}
+    delete:
+      operationId: deleteLogicalModel
+      tags: [Logical models]
+      summary: Remove a logical model
+      x-required-role: org_admin
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+        - $ref: '#/components/parameters/ChangeReason'
+      responses:
+        '204': {$ref: '#/components/responses/NoContent'}
+        default: {$ref: '#/components/responses/Problem'}
+
+  # ------------------------------------------------------------------ pricing
+  /organizations/{org_id}/price-lists:
+    parameters:
+      - $ref: '#/components/parameters/OrgId'
+    get:
+      operationId: listPriceLists
+      tags: [Pricing]
+      summary: List price lists
+      x-required-role: org_admin
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: Price lists.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PriceListPage'}
+        default: {$ref: '#/components/responses/Problem'}
+    post:
+      operationId: createPriceList
+      tags: [Pricing]
+      summary: Create a price list
+      description: Price lists are immutable once effective; a price change is a new list with a later `effective_from`.
+      x-required-role: org_admin
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/ChangeReason'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/PriceListInput'}
+      responses:
+        '201':
+          description: Price list created.
+          headers:
+            ETag: {$ref: '#/components/headers/ETag'}
+            x-gateway-config-version: {$ref: '#/components/headers/ConfigVersion'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PriceList'}
+        default: {$ref: '#/components/responses/Problem'}
+  /organizations/{org_id}/price-lists/{price_list_id}:
+    parameters:
+      - $ref: '#/components/parameters/OrgId'
+      - name: price_list_id
+        in: path
+        required: true
+        schema: {$ref: '#/components/schemas/Id'}
+    get:
+      operationId: getPriceList
+      tags: [Pricing]
+      summary: Get a price list
+      x-required-role: org_admin
+      responses:
+        '200':
+          description: Price list.
+          headers:
+            ETag: {$ref: '#/components/headers/ETag'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PriceList'}
+        default: {$ref: '#/components/responses/Problem'}
+
+  # ------------------------------------------------------------------- limits
+  /organizations/{org_id}/limits:
+    parameters:
+      - $ref: '#/components/parameters/OrgId'
+    get:
+      operationId: getOrganizationLimits
+      tags: [Limits]
+      summary: Budget and rate limits set on the organization
+      x-required-role: project_viewer
+      responses:
+        '200': {$ref: '#/components/responses/Limits'}
+        default: {$ref: '#/components/responses/Problem'}
+    put:
+      operationId: setOrganizationLimits
+      tags: [Limits]
+      summary: Replace the limits of the organization
+      x-required-role: org_admin
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+        - $ref: '#/components/parameters/ChangeReason'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/Limits'}
+      responses:
+        '200': {$ref: '#/components/responses/Limits'}
+        default: {$ref: '#/components/responses/Problem'}
+  /organizations/{org_id}/projects/{project_id}/limits:
+    parameters:
+      - $ref: '#/components/parameters/OrgId'
+      - $ref: '#/components/parameters/ProjectId'
+    get:
+      operationId: getProjectLimits
+      tags: [Limits]
+      summary: Limits set on the project
+      x-required-role: project_viewer
+      responses:
+        '200': {$ref: '#/components/responses/Limits'}
+        default: {$ref: '#/components/responses/Problem'}
+    put:
+      operationId: setProjectLimits
+      tags: [Limits]
+      summary: Replace the limits of the project
+      description: Values above the organization limits are refused with `422` (`limit_exceeds_parent`).
+      x-required-role: project_admin
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+        - $ref: '#/components/parameters/ChangeReason'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/Limits'}
+      responses:
+        '200': {$ref: '#/components/responses/Limits'}
+        default: {$ref: '#/components/responses/Problem'}
+  /organizations/{org_id}/projects/{project_id}/keys/{key_id}/limits:
+    parameters:
+      - $ref: '#/components/parameters/OrgId'
+      - $ref: '#/components/parameters/ProjectId'
+      - $ref: '#/components/parameters/KeyId'
+    get:
+      operationId: getKeyLimits
+      tags: [Limits]
+      summary: Limits set on the key
+      x-required-role: project_viewer
+      responses:
+        '200': {$ref: '#/components/responses/Limits'}
+        default: {$ref: '#/components/responses/Problem'}
+    put:
+      operationId: setKeyLimits
+      tags: [Limits]
+      summary: Replace the limits of the key
+      description: Values above the project limits are refused with `422` (`limit_exceeds_parent`).
+      x-required-role: project_admin
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+        - $ref: '#/components/parameters/ChangeReason'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/Limits'}
+      responses:
+        '200': {$ref: '#/components/responses/Limits'}
+        default: {$ref: '#/components/responses/Problem'}
+  /organizations/{org_id}/projects/{project_id}/keys/{key_id}/effective-settings:
+    parameters:
+      - $ref: '#/components/parameters/OrgId'
+      - $ref: '#/components/parameters/ProjectId'
+      - $ref: '#/components/parameters/KeyId'
+    get:
+      operationId: getKeyEffectiveSettings
+      tags: [Limits, Logging policy]
+      summary: Effective limits and logging policy of a key
+      description: The values the data plane applies, resolved along the chain, with the level each one comes from.
+      x-required-role: project_viewer
+      responses:
+        '200':
+          description: Effective settings.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/EffectiveSettings'}
+        default: {$ref: '#/components/responses/Problem'}
+  /organizations/{org_id}/settings-previews:
+    parameters:
+      - $ref: '#/components/parameters/OrgId'
+    post:
+      operationId: previewSettings
+      tags: [Limits, Logging policy]
+      summary: Preview the effect of a change before saving it
+      description: |
+        Returns the effective settings that the proposed limits or logging policy would
+        produce on the target level and on the levels below it. Nothing is stored.
+      x-required-role: project_admin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/SettingsPreviewRequest'}
+      responses:
+        '200':
+          description: Preview.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/SettingsPreview'}
+        default: {$ref: '#/components/responses/Problem'}
+
+  # ----------------------------------------------------------- logging policy
+  /organizations/{org_id}/logging-policy:
+    parameters:
+      - $ref: '#/components/parameters/OrgId'
+    get:
+      operationId: getOrganizationLoggingPolicy
+      tags: [Logging policy]
+      summary: Payload logging policy of the organization
+      x-required-role: project_viewer
+      responses:
+        '200': {$ref: '#/components/responses/LoggingPolicy'}
+        default: {$ref: '#/components/responses/Problem'}
+    put:
+      operationId: setOrganizationLoggingPolicy
+      tags: [Logging policy]
+      summary: Replace the payload logging policy of the organization
+      x-required-role: org_admin
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+        - $ref: '#/components/parameters/ChangeReason'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/LoggingPolicy'}
+      responses:
+        '200': {$ref: '#/components/responses/LoggingPolicy'}
+        default: {$ref: '#/components/responses/Problem'}
+  /organizations/{org_id}/projects/{project_id}/logging-policy:
+    parameters:
+      - $ref: '#/components/parameters/OrgId'
+      - $ref: '#/components/parameters/ProjectId'
+    get:
+      operationId: getProjectLoggingPolicy
+      tags: [Logging policy]
+      summary: Payload logging policy of the project
+      x-required-role: project_viewer
+      responses:
+        '200': {$ref: '#/components/responses/LoggingPolicy'}
+        default: {$ref: '#/components/responses/Problem'}
+    put:
+      operationId: setProjectLoggingPolicy
+      tags: [Logging policy]
+      summary: Replace the payload logging policy of the project
+      description: |
+        Each value must be equal to or more restrictive than the parent, and locked
+        parameters cannot change: otherwise `422` with code `policy_widens_parent` or
+        `parameter_locked`.
+      x-required-role: project_admin
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+        - $ref: '#/components/parameters/ChangeReason'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/LoggingPolicy'}
+      responses:
+        '200': {$ref: '#/components/responses/LoggingPolicy'}
+        default: {$ref: '#/components/responses/Problem'}
+  /organizations/{org_id}/projects/{project_id}/keys/{key_id}/logging-policy:
+    parameters:
+      - $ref: '#/components/parameters/OrgId'
+      - $ref: '#/components/parameters/ProjectId'
+      - $ref: '#/components/parameters/KeyId'
+    get:
+      operationId: getKeyLoggingPolicy
+      tags: [Logging policy]
+      summary: Payload logging policy of the key
+      x-required-role: project_viewer
+      responses:
+        '200': {$ref: '#/components/responses/LoggingPolicy'}
+        default: {$ref: '#/components/responses/Problem'}
+    put:
+      operationId: setKeyLoggingPolicy
+      tags: [Logging policy]
+      summary: Replace the payload logging policy of the key
+      description: Same rules as the project level, against the project policy.
+      x-required-role: project_admin
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+        - $ref: '#/components/parameters/ChangeReason'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/LoggingPolicy'}
+      responses:
+        '200': {$ref: '#/components/responses/LoggingPolicy'}
+        default: {$ref: '#/components/responses/Problem'}
+
+  # ---------------------------------------------------------- access policies
+  /organizations/{org_id}/policies:
+    parameters:
+      - $ref: '#/components/parameters/OrgId'
+    get:
+      operationId: listAccessPolicies
+      tags: [Access policies]
+      summary: List access policies (policy as code)
+      x-required-role: org_admin
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: Policies.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AccessPolicyPage'}
+        default: {$ref: '#/components/responses/Problem'}
+    post:
+      operationId: createAccessPolicy
+      tags: [Access policies]
+      summary: Create an access policy
+      description: The source is compiled before saving; a compile error gives `422` (`policy_invalid`) with the diagnostics.
+      x-required-role: org_admin
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/ChangeReason'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/AccessPolicyInput'}
+      responses:
+        '201':
+          description: Policy created.
+          headers:
+            ETag: {$ref: '#/components/headers/ETag'}
+            x-gateway-config-version: {$ref: '#/components/headers/ConfigVersion'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AccessPolicy'}
+        default: {$ref: '#/components/responses/Problem'}
+  /organizations/{org_id}/policies/{policy_id}:
+    parameters:
+      - $ref: '#/components/parameters/OrgId'
+      - name: policy_id
+        in: path
+        required: true
+        schema: {$ref: '#/components/schemas/Id'}
+    get:
+      operationId: getAccessPolicy
+      tags: [Access policies]
+      summary: Get an access policy
+      x-required-role: org_admin
+      responses:
+        '200':
+          description: Policy.
+          headers:
+            ETag: {$ref: '#/components/headers/ETag'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AccessPolicy'}
+        default: {$ref: '#/components/responses/Problem'}
+    patch:
+      operationId: updateAccessPolicy
+      tags: [Access policies]
+      summary: Update an access policy
+      x-required-role: org_admin
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+        - $ref: '#/components/parameters/ChangeReason'
+      requestBody:
+        required: true
+        content:
+          application/merge-patch+json:
+            schema: {$ref: '#/components/schemas/AccessPolicyPatch'}
+      responses:
+        '200':
+          description: Policy updated.
+          headers:
+            ETag: {$ref: '#/components/headers/ETag'}
+            x-gateway-config-version: {$ref: '#/components/headers/ConfigVersion'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AccessPolicy'}
+        default: {$ref: '#/components/responses/Problem'}
+    delete:
+      operationId: deleteAccessPolicy
+      tags: [Access policies]
+      summary: Remove an access policy
+      x-required-role: org_admin
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+        - $ref: '#/components/parameters/ChangeReason'
+      responses:
+        '204': {$ref: '#/components/responses/NoContent'}
+        default: {$ref: '#/components/responses/Problem'}
+
+  # ------------------------------------------------------------ configuration
+  /organizations/{org_id}/config/versions:
+    parameters:
+      - $ref: '#/components/parameters/OrgId'
+    get:
+      operationId: listConfigVersions
+      tags: [Configuration]
+      summary: History of the configuration versions of the organization
+      x-required-role: org_admin
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: Versions, newest first.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ConfigVersionPage'}
+        default: {$ref: '#/components/responses/Problem'}
+  /organizations/{org_id}/config/versions/{version}:
+    parameters:
+      - $ref: '#/components/parameters/OrgId'
+      - $ref: '#/components/parameters/Version'
+    get:
+      operationId: getConfigVersion
+      tags: [Configuration]
+      summary: Get one configuration version
+      x-required-role: org_admin
+      responses:
+        '200':
+          description: Version.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ConfigVersion'}
+        default: {$ref: '#/components/responses/Problem'}
+  /organizations/{org_id}/config/versions/{version}/diff:
+    parameters:
+      - $ref: '#/components/parameters/OrgId'
+      - $ref: '#/components/parameters/Version'
+    get:
+      operationId: diffConfigVersions
+      tags: [Configuration]
+      summary: Differences between two versions
+      description: JSON Patch (RFC 6902) that turns version `against` into `version`, on the export document.
+      x-required-role: org_admin
+      parameters:
+        - name: against
+          in: query
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+      responses:
+        '200':
+          description: Diff.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ConfigDiff'}
+        default: {$ref: '#/components/responses/Problem'}
+  /organizations/{org_id}/config/versions/{version}/rollback:
+    parameters:
+      - $ref: '#/components/parameters/OrgId'
+      - $ref: '#/components/parameters/Version'
+    post:
+      operationId: rollbackConfig
+      tags: [Configuration]
+      summary: Apply an earlier version as a new version
+      description: |
+        History is never rewritten: the content of `version` becomes a new version.
+        Secrets are not part of versions, so the current credentials stay in place.
+        `If-Match` carries the current version number, to avoid rolling back over a
+        change made in the meantime.
+      x-required-role: org_admin
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+        - $ref: '#/components/parameters/ChangeReason'
+      responses:
+        '201':
+          description: New version created.
+          headers:
+            x-gateway-config-version: {$ref: '#/components/headers/ConfigVersion'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ConfigVersion'}
+        default: {$ref: '#/components/responses/Problem'}
+  /organizations/{org_id}/config/propagation:
+    parameters:
+      - $ref: '#/components/parameters/OrgId'
+    get:
+      operationId: getConfigPropagation
+      tags: [Configuration]
+      summary: How many data plane nodes have applied a configuration version
+      description: Used by the console after each save to show the propagation time.
+      x-required-role: project_viewer
+      parameters:
+        - name: version
+          in: query
+          required: false
+          description: Defaults to the current version.
+          schema:
+            type: integer
+            minimum: 1
+      responses:
+        '200':
+          description: Propagation status.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ConfigPropagation'}
+        default: {$ref: '#/components/responses/Problem'}
+  /organizations/{org_id}/config/export:
+    parameters:
+      - $ref: '#/components/parameters/OrgId'
+    get:
+      operationId: exportConfig
+      tags: [Configuration]
+      summary: Export the configuration of the organization
+      description: |
+        The document validates against the configuration JSON Schema (to be published
+        with `docs/spec/configuration.md`). It never contains secrets, only references.
+      x-required-role: org_admin
+      parameters:
+        - name: version
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+      responses:
+        '200':
+          description: Export document.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ConfigDocument'}
+            application/yaml:
+              schema:
+                type: string
+        default: {$ref: '#/components/responses/Problem'}
+  /organizations/{org_id}/config/import:
+    parameters:
+      - $ref: '#/components/parameters/OrgId'
+    post:
+      operationId: importConfig
+      tags: [Configuration]
+      summary: Import a configuration document
+      description: |
+        With `dry_run=true` (the default) nothing changes and the response is the diff
+        against the current version, for the preview. With `dry_run=false` the document
+        becomes a new version. Secrets referenced but missing are reported and must be
+        set afterwards.
+      x-required-role: org_admin
+      parameters:
+        - name: dry_run
+          in: query
+          schema:
+            type: boolean
+            default: true
+        - $ref: '#/components/parameters/IfMatch'
+        - $ref: '#/components/parameters/ChangeReason'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ConfigDocument'}
+          application/yaml:
+            schema:
+              type: string
+      responses:
+        '200':
+          description: Dry run result.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ImportResult'}
+        '201':
+          description: Imported as a new version.
+          headers:
+            x-gateway-config-version: {$ref: '#/components/headers/ConfigVersion'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ImportResult'}
+        default: {$ref: '#/components/responses/Problem'}
+
+  # -------------------------------------------------------------------- audit
+  /audit-events:
+    get:
+      operationId: listAuditEvents
+      tags: [Audit]
+      summary: Search the audit log
+      description: Results are limited to the organizations where the caller is administrator or auditor.
+      x-required-role: auditor
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/OrganizationFilter'
+        - name: project_id
+          in: query
+          schema: {$ref: '#/components/schemas/Id'}
+        - name: actor_id
+          in: query
+          schema: {$ref: '#/components/schemas/Id'}
+        - name: action
+          in: query
+          description: Exact action, for example `key.revoked`.
+          schema:
+            type: string
+        - name: resource_type
+          in: query
+          schema:
+            type: string
+        - $ref: '#/components/parameters/From'
+        - $ref: '#/components/parameters/To'
+      responses:
+        '200':
+          description: Audit events, newest first.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AuditEventPage'}
+            application/x-ndjson:
+              schema:
+                type: string
+                description: One audit event per line, for export. Pagination still applies.
+        default: {$ref: '#/components/responses/Problem'}
+
+  # -------------------------------------------------------------------- usage
+  /usage:
+    get:
+      operationId: getUsage
+      tags: [Usage]
+      summary: Aggregated usage and cost
+      description: Results are limited to the caller's scope. Values come from the gateway metering.
+      x-required-role: project_viewer
+      parameters:
+        - $ref: '#/components/parameters/OrganizationFilter'
+        - name: project_id
+          in: query
+          schema: {$ref: '#/components/schemas/Id'}
+        - name: key_id
+          in: query
+          schema: {$ref: '#/components/schemas/Id'}
+        - name: model
+          in: query
+          description: Logical model name.
+          schema:
+            type: string
+        - name: from
+          in: query
+          required: true
+          schema:
+            type: string
+            format: date-time
+        - $ref: '#/components/parameters/To'
+        - name: granularity
+          in: query
+          schema:
+            type: string
+            enum: [hour, day, month, total]
+            default: day
+        - name: group_by
+          in: query
+          description: Dimensions to group by, comma-separated.
+          style: form
+          explode: false
+          schema:
+            type: array
+            items:
+              type: string
+              enum: [project, key, model, deployment, provider, user]
+      responses:
+        '200':
+          description: Usage buckets.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/UsageReport'}
+            text/csv:
+              schema:
+                type: string
+        default: {$ref: '#/components/responses/Problem'}
+
+  # ----------------------------------------------------------------- payloads
+  /payloads/{request_id}:
+    get:
+      operationId: getPayload
+      tags: [Payloads]
+      summary: Read the recorded payload of a request
+      description: |
+        Needs the payload reader permission on the organization of the request. Every read,
+        successful or not, is recorded in the audit log. `404` when nothing was recorded
+        (metadata-only policy, not sampled, or retention expired).
+      x-required-role: payload_reader
+      parameters:
+        - name: request_id
+          in: path
+          required: true
+          description: The value of `x-gateway-request-id`.
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Payload.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Payload'}
+        default: {$ref: '#/components/responses/Problem'}
+
+components:
+  securitySchemes:
+    gatewayToken:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Short-lived gateway token issued by the Identity Broker after OIDC login.
+    setupToken:
+      type: http
+      scheme: bearer
+      description: One-time token printed in the control plane logs at first start.
+
+  parameters:
+    OrgId:
+      name: org_id
+      in: path
+      required: true
+      schema: {$ref: '#/components/schemas/Id'}
+    ProjectId:
+      name: project_id
+      in: path
+      required: true
+      schema: {$ref: '#/components/schemas/Id'}
+    KeyId:
+      name: key_id
+      in: path
+      required: true
+      schema: {$ref: '#/components/schemas/Id'}
+    UserId:
+      name: user_id
+      in: path
+      required: true
+      schema: {$ref: '#/components/schemas/Id'}
+    ProviderId:
+      name: provider_id
+      in: path
+      required: true
+      schema: {$ref: '#/components/schemas/Id'}
+    DeploymentId:
+      name: deployment_id
+      in: path
+      required: true
+      schema: {$ref: '#/components/schemas/Id'}
+    ModelId:
+      name: model_id
+      in: path
+      required: true
+      schema: {$ref: '#/components/schemas/Id'}
+    Version:
+      name: version
+      in: path
+      required: true
+      schema:
+        type: integer
+        minimum: 1
+    Limit:
+      name: limit
+      in: query
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 200
+        default: 50
+    Cursor:
+      name: cursor
+      in: query
+      description: Opaque cursor from `next_cursor` of the previous page.
+      schema:
+        type: string
+    OrganizationFilter:
+      name: organization_id
+      in: query
+      schema: {$ref: '#/components/schemas/Id'}
+    From:
+      name: from
+      in: query
+      schema:
+        type: string
+        format: date-time
+    To:
+      name: to
+      in: query
+      schema:
+        type: string
+        format: date-time
+    IfMatch:
+      name: If-Match
+      in: header
+      required: true
+      description: ETag of the resource as last read. Missing gives `428`, stale gives `412`.
+      schema:
+        type: string
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: false
+      description: Client-generated unique key; a retry with the same key returns the first result for 24 hours.
+      schema:
+        type: string
+        maxLength: 255
+    ChangeReason:
+      name: x-gateway-change-reason
+      in: header
+      required: false
+      description: Free text stored with the configuration version and the audit event.
+      schema:
+        type: string
+        maxLength: 500
+
+  headers:
+    ETag:
+      description: Version tag of the resource, for `If-Match`.
+      schema:
+        type: string
+    Location:
+      description: URL of the created resource.
+      schema:
+        type: string
+    ConfigVersion:
+      description: Configuration version of the organization created by this write.
+      schema:
+        type: integer
+
+  responses:
+    Problem:
+      description: |
+        Error as Problem Details (RFC 9457). Common statuses: 400 invalid body, 401 no or
+        expired token, 403 role or policy denies, 404 not found or not visible, 409 state
+        conflict, 412 stale `If-Match`, 422 rule violation (for example a limit above the
+        parent), 428 missing `If-Match`, 429 too many requests.
+      content:
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/Problem'}
+    NoContent:
+      description: Done.
+      headers:
+        x-gateway-config-version: {$ref: '#/components/headers/ConfigVersion'}
+    Organization:
+      description: Organization.
+      headers:
+        ETag: {$ref: '#/components/headers/ETag'}
+        x-gateway-config-version: {$ref: '#/components/headers/ConfigVersion'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Organization'}
+    OrganizationCreated:
+      description: Organization created.
+      headers:
+        ETag: {$ref: '#/components/headers/ETag'}
+        Location: {$ref: '#/components/headers/Location'}
+        x-gateway-config-version: {$ref: '#/components/headers/ConfigVersion'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Organization'}
+    Project:
+      description: Project.
+      headers:
+        ETag: {$ref: '#/components/headers/ETag'}
+        x-gateway-config-version: {$ref: '#/components/headers/ConfigVersion'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Project'}
+    ProjectCreated:
+      description: Project created.
+      headers:
+        ETag: {$ref: '#/components/headers/ETag'}
+        Location: {$ref: '#/components/headers/Location'}
+        x-gateway-config-version: {$ref: '#/components/headers/ConfigVersion'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Project'}
+    ApiKey:
+      description: Key, without secret.
+      headers:
+        ETag: {$ref: '#/components/headers/ETag'}
+        x-gateway-config-version: {$ref: '#/components/headers/ConfigVersion'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ApiKey'}
+    Membership:
+      description: Member.
+      headers:
+        ETag: {$ref: '#/components/headers/ETag'}
+        x-gateway-config-version: {$ref: '#/components/headers/ConfigVersion'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Membership'}
+    Provider:
+      description: Provider.
+      headers:
+        ETag: {$ref: '#/components/headers/ETag'}
+        x-gateway-config-version: {$ref: '#/components/headers/ConfigVersion'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Provider'}
+    ProviderCreated:
+      description: Provider created.
+      headers:
+        ETag: {$ref: '#/components/headers/ETag'}
+        Location: {$ref: '#/components/headers/Location'}
+        x-gateway-config-version: {$ref: '#/components/headers/ConfigVersion'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Provider'}
+    Deployment:
+      description: Deployment.
+      headers:
+        ETag: {$ref: '#/components/headers/ETag'}
+        x-gateway-config-version: {$ref: '#/components/headers/ConfigVersion'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Deployment'}
+    DeploymentCreated:
+      description: Deployment created.
+      headers:
+        ETag: {$ref: '#/components/headers/ETag'}
+        Location: {$ref: '#/components/headers/Location'}
+        x-gateway-config-version: {$ref: '#/components/headers/ConfigVersion'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Deployment'}
+    LogicalModel:
+      description: Logical model.
+      headers:
+        ETag: {$ref: '#/components/headers/ETag'}
+        x-gateway-config-version: {$ref: '#/components/headers/ConfigVersion'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/LogicalModel'}
+    LogicalModelCreated:
+      description: Logical model created.
+      headers:
+        ETag: {$ref: '#/components/headers/ETag'}
+        Location: {$ref: '#/components/headers/Location'}
+        x-gateway-config-version: {$ref: '#/components/headers/ConfigVersion'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/LogicalModel'}
+    Limits:
+      description: Limits set on this level (not the effective ones).
+      headers:
+        ETag: {$ref: '#/components/headers/ETag'}
+        x-gateway-config-version: {$ref: '#/components/headers/ConfigVersion'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Limits'}
+    LoggingPolicy:
+      description: Logging policy set on this level (not the effective one).
+      headers:
+        ETag: {$ref: '#/components/headers/ETag'}
+        x-gateway-config-version: {$ref: '#/components/headers/ConfigVersion'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/LoggingPolicy'}
+
+  schemas:
+    # ----------------------------------------------------------------- common
+    Id:
+      type: string
+      pattern: '^[a-z]{2,5}_[A-Za-z0-9]{8,40}$'
+      description: Opaque identifier with a type prefix, for example `org_01HZX3K9QW`.
+      examples: [org_01HZX3K9QW8T]
+    Slug:
+      type: string
+      pattern: '^[a-z0-9][a-z0-9-]{0,62}$'
+    Timestamp:
+      type: string
+      format: date-time
+    Money:
+      type: object
+      required: [amount, currency]
+      properties:
+        amount:
+          type: string
+          pattern: '^-?[0-9]+(\.[0-9]{1,10})?$'
+          description: Decimal as a string, to avoid floating point errors.
+          examples: ['125.50']
+        currency:
+          type: string
+          pattern: '^[A-Z]{3}$'
+          description: ISO 4217 code.
+          examples: [EUR]
+      additionalProperties: false
+    SecretInput:
+      type: string
+      writeOnly: true
+      minLength: 1
+      description: Secret value, stored in the vault and never returned.
+    SecretStatus:
+      type: object
+      readOnly: true
+      required: [configured]
+      properties:
+        configured:
+          type: boolean
+        last_four:
+          type: [string, 'null']
+          description: Last characters, to recognise the secret.
+        updated_at:
+          oneOf:
+            - $ref: '#/components/schemas/Timestamp'
+            - type: 'null'
+      additionalProperties: false
+    ResourceMeta:
+      type: object
+      required: [id, created_at, updated_at]
+      properties:
+        id: {$ref: '#/components/schemas/Id'}
+        created_at: {$ref: '#/components/schemas/Timestamp'}
+        updated_at: {$ref: '#/components/schemas/Timestamp'}
+    Problem:
+      type: object
+      description: Problem Details (RFC 9457) with gateway extensions.
+      required: [type, title, status, code]
+      properties:
+        type:
+          type: string
+          format: uri-reference
+          default: about:blank
+        title:
+          type: string
+        status:
+          type: integer
+        detail:
+          type: string
+        instance:
+          type: string
+        code:
+          type: string
+          description: Stable machine-readable code, for example `limit_exceeds_parent`.
+          examples: [validation_failed, limit_exceeds_parent, policy_widens_parent, parameter_locked, provider_in_use, precondition_failed, precondition_required]
+        request_id:
+          type: string
+        errors:
+          type: array
+          description: Field errors, with JSON Pointers (RFC 6901) into the request body.
+          items:
+            type: object
+            required: [pointer, message]
+            properties:
+              pointer:
+                type: string
+              message:
+                type: string
+              code:
+                type: string
+      additionalProperties: true
+    Role:
+      type: string
+      description: |
+        `installation_admin` manages organizations; it does not see their internal data
+        unless it is also a member. `org_admin` and `auditor` act on an organization;
+        `project_admin`, `project_member`, `project_viewer` on a project.
+      enum: [installation_admin, org_admin, auditor, project_admin, project_member, project_viewer]
+
+    # ---------------------------------------------------------------- session
+    CurrentUser:
+      type: object
+      required: [id, email, display_name, installation_admin, organizations]
+      properties:
+        id: {$ref: '#/components/schemas/Id'}
+        email:
+          type: string
+          format: email
+        display_name:
+          type: string
+        installation_admin:
+          type: boolean
+        organizations:
+          type: array
+          items:
+            type: object
+            required: [organization_id, name, roles, payload_reader, projects]
+            properties:
+              organization_id: {$ref: '#/components/schemas/Id'}
+              name:
+                type: string
+              roles:
+                type: array
+                items: {$ref: '#/components/schemas/Role'}
+              payload_reader:
+                type: boolean
+              projects:
+                type: array
+                items:
+                  type: object
+                  required: [project_id, name, role]
+                  properties:
+                    project_id: {$ref: '#/components/schemas/Id'}
+                    name:
+                      type: string
+                    role: {$ref: '#/components/schemas/Role'}
+
+    # ------------------------------------------------------------------ setup
+    SetupRequest:
+      type: object
+      required: [administrator, identity_provider]
+      properties:
+        administrator:
+          type: object
+          required: [email]
+          properties:
+            email:
+              type: string
+              format: email
+              description: Must log in through the identity provider configured here.
+            display_name:
+              type: string
+        organization_name:
+          type: string
+          default: default
+        identity_provider:
+          $ref: '#/components/schemas/IdentityProviderInput'
+      additionalProperties: false
+    SetupResult:
+      type: object
+      required: [organization_id, project_id, identity_provider_id, login_url]
+      properties:
+        organization_id: {$ref: '#/components/schemas/Id'}
+        project_id: {$ref: '#/components/schemas/Id'}
+        identity_provider_id: {$ref: '#/components/schemas/Id'}
+        login_url:
+          type: string
+          format: uri
+
+    # ---------------------------------------------------------- organizations
+    OrganizationStatus:
+      type: string
+      enum: [active, disabled]
+    OrganizationInput:
+      type: object
+      required: [name]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+        slug: {$ref: '#/components/schemas/Slug'}
+        allowed_email_domains:
+          type: array
+          items:
+            type: string
+          description: Email domains allowed to log in. Empty means invited people only.
+      additionalProperties: false
+    OrganizationPatch:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+        status: {$ref: '#/components/schemas/OrganizationStatus'}
+        allowed_email_domains:
+          type: array
+          items:
+            type: string
+        settings: {$ref: '#/components/schemas/OrganizationSettings'}
+      additionalProperties: false
+    OrganizationSettings:
+      type: object
+      properties:
+        members_can_create_keys:
+          type: boolean
+          default: true
+          description: When false, only project administrators create and rotate keys.
+        disclose_deployment_header:
+          type: boolean
+          default: false
+          description: Send `x-gateway-deployment` on inference responses.
+      additionalProperties: false
+    Organization:
+      allOf:
+        - $ref: '#/components/schemas/ResourceMeta'
+        - type: object
+          required: [name, slug, status, settings]
+          properties:
+            name:
+              type: string
+            slug: {$ref: '#/components/schemas/Slug'}
+            status: {$ref: '#/components/schemas/OrganizationStatus'}
+            is_default:
+              type: boolean
+              description: True for the organization created at first start; the console hides it while it is the only one.
+            allowed_email_domains:
+              type: array
+              items:
+                type: string
+            settings: {$ref: '#/components/schemas/OrganizationSettings'}
+    OrganizationPage:
+      type: object
+      required: [data, next_cursor]
+      properties:
+        data:
+          type: array
+          items: {$ref: '#/components/schemas/Organization'}
+        next_cursor:
+          type: [string, 'null']
+
+    # --------------------------------------------------------------- projects
+    ProjectInput:
+      type: object
+      required: [name]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+        slug: {$ref: '#/components/schemas/Slug'}
+        description:
+          type: string
+      additionalProperties: false
+    ProjectPatch:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+        description:
+          type: string
+      additionalProperties: false
+    Project:
+      allOf:
+        - $ref: '#/components/schemas/ResourceMeta'
+        - type: object
+          required: [organization_id, name, slug, status]
+          properties:
+            organization_id: {$ref: '#/components/schemas/Id'}
+            name:
+              type: string
+            slug: {$ref: '#/components/schemas/Slug'}
+            description:
+              type: string
+            status:
+              type: string
+              enum: [active, archived]
+            is_default:
+              type: boolean
+    ProjectPage:
+      type: object
+      required: [data, next_cursor]
+      properties:
+        data:
+          type: array
+          items: {$ref: '#/components/schemas/Project'}
+        next_cursor:
+          type: [string, 'null']
+
+    # ------------------------------------------------------------------- keys
+    KeyStatus:
+      type: string
+      enum: [active, expiring, expired, revoked]
+      description: '`expiring`: replaced by a rotation and still valid until `expires_at`.'
+    ApiKeyInput:
+      type: object
+      required: [name]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+        expires_at:
+          oneOf:
+            - $ref: '#/components/schemas/Timestamp'
+            - type: 'null'
+        allowed_models:
+          type: array
+          description: Logical model ids the key may use. Empty or absent means all models visible to the project.
+          items: {$ref: '#/components/schemas/Id'}
+      additionalProperties: false
+    ApiKeyPatch:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+        expires_at:
+          oneOf:
+            - $ref: '#/components/schemas/Timestamp'
+            - type: 'null'
+        allowed_models:
+          type: array
+          items: {$ref: '#/components/schemas/Id'}
+      additionalProperties: false
+    ApiKey:
+      allOf:
+        - $ref: '#/components/schemas/ResourceMeta'
+        - type: object
+          required: [organization_id, project_id, name, prefix, last_four, status]
+          properties:
+            organization_id: {$ref: '#/components/schemas/Id'}
+            project_id: {$ref: '#/components/schemas/Id'}
+            name:
+              type: string
+            prefix:
+              type: string
+              description: Public start of the key, for example `lgw_ab12`.
+            last_four:
+              type: string
+            status: {$ref: '#/components/schemas/KeyStatus'}
+            expires_at:
+              oneOf:
+                - $ref: '#/components/schemas/Timestamp'
+                - type: 'null'
+            allowed_models:
+              type: array
+              items: {$ref: '#/components/schemas/Id'}
+            created_by: {$ref: '#/components/schemas/Id'}
+            rotated_from:
+              oneOf:
+                - $ref: '#/components/schemas/Id'
+                - type: 'null'
+            last_used_at:
+              oneOf:
+                - $ref: '#/components/schemas/Timestamp'
+                - type: 'null'
+              description: Approximate, updated from usage events.
+            revoked_at:
+              oneOf:
+                - $ref: '#/components/schemas/Timestamp'
+                - type: 'null'
+    ApiKeyWithSecret:
+      allOf:
+        - $ref: '#/components/schemas/ApiKey'
+        - type: object
+          required: [secret]
+          properties:
+            secret:
+              type: string
+              description: The full key. Returned only once, at creation or rotation.
+    ApiKeyPage:
+      type: object
+      required: [data, next_cursor]
+      properties:
+        data:
+          type: array
+          items: {$ref: '#/components/schemas/ApiKey'}
+        next_cursor:
+          type: [string, 'null']
+
+    # ---------------------------------------------------------------- members
+    Membership:
+      type: object
+      required: [user_id, email, display_name, roles, payload_reader, projects, updated_at]
+      properties:
+        user_id: {$ref: '#/components/schemas/Id'}
+        email:
+          type: string
+          format: email
+        display_name:
+          type: string
+        roles:
+          type: array
+          description: Organization roles (`org_admin`, `auditor`); empty for project-only members.
+          items: {$ref: '#/components/schemas/Role'}
+        payload_reader:
+          type: boolean
+          description: Extra permission to read recorded payloads.
+        projects:
+          type: array
+          items: {$ref: '#/components/schemas/ProjectRole'}
+        last_login_at:
+          oneOf:
+            - $ref: '#/components/schemas/Timestamp'
+            - type: 'null'
+        updated_at: {$ref: '#/components/schemas/Timestamp'}
+    ProjectRole:
+      type: object
+      required: [project_id, role]
+      properties:
+        project_id: {$ref: '#/components/schemas/Id'}
+        role:
+          type: string
+          enum: [project_admin, project_member, project_viewer]
+      additionalProperties: false
+    MembershipPatch:
+      type: object
+      properties:
+        roles:
+          type: array
+          items:
+            type: string
+            enum: [org_admin, auditor]
+        payload_reader:
+          type: boolean
+        projects:
+          type: array
+          description: Replaces the whole list of project roles.
+          items: {$ref: '#/components/schemas/ProjectRole'}
+      additionalProperties: false
+    MembershipPage:
+      type: object
+      required: [data, next_cursor]
+      properties:
+        data:
+          type: array
+          items: {$ref: '#/components/schemas/Membership'}
+        next_cursor:
+          type: [string, 'null']
+    InvitationInput:
+      type: object
+      required: [email]
+      properties:
+        email:
+          type: string
+          format: email
+        roles:
+          type: array
+          items:
+            type: string
+            enum: [org_admin, auditor]
+        projects:
+          type: array
+          items: {$ref: '#/components/schemas/ProjectRole'}
+        expires_in_days:
+          type: integer
+          minimum: 1
+          maximum: 90
+          default: 14
+      additionalProperties: false
+    Invitation:
+      type: object
+      required: [id, email, status, expires_at, created_by, created_at]
+      properties:
+        id: {$ref: '#/components/schemas/Id'}
+        email:
+          type: string
+          format: email
+        roles:
+          type: array
+          items: {$ref: '#/components/schemas/Role'}
+        projects:
+          type: array
+          items: {$ref: '#/components/schemas/ProjectRole'}
+        status:
+          type: string
+          enum: [pending, accepted, expired, cancelled]
+        expires_at: {$ref: '#/components/schemas/Timestamp'}
+        created_by: {$ref: '#/components/schemas/Id'}
+        created_at: {$ref: '#/components/schemas/Timestamp'}
+    InvitationPage:
+      type: object
+      required: [data, next_cursor]
+      properties:
+        data:
+          type: array
+          items: {$ref: '#/components/schemas/Invitation'}
+        next_cursor:
+          type: [string, 'null']
+
+    # ----------------------------------------------------- identity providers
+    GroupRoleMapping:
+      type: object
+      required: [claim, value]
+      properties:
+        claim:
+          type: string
+          default: groups
+          description: Token claim to read, for example `groups` or `hd`.
+        value:
+          type: string
+        roles:
+          type: array
+          items:
+            type: string
+            enum: [org_admin, auditor]
+        projects:
+          type: array
+          items: {$ref: '#/components/schemas/ProjectRole'}
+      additionalProperties: false
+    IdentityProviderInput:
+      type: object
+      required: [kind, display_name, issuer, client_id, client_secret]
+      properties:
+        kind:
+          type: string
+          enum: [google, oidc]
+          description: '`google` presets the issuer and scopes; `oidc` is any standard OpenID Connect provider.'
+        display_name:
+          type: string
+        issuer:
+          type: string
+          format: uri
+          examples: [https://accounts.google.com]
+        client_id:
+          type: string
+        client_secret: {$ref: '#/components/schemas/SecretInput'}
+        scopes:
+          type: array
+          items:
+            type: string
+          default: [openid, email, profile]
+        allowed_email_domains:
+          type: array
+          items:
+            type: string
+        group_role_mappings:
+          type: array
+          items: {$ref: '#/components/schemas/GroupRoleMapping'}
+        enabled:
+          type: boolean
+          default: true
+      additionalProperties: false
+    IdentityProviderPatch:
+      type: object
+      properties:
+        display_name:
+          type: string
+        client_id:
+          type: string
+        client_secret: {$ref: '#/components/schemas/SecretInput'}
+        scopes:
+          type: array
+          items:
+            type: string
+        allowed_email_domains:
+          type: array
+          items:
+            type: string
+        group_role_mappings:
+          type: array
+          items: {$ref: '#/components/schemas/GroupRoleMapping'}
+        enabled:
+          type: boolean
+      additionalProperties: false
+    IdentityProvider:
+      allOf:
+        - $ref: '#/components/schemas/ResourceMeta'
+        - type: object
+          required: [organization_id, kind, display_name, issuer, client_id, client_secret, enabled, redirect_uri]
+          properties:
+            organization_id: {$ref: '#/components/schemas/Id'}
+            kind:
+              type: string
+              enum: [google, oidc]
+            display_name:
+              type: string
+            issuer:
+              type: string
+              format: uri
+            client_id:
+              type: string
+            client_secret: {$ref: '#/components/schemas/SecretStatus'}
+            scopes:
+              type: array
+              items:
+                type: string
+            allowed_email_domains:
+              type: array
+              items:
+                type: string
+            group_role_mappings:
+              type: array
+              items: {$ref: '#/components/schemas/GroupRoleMapping'}
+            enabled:
+              type: boolean
+            redirect_uri:
+              type: string
+              format: uri
+              readOnly: true
+              description: Callback URL to register at the identity provider, derived from the public URL.
+
+    # -------------------------------------------------------------- providers
+    ProviderFamily:
+      type: string
+      description: Same values as `ProviderFamily` in the canonical model.
+      enum: [anthropic, openai, xai, google, openai_compatible, ollama, vllm, lmstudio]
+    Timeouts:
+      type: object
+      properties:
+        connect_ms:
+          type: integer
+          minimum: 100
+          default: 5000
+        first_byte_ms:
+          type: integer
+          minimum: 100
+          default: 60000
+        stream_idle_ms:
+          type: integer
+          minimum: 1000
+          default: 300000
+          description: Maximum silence on a stream before it is cut. Codex waits up to 300 s by default.
+        total_ms:
+          type: integer
+          minimum: 1000
+          default: 900000
+      additionalProperties: false
+    ProviderInput:
+      type: object
+      required: [name, family]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+        family: {$ref: '#/components/schemas/ProviderFamily'}
+        base_url:
+          type: string
+          format: uri
+          description: Required for self-hosted families (`openai_compatible`, `ollama`, `vllm`, `lmstudio`); defaults to the vendor URL otherwise.
+        credential:
+          $ref: '#/components/schemas/SecretInput'
+        extra_headers:
+          type: object
+          description: Static headers sent to the provider (for example a tenant header of a proxy). Values are not secrets.
+          additionalProperties:
+            type: string
+        timeouts: {$ref: '#/components/schemas/Timeouts'}
+        enabled:
+          type: boolean
+          default: true
+      additionalProperties: false
+    ProviderPatch:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+        base_url:
+          type: string
+          format: uri
+        credential:
+          oneOf:
+            - $ref: '#/components/schemas/SecretInput'
+            - type: 'null'
+          description: A new value replaces the secret; `null` removes it.
+        extra_headers:
+          type: object
+          additionalProperties:
+            type: string
+        timeouts: {$ref: '#/components/schemas/Timeouts'}
+        enabled:
+          type: boolean
+      additionalProperties: false
+    Provider:
+      allOf:
+        - $ref: '#/components/schemas/ResourceMeta'
+        - type: object
+          required: [organization_id, name, family, base_url, credential, timeouts, enabled, health]
+          properties:
+            organization_id: {$ref: '#/components/schemas/Id'}
+            name:
+              type: string
+            family: {$ref: '#/components/schemas/ProviderFamily'}
+            base_url:
+              type: string
+              format: uri
+            credential: {$ref: '#/components/schemas/SecretStatus'}
+            extra_headers:
+              type: object
+              additionalProperties:
+                type: string
+            timeouts: {$ref: '#/components/schemas/Timeouts'}
+            enabled:
+              type: boolean
+            health: {$ref: '#/components/schemas/ProviderHealth'}
+    ProviderHealth:
+      type: object
+      readOnly: true
+      required: [status]
+      properties:
+        status:
+          type: string
+          enum: [healthy, degraded, down, unknown]
+        checked_at:
+          oneOf:
+            - $ref: '#/components/schemas/Timestamp'
+            - type: 'null'
+        detail:
+          type: string
+    ProviderTestResult:
+      type: object
+      required: [ok]
+      properties:
+        ok:
+          type: boolean
+        latency_ms:
+          type: integer
+        models:
+          type: array
+          description: Models the provider lists, when it has a listing endpoint. Helps to create deployments.
+          items:
+            type: string
+        error:
+          type: object
+          properties:
+            code:
+              type: string
+              examples: [unreachable, tls_error, unauthorized, not_found, timeout]
+            message:
+              type: string
+    ProviderPage:
+      type: object
+      required: [data, next_cursor]
+      properties:
+        data:
+          type: array
+          items: {$ref: '#/components/schemas/Provider'}
+        next_cursor:
+          type: [string, 'null']
+
+    # ------------------------------------------------------------ deployments
+    Capabilities:
+      type: object
+      description: |
+        What the deployment supports. Values not sent take the default of the provider
+        family (see `docs/spec/canonical-model.md`).
+      properties:
+        chat:
+          type: boolean
+        embeddings:
+          type: boolean
+        tools:
+          type: boolean
+        parallel_tool_calls:
+          type: boolean
+        vision:
+          type: boolean
+        documents:
+          type: boolean
+        reasoning:
+          type: boolean
+        opaque_reasoning:
+          type: boolean
+          description: Returns encrypted or signed reasoning that must go back to the same model.
+        prompt_caching:
+          type: boolean
+        structured_output:
+          type: boolean
+        logprobs:
+          type: boolean
+        supports_n:
+          type: boolean
+          description: Native multiple choices (`n > 1`).
+        supports_freeform_tools:
+          type: boolean
+          description: Native free-form tools with grammar (OpenAI `custom` tools).
+        hosted_tools:
+          type: array
+          items:
+            type: string
+            examples: [web_search, code_execution]
+        context_window:
+          type: integer
+          minimum: 1
+        max_output_tokens:
+          type: integer
+          minimum: 1
+      additionalProperties: false
+    DeploymentInput:
+      type: object
+      required: [name, upstream_model]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+        upstream_model:
+          type: string
+          description: Model name as the provider knows it, for example `claude-sonnet-4-6` or `llama3.1:70b`.
+        capabilities: {$ref: '#/components/schemas/Capabilities'}
+        enabled:
+          type: boolean
+          default: true
+      additionalProperties: false
+    DeploymentPatch:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+        upstream_model:
+          type: string
+        capabilities: {$ref: '#/components/schemas/Capabilities'}
+        enabled:
+          type: boolean
+      additionalProperties: false
+    Deployment:
+      allOf:
+        - $ref: '#/components/schemas/ResourceMeta'
+        - type: object
+          required: [organization_id, provider_id, name, upstream_model, capabilities, enabled]
+          properties:
+            organization_id: {$ref: '#/components/schemas/Id'}
+            provider_id: {$ref: '#/components/schemas/Id'}
+            name:
+              type: string
+            upstream_model:
+              type: string
+            capabilities:
+              $ref: '#/components/schemas/Capabilities'
+              description: Effective capabilities (family defaults merged with overrides).
+            capability_overrides:
+              $ref: '#/components/schemas/Capabilities'
+              description: Only the values set by the administrator.
+            enabled:
+              type: boolean
+    DeploymentPage:
+      type: object
+      required: [data, next_cursor]
+      properties:
+        data:
+          type: array
+          items: {$ref: '#/components/schemas/Deployment'}
+        next_cursor:
+          type: [string, 'null']
+
+    # --------------------------------------------------------- logical models
+    RouteTarget:
+      type: object
+      required: [deployment_id]
+      properties:
+        deployment_id: {$ref: '#/components/schemas/Id'}
+        priority:
+          type: integer
+          minimum: 0
+          default: 0
+          description: Lower is tried first (strategy `priority`).
+        weight:
+          type: integer
+          minimum: 0
+          default: 1
+          description: Share of traffic (strategy `weighted`).
+      additionalProperties: false
+    Route:
+      type: object
+      required: [strategy, targets]
+      properties:
+        strategy:
+          type: string
+          description: Built-in strategies; plugins add others through the `RoutingStrategy` SPI.
+          examples: [priority, weighted, least_latency]
+        targets:
+          type: array
+          minItems: 1
+          items: {$ref: '#/components/schemas/RouteTarget'}
+        fallback_on:
+          type: array
+          description: Failures that move the request to the next target. Nothing is retried after the first byte of a stream.
+          items:
+            type: string
+            enum: [connect_error, timeout, rate_limited, overloaded, server_error]
+          default: [connect_error, timeout, rate_limited, overloaded, server_error]
+        max_attempts:
+          type: integer
+          minimum: 1
+          default: 3
+      additionalProperties: false
+    LogicalModelFields:
+      type: object
+      required: [name, route]
+      properties:
+        name:
+          type: string
+          pattern: '^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$'
+          description: |
+            Name used by clients in `model`. It may equal a vendor model name for clients
+            with fixed names. For Claude Code model discovery it must contain `claude`.
+        display_name:
+          type: string
+        description:
+          type: string
+        route: {$ref: '#/components/schemas/Route'}
+        allow_multiple_choices:
+          type: boolean
+          default: false
+          description: Accept `n > 1`; served only by targets with `supports_n`.
+        max_n:
+          type: integer
+          minimum: 2
+          maximum: 128
+          default: 4
+        freeform_fallback:
+          type: string
+          enum: [translate, reject]
+          default: translate
+          description: What to do with free-form tools when no capable target is available.
+        project_ids:
+          type: array
+          description: Projects that see the model. Empty or absent means all projects of the organization.
+          items: {$ref: '#/components/schemas/Id'}
+        enabled:
+          type: boolean
+          default: true
+    LogicalModelInput:
+      allOf:
+        - $ref: '#/components/schemas/LogicalModelFields'
+      unevaluatedProperties: false
+    LogicalModelPatch:
+      type: object
+      properties:
+        name:
+          type: string
+          pattern: '^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$'
+        display_name:
+          type: string
+        description:
+          type: string
+        route: {$ref: '#/components/schemas/Route'}
+        allow_multiple_choices:
+          type: boolean
+        max_n:
+          type: integer
+          minimum: 2
+          maximum: 128
+        freeform_fallback:
+          type: string
+          enum: [translate, reject]
+        project_ids:
+          type: array
+          items: {$ref: '#/components/schemas/Id'}
+        enabled:
+          type: boolean
+      additionalProperties: false
+    LogicalModel:
+      allOf:
+        - $ref: '#/components/schemas/ResourceMeta'
+        - $ref: '#/components/schemas/LogicalModelFields'
+        - type: object
+          required: [organization_id]
+          properties:
+            organization_id: {$ref: '#/components/schemas/Id'}
+            warnings:
+              type: array
+              readOnly: true
+              description: Configuration warnings, for example a target disabled or no target with `supports_n` while `allow_multiple_choices` is true.
+              items:
+                type: string
+    LogicalModelPage:
+      type: object
+      required: [data, next_cursor]
+      properties:
+        data:
+          type: array
+          items: {$ref: '#/components/schemas/LogicalModel'}
+        next_cursor:
+          type: [string, 'null']
+
+    # ---------------------------------------------------------------- pricing
+    PriceEntry:
+      type: object
+      required: [deployment_id, currency]
+      properties:
+        deployment_id: {$ref: '#/components/schemas/Id'}
+        currency:
+          type: string
+          pattern: '^[A-Z]{3}$'
+        input_per_mtok:
+          type: string
+          pattern: '^[0-9]+(\.[0-9]{1,10})?$'
+          description: Price per million input tokens (not cached).
+        cached_input_per_mtok:
+          type: string
+          pattern: '^[0-9]+(\.[0-9]{1,10})?$'
+        cache_write_per_mtok:
+          type: string
+          pattern: '^[0-9]+(\.[0-9]{1,10})?$'
+        output_per_mtok:
+          type: string
+          pattern: '^[0-9]+(\.[0-9]{1,10})?$'
+          description: Includes reasoning tokens.
+        per_request:
+          type: string
+          pattern: '^[0-9]+(\.[0-9]{1,10})?$'
+      additionalProperties: false
+    PriceListFields:
+      type: object
+      required: [name, effective_from, entries]
+      properties:
+        name:
+          type: string
+        effective_from: {$ref: '#/components/schemas/Timestamp'}
+        entries:
+          type: array
+          items: {$ref: '#/components/schemas/PriceEntry'}
+    PriceListInput:
+      allOf:
+        - $ref: '#/components/schemas/PriceListFields'
+      unevaluatedProperties: false
+    PriceList:
+      allOf:
+        - $ref: '#/components/schemas/ResourceMeta'
+        - $ref: '#/components/schemas/PriceListFields'
+        - type: object
+          required: [organization_id]
+          properties:
+            organization_id: {$ref: '#/components/schemas/Id'}
+    PriceListPage:
+      type: object
+      required: [data, next_cursor]
+      properties:
+        data:
+          type: array
+          items: {$ref: '#/components/schemas/PriceList'}
+        next_cursor:
+          type: [string, 'null']
+
+    # ----------------------------------------------------------------- limits
+    Limits:
+      type: object
+      description: Limits set on one level. A child level can never exceed its parent.
+      properties:
+        budget:
+          oneOf:
+            - $ref: '#/components/schemas/Budget'
+            - type: 'null'
+        rate_limits:
+          type: array
+          items: {$ref: '#/components/schemas/RateLimit'}
+      additionalProperties: false
+    Budget:
+      type: object
+      required: [amount, period]
+      properties:
+        amount: {$ref: '#/components/schemas/Money'}
+        period:
+          type: string
+          enum: [day, week, month]
+        on_exhausted:
+          type: string
+          enum: [block, alert_only]
+          default: block
+        alert_thresholds:
+          type: array
+          description: Percentages of the budget that emit an alert event.
+          items:
+            type: integer
+            minimum: 1
+            maximum: 100
+          default: [80, 100]
+      additionalProperties: false
+    RateLimit:
+      type: object
+      required: [metric, limit, window_seconds]
+      properties:
+        metric:
+          type: string
+          enum: [requests, input_tokens, output_tokens, total_tokens, concurrent_requests]
+        limit:
+          type: integer
+          minimum: 0
+        window_seconds:
+          type: integer
+          minimum: 1
+          description: Ignored for `concurrent_requests`.
+      additionalProperties: false
+    EffectiveSettings:
+      type: object
+      required: [limits, logging]
+      properties:
+        limits:
+          type: object
+          required: [rate_limits]
+          properties:
+            budget:
+              oneOf:
+                - allOf:
+                    - $ref: '#/components/schemas/Budget'
+                    - type: object
+                      required: [source]
+                      properties:
+                        source: {$ref: '#/components/schemas/SettingSource'}
+                - type: 'null'
+            rate_limits:
+              type: array
+              items:
+                allOf:
+                  - $ref: '#/components/schemas/RateLimit'
+                  - type: object
+                    required: [source]
+                    properties:
+                      source: {$ref: '#/components/schemas/SettingSource'}
+        logging: {$ref: '#/components/schemas/EffectiveLoggingPolicy'}
+    SettingSource:
+      type: object
+      description: The level whose setting wins.
+      required: [level, id]
+      properties:
+        level:
+          type: string
+          enum: [organization, project, key, default]
+        id:
+          oneOf:
+            - $ref: '#/components/schemas/Id'
+            - type: 'null'
+    SettingsPreviewRequest:
+      type: object
+      required: [level, id]
+      properties:
+        level:
+          type: string
+          enum: [organization, project, key]
+        id: {$ref: '#/components/schemas/Id'}
+        limits: {$ref: '#/components/schemas/Limits'}
+        logging_policy: {$ref: '#/components/schemas/LoggingPolicy'}
+      additionalProperties: false
+    SettingsPreview:
+      type: object
+      required: [valid, affected]
+      properties:
+        valid:
+          type: boolean
+        problems:
+          type: array
+          items: {$ref: '#/components/schemas/Problem'}
+        affected:
+          type: array
+          description: Effective settings of the target and of the levels below that would change.
+          items:
+            type: object
+            required: [level, id, before, after]
+            properties:
+              level:
+                type: string
+                enum: [organization, project, key]
+              id: {$ref: '#/components/schemas/Id'}
+              before: {$ref: '#/components/schemas/EffectiveSettings'}
+              after: {$ref: '#/components/schemas/EffectiveSettings'}
+
+    # --------------------------------------------------------- logging policy
+    LoggingMode:
+      type: string
+      description: From the most open to the most restrictive.
+      enum: [full, sampled, metadata_only]
+    LoggingPolicy:
+      type: object
+      description: |
+        Payload logging policy of one level (ADR-0005). An absent field inherits from the
+        parent. Each value set must be equal to or more restrictive than the parent.
+        Metadata is always recorded.
+      properties:
+        mode: {$ref: '#/components/schemas/LoggingMode'}
+        sample_percent:
+          type: number
+          minimum: 0
+          maximum: 100
+        retention_days:
+          type: integer
+          minimum: 0
+        redaction:
+          type: boolean
+          description: Redact personal data and secrets before writing.
+        locked:
+          type: array
+          description: Parameters the levels below cannot change. Organization level only.
+          items:
+            type: string
+            enum: [mode, sample_percent, retention_days, redaction]
+      additionalProperties: false
+    EffectiveLoggingPolicy:
+      type: object
+      required: [mode, sample_percent, retention_days, redaction, sources]
+      properties:
+        mode: {$ref: '#/components/schemas/LoggingMode'}
+        sample_percent:
+          type: number
+        retention_days:
+          type: integer
+        redaction:
+          type: boolean
+        locked:
+          type: array
+          items:
+            type: string
+        sources:
+          type: object
+          description: For each parameter, the level that decided it.
+          additionalProperties: {$ref: '#/components/schemas/SettingSource'}
+
+    # -------------------------------------------------------- access policies
+    AccessPolicyFields:
+      type: object
+      required: [name, language, source]
+      properties:
+        name:
+          type: string
+        description:
+          type: string
+        language:
+          type: string
+          description: Policy language of the decision point. The engine is still to be chosen (phase 3).
+          examples: [cedar, rego]
+        source:
+          type: string
+          description: Policy source code.
+        enabled:
+          type: boolean
+          default: true
+    AccessPolicyInput:
+      allOf:
+        - $ref: '#/components/schemas/AccessPolicyFields'
+      unevaluatedProperties: false
+    AccessPolicyPatch:
+      type: object
+      properties:
+        name:
+          type: string
+        description:
+          type: string
+        source:
+          type: string
+        enabled:
+          type: boolean
+      additionalProperties: false
+    AccessPolicy:
+      allOf:
+        - $ref: '#/components/schemas/ResourceMeta'
+        - $ref: '#/components/schemas/AccessPolicyFields'
+        - type: object
+          required: [organization_id]
+          properties:
+            organization_id: {$ref: '#/components/schemas/Id'}
+    AccessPolicyPage:
+      type: object
+      required: [data, next_cursor]
+      properties:
+        data:
+          type: array
+          items: {$ref: '#/components/schemas/AccessPolicy'}
+        next_cursor:
+          type: [string, 'null']
+
+    # ---------------------------------------------------------- configuration
+    ConfigVersion:
+      type: object
+      required: [organization_id, version, created_at, author, changes]
+      properties:
+        organization_id: {$ref: '#/components/schemas/Id'}
+        version:
+          type: integer
+          minimum: 1
+        created_at: {$ref: '#/components/schemas/Timestamp'}
+        author:
+          $ref: '#/components/schemas/Actor'
+        reason:
+          type: [string, 'null']
+        rolled_back_from:
+          type: [integer, 'null']
+          description: Set when this version re-applies an earlier one.
+        changes:
+          type: array
+          description: Short summary of what changed.
+          items:
+            type: object
+            required: [action, resource_type, resource_id]
+            properties:
+              action:
+                type: string
+                enum: [created, updated, deleted]
+              resource_type:
+                type: string
+              resource_id: {$ref: '#/components/schemas/Id'}
+    ConfigVersionPage:
+      type: object
+      required: [data, next_cursor]
+      properties:
+        data:
+          type: array
+          items: {$ref: '#/components/schemas/ConfigVersion'}
+        next_cursor:
+          type: [string, 'null']
+    ConfigDiff:
+      type: object
+      required: [from_version, to_version, patch]
+      properties:
+        from_version:
+          type: integer
+        to_version:
+          type: integer
+        patch:
+          type: array
+          description: JSON Patch (RFC 6902) operations on the export document.
+          items:
+            type: object
+            required: [op, path]
+            properties:
+              op:
+                type: string
+                enum: [add, remove, replace, move, copy, test]
+              path:
+                type: string
+              from:
+                type: string
+              value: {}
+    ConfigPropagation:
+      type: object
+      required: [version, nodes_total, nodes_applied]
+      properties:
+        version:
+          type: integer
+        nodes_total:
+          type: integer
+        nodes_applied:
+          type: integer
+        first_applied_at:
+          oneOf:
+            - $ref: '#/components/schemas/Timestamp'
+            - type: 'null'
+        last_applied_at:
+          oneOf:
+            - $ref: '#/components/schemas/Timestamp'
+            - type: 'null'
+          description: When all nodes have applied the version.
+    ConfigDocument:
+      type: object
+      description: |
+        Export document of an organization. Its full JSON Schema is part of the
+        configuration specification (to be written); here only the envelope is fixed.
+      required: [schema_version, organization, resources]
+      properties:
+        schema_version:
+          type: string
+          pattern: '^[0-9]+\.[0-9]+\.[0-9]+$'
+          examples: [0.1.0]
+        organization:
+          type: object
+          additionalProperties: true
+        exported_at: {$ref: '#/components/schemas/Timestamp'}
+        source_version:
+          type: integer
+        resources:
+          type: object
+          description: Resources by type (projects, providers, deployments, models, ...). Secrets appear only as references.
+          additionalProperties:
+            type: array
+            items:
+              type: object
+              additionalProperties: true
+      additionalProperties: false
+    ImportResult:
+      type: object
+      required: [dry_run, valid, diff]
+      properties:
+        dry_run:
+          type: boolean
+        valid:
+          type: boolean
+        problems:
+          type: array
+          items: {$ref: '#/components/schemas/Problem'}
+        diff: {$ref: '#/components/schemas/ConfigDiff'}
+        missing_secrets:
+          type: array
+          description: Secret references in the document with no value in the vault.
+          items:
+            type: string
+        new_version:
+          type: [integer, 'null']
+
+    # ------------------------------------------------------------------ audit
+    Actor:
+      type: object
+      required: [type, id]
+      properties:
+        type:
+          type: string
+          enum: [user, api_key, system, setup]
+        id:
+          type: [string, 'null']
+        email:
+          type: [string, 'null']
+      additionalProperties: false
+    AuditEvent:
+      type: object
+      description: |
+        Immutable audit record. The same record is sent to event sinks as a CloudEvent
+        (type `gateway.audit.<action>`).
+      required: [id, time, actor, action, resource, outcome]
+      properties:
+        id:
+          type: string
+        time: {$ref: '#/components/schemas/Timestamp'}
+        organization_id:
+          oneOf:
+            - $ref: '#/components/schemas/Id'
+            - type: 'null'
+        project_id:
+          oneOf:
+            - $ref: '#/components/schemas/Id'
+            - type: 'null'
+        actor: {$ref: '#/components/schemas/Actor'}
+        action:
+          type: string
+          examples: [key.created, key.revoked, provider.updated, payload.read, login.succeeded, config.rolled_back]
+        resource:
+          type: object
+          required: [type]
+          properties:
+            type:
+              type: string
+            id:
+              type: [string, 'null']
+        outcome:
+          type: string
+          enum: [success, denied, failed]
+        source_ip:
+          type: [string, 'null']
+        user_agent:
+          type: [string, 'null']
+        request_id:
+          type: [string, 'null']
+        config_version_before:
+          type: [integer, 'null']
+        config_version_after:
+          type: [integer, 'null']
+        reason:
+          type: [string, 'null']
+    AuditEventPage:
+      type: object
+      required: [data, next_cursor]
+      properties:
+        data:
+          type: array
+          items: {$ref: '#/components/schemas/AuditEvent'}
+        next_cursor:
+          type: [string, 'null']
+
+    # ------------------------------------------------------------------ usage
+    UsageReport:
+      type: object
+      required: [from, to, granularity, buckets]
+      properties:
+        from: {$ref: '#/components/schemas/Timestamp'}
+        to: {$ref: '#/components/schemas/Timestamp'}
+        granularity:
+          type: string
+          enum: [hour, day, month, total]
+        buckets:
+          type: array
+          items: {$ref: '#/components/schemas/UsageBucket'}
+    UsageBucket:
+      type: object
+      required: [start, end, group, requests, input_tokens, cached_input_tokens, output_tokens, reasoning_tokens, cost]
+      properties:
+        start: {$ref: '#/components/schemas/Timestamp'}
+        end: {$ref: '#/components/schemas/Timestamp'}
+        group:
+          type: object
+          description: Values of the `group_by` dimensions for this bucket.
+          additionalProperties:
+            type: string
+        requests:
+          type: integer
+        errors:
+          type: integer
+        input_tokens:
+          type: integer
+          description: Normalized as in the canonical usage (cached tokens included).
+        cached_input_tokens:
+          type: integer
+        cache_write_tokens:
+          type: integer
+        output_tokens:
+          type: integer
+        reasoning_tokens:
+          type: integer
+        estimated:
+          type: boolean
+          description: True if part of the values are estimates (for example aborted streams).
+        cost: {$ref: '#/components/schemas/Money'}
+
+    # --------------------------------------------------------------- payloads
+    Payload:
+      type: object
+      required: [request_id, organization_id, captured_at, schema_version, request]
+      properties:
+        request_id:
+          type: string
+        organization_id: {$ref: '#/components/schemas/Id'}
+        project_id: {$ref: '#/components/schemas/Id'}
+        key_id: {$ref: '#/components/schemas/Id'}
+        captured_at: {$ref: '#/components/schemas/Timestamp'}
+        expires_at: {$ref: '#/components/schemas/Timestamp'}
+        schema_version:
+          type: string
+          description: Version of the canonical model the payload is stored in, for example `0.1.0`.
+        redacted:
+          type: boolean
+        request:
+          type: object
+          description: Canonical request (`spec/schemas/canonical/<version>/request.schema.json`).
+          additionalProperties: true
+        response:
+          type: [object, 'null']
+          description: Canonical response, null if the request failed before a response.
+          additionalProperties: true

@@ -25,3 +25,4 @@ discussione.
 | [0006](0006-admin-api-fonte-di-verita.md) | Admin API unica fonte di verità, tutto dalla dashboard | Accettato |
 | [0007](0007-documentazione-per-agenti.md) | Documentazione a progressive disclosure con AGENTS.md unico | Accettato |
 | [0008](0008-client-cli-coding-e-responses.md) | CLI di coding come client di prima classe, Responses nel primo rilascio | Accettato |
+| [0009](0009-admin-di-installazione.md) | Admin di installazione sopra le organizzazioni | Accettato |

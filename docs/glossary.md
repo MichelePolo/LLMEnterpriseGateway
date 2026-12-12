@@ -25,6 +25,7 @@ identificatori. Se un concetto non è qui, aggiungilo prima di usarlo.
 | Metadati | `RequestMetadata` | Soggetto, modello, token, costo, latenza, esito: si registrano sempre |
 | Modello canonico | `canonical` | Formato interno, nostro e versionato, di richieste, risposte, eventi di stream e usage |
 | Modello logico | `LogicalModel` | Nome stabile esposto ai client (es. `coding-top`) che il router traduce in deployment |
+| Admin di installazione | `installation_admin` | Ruolo sopra le organizzazioni: le crea e ne nomina gli admin, senza vederne i dati interni ([ADR-0009](adr/0009-admin-di-installazione.md)) |
 | Organizzazione | `Organization` | Tenant di primo livello; contiene progetti, utenti, provider e policy |
 | Payload | `Payload` | Contenuto completo di prompt e risposte; registrato solo se la politica lo consente |
 | PDP | `PolicyDecisionPoint` | Motore che decide se una richiesta è permessa |
