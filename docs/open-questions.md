@@ -33,7 +33,7 @@ esce dalla memoria; strumenti a testo libero evitati a monte con `supports_freef
 | Bifrost preserva corpo e header `anthropic-*` per l'inoltro fedele di Claude Code, o serve un adattatore Anthropic nativo? | Risolta | Sì, solo sulla rotta passthrough ([spec/bifrost.md](spec/bifrost.md), [ADR-0018](adr/0018-bifrost-rotte-passthrough.md)) |
 | Bifrost supporta Responses in ingresso e in uscita, con ragionamento cifrato e strumenti a testo libero? | Risolta | Sì sulla rotta passthrough; la rotta di integrazione scarta in silenzio il ragionamento rifiutato ([spec/bifrost.md](spec/bifrost.md)) |
 | Bifrost è fedele anche per Google e xAI? | Fase 5 | Da verificare famiglia per famiglia; i modelli locali usano l'adattatore `openai-compatible` ([ADR-0018](adr/0018-bifrost-rotte-passthrough.md)) |
-| Quale CLI Chat Completions usare come riferimento (Aider, OpenCode, Continue)? | Fase 5b | |
+| Quale CLI Chat Completions usare come riferimento (Aider, OpenCode, Continue)? | Risolta | Aider (scelta di Michele, 2026-12-13), verificata ([clients.md](clients.md#criteri-di-accettazione)) |
 | Supporto a Antigravity e Gemini CLI: quale dialetto usano verso un gateway? | Fase 6 | |
 | Codex verso modelli non OpenAI: lo permettiamo, con quale avviso di qualità? | Fase 5b | |
 | Stato lato provider (risposte salvate, file, vector store, container) in inoltro fedele: credenziali o progetto del provider per tenant, oppure archivio del gateway? | Fase 6 | Oggi rifiutato ([clients.md](clients.md#claude-code)) perché l'account del provider è condiviso tra i tenant |

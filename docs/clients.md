@@ -175,8 +175,10 @@ modelli va misurata, non data per scontata.
 Aider, OpenCode, Continue e molte altre accettano un `base_url` e una chiave in stile
 OpenAI e usano Chat Completions in streaming con tool call. Requisiti: streaming SSE con
 chunk compatibili, `tool_calls` incrementali, `usage` nel chunk finale quando richiesto con
-`stream_options.include_usage`, `/v1/models` che elenca i modelli logici. Nel primo rilascio
-se ne verifica almeno una (quale: da scegliere, vedi [open-questions.md](open-questions.md)).
+`stream_options.include_usage`, `/v1/models` che elenca i modelli logici. La CLI di
+riferimento è **Aider** (scelta di Michele, 2026-12-13): si configura con `OPENAI_API_BASE`
+e `OPENAI_API_KEY` e il modello `openai/<modello logico>`
+([comando](development.md#claude-code-e-codex-verso-il-gateway)).
 
 ## Criteri di accettazione
 
@@ -188,5 +190,5 @@ entrano nella suite di conformità ([spec/spi.md](spec/spi.md#suite-di-conformit
 | Client | Esito (2026-12-12) |
 | --- | --- |
 | Codex CLI 0.171 | Superato con `gpt-5.4-nano`: modifica di un file con `apply_patch` e comandi, quattro turni con ragionamento cifrato rimandato e cache del prompt, interruzione a metà stream registrata come `client_aborted` |
-| Claude Code | Il gateway inoltra correttamente (verificato chiamando Bifrost direttamente), ma l'account Anthropic di sviluppo rifiuta le richieste con il beta `claude-code-20250219` ("credit balance too low") mentre accetta le altre: prova da ripetere quando l'account lo permette |
-| CLI Chat Completions | Da fare |
+| Claude Code | Il gateway inoltra correttamente (verificato chiamando Bifrost direttamente), ma l'account Anthropic di sviluppo rifiuta le richieste con il beta `claude-code-20250219` ("credit balance too low") mentre accetta le altre: ha solo crediti promozionali. Prova da ripetere con credito API pagato; un abbonamento Claude Max non si usa attraverso il gateway |
+| Aider 0.86 | Superato con `claude-fast` (Claude Haiku via Chat Completions): modifica di un file, secondo turno con la cronologia ripresa, interruzione registrata come `client_aborted`. Da chiarire: con `--reasoning-effort low` non compaiono token di ragionamento |
