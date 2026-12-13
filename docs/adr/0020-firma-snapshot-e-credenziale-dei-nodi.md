@@ -1,8 +1,8 @@
 # ADR-0020: Firma degli snapshot e credenziale dei nodi
 
-- **Stato:** Proposto
+- **Stato:** Accettato
 - **Data:** 2026-12-13
-- **Decisori:** Michele Polo
+- **Decisori:** Michele Polo (accettato il 2026-12-13, già in uso dalla fase 6.1)
 
 ## Contesto
 

@@ -72,9 +72,14 @@ gateway restituisce una stima del tokenizer del metering e lo dichiara con l'hea
 ## Il campo `model`
 
 Il client indica un **modello logico** (es. `coding-top`), mai un deployment fisico.
-Il router lo risolve secondo la rotta. Se consentito dalla configurazione, un modello
-logico può avere lo stesso nome di un modello del provider per compatibilità con client
-che hanno nomi fissi.
+Il router lo risolve secondo la rotta. Un modello logico **può avere lo stesso nome di un
+modello del provider** (es. `claude-haiku-4-5`), anche se la rotta porta altrove: Claude
+Code e Codex scelgono i parametri della richiesta dal nome del modello, e con un nome
+sconosciuto Claude Code manda parametri che i modelli più vecchi rifiutano
+([clients.md](../clients.md#claude-code), verificato nella fase 5b). Non serve un
+interruttore: il nome lo sceglie l'admin dell'organizzazione, lo stesso che dovrebbe
+attivarlo (scelta di Michele, 2026-12-13). Chi vuole sapere quale deployment ha risposto usa
+`x-gateway-deployment`.
 
 ## Errori
 
@@ -104,7 +109,7 @@ un numero intero di secondi, mai una data, come richiesto da Claude Code.
 | Header | Quando | Contenuto |
 | --- | --- | --- |
 | `x-gateway-request-id` | Sempre | Id della richiesta, lo stesso di tracce, audit ed eventi di consumo |
-| `x-gateway-deployment` | Se la policy del tenant lo consente | Deployment che ha servito la richiesta |
+| `x-gateway-deployment` | Se l'organizzazione lo abilita (`disclose_deployment_header`, spento di default). Non ancora applicato: l'impostazione si salva ma non arriva nello snapshot, quindi oggi il nodo non manda l'header | Deployment che ha servito la richiesta |
 | `request-id` | Dialetto Anthropic | Quello del provider in inoltro fedele, altrimenti uguale a `x-gateway-request-id` |
 | `retry-after`, `x-should-retry` | Errori ritentabili | Secondi interi; `x-should-retry` del provider inoltrato invariato |
 | `x-ratelimit-*` | Dialetto OpenAI, 429 | Dalla quota della chiave nel gateway |

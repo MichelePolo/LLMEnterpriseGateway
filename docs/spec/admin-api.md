@@ -60,6 +60,10 @@ riga prima dell'update e avvisa se qualcun altro l'ha cambiata nel frattempo.
 Rispetto alla prima bozza, versioni ed export stanno **sotto l'organizzazione**: con più
 tenant, un rollback deve toccare solo l'organizzazione che lo chiede.
 
+I **provider appartengono a un'organizzazione** e nel primo rilascio non si condividono
+(scelta di Michele, 2026-12-12): la condivisione si potrà aggiungere a livello di
+installazione senza rompere l'API.
+
 ## Implementazione (fasi 6.1 e 6.3)
 
 Il piano di controllo implementa per ora: setup (anche con identity provider), login OIDC

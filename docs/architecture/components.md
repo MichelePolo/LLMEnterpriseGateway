@@ -48,7 +48,7 @@ Infrastruttura condivisa, ognuna dietro un'interfaccia standard (dettagli in
 - **Payload store:** prompt e risposte, solo se abilitato, cifrati per organizzazione.
 - **Audit log:** immutabile; modifiche di configurazione, login, letture di payload.
 
-## Raggruppamento in processi (proposta per il primo rilascio)
+## Raggruppamento in processi (primo rilascio)
 
 | Processo | Componenti | Note |
 | --- | --- | --- |

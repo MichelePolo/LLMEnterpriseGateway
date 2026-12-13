@@ -1,8 +1,10 @@
 # ADR-0021: Accesso alla console con il token di accesso personale
 
-- **Stato:** Proposto
+- **Stato:** Accettato; in parte superato da [ADR-0022](0022-login-oidc-e-sessione-della-console.md)
+  (la sessione dopo il login OIDC è un cookie `HttpOnly`, non il «token breve del gateway»)
 - **Data:** 2026-12-13
-- **Decisori:** Michele Polo
+- **Decisori:** Michele Polo (accettato il 2026-12-13; l'incolla-token resta nella pagina di
+  accesso come alternativa, aperta da subito finché non c'è un identity provider)
 
 ## Contesto
 
