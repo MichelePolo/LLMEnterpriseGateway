@@ -607,7 +607,8 @@
       "range_too_large": "Intervallo troppo ampio per questa granularità.",
       "limit_exceeds_parent": "Un livello inferiore non può superare il limite del livello sopra.",
       "policy_widens_parent": "Un livello inferiore può solo restringere la politica di logging del livello sopra.",
-      "parameter_locked": "L'organizzazione ha bloccato questo parametro per i livelli sotto."
+      "parameter_locked": "L'organizzazione ha bloccato questo parametro per i livelli sotto.",
+      "policy_invalid": "Le regole non compilano con lo schema Cedar del gateway: correggi gli errori indicati."
     }
   },
   "placeholder": {
@@ -633,7 +634,8 @@
     "user": "utente",
     "identity_provider": "identity provider",
     "invitation": "invito",
-    "session": "sessione"
+    "session": "sessione",
+    "access_policy": "policy di accesso"
   },
   "access": {
     "description": "Chi entra nella console dell'organizzazione e con quali ruoli: identity provider, membri e inviti.",
@@ -1039,6 +1041,92 @@
       "noResponse": "Nessuna risposta: la richiesta è fallita prima.",
       "truncated": "tagliato a 1 MB",
       "audited": "Questa lettura è registrata nell'audit log."
+    }
+  },
+  "policies": {
+    "description": "Regole di accesso scritte in Cedar che restringono cosa possono usare le chiavi: il permesso di base è implicito, le regole sono forbid. I nodi le applicano a ogni richiesta, destinazione per destinazione.",
+    "add": "Nuova policy",
+    "created": "Policy creata",
+    "updated": "Policy aggiornata",
+    "deleted": "Policy eliminata",
+    "enable": "Abilita",
+    "disable": "Disabilita",
+    "invalid": "Non compila con lo schema attuale",
+    "rules_one": "{{count}} regola",
+    "rules_other": "{{count}} regole",
+    "deleteTitle": "Eliminare la policy {{name}}?",
+    "deleteDescription": "Le richieste che vietava torneranno a passare appena i nodi ricevono la nuova configurazione.",
+    "empty": {
+      "title": "Nessuna policy",
+      "description": "Senza policy le chiavi possono usare tutti i modelli che vedono. Aggiungi una regola, per esempio «solo modelli locali» per un progetto."
+    },
+    "adminOnly": {
+      "title": "Riservato agli amministratori",
+      "description": "Le policy di accesso si vedono e si modificano solo con il ruolo di amministratore dell'organizzazione."
+    },
+    "field": {
+      "name": "Nome",
+      "description": "Descrizione",
+      "source": "Regole Cedar",
+      "enabled": "Abilitata: i nodi la applicano",
+      "rules": "Regole"
+    },
+    "templates": {
+      "label": "Inserisci un modello…",
+      "onlyLocal": "Solo modelli locali per il progetto",
+      "noProvider": "Escludi un provider",
+      "noStreaming": "Niente streaming per il progetto",
+      "officeHours": "Modelli remoti solo in orario d'ufficio",
+      "maxTokens": "Limite ai token in uscita"
+    },
+    "editor": {
+      "createTitle": "Nuova policy",
+      "editTitle": "Policy {{name}}",
+      "description": "Scrivi regole forbid sullo schema del gateway: principal è la chiave (dentro progetto e organizzazione), resource è una destinazione del modello con model, provider, local e upstream_model, context porta dialect, stream, tools, images, hour, weekday e max_output_tokens.",
+      "hint": "Parti da un modello o scrivi una regola forbid.",
+      "checking": "Controllo in corso…",
+      "valid_one": "Valida: {{count}} regola",
+      "valid_other": "Valida: {{count}} regole",
+      "at": "Riga {{line}}, colonna {{column}}:"
+    },
+    "test": {
+      "title": "Prova",
+      "description": "Simula una richiesta con le policy salvate e questa bozza al posto della versione salvata. Non chiama nessun provider.",
+      "project": "Progetto",
+      "key": "Chiave",
+      "noKeys": "Nessuna chiave nel progetto",
+      "model": "Modello",
+      "dialect": "Dialetto",
+      "maxTokens": "Token in uscita",
+      "at": "Ora (UTC)",
+      "stream": "Streaming",
+      "tools": "Con strumenti",
+      "images": "Con immagini",
+      "run": "Prova la richiesta",
+      "allow": "Passa",
+      "deny": "Rifiutata con 403",
+      "context": "ore {{hour}} UTC, {{weekday}}",
+      "local": "locale",
+      "remote": "remoto",
+      "targetAllowed": "Destinazione consentita",
+      "targetDenied": "Destinazione vietata",
+      "by": "vietata da {{names}}",
+      "thisPolicy": "questa policy",
+      "noTargets": "Il modello non ha destinazioni."
+    },
+    "dialect": {
+      "chat_completions": "Chat Completions",
+      "messages": "Messages",
+      "responses": "Responses"
+    },
+    "weekday": {
+      "1": "lunedì",
+      "2": "martedì",
+      "3": "mercoledì",
+      "4": "giovedì",
+      "5": "venerdì",
+      "6": "sabato",
+      "7": "domenica"
     }
   }
 }

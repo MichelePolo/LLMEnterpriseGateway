@@ -61,6 +61,8 @@ pub struct UsageRecord {
     /// Request and response kept for the payload store, when the key's logging policy
     /// records this request.
     pub capture: Option<Box<crate::capture::Capture>>,
+    /// Access policies that refused the request (ADR-0026).
+    pub denied_by: Vec<String>,
 }
 
 fn snake<T: serde::Serialize>(v: T) -> Value {
@@ -134,6 +136,9 @@ impl UsageRecord {
         }
         if let Some(h) = self.http_status {
             data["outcome"]["http_status"] = json!(h);
+        }
+        if !self.denied_by.is_empty() {
+            data["outcome"]["policy_ids"] = json!(self.denied_by);
         }
         if let Some(t) = self.time_to_first_token_ms {
             data["timing"]["time_to_first_token_ms"] = json!(t);
@@ -303,6 +308,7 @@ pub(crate) mod tests {
             price: None,
             admission: None,
             capture: None,
+            denied_by: vec![],
         }
     }
 

@@ -12,7 +12,6 @@ import { TooltipProvider } from '@/components/ui/tooltip'
 import { LoginPage } from '@/pages/login-page'
 import { NotFoundPage } from '@/pages/not-found-page'
 import { OverviewPage } from '@/pages/overview-page'
-import { PlaceholderPage } from '@/pages/placeholder-page'
 import { SetupPage } from '@/pages/setup-page'
 import { ThemeProvider } from '@/theme/theme-provider'
 
@@ -24,6 +23,7 @@ const AuditPage = lazy(() => import('@/pages/audit-page').then((m) => ({ default
 const KeysPage = lazy(() => import('@/pages/keys/keys-page').then((m) => ({ default: m.KeysPage })))
 const ModelsPage = lazy(() => import('@/pages/models/models-page').then((m) => ({ default: m.ModelsPage })))
 const OrganizationsPage = lazy(() => import('@/pages/organizations/organizations-page').then((m) => ({ default: m.OrganizationsPage })))
+const PoliciesPage = lazy(() => import('@/pages/policies/policies-page').then((m) => ({ default: m.PoliciesPage })))
 const ProviderDetailPage = lazy(() => import('@/pages/providers/provider-detail-page').then((m) => ({ default: m.ProviderDetailPage })))
 const ProvidersPage = lazy(() => import('@/pages/providers/providers-page').then((m) => ({ default: m.ProvidersPage })))
 const UsagePage = lazy(() => import('@/pages/usage-page').then((m) => ({ default: m.UsagePage })))
@@ -49,7 +49,7 @@ export function AppRoutes() {
             <Route path="usage" element={<UsagePage />} />
             <Route path="organizations" element={<OrganizationsPage />} />
             <Route path="access" element={<AccessPage />} />
-            <Route path="policies" element={<PlaceholderPage section="policies" />} />
+            <Route path="policies" element={<PoliciesPage />} />
             <Route path="audit" element={<AuditPage />} />
             <Route path="settings" element={<SettingsPage />} />
             <Route path="account" element={<AccountPage />} />

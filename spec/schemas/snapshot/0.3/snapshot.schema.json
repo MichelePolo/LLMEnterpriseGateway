@@ -615,7 +615,7 @@
       }
     },
     "Policy": {
-      "description": "Policy di accesso Cedar abilitata di un'organizzazione, già validata dal piano di controllo contro lo schema Cedar del gateway (ADR-0015).",
+      "description": "Policy di accesso Cedar abilitata di un'organizzazione, già validata dal piano di controllo contro lo schema Cedar del gateway (spec/cedar/gateway.cedarschema): solo regole forbid (ADR-0015, ADR-0026).",
       "type": "object",
       "required": [
         "id",

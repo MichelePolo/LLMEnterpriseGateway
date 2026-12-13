@@ -8,6 +8,7 @@ export const RESOURCE_TYPES = [
   'provider',
   'deployment',
   'logical_model',
+  'access_policy',
   'membership',
   'access_token',
   'node',

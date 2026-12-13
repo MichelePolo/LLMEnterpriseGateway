@@ -1,0 +1,48 @@
+// Schema Cedar del gateway (ADR-0015, ADR-0026), versione 0.1.
+//
+// Le policy dell'organizzazione possono solo restringere: il gateway aggiunge un `permit`
+// di base implicito e accetta solo regole `forbid`. Una richiesta di inferenza si valuta su
+// ogni destinazione della rotta del modello: le destinazioni vietate escono dal routing e
+// la richiesta riceve 403 solo se non ne resta nessuna.
+//
+// Tutti i nomi stanno nello spazio `Lgw`: `Lgw::Project`, `Lgw::Action::"infer"`...
+
+namespace Lgw {
+  // Gerarchia dei tenant: `principal in Lgw::Project::"prj_..."` vale per tutte le chiavi del
+  // progetto, `principal in Lgw::Organization::"org_..."` per tutte quelle dell'organizzazione.
+  entity Organization;
+  entity Project in [Organization];
+  entity ApiKey in [Project];
+
+  // Una destinazione della rotta del modello logico richiesto.
+  entity Deployment = {
+    // Nome del modello logico richiesto dal client.
+    "model": String,
+    // Famiglia del provider: anthropic, openai, xai, google, openai_compatible, ollama,
+    // vllm, lmstudio.
+    "provider": String,
+    // Vero per i modelli ospitati in casa (ollama, vllm, lmstudio, openai_compatible).
+    "local": Bool,
+    // Nome del modello presso il provider.
+    "upstream_model": String,
+  };
+
+  action infer appliesTo {
+    principal: [ApiKey],
+    resource: [Deployment],
+    context: {
+      // Dialetto del client: chat_completions, messages, responses.
+      "dialect": String,
+      "stream": Bool,
+      // La richiesta dichiara strumenti (tool).
+      "tools": Bool,
+      // La richiesta contiene immagini.
+      "images": Bool,
+      // Ora e giorno della settimana in UTC: 0-23 e 1 (lunedì) - 7 (domenica).
+      "hour": Long,
+      "weekday": Long,
+      // Limite di token in uscita chiesto dal client, se presente.
+      "max_output_tokens"?: Long,
+    },
+  };
+}

@@ -12,6 +12,9 @@ pub struct ApiError {
     pub detail: String,
     /// Field errors: JSON Pointer into the request body and message.
     pub errors: Vec<(String, String)>,
+    /// Extension members of the problem, such as the `diagnostics` of a policy.
+    /// Boxed: most errors have none, and `ApiError` travels in every `Result`.
+    pub extensions: Option<Box<serde_json::Map<String, serde_json::Value>>>,
 }
 
 pub type ApiResult<T> = Result<T, ApiError>;
@@ -23,7 +26,15 @@ impl ApiError {
             code,
             detail: detail.into(),
             errors: Vec::new(),
+            extensions: None,
         }
+    }
+
+    pub fn extension(mut self, name: &str, value: serde_json::Value) -> Self {
+        self.extensions
+            .get_or_insert_default()
+            .insert(name.into(), value);
+        self
     }
 
     pub fn field(mut self, pointer: impl Into<String>, message: impl Into<String>) -> Self {
@@ -122,6 +133,9 @@ impl ApiError {
                 .iter()
                 .map(|(p, m)| json!({"pointer": p, "message": m}))
                 .collect();
+        }
+        for (k, v) in self.extensions.iter().flat_map(|m| m.iter()) {
+            body[k] = v.clone();
         }
         body
     }

@@ -13,12 +13,13 @@ members = [
     "crates/gateway",
     "crates/control-plane",
     "crates/dev-oidc",
+    "crates/policy",
 ]
 
 [workspace.package]
 version = "0.1.0"
 edition = "2024"
-rust-version = "1.88"
+rust-version = "1.89"
 license = "LicenseRef-Proprietary"
 publish = false
 
@@ -33,8 +34,11 @@ lgw-dialect-chat = { path = "crates/dialect-chat" }
 lgw-dialect-messages = { path = "crates/dialect-messages" }
 lgw-dialect-responses = { path = "crates/dialect-responses" }
 lgw-dev-oidc = { path = "crates/dev-oidc" }
+lgw-policy = { path = "crates/policy" }
 
 anyhow = "1"
+cedar-policy = { version = "4.15", default-features = false }
+miette = "7"
 async-trait = "0.1"
 axum = "0.8"
 futures = "0.3"

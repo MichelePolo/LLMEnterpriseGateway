@@ -13,6 +13,7 @@ path = "src/main.rs"
 [dependencies]
 lgw-canonical.workspace = true
 lgw-config.workspace = true
+lgw-policy.workspace = true
 lgw-spi.workspace = true
 lgw-dialect-chat.workspace = true
 lgw-dialect-messages.workspace = true

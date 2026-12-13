@@ -1,0 +1,32 @@
+{
+  "specversion": "1.0",
+  "id": "evt_4b7d0c55-2f8e-4e6a-b1f3-6a2d9c0e7b42",
+  "source": "/gateway/node-1",
+  "type": "lgw.usage.recorded",
+  "time": "2026-12-13T19:10:00.120Z",
+  "datacontenttype": "application/json",
+  "dataschema": "https://github.com/MichelePolo/LLMEnterpriseGateway/spec/schemas/events/0.1/usage.schema.json",
+  "subject": "req_01JF4A2R7N3K",
+  "data": {
+    "request_id": "req_01JF4A2R7N3K",
+    "config_version": 7,
+    "tenant": {
+      "organization_id": "org_default01",
+      "project_id": "prj_onlylocal1",
+      "api_key_id": "key_example0002"
+    },
+    "model": "claude-fast",
+    "dialect": "messages",
+    "stream": false,
+    "outcome": {
+      "status": "error",
+      "error_category": "permission",
+      "http_status": 403,
+      "policy_ids": ["pol_onlylocal01"]
+    },
+    "attempts": [],
+    "timing": {
+      "duration_ms": 1
+    }
+  }
+}

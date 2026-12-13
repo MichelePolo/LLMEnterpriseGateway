@@ -309,7 +309,7 @@ pub async fn serve(
     if let Err(e) = check_tenant_scope(body, d.stateful) {
         return ctx.fail(record, &e);
     }
-    let (targets, fallback_on) = match admit(runtime, key, request)
+    let (targets, fallback_on) = match admit(runtime, key, request, &mut record)
         .and_then(|(t, f)| Ok((faithful_targets(t, d.dialect, &request.model)?, f)))
         .and_then(|t| limit(ctx.state, runtime, key, &mut record, body).map(|()| t))
     {

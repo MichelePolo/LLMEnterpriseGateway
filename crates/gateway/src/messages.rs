@@ -30,7 +30,7 @@ use crate::faithful::{
     self, Dialectal, FullSummary, SideParser, check_tenant_scope, faithful_targets, full_response,
     origin_of, with_model,
 };
-use crate::pipeline::{Ctx, admit, invalid, no_snapshot, simple};
+use crate::pipeline::{Ctx, admit, invalid, new_record, no_snapshot, simple};
 use crate::runtime::Runtime;
 use crate::{AppState, REQUEST_ID_HEADER, authenticate};
 
@@ -261,8 +261,11 @@ pub async fn count_tokens(
         Ok(a) => a,
         Err(resp) => return resp,
     };
+    // The policies apply here too: the prompt still reaches the provider. The record is
+    // only a carrier for admit and is never written.
+    let mut record = new_record(&a.runtime, &a.key, &a.request, Dialect::Messages);
     let targets = match check_tenant_scope(&body, STATEFUL)
-        .and_then(|()| admit(&a.runtime, &a.key, &a.request))
+        .and_then(|()| admit(&a.runtime, &a.key, &a.request, &mut record))
         .and_then(|(t, _)| faithful_targets(t, Dialect::Messages, &a.request.model))
     {
         Ok(t) => t,

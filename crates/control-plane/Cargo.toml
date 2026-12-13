@@ -15,6 +15,7 @@ path = "src/main.rs"
 
 [dependencies]
 lgw-config.workspace = true
+lgw-policy.workspace = true
 anyhow.workspace = true
 axum.workspace = true
 serde.workspace = true

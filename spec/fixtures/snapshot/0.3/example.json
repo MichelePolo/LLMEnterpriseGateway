@@ -185,8 +185,8 @@
     {
       "id": "pol_onlylocal01",
       "organization_id": "org_default01",
-      "name": "Solo modelli locali per il progetto di prova",
-      "source": "forbid (principal in Lgw::Project::\"prj_default01\", action == Lgw::Action::\"infer\", resource) unless { resource.local };"
+      "name": "Solo modelli locali per un progetto riservato",
+      "source": "forbid (principal in Lgw::Project::\"prj_onlylocal1\", action == Lgw::Action::\"infer\", resource) unless { resource.local };"
     }
   ]
 }

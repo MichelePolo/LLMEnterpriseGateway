@@ -42,3 +42,4 @@ discussione.
 | [0023](0023-costi-listini-e-valuta.md) | Costi dai listini, una valuta per organizzazione, calcolo sul nodo | Accettato |
 | [0024](0024-limiti-e-budget-sui-nodi.md) | Limiti e budget applicati sui nodi, spesa ricalcolata dal ledger | Accettato |
 | [0025](0025-cattura-e-archivio-dei-payload.md) | Cattura dei payload sul nodo, redazione prima del disco, cifratura sul piano di controllo | Proposto |
+| [0026](0026-policy-cedar-sulle-destinazioni.md) | Policy Cedar solo restrittive, valutate su ogni destinazione della rotta | Proposto |

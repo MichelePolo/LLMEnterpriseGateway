@@ -7,6 +7,7 @@ use axum::routing::{get, post};
 
 use crate::state::AppState;
 
+pub mod access_policies;
 pub mod config;
 pub mod identity_providers;
 pub mod installation;
@@ -197,6 +198,24 @@ pub fn router() -> Router<Arc<AppState>> {
         .route(
             &format!("{project}/keys/{{key_id}}/logging-policy"),
             get(logging::get_key).put(logging::put_key),
+        )
+        .route(
+            &format!("{org}/policies"),
+            get(access_policies::list).post(access_policies::create),
+        )
+        .route(
+            &format!("{org}/policies/validate"),
+            post(access_policies::validate),
+        )
+        .route(
+            &format!("{org}/policies/evaluate"),
+            post(access_policies::evaluate),
+        )
+        .route(
+            &format!("{org}/policies/{{policy_id}}"),
+            get(access_policies::get)
+                .patch(access_policies::patch)
+                .delete(access_policies::delete),
         )
         .route(&format!("{org}/payloads"), get(payloads::list))
         .route("/payloads/{request_id}", get(payloads::read))
