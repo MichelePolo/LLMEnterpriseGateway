@@ -43,17 +43,25 @@ Procedura guidata protetta da token monouso stampato nei log: crea il primo
 amministratore e configura il login Google. Dettagli in
 [spec/configuration.md](spec/configuration.md#primo-avvio).
 
-Nella fase 6.2 la procedura ha tre passi: token di setup, amministratore e nome
-dell'organizzazione, primo token di accesso personale mostrato una volta sola. Il login
-Google si aggiungerà con la 6.3.
+La procedura ha tre passi: token di setup, amministratore e nome dell'organizzazione,
+primo token di accesso personale mostrato una volta sola. L'Admin API accetta già nel setup
+un identity provider; la console lo fa aggiungere dopo, dalla pagina «Utenti e accessi».
 
-## Accesso fino all'OIDC
+## Accesso
 
-Si entra incollando un token di accesso personale; per default resta solo nella scheda,
-su richiesta anche sul dispositivo ([ADR-0021](adr/0021-accesso-console-con-token-personale.md)).
-Un token scaduto o revocato riporta alla pagina di accesso.
+La pagina di accesso chiede l'email: se il suo dominio ha un solo identity provider si va
+subito al login, se ne ha più d'uno si sceglie
+([ADR-0022](adr/0022-login-oidc-e-sessione-della-console.md)). Dopo il login la console usa
+il cookie di sessione e non tiene nessun token. Sotto, ripiegato, resta l'accesso con un
+token di accesso personale: per default resta solo nella scheda, su richiesta anche sul
+dispositivo ([ADR-0021](adr/0021-accesso-console-con-token-personale.md)). Una sessione o un
+token scaduti o revocati riportano alla pagina di accesso, con il motivo se il login è
+fallito.
 
-## Stato nella fase 6.2
+Il menu mostra solo le pagine del ruolo: un auditor vede audit, modelli, chiavi e consumi in
+sola lettura, non provider, utenti e installazione.
+
+## Stato nella fase 6.3
 
 | Area | Stato |
 | --- | --- |
@@ -61,7 +69,7 @@ Un token scaduto o revocato riporta alla pagina di accesso.
 | Provider ed endpoint | Fatto, senza test di connessione (non ancora nell'Admin API) |
 | Modelli e rotte | Deployment con capacità; modelli logici con strategia a priorità, fallback, progetti; prezzi nella 6.4 |
 | Organizzazioni, progetti, chiavi | Fatto; limiti e budget nella 6.4 |
-| Utenti e accessi | Pagina Account con i token personali; membri, inviti e IdP nella 6.3 |
+| Utenti e accessi | Identity provider (Google o OIDC generico) con URL di reindirizzamento da copiare, mappature di gruppo, membri con ruoli di organizzazione e di progetto, inviti; domini email per organizzazione (admin di installazione); pagina Account con metodo di accesso e token personali |
 | Policy e logging, Consumi | Segnaposto fino alla 6.4 |
 | Audit | Ricerca con filtri, dal più recente; esportazione più avanti |
 | Versioni | Elenco nella panoramica; diff, rollback ed export/import più avanti |

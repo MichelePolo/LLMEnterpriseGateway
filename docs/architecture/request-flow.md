@@ -64,7 +64,8 @@ duplicare output: il comportamento esatto è una domanda aperta
 
 ## Il percorso degli amministratori
 
-1. Login alla console tramite Identity Broker con Google (OIDC).
-2. Il broker emette un token del gateway con i ruoli mappati da gruppi e domini.
+1. Login alla console con l'identity provider dell'organizzazione (Google o altro OIDC).
+2. Il piano di controllo verifica l'ID token, decide ruoli da membri, inviti e mappature di
+   gruppo e apre una sessione in un cookie `HttpOnly`.
 3. La console chiama l'Admin API; ogni modifica crea una nuova versione e una voce di audit.
 4. Il Config Distributor compila un nuovo snapshot e lo spinge ai nodi in pochi secondi.

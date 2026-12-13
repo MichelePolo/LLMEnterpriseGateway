@@ -60,22 +60,30 @@ riga prima dell'update e avvisa se qualcun altro l'ha cambiata nel frattempo.
 Rispetto alla prima bozza, versioni ed export stanno **sotto l'organizzazione**: con più
 tenant, un rollback deve toccare solo l'organizzazione che lo chiede.
 
-## Implementazione nella fase 6.1
+## Implementazione (fasi 6.1 e 6.3)
 
-Il piano di controllo implementa per ora: setup, `/me` e token di accesso, impostazioni di
-installazione, nodi e chiave di firma, organizzazioni, progetti, chiavi (con rotazione e
-revoca), provider, deployment, modelli logici, versioni (elenco e dettaglio),
-propagazione e audit. Le altre operazioni del contratto rispondono `404` finché non
-arrivano nelle sotto-fasi successive ([roadmap](../roadmap.md)).
+Il piano di controllo implementa per ora: setup (anche con identity provider), login OIDC
+(`/auth/login`, `/auth/callback`, `/auth/logout`), `/me` e token di accesso, impostazioni
+di installazione, nodi e chiave di firma, organizzazioni e loro domini email, membri,
+inviti, identity provider, progetti, chiavi (con rotazione e revoca), provider,
+deployment, modelli logici, versioni (elenco e dettaglio), propagazione e audit. Le altre
+operazioni del contratto rispondono `404` finché non arrivano nelle sotto-fasi successive
+([roadmap](../roadmap.md)).
 
-Differenze temporanee rispetto al contratto completo, tutte destinate a sparire con la 6.3:
+Note sull'implementazione:
 
-- l'unica autenticazione sono i token di accesso personali; l'identity provider nel setup
-  risponde `422 identity_provider_unsupported`;
-- i ruoli sono solo di organizzazione (`org_admin`, `auditor`): un `org_admin` ha anche
-  tutti i ruoli di progetto;
-- chi crea un'organizzazione ne diventa il primo `org_admin`, perché membri e inviti non
-  esistono ancora; l'audit registra la nomina.
+- Autenticazione: token di accesso personali (`Authorization: Bearer`) oppure cookie di
+  sessione della console; se ci sono entrambi vale il token. Con il cookie le scritture
+  senza header `X-Gateway-CSRF` ricevono `403 csrf_header_missing`
+  ([ADR-0022](../adr/0022-login-oidc-e-sessione-della-console.md)).
+- Ruoli: un `org_admin` è admin di tutti i progetti, un `auditor` ne è viewer. Chi non è
+  membro riceve `404`, chi è membro senza il ruolo richiesto `403`.
+- Membri, inviti e ruoli non creano versioni della configurazione: non entrano nello
+  snapshot dei nodi, ma ogni modifica è nell'audit. Identity provider e domini email invece
+  sì.
+- Chi crea un'organizzazione ne diventa il primo `org_admin`; l'audit registra la nomina.
+- Togliere un membro o disattivare un identity provider chiude subito le sessioni
+  collegate.
 
 ## Operazioni speciali
 
@@ -109,6 +117,11 @@ Differenze temporanee rispetto al contratto completo, tutte destinate a sparire 
 | Si modifica un parametro bloccato dall'organizzazione | `422 parameter_locked` |
 | Si elimina un provider o un deployment ancora usato da una rotta | `409 provider_in_use`, `409 deployment_in_use` |
 | Si elimina l'ultimo identity provider con cui un admin può entrare | `409 last_identity_provider` |
+| Si toglie il ruolo o si rimuove l'ultimo admin dell'organizzazione | `409 last_org_admin` |
+| Si invita chi è già membro, o chi ha già un invito in attesa | `409 already_member`, `409 invitation_pending` |
+| Si toglie a un'organizzazione un dominio usato da un suo identity provider | `409 domain_in_use` |
+| Login per un'email il cui dominio non ha identity provider | `422 no_identity_provider` |
+| Scrittura con il cookie di sessione senza header `X-Gateway-CSRF` | `403 csrf_header_missing` |
 | Una policy di accesso non compila | `422 policy_invalid` |
 | Destinazione di un provider non consentita dalle regole di uscita | `422 egress_denied` |
 | `base_url` o `family` cambiati senza nuova credenziale | `422 credential_destination_changed` |

@@ -8,8 +8,17 @@ funzione aggiunta.
 
 - Login solo tramite IdP OIDC; Google per primo, poi Microsoft Entra, Keycloak o altri
   senza modifiche al codice.
-- L'Identity Broker valida il token dell'IdP, mappa gruppi, claim e domini in ruoli interni
-  ed emette un **token del gateway** a breve durata.
+- Il piano di controllo fa da client OIDC (codice di autorizzazione con PKCE, `state` e
+  `nonce`), verifica firma, emittente, destinatario e scadenza dell'ID token, mappa claim e
+  gruppi in ruoli e apre una **sessione della console**: cookie opaco `HttpOnly`, `Secure`,
+  `SameSite=Strict`, salvato nel database solo come hash, valido 12 ore con 2 ore di
+  inattività al massimo ([ADR-0022](adr/0022-login-oidc-e-sessione-della-console.md)).
+- Le richieste che cambiano stato con il cookie devono portare l'header
+  `X-Gateway-CSRF`; il login è legato al browser che lo ha avviato e lo `state` vale una
+  volta sola.
+- Una sessione vale solo nell'organizzazione dell'identity provider che l'ha aperta.
+  Entrano solo membri, invitati o persone che una mappatura di gruppo ammette; ogni rifiuto
+  finisce nell'audit come `login.failed`.
 - Domini email ammessi configurabili per organizzazione.
 - L'identità di una persona è la coppia (`issuer`, `sub`) del token OIDC, mai l'email: un
   identity provider fa entrare solo nella sua organizzazione, solo con email verificata e in
@@ -17,8 +26,9 @@ funzione aggiunta.
 - Per script e automazione, **token di accesso personali** (`lgw_adm_...`) con i permessi del
   loro utente, scadenza obbligatoria e revoca immediata; il primo lo riceve l'admin di
   installazione al setup ([ADR-0019](adr/0019-token-di-accesso-admin-api.md)).
-- Fino all'OIDC la **console** si usa con lo stesso token personale, tenuto per default
-  solo nella scheda del browser ([ADR-0021](adr/0021-accesso-console-con-token-personale.md)).
+- La **console** accetta anche un token personale incollato, tenuto per default solo nella
+  scheda del browser ([ADR-0021](adr/0021-accesso-console-con-token-personale.md)): serve
+  prima di configurare un identity provider e come accesso di emergenza.
 - Provisioning automatico via SCIM 2.0: dopo il primo rilascio.
 
 ## Ruoli (RBAC)
@@ -30,7 +40,8 @@ funzione aggiunta.
 | Admin di progetto | Progetto | Chiavi, limiti e logging del progetto entro i tetti dell'organizzazione |
 | Membro di progetto | Progetto | Creare, ruotare e revocare chiavi del progetto entro i suoi limiti, se l'organizzazione non lo riserva agli admin di progetto (`members_can_create_keys`); vedere consumi |
 | Viewer di progetto | Progetto | Solo lettura di configurazione e consumi |
-| Auditor | Organizzazione | Solo lettura di audit log ed esportazioni; nessuna modifica |
+| Auditor | Organizzazione | Solo lettura di audit log ed esportazioni, e di tutti i progetti come viewer; nessuna modifica |
+| Lettore | Organizzazione | Solo lettura di modelli, propagazione e progetti visibili; il ruolo minimo di un membro |
 | Lettore di payload | Permesso aggiuntivo | Leggere i payload registrati; ogni lettura è auditata |
 
 Sopra i ruoli, il PDP valuta regole ABAC (team, ambiente, costo, orario) scritte come
@@ -86,7 +97,7 @@ e auditato.
 | Abuso di costi | Budget a cascata, rate limit, allarmi |
 | Esfiltrazione di chiavi vendor | Vault, cifratura, nessun segreto in log o export |
 | Prompt con dati sensibili registrati | Default solo metadati, redazione, retention |
-| Accesso amministrativo non autorizzato | OIDC con token brevi, token di accesso personali con scadenza e revoca, RBAC + policy, audit |
+| Accesso amministrativo non autorizzato | OIDC con sessioni brevi in cookie `HttpOnly` e header anti-CSRF, token di accesso personali con scadenza e revoca, RBAC + policy, audit |
 | Prompt injection verso strumenti | Fuori perimetro del primo rilascio; filtri guardrail come estensione |
 | Fuga di informazioni interne negli header (organizzazione del provider, nome della chiave, limiti) | Header di risposta in lista bianca nell'adattatore ([spec/bifrost.md](spec/bifrost.md#regole-per-ladattatore-bifrost)) |
 | Uso del gateway per raggiungere servizi interni (SSRF) | Regole di uscita: controllo dopo il DNS, niente redirect, metadati cloud vietati, reti private solo da lista di installazione. Ogni indirizzo che non è unicast globale, anche scritto in forma IPv6 (mappata, NAT64, 6to4), conta come interno. Nella 6.1 il controllo avviene al salvataggio del provider e a ogni compilazione dello snapshot; quello a ogni connessione sul nodo, contro il DNS rebinding, è [aperto](open-questions.md) |

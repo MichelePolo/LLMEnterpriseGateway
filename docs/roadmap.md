@@ -13,11 +13,11 @@ lavoro esplorativo dichiarato.
 | 4. Scheletro del repository | Workspace Cargo con un crate per componente, app React, docker compose con Bifrost sidecar, CI; verifica di Bifrost e sua mappatura | Build e test verdi in CI | Fatto (verifica di Bifrost in [spec/bifrost.md](spec/bifrost.md)) |
 | 5. Proof of concept verticale | Una chiave, Chat Completions in streaming via Bifrost verso Ollama e Anthropic, evento di consumo, traccia OpenTelemetry | Demo ripetibile con docker compose; misure di overhead | Fatto (Anthropic via passthrough di Bifrost e Ollama con l'adattatore nativo, come da [ADR-0018](adr/0018-bifrost-rotte-passthrough.md); [prova](development.md#prova-del-poc)) |
 | 5b. CLI di coding | Claude Code via Messages con inoltro fedele, Codex CLI via Responses, una CLI Chat Completions | Sessioni reali registrate funzionanti ([clients.md](clients.md#criteri-di-accettazione)) | Fatto (Codex e Aider verificati in sessioni reali; la prova reale di Claude Code è rinviata a quando ci sarà credito API pagato, scelta di Michele del 2026-12-13) |
-| 6. MVP | Tutte le funzioni del perimetro del primo rilascio ([vision.md](vision.md#perimetro)), in cinque sotto-fasi | Un criterio per sotto-fase (sotto) | In corso: 6.1 fatta; 6.2 fatta nel codice, da rivedere |
+| 6. MVP | Tutte le funzioni del perimetro del primo rilascio ([vision.md](vision.md#perimetro)), in cinque sotto-fasi | Un criterio per sotto-fase (sotto) | In corso: 6.1 e 6.2 fatte; 6.3 fatta nel codice, da provare con Google |
 
 ## Prossimo passo consigliato
 
-**Fase 6.3, identità e permessi**, dopo la revisione della 6.2. Le sotto-fasi della fase 6, ognuna
+**Prova della 6.3 con Google**, poi **fase 6.4, quote, budget e policy**. Le sotto-fasi della fase 6, ognuna
 con il suo criterio di uscita:
 
 1. **Piano di controllo minimo:** Admin API su PostgreSQL per organizzazioni, progetti,
@@ -68,7 +68,7 @@ PostgreSQL. Restano aperti, in [open-questions.md](open-questions.md): il contro
 uscita a ogni connessione sul nodo (oggi si controlla al salvataggio e alla compilazione)
 e un limite di età degli snapshot.
 
-### Fase 6.2: console (fatta, in revisione)
+### Fase 6.2: console (fatta)
 
 **Dentro:**
 
@@ -109,3 +109,38 @@ versione corrente e la chiave revocata dalla console viene rifiutata dal nodo ci
 dopo il clic. Corretti subito due dettagli emersi: il segnaposto del modello nel form del
 deployment segue la famiglia del provider e l'ambito dell'audit si applica appena scelto.
 Gli altri sono in [domande aperte](open-questions.md#dashboard).
+
+### Fase 6.3: identità e permessi (fatta nel codice, da provare con Google)
+
+**Dentro:**
+
+- Login OIDC generico: Google è solo un tipo con l'emittente già impostato, qualunque altro
+  provider OpenID Connect si aggiunge con il suo emittente. Codice di autorizzazione con
+  PKCE, `state` e `nonce`; sessione della console in un cookie `HttpOnly`
+  ([ADR-0022](adr/0022-login-oidc-e-sessione-della-console.md)).
+- Identity provider configurati dalla console e dall'Admin API, segreto cifrato, domini
+  ammessi tra quelli dell'organizzazione, mappature da claim o gruppi a ruoli.
+- Domini email per organizzazione, assegnati dall'admin di installazione.
+- Membri con ruoli di organizzazione (`org_admin`, `auditor`, lettore) e di progetto
+  (admin, membro, viewer); inviti per email; regole di sicurezza di
+  [spec/admin-api.md](spec/admin-api.md#regole-di-sicurezza) (identità `issuer`+`sub`, mai
+  unione per email).
+- RBAC su tutte le operazioni esistenti; il menu della console segue il ruolo.
+- `lgw-dev-oidc`, un identity provider finto per sviluppo e test
+  ([uso](development.md#login-oidc-in-locale)).
+
+**Fuori:** SCIM, collegamento esplicito di due identità della stessa persona, elenco e
+revoca delle sessioni, limiti di frequenza sul login, interruttore di organizzazione per
+vietare i token personali, gestione del lettore di payload dalla console
+([open-questions.md](open-questions.md#admin-api)).
+
+**Criterio di uscita:** con un identity provider vero (Google) un admin entra nella console
+senza token, invita una persona che entra con il suo account e vede solo ciò che il suo
+ruolo permette; un auditor legge l'audit ma non può scrivere; una persona di un dominio non
+ammesso o non invitata viene respinta e il rifiuto è nell'audit; i token personali
+continuano a funzionare per gli script.
+
+**Stato (2026-12-13):** verificato in CI con l'identity provider finto su PostgreSQL
+(sessione legata all'organizzazione, login monouso e legato al browser, nessuna unione per
+email, mappature di gruppo, controlli del setup); manca la prova con Google sul PC di
+Michele.
