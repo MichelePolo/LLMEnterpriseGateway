@@ -1463,7 +1463,11 @@ paths:
       operationId: setProjectLimits
       tags: [Limits]
       summary: Replace the limits of the project
-      description: Values above the organization limits are refused with `422` (`limit_exceeds_parent`).
+      description: |
+        A budget above the organization budget of the same period, or a rate limit above
+        the organization one with the same metric and window, is refused with `422`
+        (`limit_exceeds_parent`). The budget currency must be the organization currency
+        (`422 currency_mismatch`).
       x-required-role: project_admin
       parameters:
         - $ref: '#/components/parameters/IfMatch'
@@ -1495,7 +1499,11 @@ paths:
       operationId: setKeyLimits
       tags: [Limits]
       summary: Replace the limits of the key
-      description: Values above the project limits are refused with `422` (`limit_exceeds_parent`).
+      description: |
+        A budget above the project (or organization) budget of the same period, or a rate
+        limit above the project (or organization) one with the same metric and window, is
+        refused with `422` (`limit_exceeds_parent`). The budget currency must be the
+        organization currency (`422 currency_mismatch`).
       x-required-role: project_admin
       parameters:
         - $ref: '#/components/parameters/IfMatch'
@@ -3683,21 +3691,33 @@ components:
       additionalProperties: false
     EffectiveSettings:
       type: object
-      required: [limits, logging]
+      description: |
+        What the data plane applies to a key. Every level of the chain counts on its own:
+        a request needs room in the budgets and rate limits of the key, of its project and
+        of its organization, so the lists hold the limits of all three levels, each with
+        its `source`. `logging` arrives with the payload logging policy (phase 6.4c).
+      required: [limits]
       properties:
         limits:
           type: object
-          required: [rate_limits]
+          required: [budgets, rate_limits]
           properties:
-            budget:
-              oneOf:
-                - allOf:
-                    - $ref: '#/components/schemas/Budget'
-                    - type: object
-                      required: [source]
-                      properties:
-                        source: {$ref: '#/components/schemas/SettingSource'}
-                - type: 'null'
+            budgets:
+              type: array
+              items:
+                allOf:
+                  - $ref: '#/components/schemas/Budget'
+                  - type: object
+                    required: [source, spent, period_start]
+                    properties:
+                      source: {$ref: '#/components/schemas/SettingSource'}
+                      spent:
+                        $ref: '#/components/schemas/Money'
+                        description: Spent in the current period according to the ledger (events still on their way from the nodes are missing).
+                      period_start:
+                        type: string
+                        format: date-time
+                        description: Start of the current period (UTC calendar day, ISO week or month).
             rate_limits:
               type: array
               items:

@@ -18,8 +18,8 @@ use tracing::Instrument;
 
 use crate::metering::Status;
 use crate::pipeline::{
-    Ctx, StreamMeter, admit, invalid, new_record, no_snapshot, provider_span, record_failure,
-    record_success, simple, span_error, span_success,
+    Ctx, StreamMeter, admit, invalid, limit, new_record, no_snapshot, provider_span,
+    record_failure, record_success, simple, span_error, span_success,
 };
 use crate::runtime::should_fall_back;
 use crate::{AppState, REQUEST_ID_HEADER, authenticate, unix_now};
@@ -87,7 +87,9 @@ pub async fn chat_completions(
         tracing::info!(request_id, fields = ?options.dropped_fields, "fields not understood by the gateway were not forwarded");
     }
     let mut record = new_record(&runtime, &key, &request, Dialect::ChatCompletions);
-    let (targets, fallback_on) = match admit(&runtime, &key, &request) {
+    let (targets, fallback_on) = match admit(&runtime, &key, &request)
+        .and_then(|t| limit(&state, &runtime, &key, &mut record).map(|()| t))
+    {
         Ok(t) => t,
         Err(e) => return ctx.fail(record, &e),
     };

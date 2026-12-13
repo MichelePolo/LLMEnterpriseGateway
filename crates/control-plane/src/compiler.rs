@@ -38,6 +38,7 @@ struct ItemSchemas {
     model: jsonschema::Validator,
     key: jsonschema::Validator,
     price: jsonschema::Validator,
+    limit: jsonschema::Validator,
 }
 
 impl ItemSchemas {
@@ -53,6 +54,7 @@ impl ItemSchemas {
             model: item("LogicalModel")?,
             key: item("ApiKey")?,
             price: item("Price")?,
+            limit: item("LimitSet")?,
         })
     }
 }
@@ -430,6 +432,15 @@ async fn compile(state: &AppState) -> anyhow::Result<Published> {
         (&a.deployment_id, &a.effective_from).cmp(&(&b.deployment_id, &b.effective_from))
     });
 
+    // Limits: only levels whose organization is active and whose key is not revoked; a
+    // key or project left out of the snapshot has nothing to limit anyway.
+    let limits_out = crate::api::limits::for_snapshot(&mut tx)
+        .await
+        .map_err(|e| anyhow::anyhow!("limits: {}", e.detail))?
+        .into_iter()
+        .filter(|l| fits(&schemas.limit, "limits", &l.id, l))
+        .collect::<Vec<_>>();
+
     let bifrost = providers_out
         .iter()
         .any(|p| p.adapter == AdapterKind::Bifrost);
@@ -447,7 +458,7 @@ async fn compile(state: &AppState) -> anyhow::Result<Published> {
         models: models_out,
         keys: keys_out,
         prices: prices_out,
-        limits: Vec::new(),
+        limits: limits_out,
         policies: Vec::new(),
     };
     let mut value = serde_json::to_value(&doc)?;

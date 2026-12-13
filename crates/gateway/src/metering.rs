@@ -55,6 +55,9 @@ pub struct UsageRecord {
     pub duration_ms: u64,
     /// Price of the deployment that answered, in force at admission.
     pub price: Option<lgw_config::Price>,
+    /// Limits the request was admitted with; it gets the tokens and the cost once the
+    /// record is written, and frees its concurrency slots when the record is dropped.
+    pub admission: Option<Arc<crate::limits::Admission>>,
 }
 
 fn snake<T: serde::Serialize>(v: T) -> Value {
@@ -62,8 +65,8 @@ fn snake<T: serde::Serialize>(v: T) -> Value {
 }
 
 impl UsageRecord {
-    /// Cost from the price and the usage; none without either.
-    fn cost(&self) -> Option<Value> {
+    /// Cost and currency from the price and the usage; none without either.
+    pub fn cost_amount(&self) -> Option<(lgw_config::money::Amount, &str)> {
         let (price, u) = (self.price.as_ref()?, self.usage.as_ref()?);
         let amount = price.cost(lgw_config::Billable {
             input_tokens: u.input_tokens,
@@ -71,10 +74,15 @@ impl UsageRecord {
             cache_write_tokens: u.cache_write_tokens.unwrap_or(0),
             output_tokens: u.output_tokens,
         });
+        Some((amount.max(0), price.currency.as_str()))
+    }
+
+    fn cost(&self) -> Option<Value> {
+        let (amount, currency) = self.cost_amount()?;
         Some(json!({
-            "amount": lgw_config::money::format(amount.max(0)),
-            "currency": price.currency,
-            "price_list_id": price.price_list_id,
+            "amount": lgw_config::money::format(amount),
+            "currency": currency,
+            "price_list_id": self.price.as_ref()?.price_list_id,
         }))
     }
 
@@ -233,6 +241,13 @@ impl Metering {
 
     /// Queues a record; never waits.
     pub fn record(&self, record: &UsageRecord) {
+        if let Some(a) = &record.admission {
+            a.observe(
+                record.usage.as_ref(),
+                record.cost_amount(),
+                crate::unix_now_i64(),
+            );
+        }
         if self.tx.try_send(record.to_event(&self.source)).is_err() {
             tracing::warn!(request_id = %record.request_id, "usage event queue full: event dropped");
         }
@@ -270,6 +285,7 @@ pub(crate) mod tests {
             time_to_first_token_ms: Some(10),
             duration_ms: 20,
             price: None,
+            admission: None,
         }
     }
 

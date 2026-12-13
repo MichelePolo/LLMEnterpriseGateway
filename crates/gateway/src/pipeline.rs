@@ -102,6 +102,7 @@ pub fn new_record(
         time_to_first_token_ms: None,
         duration_ms: 0,
         price: None,
+        admission: None,
     }
 }
 
@@ -134,6 +135,20 @@ pub fn admit(
         runtime.plan(model, request)?,
         model.route.fallback_on.clone(),
     ))
+}
+
+/// Budgets and rate limits of the key's chain: refuses the request with 429 when a level
+/// has no room left, otherwise ties the admission to the record.
+pub fn limit(
+    state: &AppState,
+    runtime: &Runtime,
+    key: &ApiKey,
+    record: &mut UsageRecord,
+) -> Result<(), CanonicalError> {
+    record.admission = state
+        .limiter
+        .admit(&runtime.snapshot, key, crate::unix_now_i64())?;
+    Ok(())
 }
 
 /// Notes a successful attempt and the deployment that answered.

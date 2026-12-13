@@ -45,9 +45,9 @@ riga prima dell'update e avvisa se qualcun altro l'ha cambiata nel frattempo.
 | Deployment | `.../providers/{provider}/deployments` | Admin di organizzazione |
 | Modelli logici e rotte | `/organizations/{org}/models` | Admin di organizzazione |
 | Listini prezzi | `/organizations/{org}/price-lists` | Admin di organizzazione; un listino non si modifica, se ne crea uno nuovo con data di validità successiva |
-| Limiti | `.../limits` su organizzazione, progetto, chiave | Admin del livello |
+| Limiti | `.../limits` su organizzazione, progetto, chiave | Admin del livello; `ETag` `"0"` finché il livello non ha mai avuto limiti, `PUT {}` li toglie ([ADR-0024](../adr/0024-limiti-e-budget-sui-nodi.md)) |
 | Politica di logging | `.../logging-policy` su organizzazione, progetto, chiave | Admin del livello |
-| Impostazioni effettive | `.../keys/{key}/effective-settings` | (sola lettura) |
+| Impostazioni effettive | `.../keys/{key}/effective-settings` | (sola lettura) Budget e rate limit di chiave, progetto e organizzazione, ognuno con il livello di origine; per ogni budget la spesa del periodo dal ledger. La politica di logging arriva con la 6.4c |
 | Anteprima | `/organizations/{org}/settings-previews` | Admin di progetto |
 | Policy di accesso | `/organizations/{org}/policies` | Admin di organizzazione |
 | Versioni, diff, rollback | `/organizations/{org}/config/versions` | Admin di organizzazione |
@@ -94,7 +94,9 @@ Note sull'implementazione:
 - **Rotazione** di una chiave con periodo di sovrapposizione (default 24 ore): la vecchia
   passa allo stato `expiring` e scade alla fine del periodo.
 - **Anteprima dell'impostazione effettiva**: dato un cambio proposto di limiti o logging,
-  mostra le impostazioni effettive prima e dopo sul livello e su quelli sotto.
+  mostra le impostazioni effettive prima e dopo sul livello e su quelli sotto che hanno
+  limiti propri (al massimo 200), più gli errori che il salvataggio darebbe. Oggi copre i
+  limiti; la politica di logging arriva con la 6.4c.
 - **Diff** tra due versioni e **rollback**, che crea una nuova versione senza riscrivere la
   storia. I segreti non fanno parte delle versioni, quindi il rollback non riporta indietro
   le credenziali.

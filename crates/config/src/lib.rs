@@ -132,6 +132,10 @@ pub struct GatewayBootstrap {
     /// `GATEWAY_SPOOL_DIR`: disk buffer of the usage events waiting for the control plane
     /// (ADR-0013). Default: `events/` next to the snapshot copy, else `./lgw-events`.
     pub spool_dir: std::path::PathBuf,
+    /// `GATEWAY_COUNTER_STORE_URL`: shared counter store speaking the Redis protocol
+    /// (Valkey, ADR-0011), as `redis://` or `rediss://`. Without it every node counts on
+    /// its own, which is exact with one node.
+    pub counter_store_url: Option<Secret>,
 }
 
 impl GatewayBootstrap {
@@ -141,7 +145,20 @@ impl GatewayBootstrap {
             Some(_) => Some(http_url(env, "GATEWAY_CONTROL_PLANE_URL")?),
             None => None,
         };
+        let counter_store_url = match env.get("GATEWAY_COUNTER_STORE_URL") {
+            Some(u) if u.starts_with("redis://") || u.starts_with("rediss://") => {
+                Some(Secret::new(u))
+            }
+            Some(_) => {
+                return Err(BootstrapError::Invalid {
+                    name: "GATEWAY_COUNTER_STORE_URL",
+                    reason: "must start with redis:// or rediss://".into(),
+                });
+            }
+            None => None,
+        };
         Ok(Self {
+            counter_store_url,
             control_plane_url,
             node_token: env.get("GATEWAY_NODE_TOKEN").map(Secret::new),
             snapshot_public_key: env.get("GATEWAY_SNAPSHOT_PUBLIC_KEY"),
@@ -228,6 +245,12 @@ mod tests {
         assert_eq!(cfg.listen.port(), 8080);
         assert!(cfg.control_plane_url.is_none());
         assert_eq!(cfg.spool_dir, std::path::PathBuf::from("lgw-events"));
+        assert!(cfg.counter_store_url.is_none());
+        let bad = GatewayBootstrap::from_env(&MapEnv(HashMap::from([(
+            "GATEWAY_COUNTER_STORE_URL",
+            "valkey:6379",
+        )])));
+        assert!(bad.is_err());
         let near = GatewayBootstrap::from_env(&MapEnv(HashMap::from([(
             "GATEWAY_SNAPSHOT_PATH",
             "/var/lib/lgw/snapshot.json",

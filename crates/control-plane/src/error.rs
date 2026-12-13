@@ -106,8 +106,9 @@ impl From<sqlx::Error> for ApiError {
     }
 }
 
-impl IntoResponse for ApiError {
-    fn into_response(self) -> Response {
+impl ApiError {
+    /// The Problem Details body, also used inside other responses (settings previews).
+    pub fn body(&self) -> serde_json::Value {
         let mut body = json!({
             "type": "about:blank",
             "title": self.status.canonical_reason().unwrap_or("Error"),
@@ -122,10 +123,16 @@ impl IntoResponse for ApiError {
                 .map(|(p, m)| json!({"pointer": p, "message": m}))
                 .collect();
         }
+        body
+    }
+}
+
+impl IntoResponse for ApiError {
+    fn into_response(self) -> Response {
         (
             self.status,
             [(header::CONTENT_TYPE, "application/problem+json")],
-            body.to_string(),
+            self.body().to_string(),
         )
             .into_response()
     }

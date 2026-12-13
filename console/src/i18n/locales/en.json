@@ -604,7 +604,8 @@
       "internal_error": "Unexpected error. Try again shortly.",
       "currency_in_use": "A price list or a budget already uses the currency: it cannot change.",
       "currency_mismatch": "Every entry of the price list must use the organization's currency.",
-      "range_too_large": "Range too wide for this granularity."
+      "range_too_large": "Range too wide for this granularity.",
+      "limit_exceeds_parent": "A lower level cannot exceed the limit of the level above."
     }
   },
   "placeholder": {
@@ -829,5 +830,104 @@
       "description": "Nodes send usage to the control plane a few seconds after each request."
     },
     "utcNote": "Days and months are in UTC, as in the ledger."
+  },
+  "limits": {
+    "title": "Limits",
+    "none": "No limits",
+    "edit": "Limits",
+    "saved": "Limits saved",
+    "level": {
+      "organization": "organization",
+      "project": "project",
+      "key": "key",
+      "default": "default"
+    },
+    "period": {
+      "day": "per day",
+      "week": "per week",
+      "month": "per month"
+    },
+    "periodName": {
+      "day": "Daily",
+      "week": "Weekly",
+      "month": "Monthly"
+    },
+    "metric": {
+      "requests": "requests",
+      "input_tokens": "input tokens",
+      "output_tokens": "output tokens",
+      "total_tokens": "total tokens",
+      "concurrent_requests": "concurrent requests"
+    },
+    "metricName": {
+      "requests": "Requests",
+      "input_tokens": "Input tokens",
+      "output_tokens": "Output tokens",
+      "total_tokens": "Total tokens",
+      "concurrent_requests": "Concurrent requests"
+    },
+    "window": {
+      "second": "per second",
+      "minute": "per minute",
+      "hour": "per hour",
+      "day": "per day",
+      "seconds_one": "every {{count}} second",
+      "seconds_other": "every {{count}} seconds"
+    },
+    "summary": {
+      "budget": "{{amount}} {{currency}} {{period}}",
+      "rate": "{{limit}} {{metric}} {{window}}",
+      "concurrent": "{{limit}} concurrent requests"
+    },
+    "onExhausted": {
+      "block": "block",
+      "alert_only": "alert only"
+    },
+    "dialog": {
+      "title": "Limits of {{name}}",
+      "description": {
+        "organization": "Budget and rate limits that apply to every project and key of the organization.",
+        "project": "Budget and rate limits shared by every key of the project.",
+        "key": "Budget and rate limits of this key only."
+      },
+      "cascade": {
+        "organization": "Each level counts on its own: a request goes through only if the key, the project and the organization all have room.",
+        "project": "A project cannot exceed the organization limits with the same period or window.",
+        "key": "A key cannot exceed the project and organization limits with the same period or window."
+      }
+    },
+    "budget": {
+      "enable": "Spending budget",
+      "amount": "Amount ({{currency}})",
+      "period": "Period",
+      "thresholds": "Alert thresholds (%)",
+      "thresholdsHint": "Comma-separated percentages, for example 80, 100.",
+      "block": "Block requests (429) when the budget is spent"
+    },
+    "rate": {
+      "title": "Rate limits",
+      "none": "No rate limits on this level.",
+      "metric": "What to count",
+      "limit": "Maximum",
+      "window": "Window",
+      "add": "Add rate limit",
+      "remove": "Remove rate limit"
+    },
+    "preview": {
+      "button": "Preview",
+      "valid": "Valid",
+      "invalid": "Not valid"
+    },
+    "effective": {
+      "open": "Effective limits",
+      "title": "Effective limits of {{name}}",
+      "description": "What the nodes apply to the key: the limits of the key, of its project and of the organization, each on its own.",
+      "none": "No limits on this key, its project or the organization.",
+      "budget": "{{period}} budget ({{level}})",
+      "spent": "{{spent}} of {{amount}} {{currency}}",
+      "since": "Since {{date}}",
+      "source": "Level",
+      "note": "Spend comes from the ledger: requests of the last few seconds may be missing. Periods in UTC."
+    }
   }
 }

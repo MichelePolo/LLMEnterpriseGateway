@@ -26,8 +26,8 @@ use crate::REQUEST_ID_HEADER;
 use crate::chat::sse_response;
 use crate::metering::Status;
 use crate::pipeline::{
-    Ctx, StreamMeter, admit, invalid, new_record, provider_span, record_failure, record_success,
-    simple, span_error, span_success,
+    Ctx, StreamMeter, admit, invalid, limit, new_record, provider_span, record_failure,
+    record_success, simple, span_error, span_success,
 };
 use crate::runtime::{Runtime, Target, should_fall_back};
 
@@ -311,6 +311,7 @@ pub async fn serve(
     }
     let (targets, fallback_on) = match admit(runtime, key, request)
         .and_then(|(t, f)| Ok((faithful_targets(t, d.dialect, &request.model)?, f)))
+        .and_then(|t| limit(ctx.state, runtime, key, &mut record).map(|()| t))
     {
         Ok(t) => t,
         Err(e) => return ctx.fail(record, &e),

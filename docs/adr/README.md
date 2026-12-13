@@ -40,3 +40,4 @@ discussione.
 | [0021](0021-accesso-console-con-token-personale.md) | Accesso alla console con il token di accesso personale | Proposto |
 | [0022](0022-login-oidc-e-sessione-della-console.md) | Login OIDC e sessione della console | Accettato |
 | [0023](0023-costi-listini-e-valuta.md) | Costi dai listini, una valuta per organizzazione, calcolo sul nodo | Accettato |
+| [0024](0024-limiti-e-budget-sui-nodi.md) | Limiti e budget applicati sui nodi, spesa ricalcolata dal ledger | Accettato |

@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: LLM Enterprise Gateway - Snapshot distribution
-  version: 0.2.0
+  version: 0.3.0
   summary: How data plane nodes fetch the configuration snapshot and hand back their events.
   description: |
     Internal contract between the `control-plane` and the `gateway` nodes (ADR-0014,
@@ -25,6 +25,11 @@ info:
       and sends them in batches with `POST /distribution/v1/events`, retrying until the
       control plane confirms. Delivery is at least once: the control plane drops events
       whose `id` it already has.
+    - **Spend back (6.4b).** Every few seconds the node downloads, with
+      `GET /distribution/v1/spend`, how much each budget of the snapshot has spent in its
+      period according to the ledger. It adds what it has counted itself (and, with
+      several nodes, what the counter store holds) after `cutoff`, so a budget does not
+      start from zero after a restart.
   license:
     name: Apache-2.0
     identifier: Apache-2.0
@@ -41,7 +46,37 @@ tags:
     description: Snapshot delivery to data plane nodes.
   - name: Events
     description: Usage events from data plane nodes to the ledger.
+  - name: Spend
+    description: Budget spend from the ledger to data plane nodes.
 paths:
+  /distribution/v1/spend:
+    get:
+      operationId: getSpend
+      tags: [Spend]
+      summary: Spend of every budget in its current period, from the ledger
+      description: |
+        One entry for each limit set with a budget in the current snapshot. `amount` sums
+        the cost of the events with `occurred_at` in `[period_start, cutoff)`; `cutoff` is
+        a little in the past (about a minute, aligned to 10 seconds) so that events still
+        on their way from the nodes are counted by the nodes themselves and never twice.
+        Periods are calendar periods in UTC: the day, the ISO week (from Monday) and the
+        month.
+      responses:
+        '200':
+          description: Spend per budget.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Spend'}
+        '401':
+          description: Missing, unknown or revoked node token.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Problem'}
+        default:
+          description: Error.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Problem'}
   /distribution/v1/snapshot:
     get:
       operationId: getSnapshot
@@ -162,6 +197,37 @@ components:
       scheme: bearer
       description: '`lgw_node_...` token created with the Admin API (`/installation/nodes`).'
   schemas:
+    Spend:
+      type: object
+      required: [cutoff, entries]
+      properties:
+        cutoff:
+          type: string
+          format: date-time
+          description: End (excluded) of the time the amounts cover.
+        entries:
+          type: array
+          items:
+            type: object
+            required: [level, id, period, period_start, amount, currency]
+            properties:
+              level:
+                type: string
+                enum: [organization, project, key]
+              id: {type: string}
+              period:
+                type: string
+                enum: [day, week, month]
+              period_start:
+                type: string
+                format: date-time
+              amount:
+                type: string
+                pattern: '^[0-9]+(\.[0-9]{1,10})?$'
+                description: Decimal as a string.
+              currency:
+                type: string
+                pattern: '^[A-Z]{3}$'
     Problem:
       type: object
       description: RFC 9457 Problem Details.

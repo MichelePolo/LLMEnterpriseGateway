@@ -1,4 +1,4 @@
-import { KeyRound, MoreHorizontal, Pencil, Plus, RefreshCw, Ban } from 'lucide-react'
+import { Ban, Gauge, KeyRound, ListChecks, MoreHorizontal, Pencil, Plus, RefreshCw } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -17,6 +17,7 @@ import { NativeSelect } from '@/components/ui/native-select'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { useFormat } from '@/lib/format'
 import { useAction } from '@/lib/use-action'
+import { EffectiveSettingsDialog, LimitsDialog } from '@/pages/limits/limits'
 import { NoOrganization } from '@/pages/no-organization'
 
 import { KeyFormDialog, RotateKeyDialog } from './key-dialogs'
@@ -49,6 +50,8 @@ function Keys({ orgId }: { orgId: string }) {
   const [formOpen, setFormOpen] = useState(false)
   const [rotating, setRotating] = useState<ApiKey | null>(null)
   const [revoking, setRevoking] = useState<ApiKey | null>(null)
+  const [limitsOf, setLimitsOf] = useState<ApiKey | null>(null)
+  const [effectiveOf, setEffectiveOf] = useState<ApiKey | null>(null)
 
   const revoke = useAction({
     orgId,
@@ -158,6 +161,14 @@ function Keys({ orgId }: { orgId: string }) {
                                 <Pencil aria-hidden />
                                 {t('common.edit')}
                               </DropdownMenuItem>
+                              <DropdownMenuItem onSelect={() => setLimitsOf(k)}>
+                                <Gauge aria-hidden />
+                                {t('limits.edit')}
+                              </DropdownMenuItem>
+                              <DropdownMenuItem onSelect={() => setEffectiveOf(k)}>
+                                <ListChecks aria-hidden />
+                                {t('limits.effective.open')}
+                              </DropdownMenuItem>
                               {k.status === 'active' && (
                                 <DropdownMenuItem onSelect={() => setRotating(k)}>
                                   <RefreshCw aria-hidden />
@@ -185,6 +196,23 @@ function Keys({ orgId }: { orgId: string }) {
           <KeyFormDialog orgId={orgId} projectId={projectId} apiKey={editing} open={formOpen} onOpenChange={setFormOpen} />
           <RotateKeyDialog orgId={orgId} projectId={projectId} apiKey={rotating} onOpenChange={(o) => !o && setRotating(null)} />
         </>
+      )}
+      {limitsOf && (
+        <LimitsDialog
+          target={{ level: 'key', orgId, projectId: limitsOf.project_id, keyId: limitsOf.id, name: limitsOf.name }}
+          open
+          onOpenChange={(o) => !o && setLimitsOf(null)}
+        />
+      )}
+      {effectiveOf && (
+        <EffectiveSettingsDialog
+          orgId={orgId}
+          projectId={effectiveOf.project_id}
+          keyId={effectiveOf.id}
+          name={effectiveOf.name}
+          open
+          onOpenChange={(o) => !o && setEffectiveOf(null)}
+        />
       )}
       <ConfirmDialog
         open={revoking !== null}

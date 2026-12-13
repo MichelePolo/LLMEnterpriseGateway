@@ -1,0 +1,941 @@
+//! Budgets and rate limits on the node (ADR-0024).
+//!
+//! Every check runs in memory on the request path; nothing waits for the network.
+//!
+//! - **Rate limits** count in fixed windows (`window_seconds`) per level of the key's chain.
+//!   With a counter store, a background task pushes the node's counts every second and
+//!   reads back the total of every node; between two syncs a node adds what it counted
+//!   itself. Concurrent requests are counted per node only.
+//! - **Budgets** add the spend of the period from the ledger (the baseline the control
+//!   plane computes up to its `cutoff`) to what was spent after the cutoff: the node's own
+//!   10-second buckets or, with a store, the buckets of every node. A request is refused
+//!   with 429 once the spend reaches the budget; requests already admitted may overrun it.
+
+use std::collections::{BTreeMap, HashMap};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use lgw_canonical::{CanonicalError, ErrorCategory, Usage};
+use lgw_config::{ApiKey, BudgetPeriod, LimitLevel, OnExhausted, RateMetric, Snapshot, money};
+use serde::Deserialize;
+use time::OffsetDateTime;
+
+use crate::counters::{Add, CounterStore};
+
+/// A level of a key's chain.
+pub type Scope = (LimitLevel, String);
+
+/// Size of the spend buckets, the same alignment as the control plane's cutoff.
+const BUCKET: i64 = 10;
+/// Spend buckets older than this are merged by hour, to bound memory while no baseline
+/// arrives (control plane down or absent).
+const MERGE_AFTER: i64 = 600;
+const STORE_SPEND_TTL_10S: u64 = 2 * 86_400;
+const STORE_SPEND_TTL_HOUR: u64 = 35 * 86_400;
+/// How long a rate limit stays watched after its last request on this node.
+const WATCH_FOR: i64 = 600;
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+struct WinKey {
+    scope: Scope,
+    metric: RateMetric,
+    window: u64,
+    index: i64,
+}
+
+#[derive(Debug, Default)]
+struct Win {
+    /// Everything this node counted in the window.
+    local: u64,
+    /// Not yet pushed to the store.
+    pending: u64,
+    /// Being pushed right now.
+    in_flight: u64,
+    /// Total of every node after the last push.
+    shared: Option<u64>,
+}
+
+#[derive(Debug, Default)]
+struct Spend {
+    /// Start → (width, amount) of what this node spent.
+    buckets: BTreeMap<i64, (i64, money::Amount)>,
+    pending: BTreeMap<i64, money::Amount>,
+    in_flight: BTreeMap<i64, money::Amount>,
+    /// (from, total of every node since `from`) after the last sync.
+    shared: Option<(i64, money::Amount)>,
+}
+
+#[derive(Debug)]
+struct Baseline {
+    cutoff: i64,
+    /// (scope, period) → (period start, amount).
+    entries: HashMap<(Scope, BudgetPeriod), (i64, money::Amount)>,
+}
+
+#[derive(Debug, Default)]
+struct Inner {
+    windows: HashMap<WinKey, Win>,
+    spend: HashMap<Scope, Spend>,
+    concurrent: HashMap<Scope, u64>,
+    baseline: Option<Baseline>,
+    /// Budgets of the snapshot (and seen at admission), for the store sync.
+    budgets: HashMap<Scope, BudgetPeriod>,
+    /// Rate limits seen at admission and when: the sync reads their current window even
+    /// before this node counts anything in it, so that a key this node served a minute
+    /// ago starts from the total of every node.
+    watched: HashMap<(Scope, RateMetric, u64), i64>,
+}
+
+/// The limiter of one node.
+#[derive(Debug, Default)]
+pub struct Limiter {
+    inner: Mutex<Inner>,
+    /// A store is configured.
+    has_store: AtomicBool,
+    /// The last sync with the store worked.
+    store_ok: AtomicBool,
+}
+
+fn at(unix: i64) -> OffsetDateTime {
+    OffsetDateTime::from_unix_timestamp(unix).unwrap_or(OffsetDateTime::UNIX_EPOCH)
+}
+
+fn level_name(level: LimitLevel) -> &'static str {
+    match level {
+        LimitLevel::Organization => "organization",
+        LimitLevel::Project => "project",
+        LimitLevel::Key => "key",
+    }
+}
+
+fn level_it(level: LimitLevel) -> &'static str {
+    match level {
+        LimitLevel::Organization => "dell'organizzazione",
+        LimitLevel::Project => "del progetto",
+        LimitLevel::Key => "della chiave",
+    }
+}
+
+fn metric_name(m: RateMetric) -> &'static str {
+    match m {
+        RateMetric::Requests => "requests",
+        RateMetric::InputTokens => "input_tokens",
+        RateMetric::OutputTokens => "output_tokens",
+        RateMetric::TotalTokens => "total_tokens",
+        RateMetric::ConcurrentRequests => "concurrent_requests",
+    }
+}
+
+fn metric_it(m: RateMetric) -> &'static str {
+    match m {
+        RateMetric::Requests => "richieste",
+        RateMetric::InputTokens => "token in ingresso",
+        RateMetric::OutputTokens => "token in uscita",
+        RateMetric::TotalTokens => "token",
+        RateMetric::ConcurrentRequests => "richieste contemporanee",
+    }
+}
+
+fn period_it(p: BudgetPeriod) -> &'static str {
+    match p {
+        BudgetPeriod::Day => "giornaliero",
+        BudgetPeriod::Week => "settimanale",
+        BudgetPeriod::Month => "mensile",
+    }
+}
+
+fn refused(category: ErrorCategory, retry_after: i64, message: String) -> CanonicalError {
+    CanonicalError {
+        category,
+        retryable: false,
+        retry_after: Some(u64::try_from(retry_after.max(1)).unwrap_or(1)),
+        message,
+        field: None,
+        provider: None,
+    }
+}
+
+fn chain(key: &ApiKey) -> [Scope; 3] {
+    [
+        (LimitLevel::Key, key.id.clone()),
+        (LimitLevel::Project, key.project_id.clone()),
+        (LimitLevel::Organization, key.organization_id.clone()),
+    ]
+}
+
+fn floor(t: i64, step: i64) -> i64 {
+    t - t.rem_euclid(step)
+}
+
+impl Win {
+    fn count(&self, store_ok: bool) -> u64 {
+        match (store_ok, self.shared) {
+            (true, Some(s)) => s + self.in_flight + self.pending,
+            _ => self.local,
+        }
+    }
+}
+
+impl Spend {
+    fn local_since(&self, from: i64) -> money::Amount {
+        self.buckets
+            .iter()
+            .filter(|(start, (width, _))| *start + *width > from)
+            .map(|(_, (_, a))| *a)
+            .sum()
+    }
+
+    fn unsynced_since(&self, from: i64) -> money::Amount {
+        self.pending
+            .iter()
+            .chain(self.in_flight.iter())
+            .filter(|(b, _)| **b + BUCKET > from)
+            .map(|(_, a)| *a)
+            .sum()
+    }
+
+    /// Drops what the baseline covers and merges old buckets by hour.
+    fn compact(&mut self, drop_before: i64, now: i64) {
+        self.buckets
+            .retain(|start, (width, _)| *start + *width > drop_before);
+        let old: Vec<i64> = self
+            .buckets
+            .range(..now - MERGE_AFTER)
+            .filter(|(_, (w, _))| *w == BUCKET)
+            .map(|(s, _)| *s)
+            .collect();
+        for s in old {
+            if let Some((_, a)) = self.buckets.remove(&s) {
+                let hour = floor(s, 3600);
+                let e = self.buckets.entry(hour).or_insert((3600, 0));
+                e.0 = 3600;
+                e.1 += a;
+            }
+        }
+    }
+}
+
+impl Inner {
+    /// Baseline amount and start of the time counted on top of it.
+    fn base(&self, scope: &Scope, period: BudgetPeriod, now: i64) -> (money::Amount, i64) {
+        let start = period.start(at(now)).unix_timestamp();
+        match &self.baseline {
+            Some(b) => {
+                let amount = b
+                    .entries
+                    .get(&(scope.clone(), period))
+                    .filter(|(s, _)| *s == start)
+                    .map(|(_, a)| *a)
+                    .unwrap_or(0);
+                (amount, b.cutoff.max(start))
+            }
+            None => (0, start),
+        }
+    }
+
+    fn spent(
+        &self,
+        scope: &Scope,
+        period: BudgetPeriod,
+        now: i64,
+        store_ok: bool,
+    ) -> money::Amount {
+        let (base, from) = self.base(scope, period, now);
+        let since = self.spend.get(scope).map_or(0, |s| match s.shared {
+            Some((f, total)) if store_ok && f == from => total + s.unsynced_since(from),
+            _ => s.local_since(from),
+        });
+        base + since
+    }
+
+    fn window(&mut self, scope: &Scope, metric: RateMetric, window: u64, now: i64) -> &mut Win {
+        let w = i64::try_from(window).unwrap_or(i64::MAX).max(1);
+        self.windows
+            .entry(WinKey {
+                scope: scope.clone(),
+                metric,
+                window,
+                index: now.div_euclid(w),
+            })
+            .or_default()
+    }
+}
+
+/// What a request was admitted with: it releases its concurrency slots when dropped and
+/// adds its tokens and cost once it is recorded.
+pub struct Admission {
+    limiter: Arc<Limiter>,
+    concurrent: Vec<Scope>,
+    token_windows: Vec<(Scope, RateMetric, u64)>,
+    /// Scopes with a budget and its currency.
+    budgets: Vec<(Scope, String)>,
+    observed: AtomicBool,
+}
+
+impl std::fmt::Debug for Admission {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Admission")
+            .field("concurrent", &self.concurrent)
+            .field("budgets", &self.budgets)
+            .finish_non_exhaustive()
+    }
+}
+
+impl Admission {
+    /// Adds the outcome of the request, once.
+    pub fn observe(&self, usage: Option<&Usage>, cost: Option<(money::Amount, &str)>, now: i64) {
+        if self.observed.swap(true, Ordering::AcqRel) {
+            return;
+        }
+        let has_store = self.limiter.has_store.load(Ordering::Relaxed);
+        let mut inner = self.limiter.inner.lock().expect("limiter lock poisoned");
+        if let Some(u) = usage {
+            let input = u.input_tokens
+                + u.cache_read_tokens.unwrap_or(0)
+                + u.cache_write_tokens.unwrap_or(0);
+            for (scope, metric, window) in &self.token_windows {
+                let n = match metric {
+                    RateMetric::InputTokens => input,
+                    RateMetric::OutputTokens => u.output_tokens,
+                    RateMetric::TotalTokens => input + u.output_tokens,
+                    _ => continue,
+                };
+                let w = inner.window(scope, *metric, *window, now);
+                w.local += n;
+                if has_store {
+                    w.pending += n;
+                }
+            }
+        }
+        if let Some((amount, currency)) = cost.filter(|(a, _)| *a > 0) {
+            let bucket = floor(now, BUCKET);
+            for (scope, budget_currency) in &self.budgets {
+                if budget_currency != currency {
+                    continue;
+                }
+                let s = inner.spend.entry(scope.clone()).or_default();
+                let e = s.buckets.entry(bucket).or_insert((BUCKET, 0));
+                e.1 += amount;
+                if has_store {
+                    *s.pending.entry(bucket).or_default() += amount;
+                }
+            }
+        }
+    }
+}
+
+impl Drop for Admission {
+    fn drop(&mut self) {
+        if self.concurrent.is_empty() {
+            return;
+        }
+        let mut inner = self.limiter.inner.lock().expect("limiter lock poisoned");
+        for scope in &self.concurrent {
+            if let Some(c) = inner.concurrent.get_mut(scope) {
+                *c = c.saturating_sub(1);
+            }
+        }
+    }
+}
+
+/// `GET /distribution/v1/spend` of the control plane.
+#[derive(Debug, Deserialize)]
+pub struct SpendDoc {
+    pub cutoff: String,
+    pub entries: Vec<SpendEntry>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct SpendEntry {
+    pub level: LimitLevel,
+    pub id: String,
+    pub period: BudgetPeriod,
+    pub period_start: String,
+    pub amount: String,
+}
+
+fn parse_ts(s: &str) -> Option<i64> {
+    OffsetDateTime::parse(s, &time::format_description::well_known::Rfc3339)
+        .ok()
+        .map(OffsetDateTime::unix_timestamp)
+}
+
+impl Limiter {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Checks the limits of every level of the key's chain and takes a request slot. `None`
+    /// when no level has limits: nothing to follow.
+    pub fn admit(
+        self: &Arc<Self>,
+        snapshot: &Snapshot,
+        key: &ApiKey,
+        now: i64,
+    ) -> Result<Option<Arc<Admission>>, CanonicalError> {
+        let sets: Vec<_> = chain(key)
+            .into_iter()
+            .filter_map(|scope| snapshot.limits(scope.0, &scope.1).map(|l| (scope, l)))
+            .collect();
+        if sets.is_empty() {
+            return Ok(None);
+        }
+        let store_ok = self.store_ok.load(Ordering::Relaxed);
+        let has_store = self.has_store.load(Ordering::Relaxed);
+        let mut inner = self.inner.lock().expect("limiter lock poisoned");
+        let mut admission = Admission {
+            limiter: self.clone(),
+            concurrent: Vec::new(),
+            token_windows: Vec::new(),
+            budgets: Vec::new(),
+            observed: AtomicBool::new(false),
+        };
+        // Check everything first, then count: a refused request takes nothing.
+        for (scope, set) in &sets {
+            if let Some(b) = &set.budget {
+                inner.budgets.insert(scope.clone(), b.period);
+                admission.budgets.push((scope.clone(), b.currency.clone()));
+                let amount = money::parse(&b.amount).unwrap_or(0);
+                let spent = inner.spent(scope, b.period, now, store_ok);
+                if spent >= amount {
+                    match b.on_exhausted {
+                        OnExhausted::Block => {
+                            let end = b.period.end(at(now)).unix_timestamp();
+                            tracing::info!(level = level_name(scope.0), id = %scope.1, spent = %money::format(spent), budget = %b.amount, "budget exhausted: request refused");
+                            return Err(refused(
+                                ErrorCategory::QuotaExceeded,
+                                end - now,
+                                format!(
+                                    "Budget {} {} esaurito ({} {}): torna disponibile con il prossimo periodo",
+                                    period_it(b.period),
+                                    level_it(scope.0),
+                                    b.amount,
+                                    b.currency
+                                ),
+                            ));
+                        }
+                        OnExhausted::AlertOnly => {
+                            tracing::warn!(level = level_name(scope.0), id = %scope.1, spent = %money::format(spent), budget = %b.amount, "budget exhausted (alert only)");
+                        }
+                    }
+                }
+            }
+            for r in &set.rate_limits {
+                if r.metric == RateMetric::ConcurrentRequests {
+                    let current = inner.concurrent.get(scope).copied().unwrap_or(0);
+                    if current >= r.limit {
+                        return Err(refused(
+                            ErrorCategory::RateLimited,
+                            1,
+                            format!(
+                                "Troppe richieste contemporanee: il limite {} è {}",
+                                level_it(scope.0),
+                                r.limit
+                            ),
+                        ));
+                    }
+                    continue;
+                }
+                inner
+                    .watched
+                    .insert((scope.clone(), r.metric, r.window_seconds), now);
+                let count = inner
+                    .window(scope, r.metric, r.window_seconds, now)
+                    .count(store_ok);
+                let over = match r.metric {
+                    RateMetric::Requests => count + 1 > r.limit,
+                    _ => count >= r.limit,
+                };
+                if over {
+                    let w = i64::try_from(r.window_seconds).unwrap_or(i64::MAX).max(1);
+                    let end = (now.div_euclid(w) + 1) * w;
+                    return Err(refused(
+                        ErrorCategory::RateLimited,
+                        end - now,
+                        format!(
+                            "Limite {} raggiunto: {} {} ogni {} secondi",
+                            level_it(scope.0),
+                            r.limit,
+                            metric_it(r.metric),
+                            r.window_seconds
+                        ),
+                    ));
+                }
+            }
+        }
+        for (scope, set) in &sets {
+            for r in &set.rate_limits {
+                match r.metric {
+                    RateMetric::ConcurrentRequests => {
+                        *inner.concurrent.entry(scope.clone()).or_default() += 1;
+                        admission.concurrent.push(scope.clone());
+                    }
+                    RateMetric::Requests => {
+                        let w = inner.window(scope, r.metric, r.window_seconds, now);
+                        w.local += 1;
+                        if has_store {
+                            w.pending += 1;
+                        }
+                    }
+                    m => admission
+                        .token_windows
+                        .push((scope.clone(), m, r.window_seconds)),
+                }
+            }
+        }
+        Ok(Some(Arc::new(admission)))
+    }
+
+    /// Replaces the spend baseline with a newer one from the control plane.
+    pub fn apply_baseline(&self, doc: &SpendDoc, now: i64) {
+        let Some(cutoff) = parse_ts(&doc.cutoff) else {
+            return;
+        };
+        let entries = doc
+            .entries
+            .iter()
+            .filter_map(|e| {
+                Some((
+                    ((e.level, e.id.clone()), e.period),
+                    (parse_ts(&e.period_start)?, money::parse(&e.amount)?),
+                ))
+            })
+            .collect();
+        let mut inner = self.inner.lock().expect("limiter lock poisoned");
+        if inner.baseline.as_ref().is_some_and(|b| b.cutoff > cutoff) {
+            return;
+        }
+        inner.baseline = Some(Baseline { cutoff, entries });
+        Self::compact(&mut inner, now);
+    }
+
+    fn compact(inner: &mut Inner, now: i64) {
+        let drop_before = match &inner.baseline {
+            Some(b) => b.cutoff,
+            None => BudgetPeriod::Week
+                .start(at(now))
+                .min(BudgetPeriod::Month.start(at(now)))
+                .unix_timestamp(),
+        };
+        for s in inner.spend.values_mut() {
+            s.compact(drop_before, now);
+        }
+        // Windows older than the previous one cannot matter any more.
+        inner.windows.retain(|k, w| {
+            let width = i64::try_from(k.window).unwrap_or(i64::MAX).max(1);
+            (k.index + 2) * width > now || w.pending > 0 || w.in_flight > 0
+        });
+    }
+
+    /// Follows every budget of the snapshot, so that the sync reads the spend of every
+    /// node for a budget before this node serves its first request.
+    pub fn watch_budgets(&self, snapshot: &Snapshot) {
+        let budgets: HashMap<Scope, BudgetPeriod> = snapshot
+            .document
+            .limits
+            .iter()
+            .filter_map(|l| {
+                l.budget
+                    .as_ref()
+                    .map(|b| ((l.level, l.id.clone()), b.period))
+            })
+            .collect();
+        self.inner.lock().expect("limiter lock poisoned").budgets = budgets;
+    }
+
+    /// True if a budget of the snapshot is missing from the baseline (a budget created
+    /// after the last download): the baseline is then downloaded at once.
+    pub fn baseline_misses(&self, snapshot: &Snapshot) -> bool {
+        let inner = self.inner.lock().expect("limiter lock poisoned");
+        let Some(b) = &inner.baseline else {
+            return snapshot.document.limits.iter().any(|l| l.budget.is_some());
+        };
+        snapshot.document.limits.iter().any(|l| {
+            l.budget.as_ref().is_some_and(|bu| {
+                !b.entries
+                    .contains_key(&((l.level, l.id.clone()), bu.period))
+            })
+        })
+    }
+
+    /// Declares that a counter store is in use.
+    pub fn use_store(&self) {
+        self.has_store.store(true, Ordering::Relaxed);
+    }
+
+    /// One exchange with the store: push what this node counted, read back the totals.
+    pub async fn sync(&self, store: &dyn CounterStore, now: i64) {
+        let mut adds: Vec<Add> = Vec::new();
+        let mut win_keys: Vec<WinKey> = Vec::new();
+        let mut reads: Vec<String> = Vec::new();
+        let mut read_plan: Vec<(Scope, i64, usize)> = Vec::new();
+        {
+            let mut inner = self.inner.lock().expect("limiter lock poisoned");
+            Self::compact(&mut inner, now);
+            inner.watched.retain(|_, seen| *seen + WATCH_FOR > now);
+            let watched: Vec<_> = inner.watched.keys().cloned().collect();
+            for (scope, metric, window) in watched {
+                inner.window(&scope, metric, window, now);
+            }
+            for (k, w) in inner.windows.iter_mut() {
+                let width = i64::try_from(k.window).unwrap_or(i64::MAX).max(1);
+                let current = k.index == now.div_euclid(width);
+                if !current && w.pending == 0 {
+                    continue;
+                }
+                w.in_flight += w.pending;
+                w.pending = 0;
+                adds.push((
+                    format!(
+                        "lgw:rl:{}:{}:{}:{}:{}",
+                        level_name(k.scope.0),
+                        k.scope.1,
+                        metric_name(k.metric),
+                        k.window,
+                        k.index
+                    ),
+                    i64::try_from(w.in_flight).unwrap_or(i64::MAX),
+                    k.window.saturating_mul(2).saturating_add(60),
+                ));
+                win_keys.push(k.clone());
+            }
+            for (scope, s) in inner.spend.iter_mut() {
+                let pending = std::mem::take(&mut s.pending);
+                for (b, amount) in pending {
+                    *s.in_flight.entry(b).or_default() += amount;
+                    let a = i64::try_from(amount).unwrap_or(i64::MAX);
+                    let prefix = format!("lgw:spend:{}:{}", level_name(scope.0), scope.1);
+                    adds.push((format!("{prefix}:s:{b}"), a, STORE_SPEND_TTL_10S));
+                    adds.push((
+                        format!("{prefix}:h:{}", floor(b, 3600)),
+                        a,
+                        STORE_SPEND_TTL_HOUR,
+                    ));
+                }
+            }
+            let budgets: Vec<(Scope, BudgetPeriod)> =
+                inner.budgets.iter().map(|(s, p)| (s.clone(), *p)).collect();
+            for (scope, period) in budgets {
+                let (_, from) = inner.base(&scope, period, now);
+                let prefix = format!("lgw:spend:{}:{}", level_name(scope.0), scope.1);
+                let first_hour = floor(from + 3599, 3600);
+                let before = reads.len();
+                let mut b = floor(from, BUCKET);
+                // A bucket that starts before `from` is left out: it was counted in the
+                // baseline (`from` is aligned to 10 s, like the buckets).
+                if b < from {
+                    b += BUCKET;
+                }
+                while b < first_hour.min(now + BUCKET) {
+                    reads.push(format!("{prefix}:s:{b}"));
+                    b += BUCKET;
+                }
+                let mut h = first_hour;
+                while h <= now {
+                    reads.push(format!("{prefix}:h:{h}"));
+                    h += 3600;
+                }
+                read_plan.push((scope, from, reads.len() - before));
+            }
+        }
+        let result = async {
+            let totals = store.add(&adds).await?;
+            let values = store.get(&reads).await?;
+            Ok::<_, String>((totals, values))
+        }
+        .await;
+        let mut inner = self.inner.lock().expect("limiter lock poisoned");
+        match result {
+            Ok((totals, values)) => {
+                for (k, total) in win_keys.iter().zip(&totals) {
+                    if let Some(w) = inner.windows.get_mut(k) {
+                        w.in_flight = 0;
+                        w.shared = Some(u64::try_from(*total).unwrap_or(0));
+                    }
+                }
+                for s in inner.spend.values_mut() {
+                    s.in_flight.clear();
+                }
+                let mut values = values.into_iter();
+                for (scope, from, n) in read_plan {
+                    let total: i128 = values.by_ref().take(n).map(i128::from).sum();
+                    inner.spend.entry(scope).or_default().shared = Some((from, total));
+                }
+                if !self.store_ok.swap(true, Ordering::Relaxed) {
+                    tracing::info!("counter store reachable: limits shared with the other nodes");
+                }
+            }
+            Err(e) => {
+                for k in &win_keys {
+                    if let Some(w) = inner.windows.get_mut(k) {
+                        w.pending += w.in_flight;
+                        w.in_flight = 0;
+                    }
+                }
+                for s in inner.spend.values_mut() {
+                    let back = std::mem::take(&mut s.in_flight);
+                    for (b, a) in back {
+                        *s.pending.entry(b).or_default() += a;
+                    }
+                }
+                if self.store_ok.swap(false, Ordering::Relaxed) || now % 60 == 0 {
+                    tracing::warn!(error = %e, "counter store unreachable: limits counted on this node only");
+                }
+            }
+        }
+    }
+}
+
+/// Syncs with the counter store every second, forever.
+pub async fn run_store(state: Arc<crate::AppState>, store: Arc<dyn CounterStore>) {
+    let limiter = state.limiter.clone();
+    limiter.use_store();
+    let mut tick = tokio::time::interval(Duration::from_secs(1));
+    tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    loop {
+        tick.tick().await;
+        if let Some(rt) = state.runtime() {
+            limiter.watch_budgets(&rt.snapshot);
+        }
+        limiter.sync(store.as_ref(), crate::unix_now_i64()).await;
+    }
+}
+
+/// How often the spend baseline is downloaded; sooner when a new budget appears.
+const BASELINE_EVERY: Duration = Duration::from_secs(15);
+
+/// Downloads the spend baseline, forever.
+pub async fn run_baseline(state: Arc<crate::AppState>, url: String, token: String) {
+    let limiter = state.limiter.clone();
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(10))
+        .build()
+        .unwrap_or_default();
+    let mut failing = false;
+    let mut last: Option<std::time::Instant> = None;
+    loop {
+        // A new budget triggers a download, at most every 3 seconds.
+        let due = last.is_none_or(|t| t.elapsed() >= BASELINE_EVERY)
+            || (!failing
+                && last.is_some_and(|t| t.elapsed() >= Duration::from_secs(3))
+                && state
+                    .runtime()
+                    .is_some_and(|rt| limiter.baseline_misses(&rt.snapshot)));
+        if !due {
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            continue;
+        }
+        last = Some(std::time::Instant::now());
+        let result = async {
+            let resp = client
+                .get(&url)
+                .bearer_auth(&token)
+                .send()
+                .await
+                .map_err(|e| e.to_string())?;
+            if !resp.status().is_success() {
+                return Err(format!("HTTP {}", resp.status()));
+            }
+            resp.json::<SpendDoc>().await.map_err(|e| e.to_string())
+        }
+        .await;
+        match result {
+            Ok(doc) => {
+                limiter.apply_baseline(&doc, crate::unix_now_i64());
+                if failing {
+                    tracing::info!("budget spend baseline downloaded again");
+                }
+                failing = false;
+            }
+            Err(e) => {
+                if !failing {
+                    tracing::warn!(error = %e, "cannot download the budget spend baseline: counting from the last one");
+                }
+                failing = true;
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::counters::memory::Memory;
+
+    fn snapshot(limits: serde_json::Value) -> Snapshot {
+        let mut doc: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../spec/fixtures/snapshot/0.3/example.json"
+        ))
+        .unwrap();
+        doc["limits"] = limits;
+        Snapshot::from_json(&serde_json::to_vec(&doc).unwrap()).unwrap()
+    }
+
+    fn key(snap: &Snapshot) -> ApiKey {
+        snap.document.keys[0].clone()
+    }
+
+    const NOW: i64 = 1_797_175_200; // 2026-12-13T15:20:00Z
+
+    fn usage(input: u64, output: u64) -> Usage {
+        Usage {
+            input_tokens: input,
+            cache_read_tokens: None,
+            cache_write_tokens: None,
+            cache_write_ttl_seconds: None,
+            output_tokens: output,
+            reasoning_tokens: None,
+            units: None,
+            source: lgw_canonical::UsageSource::Provider,
+        }
+    }
+
+    #[test]
+    fn requests_are_counted_per_window() {
+        let snap = snapshot(serde_json::json!([{
+            "level": "key", "id": "key_example0001", "organization_id": "org_default01",
+            "rate_limits": [{"metric": "requests", "limit": 2, "window_seconds": 60}]
+        }]));
+        let k = key(&snap);
+        let l = Arc::new(Limiter::new());
+        assert!(l.admit(&snap, &k, NOW).unwrap().is_some());
+        assert!(l.admit(&snap, &k, NOW + 1).is_ok());
+        let e = l.admit(&snap, &k, NOW + 2).unwrap_err();
+        assert_eq!(e.category, ErrorCategory::RateLimited);
+        assert_eq!(e.retry_after, Some(58));
+        // A new window starts from zero.
+        assert!(l.admit(&snap, &k, NOW + 60).is_ok());
+    }
+
+    #[test]
+    fn concurrency_is_released_when_the_request_ends() {
+        let snap = snapshot(serde_json::json!([{
+            "level": "project", "id": "prj_default01", "organization_id": "org_default01",
+            "rate_limits": [{"metric": "concurrent_requests", "limit": 1, "window_seconds": 1}]
+        }]));
+        let k = key(&snap);
+        let l = Arc::new(Limiter::new());
+        let first = l.admit(&snap, &k, NOW).unwrap();
+        assert!(l.admit(&snap, &k, NOW).is_err());
+        drop(first);
+        assert!(l.admit(&snap, &k, NOW).is_ok());
+    }
+
+    #[test]
+    fn tokens_count_after_the_response() {
+        let snap = snapshot(serde_json::json!([{
+            "level": "key", "id": "key_example0001", "organization_id": "org_default01",
+            "rate_limits": [{"metric": "total_tokens", "limit": 1000, "window_seconds": 60}]
+        }]));
+        let k = key(&snap);
+        let l = Arc::new(Limiter::new());
+        let a = l.admit(&snap, &k, NOW).unwrap().unwrap();
+        a.observe(Some(&usage(700, 400)), None, NOW + 1);
+        a.observe(Some(&usage(700, 400)), None, NOW + 1); // counted once
+        let e = l.admit(&snap, &k, NOW + 2).unwrap_err();
+        assert!(e.message.contains("1000 token"), "{}", e.message);
+    }
+
+    #[test]
+    fn budget_adds_baseline_and_local_spend() {
+        let snap = snapshot(serde_json::json!([{
+            "level": "organization", "id": "org_default01", "organization_id": "org_default01",
+            "budget": {"amount": "10", "currency": "USD", "period": "month"}
+        }]));
+        let k = key(&snap);
+        let l = Arc::new(Limiter::new());
+        // The ledger says 8 USD up to a minute ago.
+        l.apply_baseline(
+            &SpendDoc {
+                cutoff: "2026-12-13T15:19:00Z".into(),
+                entries: vec![SpendEntry {
+                    level: LimitLevel::Organization,
+                    id: "org_default01".into(),
+                    period: BudgetPeriod::Month,
+                    period_start: "2026-12-01T00:00:00Z".into(),
+                    amount: "8".into(),
+                }],
+            },
+            NOW,
+        );
+        let a = l.admit(&snap, &k, NOW).unwrap().unwrap();
+        a.observe(None, Some((money::parse("1.5").unwrap(), "USD")), NOW);
+        assert!(l.admit(&snap, &k, NOW).is_ok());
+        let b = l.admit(&snap, &k, NOW).unwrap().unwrap();
+        // Spend in another currency never counts.
+        b.observe(None, Some((money::parse("5").unwrap(), "EUR")), NOW);
+        assert!(l.admit(&snap, &k, NOW).is_ok());
+        b.observe(None, None, NOW);
+        let c = l.admit(&snap, &k, NOW).unwrap().unwrap();
+        c.observe(None, Some((money::parse("0.5").unwrap(), "USD")), NOW + 5);
+        let e = l.admit(&snap, &k, NOW + 6).unwrap_err();
+        assert_eq!(e.category, ErrorCategory::QuotaExceeded);
+        // Until the next month: 2027-01-01T00:00:00Z.
+        assert_eq!(e.retry_after, Some(1_798_761_600 - 1_797_175_206));
+        // A newer baseline that already holds the local spend does not count it twice.
+        l.apply_baseline(
+            &SpendDoc {
+                cutoff: "2026-12-13T15:20:10Z".into(),
+                entries: vec![SpendEntry {
+                    level: LimitLevel::Organization,
+                    id: "org_default01".into(),
+                    period: BudgetPeriod::Month,
+                    period_start: "2026-12-01T00:00:00Z".into(),
+                    amount: "9.5".into(),
+                }],
+            },
+            NOW + 70,
+        );
+        assert!(l.admit(&snap, &k, NOW + 71).is_ok());
+    }
+
+    #[tokio::test]
+    async fn store_shares_counts_between_nodes() {
+        let snap = snapshot(serde_json::json!([{
+            "level": "key", "id": "key_example0001", "organization_id": "org_default01",
+            "rate_limits": [{"metric": "requests", "limit": 3, "window_seconds": 60}],
+            "budget": {"amount": "1", "currency": "USD", "period": "day"}
+        }]));
+        let k = key(&snap);
+        let store = Memory::default();
+        let (n1, n2) = (Arc::new(Limiter::new()), Arc::new(Limiter::new()));
+        n1.use_store();
+        n2.use_store();
+        for _ in 0..2 {
+            n1.admit(&snap, &k, NOW).unwrap();
+        }
+        let a = n2.admit(&snap, &k, NOW).unwrap().unwrap();
+        a.observe(None, Some((money::parse("1").unwrap(), "USD")), NOW);
+        n1.sync(&store, NOW).await;
+        n2.sync(&store, NOW).await;
+        n1.sync(&store, NOW).await;
+        // Three requests across the two nodes, and the budget spent on the other node.
+        let e = n1.admit(&snap, &k, NOW + 1).unwrap_err();
+        assert_eq!(e.category, ErrorCategory::QuotaExceeded, "{}", e.message);
+        // With the store down a node falls back to its own counts.
+        store.down.store(true, Ordering::Relaxed);
+        n1.sync(&store, NOW + 2).await;
+        assert!(
+            n1.admit(&snap, &k, NOW + 3).is_ok(),
+            "n1 counted two requests itself"
+        );
+        let e = n1.admit(&snap, &k, NOW + 3).unwrap_err();
+        assert_eq!(e.category, ErrorCategory::RateLimited, "{}", e.message);
+        assert!(
+            n2.admit(&snap, &k, NOW + 3).is_err(),
+            "n2 spent the budget itself"
+        );
+    }
+
+    #[test]
+    fn old_buckets_merge_by_hour() {
+        let mut s = Spend::default();
+        for i in 0..100 {
+            s.buckets.insert(NOW + i * BUCKET, (BUCKET, 1));
+        }
+        s.compact(0, NOW + 100 * BUCKET + MERGE_AFTER + 3600);
+        assert!(s.buckets.len() <= 2, "{:?}", s.buckets.len());
+        assert_eq!(s.local_since(0), 100);
+    }
+}

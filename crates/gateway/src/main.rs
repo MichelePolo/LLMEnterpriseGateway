@@ -3,7 +3,9 @@
 //! queries a database on the hot path.
 
 mod chat;
+mod counters;
 mod faithful;
+mod limits;
 mod messages;
 mod metering;
 mod pipeline;
@@ -37,6 +39,7 @@ pub const REQUEST_ID_HEADER: &str = "x-gateway-request-id";
 pub struct AppState {
     runtime: RwLock<Option<Arc<Runtime>>>,
     metering: Metering,
+    limiter: Arc<limits::Limiter>,
 }
 
 impl AppState {
@@ -44,6 +47,7 @@ impl AppState {
         Self {
             runtime: RwLock::new(runtime.map(Arc::new)),
             metering,
+            limiter: Arc::new(limits::Limiter::new()),
         }
     }
 
@@ -64,6 +68,11 @@ pub fn unix_now() -> u64 {
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs())
         .unwrap_or(0)
+}
+
+/// Seconds since the Unix epoch, signed, as the limiter counts them.
+pub fn unix_now_i64() -> i64 {
+    i64::try_from(unix_now()).unwrap_or(i64::MAX)
 }
 
 /// Finds the calling key from `Authorization: Bearer` or `x-api-key`.
@@ -232,8 +241,39 @@ async fn main() -> anyhow::Result<()> {
     };
     let initial = sync::load_disk(&boot, pull.as_ref().map(|s| &s.key));
     let state = Arc::new(AppState::new(initial.map(Runtime::new), metering));
+    if let Some(url) = &boot.counter_store_url {
+        // A node never waits for the store: it counts on its own until it connects
+        // (ADR-0011), then shares its counts.
+        let (url, st) = (url.clone(), state.clone());
+        tokio::spawn(async move {
+            let mut warned = false;
+            loop {
+                match counters::Valkey::connect(url.expose()).await {
+                    Ok(store) => {
+                        tracing::info!("rate limits and budgets shared through the counter store");
+                        limits::run_store(st, Arc::new(store)).await;
+                        return;
+                    }
+                    Err(e) => {
+                        if !warned {
+                            tracing::warn!(error = %e, "counter store unreachable: limits counted on this node only");
+                            warned = true;
+                        }
+                        tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+                    }
+                }
+            }
+        });
+    }
     match pull {
         Some(src) => {
+            if let Some(base) = &boot.control_plane_url {
+                tokio::spawn(limits::run_baseline(
+                    state.clone(),
+                    format!("{}/distribution/v1/spend", base.trim_end_matches('/')),
+                    src.token.expose().to_string(),
+                ));
+            }
             tokio::spawn(sync::run(state.clone(), src));
         }
         None => tracing::warn!("no control plane configured: serving the local snapshot file only"),

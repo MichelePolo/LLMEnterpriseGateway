@@ -604,7 +604,8 @@
       "internal_error": "Errore inatteso. Riprova tra poco.",
       "currency_in_use": "La valuta è già usata da un listino o da un budget: non si può cambiare.",
       "currency_mismatch": "Ogni voce del listino deve usare la valuta dell'organizzazione.",
-      "range_too_large": "Intervallo troppo ampio per questa granularità."
+      "range_too_large": "Intervallo troppo ampio per questa granularità.",
+      "limit_exceeds_parent": "Un livello inferiore non può superare il limite del livello sopra."
     }
   },
   "placeholder": {
@@ -829,5 +830,104 @@
       "description": "I nodi inviano i consumi al piano di controllo pochi secondi dopo ogni richiesta."
     },
     "utcNote": "Giorni e mesi sono in UTC, come nel ledger."
+  },
+  "limits": {
+    "title": "Limiti",
+    "none": "Nessun limite",
+    "edit": "Limiti",
+    "saved": "Limiti salvati",
+    "level": {
+      "organization": "organizzazione",
+      "project": "progetto",
+      "key": "chiave",
+      "default": "predefinito"
+    },
+    "period": {
+      "day": "al giorno",
+      "week": "alla settimana",
+      "month": "al mese"
+    },
+    "periodName": {
+      "day": "Giornaliero",
+      "week": "Settimanale",
+      "month": "Mensile"
+    },
+    "metric": {
+      "requests": "richieste",
+      "input_tokens": "token in ingresso",
+      "output_tokens": "token in uscita",
+      "total_tokens": "token totali",
+      "concurrent_requests": "richieste contemporanee"
+    },
+    "metricName": {
+      "requests": "Richieste",
+      "input_tokens": "Token in ingresso",
+      "output_tokens": "Token in uscita",
+      "total_tokens": "Token totali",
+      "concurrent_requests": "Richieste contemporanee"
+    },
+    "window": {
+      "second": "al secondo",
+      "minute": "al minuto",
+      "hour": "all'ora",
+      "day": "al giorno",
+      "seconds_one": "ogni {{count}} secondo",
+      "seconds_other": "ogni {{count}} secondi"
+    },
+    "summary": {
+      "budget": "{{amount}} {{currency}} {{period}}",
+      "rate": "{{limit}} {{metric}} {{window}}",
+      "concurrent": "{{limit}} richieste contemporanee"
+    },
+    "onExhausted": {
+      "block": "blocca",
+      "alert_only": "solo avviso"
+    },
+    "dialog": {
+      "title": "Limiti di {{name}}",
+      "description": {
+        "organization": "Budget e rate limit che valgono per tutti i progetti e le chiavi dell'organizzazione.",
+        "project": "Budget e rate limit condivisi da tutte le chiavi del progetto.",
+        "key": "Budget e rate limit di questa sola chiave."
+      },
+      "cascade": {
+        "organization": "Ogni livello conta per conto suo: una richiesta passa solo se c'è spazio nella chiave, nel progetto e nell'organizzazione.",
+        "project": "Il progetto non può superare i limiti dell'organizzazione con lo stesso periodo o la stessa finestra.",
+        "key": "La chiave non può superare i limiti del progetto e dell'organizzazione con lo stesso periodo o la stessa finestra."
+      }
+    },
+    "budget": {
+      "enable": "Budget di spesa",
+      "amount": "Importo ({{currency}})",
+      "period": "Periodo",
+      "thresholds": "Soglie di avviso (%)",
+      "thresholdsHint": "Percentuali separate da virgole, per esempio 80, 100.",
+      "block": "Blocca le richieste (429) quando il budget è esaurito"
+    },
+    "rate": {
+      "title": "Rate limit",
+      "none": "Nessun rate limit su questo livello.",
+      "metric": "Cosa contare",
+      "limit": "Massimo",
+      "window": "Finestra",
+      "add": "Aggiungi rate limit",
+      "remove": "Togli rate limit"
+    },
+    "preview": {
+      "button": "Anteprima",
+      "valid": "Valido",
+      "invalid": "Non valido"
+    },
+    "effective": {
+      "open": "Limiti effettivi",
+      "title": "Limiti effettivi di {{name}}",
+      "description": "Quello che i nodi applicano alla chiave: i limiti della chiave, del suo progetto e dell'organizzazione, ognuno per conto suo.",
+      "none": "Nessun limite su questa chiave, sul suo progetto o sull'organizzazione.",
+      "budget": "Budget {{period}} ({{level}})",
+      "spent": "{{spent}} di {{amount}} {{currency}}",
+      "since": "Dal {{date}}",
+      "source": "Livello",
+      "note": "La spesa viene dal ledger: le richieste degli ultimi secondi possono mancare. Periodi in UTC."
+    }
   }
 }
