@@ -85,8 +85,26 @@ pub fn change_reason(headers: &HeaderMap) -> Option<String> {
 
 #[derive(Debug, Deserialize)]
 pub struct PageParams {
+    #[serde(default, deserialize_with = "lenient_i64")]
     pub limit: Option<i64>,
     pub cursor: Option<String>,
+}
+
+/// Accepts a number or its decimal string. With `#[serde(flatten)]` (filters that embed
+/// `PageParams`) every query value reaches serde as a string, so a plain `i64` field
+/// would refuse `?limit=50`.
+fn lenient_i64<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<i64>, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Raw {
+        Int(i64),
+        Text(String),
+    }
+    match Option::<Raw>::deserialize(d)? {
+        None => Ok(None),
+        Some(Raw::Int(i)) => Ok(Some(i)),
+        Some(Raw::Text(t)) => t.parse().map(Some).map_err(serde::de::Error::custom),
+    }
 }
 
 impl PageParams {
@@ -198,5 +216,21 @@ mod tests {
         };
         assert_eq!(params.after().unwrap().as_deref(), Some("b"));
         assert!(page(items, ids, 3)["next_cursor"].is_null());
+    }
+
+    #[test]
+    fn limit_survives_flattened_filters() {
+        #[derive(Deserialize)]
+        struct Filter {
+            #[serde(flatten)]
+            page: PageParams,
+            status: Option<String>,
+        }
+        let uri: axum::http::Uri = "/keys?limit=50&status=active".parse().unwrap();
+        let q = axum::extract::Query::<Filter>::try_from_uri(&uri).unwrap();
+        assert_eq!(q.page.limit().unwrap(), 50);
+        assert_eq!(q.status.as_deref(), Some("active"));
+        let bad: axum::http::Uri = "/keys?limit=many".parse().unwrap();
+        assert!(axum::extract::Query::<Filter>::try_from_uri(&bad).is_err());
     }
 }
