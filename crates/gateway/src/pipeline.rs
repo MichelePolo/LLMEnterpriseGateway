@@ -3,6 +3,7 @@
 
 use std::time::Instant;
 
+use axum::http::HeaderValue;
 use axum::response::Response;
 use bytes::Bytes;
 use lgw_canonical::{
@@ -11,10 +12,10 @@ use lgw_canonical::{
 use lgw_config::{ApiKey, FallbackOn};
 use tracing::{Span, field};
 
-use crate::AppState;
 use crate::capture::Capture;
 use crate::metering::{Attempt, Metering, Status, UsageRecord, estimated_usage};
 use crate::runtime::{Gate, Runtime, Target};
+use crate::{AppState, DEPLOYMENT_HEADER};
 
 pub fn category_name(c: ErrorCategory) -> String {
     wire_name(c)
@@ -192,6 +193,16 @@ pub fn limit(
         .admit(&runtime.snapshot, key, crate::unix_now_i64())?;
     record.capture = Capture::decide(key.logging.as_ref(), body);
     Ok(())
+}
+
+/// Adds `x-gateway-deployment` to a successful response when the key's organization
+/// discloses it. The value is the deployment that answered, after any fallback.
+pub fn disclose_deployment(runtime: &Runtime, key: &ApiKey, t: &Target, resp: &mut Response) {
+    if runtime.snapshot.discloses_deployment(&key.organization_id)
+        && let Ok(v) = HeaderValue::from_str(&t.deployment.id)
+    {
+        resp.headers_mut().insert(DEPLOYMENT_HEADER, v);
+    }
 }
 
 /// Notes a successful attempt and the deployment that answered.

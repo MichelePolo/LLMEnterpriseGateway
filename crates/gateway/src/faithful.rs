@@ -26,8 +26,8 @@ use crate::REQUEST_ID_HEADER;
 use crate::chat::sse_response;
 use crate::metering::Status;
 use crate::pipeline::{
-    Ctx, StreamMeter, admit, invalid, limit, new_record, provider_span, record_failure,
-    record_success, simple, span_error, span_success,
+    Ctx, StreamMeter, admit, disclose_deployment, invalid, limit, new_record, provider_span,
+    record_failure, record_success, simple, span_error, span_success,
 };
 use crate::runtime::{Runtime, Target, should_fall_back};
 
@@ -337,7 +337,7 @@ pub async fn serve(
         {
             Ok(resp) => {
                 record_success(&mut record, t);
-                return match resp.body {
+                let mut out = match resp.body {
                     RawBody::Stream(bytes) => {
                         let meter = StreamMeter::new(
                             record,
@@ -375,6 +375,8 @@ pub async fn serve(
                         full_response(&ctx.request_id, &resp.content_type, bytes)
                     }
                 };
+                disclose_deployment(runtime, key, t, &mut out);
+                return out;
             }
             Err(e) => e,
         };

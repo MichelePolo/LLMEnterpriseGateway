@@ -109,7 +109,7 @@ un numero intero di secondi, mai una data, come richiesto da Claude Code.
 | Header | Quando | Contenuto |
 | --- | --- | --- |
 | `x-gateway-request-id` | Sempre | Id della richiesta, lo stesso di tracce, audit ed eventi di consumo |
-| `x-gateway-deployment` | Se l'organizzazione lo abilita (`disclose_deployment_header`, spento di default). Non ancora applicato: l'impostazione si salva ma non arriva nello snapshot, quindi oggi il nodo non manda l'header | Deployment che ha servito la richiesta |
+| `x-gateway-deployment` | Se l'organizzazione lo abilita (`disclose_deployment_header`, spento di default); Chat Completions, Messages e Responses | Id del deployment che ha servito la richiesta, dopo un eventuale fallback |
 | `request-id` | Dialetto Anthropic | Quello del provider in inoltro fedele, altrimenti uguale a `x-gateway-request-id` |
 | `retry-after`, `x-should-retry` | Errori ritentabili | Secondi interi; `x-should-retry` del provider inoltrato invariato |
 | `x-ratelimit-*` | Dialetto OpenAI, 429 | Dalla quota della chiave nel gateway |

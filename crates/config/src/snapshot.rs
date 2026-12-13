@@ -1,4 +1,4 @@
-//! Configuration snapshot of the data plane (schema `spec/schemas/snapshot/0.3`).
+//! Configuration snapshot of the data plane (schema `spec/schemas/snapshot/0.4`).
 //!
 //! A node keeps one [`Snapshot`] in memory and serves every request from it, without
 //! touching a database (invariant 4). Loading validates the document against the JSON
@@ -13,10 +13,10 @@ use time::OffsetDateTime;
 /// JSON Schema of the snapshot, compiled into the binary so that a node never accepts a
 /// document the control plane could not have produced.
 pub const SNAPSHOT_SCHEMA: &str =
-    include_str!("../../../spec/schemas/snapshot/0.3/snapshot.schema.json");
+    include_str!("../../../spec/schemas/snapshot/0.4/snapshot.schema.json");
 
 /// Supported `schema_version`.
-pub const SNAPSHOT_SCHEMA_VERSION: &str = "0.3.0";
+pub const SNAPSHOT_SCHEMA_VERSION: &str = "0.4.0";
 
 /// Why a snapshot was refused.
 #[derive(Debug, thiserror::Error)]
@@ -383,6 +383,16 @@ pub struct LimitSet {
     pub rate_limits: Vec<RateLimit>,
 }
 
+/// Settings of an active organization that the hot path applies. The rest (currency,
+/// switches of the Admin API) stays in the control plane.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Organization {
+    pub id: String,
+    /// Send `x-gateway-deployment` on the inference responses of this organization's keys.
+    #[serde(default)]
+    pub disclose_deployment_header: bool,
+}
+
 /// An enabled Cedar access policy of an organization (ADR-0015).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Policy {
@@ -451,6 +461,8 @@ pub struct SnapshotDocument {
     pub limits: Vec<LimitSet>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub policies: Vec<Policy>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub organizations: Vec<Organization>,
 }
 
 /// A validated snapshot with the indexes the hot path needs.
@@ -466,6 +478,7 @@ pub struct Snapshot {
     /// Indexes into `prices` per deployment, oldest `effective_from` first.
     prices: HashMap<String, Vec<(time::OffsetDateTime, usize)>>,
     limits: HashMap<(LimitLevel, String), usize>,
+    organizations: HashMap<String, usize>,
 }
 
 /// Hash format of client keys in the snapshot.
@@ -526,6 +539,7 @@ impl Snapshot {
             .collect();
         let models = index(&model_keys, |k| k, "model")?;
         index(&document.keys, |k| &k.id, "key")?;
+        let organizations = index(&document.organizations, |o| &o.id, "organization")?;
         let keys_by_hash = index(&document.keys, |k| &k.hash, "key hash")?;
         let mut bifrost_needed = false;
         for p in &document.providers {
@@ -612,6 +626,7 @@ impl Snapshot {
             keys_by_hash,
             prices,
             limits,
+            organizations,
         })
     }
 
@@ -668,6 +683,19 @@ impl Snapshot {
             .map(|i| &self.document.prices[entries[i].1])
     }
 
+    /// Settings of an organization; `None` means the defaults.
+    pub fn organization(&self, id: &str) -> Option<&Organization> {
+        self.organizations
+            .get(id)
+            .map(|&i| &self.document.organizations[i])
+    }
+
+    /// True if responses to this organization's keys carry `x-gateway-deployment`.
+    pub fn discloses_deployment(&self, organization_id: &str) -> bool {
+        self.organization(organization_id)
+            .is_some_and(|o| o.disclose_deployment_header)
+    }
+
     /// Limits set on one level, if any.
     pub fn limits(&self, level: LimitLevel, id: &str) -> Option<&LimitSet> {
         self.limits
@@ -685,6 +713,7 @@ impl Snapshot {
             ("prices", self.document.prices.len()),
             ("limits", self.document.limits.len()),
             ("policies", self.document.policies.len()),
+            ("organizations", self.document.organizations.len()),
         ])
     }
 }
@@ -693,7 +722,7 @@ impl Snapshot {
 mod tests {
     use super::*;
 
-    const EXAMPLE: &str = include_str!("../../../spec/fixtures/snapshot/0.3/example.json");
+    const EXAMPLE: &str = include_str!("../../../spec/fixtures/snapshot/0.4/example.json");
 
     fn with_key(key: &str) -> Vec<u8> {
         EXAMPLE
@@ -781,6 +810,24 @@ mod tests {
         );
         doc["prices"][0]["deployment_id"] = "dep_missing".into();
         assert!(Snapshot::from_json(&serde_json::to_vec(&doc).unwrap()).is_err());
+    }
+
+    #[test]
+    fn organization_settings_default_to_off() {
+        let mut doc: serde_json::Value = serde_json::from_str(EXAMPLE).unwrap();
+        let snap = Snapshot::from_json(&serde_json::to_vec(&doc).unwrap()).unwrap();
+        assert!(!snap.discloses_deployment("org_default01"));
+        assert!(
+            !snap.discloses_deployment("org_unknown001"),
+            "absent means defaults"
+        );
+        doc["organizations"][0]["disclose_deployment_header"] = true.into();
+        let snap = Snapshot::from_json(&serde_json::to_vec(&doc).unwrap()).unwrap();
+        assert!(snap.discloses_deployment("org_default01"));
+        let twice = doc["organizations"][0].clone();
+        doc["organizations"].as_array_mut().unwrap().push(twice);
+        let err = Snapshot::from_json(&serde_json::to_vec(&doc).unwrap()).unwrap_err();
+        assert!(err.to_string().contains("duplicate organization"), "{err}");
     }
 
     #[test]

@@ -37,6 +37,10 @@ use crate::runtime::Runtime;
 /// Response header with the request id, the same as in traces and usage events.
 pub const REQUEST_ID_HEADER: &str = "x-gateway-request-id";
 
+/// Response header with the deployment that served the request, when its organization
+/// discloses it (`disclose_deployment_header`).
+pub const DEPLOYMENT_HEADER: &str = "x-gateway-deployment";
+
 /// Shared state of the node.
 pub struct AppState {
     runtime: RwLock<Option<Arc<Runtime>>>,

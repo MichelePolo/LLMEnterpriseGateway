@@ -133,7 +133,7 @@ async fn node_with(
 
 /// The example snapshot pointed at the fake providers, changed by `edit`.
 async fn snapshot_with(ollama_url: &str, edit: impl FnOnce(&mut Value)) -> Snapshot {
-    let raw = include_str!("../../../spec/fixtures/snapshot/0.3/example.json")
+    let raw = include_str!("../../../spec/fixtures/snapshot/0.4/example.json")
         .replace(
             "sha256:0000000000000000000000000000000000000000000000000000000000000000",
             &lgw_config::hash_api_key(KEY),
@@ -286,6 +286,51 @@ async fn falls_back_to_anthropic_when_ollama_is_down() {
     assert_eq!(attempts.len(), 2);
     assert_eq!(attempts[0]["error_category"], "provider_error");
     assert_eq!(ev[0].data["deployment"]["provider_family"], "anthropic");
+}
+
+#[tokio::test]
+async fn deployment_header_follows_the_organization_setting() {
+    let ollama = fake_ollama().await;
+    // Off by default: nothing tells the client which deployment answered.
+    let (state, _) = node(&ollama).await;
+    let (status, headers, body) = call(&state, chat("local-chat", false), Some(KEY)).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert!(!headers.contains_key(DEPLOYMENT_HEADER));
+
+    // On: every dialect names the deployment, streaming or not.
+    let disclose =
+        |doc: &mut Value| doc["organizations"][0]["disclose_deployment_header"] = json!(true);
+    let (state, _) = node_with(&ollama, disclose).await;
+    let (_, headers, _) = call(&state, chat("local-chat", false), Some(KEY)).await;
+    assert_eq!(headers[DEPLOYMENT_HEADER], "dep_ollamanimble");
+    let (_, headers, _) = call(&state, chat("local-chat", true), Some(KEY)).await;
+    assert_eq!(headers[DEPLOYMENT_HEADER], "dep_ollamanimble");
+    let (status, headers, body) = call_at(
+        &state,
+        "/v1/messages?beta=true",
+        claude_code_body("Ciao", false),
+        Some(KEY),
+        CLAUDE_CODE,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(headers[DEPLOYMENT_HEADER], "dep_claudehaiku");
+    let (status, headers, body) = call_at(
+        &state,
+        "/v1/responses",
+        codex_body("codex-fast", true),
+        Some(KEY),
+        &[],
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(headers[DEPLOYMENT_HEADER], "dep_gpt54nano");
+
+    // After a fallback it is the deployment that answered, not the first of the route.
+    let (down, _) = node_with("http://127.0.0.1:9", disclose).await;
+    let (status, headers, body) = call(&down, chat("local-chat", false), Some(KEY)).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(headers[DEPLOYMENT_HEADER], "dep_claudehaiku");
 }
 
 #[tokio::test]

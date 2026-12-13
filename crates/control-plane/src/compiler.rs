@@ -138,7 +138,7 @@ pub async fn run(state: Arc<AppState>, publish: watch::Sender<Option<Arc<Publish
             state.compile.notified().await;
         }
         let needed = match needs_compile(&state.pool).await {
-            Ok(n) => n || first && publish.borrow().is_none(),
+            Ok(n) => n || first && outdated(publish.borrow().as_deref()),
             Err(e) => {
                 tracing::error!(error = %e, "cannot read the configuration state");
                 true
@@ -158,6 +158,19 @@ pub async fn run(state: Arc<AppState>, publish: watch::Sender<Option<Arc<Publish
             }
         }
     }
+}
+
+/// True when there is nothing to serve, or when the stored snapshot was compiled by an
+/// older release: its `schema_version` is one the nodes of this release refuse, so it is
+/// recompiled at start even if no configuration changed.
+fn outdated(published: Option<&Published>) -> bool {
+    published.is_none_or(|p| {
+        serde_json::from_slice::<Value>(&p.body)
+            .ok()
+            .and_then(|v| v["schema_version"].as_str().map(str::to_owned))
+            .as_deref()
+            != Some(lgw_config::SNAPSHOT_SCHEMA_VERSION)
+    })
 }
 
 async fn needs_compile(pool: &PgPool) -> anyhow::Result<bool> {
@@ -471,6 +484,7 @@ async fn compile(state: &AppState) -> anyhow::Result<Published> {
         prices: prices_out,
         limits: limits_out,
         policies: access_policies(&mut tx).await?,
+        organizations: organizations(&mut tx).await?,
     };
     // The node refuses a snapshot whose policies do not compile: check here first.
     lgw_policy::Engine::build(&doc.policies)?;
@@ -510,6 +524,27 @@ async fn compile(state: &AppState) -> anyhow::Result<Published> {
     })
 }
 
+/// Settings of the active organizations that the nodes apply. Saving an organization
+/// already recompiles the snapshot, so a changed switch reaches the nodes like any change.
+async fn organizations(
+    conn: &mut sqlx::PgConnection,
+) -> anyhow::Result<Vec<lgw_config::Organization>> {
+    let mut out = Vec::new();
+    for r in
+        sqlx::query("SELECT id, settings FROM organizations WHERE status = 'active' ORDER BY id")
+            .fetch_all(conn)
+            .await?
+    {
+        let settings: crate::api::orgs::OrgSettings =
+            serde_json::from_value(r.try_get("settings")?)?;
+        out.push(lgw_config::Organization {
+            id: r.try_get("id")?,
+            disclose_deployment_header: settings.disclose_deployment_header,
+        });
+    }
+    Ok(out)
+}
+
 /// Enabled access policies of the active organizations (ADR-0026). One that no longer
 /// compiles (a newer schema dropped something it uses) stays out, with a warning, rather
 /// than block every other change.
@@ -536,4 +571,30 @@ async fn access_policies(conn: &mut sqlx::PgConnection) -> anyhow::Result<Vec<lg
         out.push(p);
     }
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn published(body: &str) -> Published {
+        Published {
+            version: 1,
+            body: Bytes::from(body.to_owned()),
+            etag: String::new(),
+            signature: String::new(),
+        }
+    }
+
+    #[test]
+    fn a_snapshot_of_an_older_schema_is_recompiled_at_start() {
+        let current = format!(
+            r#"{{"schema_version":"{}"}}"#,
+            lgw_config::SNAPSHOT_SCHEMA_VERSION
+        );
+        assert!(!outdated(Some(&published(&current))));
+        assert!(outdated(Some(&published(r#"{"schema_version":"0.3.0"}"#))));
+        assert!(outdated(Some(&published("not json"))));
+        assert!(outdated(None));
+    }
 }

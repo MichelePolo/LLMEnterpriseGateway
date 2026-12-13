@@ -1,8 +1,8 @@
 # Specifica: configurazione, snapshot e primo avvio
 
-**Stato: snapshot v0.2 e protocollo di distribuzione definiti**
-([JSON Schema](../../spec/schemas/snapshot/0.3/snapshot.schema.json),
-[esempio](../../spec/fixtures/snapshot/0.3/example.json),
+**Stato: snapshot v0.4 e protocollo di distribuzione definiti**
+([JSON Schema](../../spec/schemas/snapshot/0.4/snapshot.schema.json),
+[esempio](../../spec/fixtures/snapshot/0.4/example.json),
 [contratto della distribuzione](../../spec/openapi/distribution.yaml)). Da specificare:
 schema dell'export della configurazione.
 
@@ -98,6 +98,17 @@ La versione 0.3 (fase 6.4) aggiunge, tutti facoltativi:
 Un nodo 0.3 tratta l'assenza come nessun prezzo (costo non calcolato), nessun limite,
 solo metadati e nessuna policy. Dalla 6.4d il piano di controllo compila tutti i campi. Uno snapshot con un prezzo di un
 deployment sconosciuto o di un'altra organizzazione viene rifiutato.
+
+La versione 0.4 aggiunge `organizations`, facoltativo: per ogni organizzazione attiva le
+sole impostazioni che il percorso caldo applica, oggi `disclose_deployment_header` (il nodo
+aggiunge `x-gateway-deployment` alle risposte delle sue chiavi). Valuta e interruttori
+dell'Admin API restano nel piano di controllo. Un'organizzazione assente vale come quella
+con i valori predefiniti; due voci con lo stesso id fanno rifiutare lo snapshot. Salvare
+un'organizzazione ricompila lo snapshot come ogni altra modifica.
+
+All'avvio il piano di controllo ricompila lo snapshot salvato se ha un'altra
+`schema_version`: dopo un aggiornamento i nodi, che accettano solo la propria, non restano
+senza uno snapshot valido in attesa della prossima modifica.
 
 Il nodo valida lo snapshot contro lo schema e controlla i riferimenti interni (ogni
 deployment punta a un provider esistente della stessa organizzazione, ogni bersaglio a un

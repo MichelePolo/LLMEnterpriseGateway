@@ -2892,7 +2892,10 @@ components:
         disclose_deployment_header:
           type: boolean
           default: false
-          description: Send `x-gateway-deployment` on inference responses.
+          description: |
+            Send `x-gateway-deployment`, the id of the deployment that served the request, on
+            the inference responses of this organization's keys. Reaches the nodes with the
+            next snapshot.
         currency:
           type: string
           pattern: '^[A-Z]{3}$'

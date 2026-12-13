@@ -1,9 +1,9 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/MichelePolo/LLMEnterpriseGateway/spec/schemas/snapshot/0.3/snapshot.schema.json",
-  "title": "Snapshot di configurazione del piano dati v0.3",
+  "$id": "https://github.com/MichelePolo/LLMEnterpriseGateway/spec/schemas/snapshot/0.4/snapshot.schema.json",
+  "title": "Snapshot di configurazione del piano dati v0.4",
   "description": "Ciò che un nodo gateway tiene in memoria per servire il traffico senza leggere il database. Generato dal Config Distributor dallo stato desiderato: limiti e politiche sono già risolti, i segreti non compaiono mai (solo hash delle chiavi; le chiavi dei vendor restano nel sidecar o nel vault). Specifica: docs/spec/configuration.md#snapshot.",
-  "$comment": "schema_version 0.3.0. Aggiunge alla 0.2 listini (prices), limiti e budget a cascata (limits), politica di logging effettiva per chiave (ApiKey.logging) e policy Cedar (policies), tutti facoltativi: un nodo 0.3 tratta l'assenza come nessun prezzo, nessun limite, solo metadati e nessuna policy.",
+  "$comment": "schema_version 0.4.0. Aggiunge alla 0.3 le impostazioni delle organizzazioni che servono al percorso caldo (organizations), facoltative: un nodo 0.4 tratta un'organizzazione assente come con i valori predefiniti (nessun header del deployment). La 0.3 aveva aggiunto listini (prices), limiti e budget a cascata (limits), politica di logging effettiva per chiave (ApiKey.logging) e policy Cedar (policies), anch'essi facoltativi.",
   "type": "object",
   "required": [
     "schema_version",
@@ -17,7 +17,7 @@
   "additionalProperties": false,
   "properties": {
     "schema_version": {
-      "const": "0.3.0"
+      "const": "0.4.0"
     },
     "version": {
       "description": "Versione della configurazione da cui è generato (ConfigVersion dell'Admin API).",
@@ -87,6 +87,12 @@
       "type": "array",
       "items": {
         "$ref": "#/$defs/Policy"
+      }
+    },
+    "organizations": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Organization"
       }
     }
   },
@@ -636,6 +642,24 @@
         "source": {
           "type": "string",
           "minLength": 1
+        }
+      }
+    },
+    "Organization": {
+      "description": "Impostazioni di un'organizzazione attiva lette dal percorso caldo. Solo quelle che il nodo applica: valuta, interruttori dell'Admin API e simili restano nel piano di controllo.",
+      "type": "object",
+      "required": [
+        "id"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "disclose_deployment_header": {
+          "type": "boolean",
+          "default": false,
+          "description": "Il nodo aggiunge x-gateway-deployment, con l'id del deployment che ha servito la richiesta, alle risposte di inferenza delle chiavi di questa organizzazione (OrganizationSettings.disclose_deployment_header dell'Admin API)."
         }
       }
     }

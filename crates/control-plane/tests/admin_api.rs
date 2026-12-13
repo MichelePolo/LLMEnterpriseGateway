@@ -191,6 +191,22 @@ async fn configuration_reaches_a_signed_snapshot() {
         String::from_utf8(h.state.published.borrow().as_ref().unwrap().body.to_vec()).unwrap();
     assert!(!raw.contains(&secret));
 
+    // The organization settings that the nodes apply travel in the snapshot as well.
+    assert!(!snap.discloses_deployment(&org));
+    let org_path = format!("/admin/v1/organizations/{org}");
+    let etag = h.etag(&org_path, &token).await;
+    let r = h
+        .call(
+            "PATCH",
+            &org_path,
+            &token,
+            &[("if-match", &etag)],
+            Some(json!({"settings": {"disclose_deployment_header": true}})),
+        )
+        .await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    assert!(h.settled().await.discloses_deployment(&org));
+
     // The signature verifies with the published public key.
     let pk = h
         .call(
