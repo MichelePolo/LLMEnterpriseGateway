@@ -1,11 +1,16 @@
 import { Waypoints } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
+import { Suspense } from 'react'
 import { NavLink, Outlet, useLocation } from 'react-router'
 
+import { useMe } from '@/auth/session'
 import { LanguageSwitcher } from '@/components/app/language-switcher'
 import { NAV_SECTIONS } from '@/components/app/navigation'
+import { OrganizationSwitcher } from '@/components/app/organization-switcher'
 import { ThemeToggle } from '@/components/app/theme-toggle'
+import { UserMenu } from '@/components/app/user-menu'
 import { Separator } from '@/components/ui/separator'
+import { Skeleton } from '@/components/ui/skeleton'
 import {
   Sidebar,
   SidebarContent,
@@ -20,10 +25,11 @@ import {
   SidebarTrigger,
 } from '@/components/ui/sidebar'
 
-/** Layout of every authenticated page: navigation sidebar, top bar, content. */
+/** Layout of every signed-in page: navigation sidebar, top bar, content. */
 export function AppShell() {
   const { t } = useTranslation()
   const { pathname } = useLocation()
+  const me = useMe()
   return (
     <SidebarProvider>
       <a
@@ -42,13 +48,16 @@ export function AppShell() {
               {t('app.name')}
             </span>
           </div>
+          <OrganizationSwitcher />
         </SidebarHeader>
         <SidebarContent>
           {NAV_SECTIONS.map((section) => (
             <SidebarGroup key={section.key}>
               <SidebarGroupLabel>{t(`nav.section.${section.key}`)}</SidebarGroupLabel>
               <SidebarMenu>
-                {section.items.map((item) => {
+                {section.items
+                  .filter((item) => !item.installationOnly || me.installation_admin)
+                  .map((item) => {
                   const active =
                     item.path === '/' ? pathname === '/' : pathname.startsWith(item.path)
                   return (
@@ -74,9 +83,13 @@ export function AppShell() {
           <div className="flex-1" />
           <LanguageSwitcher />
           <ThemeToggle />
+          <UserMenu />
         </header>
         <main id="main" tabIndex={-1} className="mx-auto w-full max-w-6xl flex-1 space-y-6 p-6 outline-none">
-          <Outlet />
+          {/* Section pages load lazily: the shell stays while they arrive. */}
+          <Suspense fallback={<Skeleton className="h-40 w-full" />}>
+            <Outlet />
+          </Suspense>
         </main>
       </SidebarInset>
     </SidebarProvider>

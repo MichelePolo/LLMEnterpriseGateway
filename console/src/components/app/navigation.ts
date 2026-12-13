@@ -6,6 +6,7 @@ import {
   LayoutDashboard,
   ScrollText,
   Server,
+  Settings,
   ShieldCheck,
   type LucideIcon,
 } from 'lucide-react'
@@ -20,11 +21,14 @@ export type NavKey =
   | 'policies'
   | 'usage'
   | 'audit'
+  | 'settings'
 
 export interface NavItem {
   key: NavKey
   path: string
   icon: LucideIcon
+  /** Shown only to the installation administrator. */
+  installationOnly?: boolean
 }
 
 export const NAV_SECTIONS: { key: 'gateway' | 'governance'; items: NavItem[] }[] = [
@@ -44,6 +48,7 @@ export const NAV_SECTIONS: { key: 'gateway' | 'governance'; items: NavItem[] }[]
       { key: 'organizations', path: '/organizations', icon: Building2 },
       { key: 'policies', path: '/policies', icon: ShieldCheck },
       { key: 'audit', path: '/audit', icon: ScrollText },
+      { key: 'settings', path: '/settings', icon: Settings, installationOnly: true },
     ],
   },
 ]

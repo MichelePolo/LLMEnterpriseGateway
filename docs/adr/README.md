@@ -37,3 +37,4 @@ discussione.
 | [0018](0018-bifrost-rotte-passthrough.md) | Adattatore Bifrost sulle rotte passthrough, modelli locali senza Bifrost | Accettato |
 | [0019](0019-token-di-accesso-admin-api.md) | Token di accesso all'Admin API | Proposto |
 | [0020](0020-firma-snapshot-e-credenziale-dei-nodi.md) | Firma degli snapshot e credenziale dei nodi | Proposto |
+| [0021](0021-accesso-console-con-token-personale.md) | Accesso alla console con il token di accesso personale | Proposto |

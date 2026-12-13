@@ -17,6 +17,8 @@ funzione aggiunta.
 - Per script e automazione, **token di accesso personali** (`lgw_adm_...`) con i permessi del
   loro utente, scadenza obbligatoria e revoca immediata; il primo lo riceve l'admin di
   installazione al setup ([ADR-0019](adr/0019-token-di-accesso-admin-api.md)).
+- Fino all'OIDC la **console** si usa con lo stesso token personale, tenuto per default
+  solo nella scheda del browser ([ADR-0021](adr/0021-accesso-console-con-token-personale.md)).
 - Provisioning automatico via SCIM 2.0: dopo il primo rilascio.
 
 ## Ruoli (RBAC)

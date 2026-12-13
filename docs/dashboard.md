@@ -43,10 +43,29 @@ Procedura guidata protetta da token monouso stampato nei log: crea il primo
 amministratore e configura il login Google. Dettagli in
 [spec/configuration.md](spec/configuration.md#primo-avvio).
 
-## Da definire
+Nella fase 6.2 la procedura ha tre passi: token di setup, amministratore e nome
+dell'organizzazione, primo token di accesso personale mostrato una volta sola. Il login
+Google si aggiungerà con la 6.3.
 
-- Design system e libreria di componenti.
-- Strumento di build e routing lato client.
-- Internazionalizzazione (italiano e inglese?).
+## Accesso fino all'OIDC
 
-Vedi [open-questions.md](open-questions.md).
+Si entra incollando un token di accesso personale; per default resta solo nella scheda,
+su richiesta anche sul dispositivo ([ADR-0021](adr/0021-accesso-console-con-token-personale.md)).
+Un token scaduto o revocato riporta alla pagina di accesso.
+
+## Stato nella fase 6.2
+
+| Area | Stato |
+| --- | --- |
+| Panoramica | Primi passi, conteggi, nodi aggiornati, ultime versioni della configurazione |
+| Provider ed endpoint | Fatto, senza test di connessione (non ancora nell'Admin API) |
+| Modelli e rotte | Deployment con capacità; modelli logici con strategia a priorità, fallback, progetti; prezzi nella 6.4 |
+| Organizzazioni, progetti, chiavi | Fatto; limiti e budget nella 6.4 |
+| Utenti e accessi | Pagina Account con i token personali; membri, inviti e IdP nella 6.3 |
+| Policy e logging, Consumi | Segnaposto fino alla 6.4 |
+| Audit | Ricerca con filtri, dal più recente; esportazione più avanti |
+| Versioni | Elenco nella panoramica; diff, rollback ed export/import più avanti |
+| Installazione | Destinazioni interne consentite, nodi, chiave pubblica degli snapshot (solo admin di installazione) |
+
+Design system, build, routing e lingue sono decisi ([ADR-0017](adr/0017-console-shadcn-palette-semantica.md),
+[development.md](development.md#console)): shadcn/ui, Vite, React Router, italiano e inglese.

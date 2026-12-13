@@ -1,0 +1,153 @@
+import { useQueries, useQuery } from '@tanstack/react-query'
+
+import { adminApi, call, fetchAll, type Schemas } from './client'
+
+/**
+ * Read hooks of the Admin API. Query keys start with `['org', orgId, ...]` for tenant
+ * data, so a write can invalidate everything of one organization at once.
+ */
+const PAGE = 200
+
+export type Organization = Schemas['Organization']
+export type Project = Schemas['Project']
+export type Provider = Schemas['Provider']
+export type Deployment = Schemas['Deployment']
+export type LogicalModel = Schemas['LogicalModel']
+export type ApiKey = Schemas['ApiKey']
+export type AccessToken = Schemas['AccessToken']
+export type Node = Schemas['Node']
+export type ConfigVersion = Schemas['ConfigVersion']
+export type AuditEvent = Schemas['AuditEvent']
+
+export const keys = {
+  organizations: ['organizations'] as const,
+  organization: (org: string) => ['org', org, 'detail'] as const,
+  projects: (org: string) => ['org', org, 'projects'] as const,
+  providers: (org: string) => ['org', org, 'providers'] as const,
+  deployments: (org: string, provider: string) => ['org', org, 'deployments', provider] as const,
+  models: (org: string) => ['org', org, 'models'] as const,
+  apiKeys: (org: string, project: string) => ['org', org, 'keys', project] as const,
+  versions: (org: string) => ['org', org, 'config', 'versions'] as const,
+  propagation: (org: string) => ['org', org, 'config', 'propagation'] as const,
+  accessTokens: ['me', 'access-tokens'] as const,
+  installationSettings: ['installation', 'settings'] as const,
+  nodes: ['installation', 'nodes'] as const,
+  signingKey: ['installation', 'signing-key'] as const,
+}
+
+export function useOrganizations() {
+  return useQuery({
+    queryKey: keys.organizations,
+    queryFn: () =>
+      fetchAll<Organization>((cursor) => call(adminApi.GET('/organizations', { params: { query: { limit: PAGE, cursor } } }))),
+  })
+}
+
+export function useProjects(org: string) {
+  return useQuery({
+    queryKey: keys.projects(org),
+    queryFn: () =>
+      fetchAll<Project>((cursor) =>
+        call(
+          adminApi.GET('/organizations/{org_id}/projects', {
+            params: { path: { org_id: org }, query: { limit: PAGE, cursor } },
+          }),
+        ),
+      ),
+  })
+}
+
+export function useProviders(org: string) {
+  return useQuery({
+    queryKey: keys.providers(org),
+    queryFn: () =>
+      fetchAll<Provider>((cursor) =>
+        call(
+          adminApi.GET('/organizations/{org_id}/providers', {
+            params: { path: { org_id: org }, query: { limit: PAGE, cursor } },
+          }),
+        ),
+      ),
+  })
+}
+
+async function listDeployments(org: string, provider: string) {
+  return fetchAll<Deployment>((cursor) =>
+    call(
+      adminApi.GET('/organizations/{org_id}/providers/{provider_id}/deployments', {
+        params: { path: { org_id: org, provider_id: provider }, query: { limit: PAGE, cursor } },
+      }),
+    ),
+  )
+}
+
+export function useDeployments(org: string, provider: string) {
+  return useQuery({ queryKey: keys.deployments(org, provider), queryFn: () => listDeployments(org, provider) })
+}
+
+/** Every deployment of the organization, with its provider: for routes and key filters. */
+export function useAllDeployments(org: string) {
+  const providers = useProviders(org)
+  const list = providers.data ?? []
+  const results = useQueries({
+    queries: list.map((p) => ({ queryKey: keys.deployments(org, p.id), queryFn: () => listDeployments(org, p.id) })),
+  })
+  const pending = providers.isPending || results.some((r) => r.isPending)
+  const error = providers.error ?? results.find((r) => r.error)?.error ?? null
+  const data = pending
+    ? undefined
+    : list.flatMap((p, i) => (results[i]?.data ?? []).map((d) => ({ ...d, provider: p })))
+  return { data, error, isPending: pending }
+}
+
+export function useModels(org: string) {
+  return useQuery({
+    queryKey: keys.models(org),
+    queryFn: () =>
+      fetchAll<LogicalModel>((cursor) =>
+        call(
+          adminApi.GET('/organizations/{org_id}/models', {
+            params: { path: { org_id: org }, query: { limit: PAGE, cursor } },
+          }),
+        ),
+      ),
+  })
+}
+
+export function useApiKeys(org: string, project: string | undefined) {
+  return useQuery({
+    queryKey: keys.apiKeys(org, project ?? ''),
+    enabled: Boolean(project),
+    queryFn: () =>
+      fetchAll<ApiKey>((cursor) =>
+        call(
+          adminApi.GET('/organizations/{org_id}/projects/{project_id}/keys', {
+            params: { path: { org_id: org, project_id: project! }, query: { limit: PAGE, cursor } },
+          }),
+        ),
+      ),
+  })
+}
+
+export function useConfigVersions(org: string, limit = 10) {
+  return useQuery({
+    queryKey: [...keys.versions(org), limit],
+    queryFn: async () =>
+      (
+        await call(
+          adminApi.GET('/organizations/{org_id}/config/versions', {
+            params: { path: { org_id: org }, query: { limit } },
+          }),
+        )
+      ).data.data,
+  })
+}
+
+export function usePropagation(org: string) {
+  return useQuery({
+    queryKey: keys.propagation(org),
+    queryFn: async () =>
+      (await call(adminApi.GET('/organizations/{org_id}/config/propagation', { params: { path: { org_id: org } } }))).data,
+    refetchInterval: 15_000,
+  })
+}

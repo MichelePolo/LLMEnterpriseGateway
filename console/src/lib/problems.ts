@@ -1,0 +1,53 @@
+import { useTranslation } from 'react-i18next'
+
+import { ApiError } from '@/api/client'
+
+/**
+ * Stable `code`s of the Admin API with a message of their own in the console. Others fall
+ * back to the Problem Details `detail` sent by the control plane (in English).
+ */
+export const KNOWN_CODES = [
+  'network_error',
+  'unauthorized',
+  'forbidden',
+  'not_found',
+  'validation_failed',
+  'stale_etag',
+  'concurrent_change',
+  'egress_denied',
+  'base_url_required',
+  'credential_destination_changed',
+  'provider_in_use',
+  'deployment_in_use',
+  'in_use',
+  'slug_taken',
+  'already_exists',
+  'domain_claimed',
+  'domain_not_canonical',
+  'model_name_taken',
+  'unknown_strategy',
+  'unknown_deployment',
+  'default_project',
+  'project_archived',
+  'key_revoked',
+  'key_not_active',
+  'setup_completed',
+  'internal_error',
+] as const
+export type KnownCode = (typeof KNOWN_CODES)[number]
+
+function isKnown(code: string): code is KnownCode {
+  return (KNOWN_CODES as readonly string[]).includes(code)
+}
+
+/** Returns a function that turns any error into a sentence for the user. */
+export function useProblemMessage() {
+  const { t } = useTranslation()
+  return (error: unknown): string => {
+    if (error instanceof ApiError) {
+      if (isKnown(error.code)) return t(`problem.code.${error.code}`)
+      return error.problem.detail ?? error.problem.title
+    }
+    return t('problem.code.internal_error')
+  }
+}
