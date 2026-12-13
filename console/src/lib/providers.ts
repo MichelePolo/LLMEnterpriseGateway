@@ -27,6 +27,18 @@ export const URL_PLACEHOLDER: Partial<Record<ProviderFamily, string>> = {
   openai_compatible: 'https://llm.internal',
 }
 
+/** Typical upstream model name of each family, shown as placeholder in the deployment form. */
+export const MODEL_PLACEHOLDER: Record<ProviderFamily, string> = {
+  anthropic: 'claude-sonnet-4-6',
+  openai: 'gpt-4o-mini',
+  xai: 'grok-4',
+  google: 'gemini-2.5-flash',
+  openai_compatible: 'llama3.1:70b',
+  ollama: 'llama3.1:8b',
+  vllm: 'meta-llama/Llama-3.1-70B-Instruct',
+  lmstudio: 'qwen2.5-7b-instruct',
+}
+
 export const HEALTH_TONE = {
   healthy: 'success',
   degraded: 'warning',

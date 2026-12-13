@@ -15,6 +15,7 @@ import { Switch } from '@/components/ui/switch'
 import { describedBy } from '@/lib/field'
 import { BOOLEAN_CAPABILITIES } from '@/lib/capabilities'
 import { MERGE_PATCH } from '@/lib/merge-patch'
+import { MODEL_PLACEHOLDER, type ProviderFamily } from '@/lib/providers'
 import { useSaveFeedback } from '@/lib/save-feedback'
 
 type Capabilities = Schemas['Capabilities']
@@ -29,12 +30,14 @@ function toTri(v: boolean | undefined): Tri {
 export function DeploymentFormDialog({
   orgId,
   providerId,
+  family,
   deployment,
   open,
   onOpenChange,
 }: {
   orgId: string
   providerId: string
+  family?: ProviderFamily
   deployment?: Deployment
   open: boolean
   onOpenChange: (open: boolean) => void
@@ -48,7 +51,7 @@ export function DeploymentFormDialog({
           <DialogDescription>{t('deployments.form.description')}</DialogDescription>
         </DialogHeader>
         {open && (
-          <DeploymentForm orgId={orgId} providerId={providerId} deployment={deployment} onDone={() => onOpenChange(false)} />
+          <DeploymentForm orgId={orgId} providerId={providerId} family={family} deployment={deployment} onDone={() => onOpenChange(false)} />
         )}
       </DialogContent>
     </Dialog>
@@ -58,11 +61,13 @@ export function DeploymentFormDialog({
 function DeploymentForm({
   orgId,
   providerId,
+  family,
   deployment,
   onDone,
 }: {
   orgId: string
   providerId: string
+  family?: ProviderFamily
   deployment?: Deployment
   onDone: () => void
 }) {
@@ -150,7 +155,7 @@ function DeploymentForm({
             maxLength={200}
             className="font-mono"
             value={upstream}
-            placeholder="claude-sonnet-4-6"
+            placeholder={family ? MODEL_PLACEHOLDER[family] : undefined}
             onChange={(e) => setUpstream(e.target.value)}
           />
         </Field>

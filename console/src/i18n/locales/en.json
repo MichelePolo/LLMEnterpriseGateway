@@ -393,7 +393,7 @@
   "audit": {
     "description": "Immutable log of configuration changes and access.",
     "scope": "Scope",
-    "scopeOrg": "{{name}}",
+    "scopeOrg": "Organization {{name}}",
     "scopeAll": "All my organizations",
     "scopeAllAdmin": "Everything, installation included",
     "resourceType": "Resource",
