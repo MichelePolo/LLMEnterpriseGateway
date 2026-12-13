@@ -42,6 +42,7 @@ esce dalla memoria; strumenti a testo libero evitati a monte con `supports_freef
 
 | Domanda | Blocca | Note |
 | --- | --- | --- |
+| Come arrivano le credenziali dei provider remoti a Bifrost: configurazione del sidecar generata dal piano di controllo e distribuita con lo snapshot, o iniettata dal nodo per richiesta? | Fase 6 | Nella 6.1 le credenziali si salvano cifrate ma Bifrost usa ancora le chiavi inserite nella sua interfaccia |
 | Esiste un ruolo "super admin" sopra le organizzazioni? | Risolta | Sì, admin di installazione ([ADR-0009](adr/0009-admin-di-installazione.md)) |
 | I provider sono per organizzazione o condivisibili tra organizzazioni? | Risolta | Solo per organizzazione nel primo rilascio (scelta di Michele, 2026-12-12); la condivisione si potrà aggiungere a livello di installazione senza rompere l'API |
 | Un membro di progetto può creare chiavi? | Risolta | Sì, entro i limiti del progetto, con l'interruttore di organizzazione `members_can_create_keys` (default attivo) che può riservarle agli admin di progetto (scelta di Michele, 2026-12-12) |

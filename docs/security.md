@@ -14,6 +14,9 @@ funzione aggiunta.
 - L'identità di una persona è la coppia (`issuer`, `sub`) del token OIDC, mai l'email: un
   identity provider fa entrare solo nella sua organizzazione, solo con email verificata e in
   domini dell'organizzazione ([dettagli](spec/admin-api.md#regole-di-sicurezza)).
+- Per script e automazione, **token di accesso personali** (`lgw_adm_...`) con i permessi del
+  loro utente, scadenza obbligatoria e revoca immediata; il primo lo riceve l'admin di
+  installazione al setup ([ADR-0019](adr/0019-token-di-accesso-admin-api.md)).
 - Provisioning automatico via SCIM 2.0: dopo il primo rilascio.
 
 ## Ruoli (RBAC)
@@ -81,10 +84,11 @@ e auditato.
 | Abuso di costi | Budget a cascata, rate limit, allarmi |
 | Esfiltrazione di chiavi vendor | Vault, cifratura, nessun segreto in log o export |
 | Prompt con dati sensibili registrati | Default solo metadati, redazione, retention |
-| Accesso amministrativo non autorizzato | Solo OIDC, token brevi, RBAC + policy, audit |
+| Accesso amministrativo non autorizzato | OIDC con token brevi, token di accesso personali con scadenza e revoca, RBAC + policy, audit |
 | Prompt injection verso strumenti | Fuori perimetro del primo rilascio; filtri guardrail come estensione |
 | Fuga di informazioni interne negli header (organizzazione del provider, nome della chiave, limiti) | Header di risposta in lista bianca nell'adattatore ([spec/bifrost.md](spec/bifrost.md#regole-per-ladattatore-bifrost)) |
 | Uso del gateway per raggiungere servizi interni (SSRF) | Regole di uscita: controllo dopo il DNS, niente redirect, metadati cloud vietati, reti private solo da lista di installazione |
 | Credenziale vendor inviata a un host scelto da chi la modifica | Cambio di destinazione solo con nuova credenziale; rollback e import staccano la credenziale |
 | Identity provider ostile configurato da un admin di organizzazione | Identità per (`issuer`, `sub`), domini verificati e limitati all'organizzazione |
 | Abuso del token di setup | Monouso, valido solo prima del primo admin, invalidato dopo l'uso |
+| Snapshot falso o manomesso consegnato a un nodo | Firma Ed25519 verificata con la chiave pubblica del parametro di avvio, versione mai all'indietro, token per nodo revocabile ([ADR-0020](adr/0020-firma-snapshot-e-credenziale-dei-nodi.md)) |

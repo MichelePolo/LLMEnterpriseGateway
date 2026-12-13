@@ -105,10 +105,10 @@ fn forwardable(headers: &HeaderMap) -> BTreeMap<String, String> {
 /// Origin given to signed reasoning the client sends back: the first deployment of the
 /// route, the most likely author (fixture 06). Faithful mode forwards the signatures as
 /// they are anyway; this only matters for the canonical view.
-fn reasoning_origin(runtime: &Runtime, model: &str) -> ProviderOrigin {
+fn reasoning_origin(runtime: &Runtime, organization_id: &str, model: &str) -> ProviderOrigin {
     let first = runtime
         .snapshot
-        .model(model)
+        .model(organization_id, model)
         .and_then(|m| m.route.targets.iter().min_by_key(|t| t.priority))
         .and_then(|t| runtime.snapshot.deployment(&t.deployment_id));
     ProviderOrigin {
@@ -161,6 +161,7 @@ fn prepare(
     };
     let origin = reasoning_origin(
         &runtime,
+        &key.organization_id,
         json.get("model")
             .and_then(Value::as_str)
             .unwrap_or_default(),
