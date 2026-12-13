@@ -70,10 +70,6 @@ esce dalla memoria; strumenti a testo libero evitati a monte con `supports_freef
 | Lingue dell'interfaccia | Risolta | Italiano (riferimento) e inglese |
 | Come si serve la console in produzione: file statici dal `control-plane` sullo stesso origine, o un server statico separato dietro lo stesso reverse proxy? | Primo rilascio | Lo stesso origine evita CORS e semplifica la Content-Security-Policy; oggi la console gira con `npm run dev` o `npm run preview`, che inoltrano `/admin` |
 | Content-Security-Policy della console | Primo rilascio | Requisito di [ADR-0021](adr/0021-accesso-console-con-token-personale.md): niente script in linea (il tema si applica già da un file esterno) |
-
-## Obiettivi non funzionali
-
-| Domanda | Blocca | Note |
-| --- | --- | --- |
-| Overhead massimo accettato al primo token (p50, p99) | Fase 5 | Da misurare sul PoC |
-| Tempo massimo di propagazione di una modifica | Fase 5 | Indicativo: pochi secondi |
+| Stato di salute dei provider e «ultimo uso» delle chiavi restano «Sconosciuto» e «—» anche col traffico: da dove arrivano? | 6.4 | Servono i dati del nodo (ledger dei consumi o rapporto dei nodi); fino ad allora la console potrebbe dire esplicitamente che il dato non è ancora raccolto |
+| La panoramica mostra una revoca come «Modifica chiave API»: l'elenco delle versioni di configurazione deve portare l'azione dell'audit (`key.revoked`)? | No | Oggi `ConfigVersion` conosce solo creazione, modifica ed eliminazione; cambiarlo tocca il contratto dell'Admin API |
+| La creazione di una chiave dalla console non chiede il progetto: va sempre nel progetto predefinito | Più progetti per org | Con più progetti serve un selettore nel dialogo o la creazione dalla pagina del progetto |

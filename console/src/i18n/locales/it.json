@@ -393,7 +393,7 @@
   "audit": {
     "description": "Registro immutabile delle modifiche di configurazione e degli accessi.",
     "scope": "Ambito",
-    "scopeOrg": "{{name}}",
+    "scopeOrg": "Organizzazione {{name}}",
     "scopeAll": "Tutte le mie organizzazioni",
     "scopeAllAdmin": "Tutto, compresa l'installazione",
     "resourceType": "Risorsa",

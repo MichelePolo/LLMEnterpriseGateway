@@ -76,7 +76,12 @@ export function AuditPage() {
       <form className="grid items-end gap-3 sm:grid-cols-2 lg:grid-cols-6" onSubmit={apply}>
         <div className="grid gap-1.5">
           <Label htmlFor="a-scope">{t('audit.scope')}</Label>
-          <NativeSelect id="a-scope" value={draft.scope} onChange={(e) => set('scope', e.target.value as Filters['scope'])}>
+          <NativeSelect id="a-scope" value={draft.scope} onChange={(e) => {
+              // The scope changes what the page shows: apply it at once, like a tab.
+              const scope = e.target.value as Filters['scope']
+              set('scope', scope)
+              setFilters((f) => ({ ...f, scope }))
+            }}>
             {current && <option value="org">{t('audit.scopeOrg', { name: current.name })}</option>}
             <option value="all">{me.installation_admin ? t('audit.scopeAllAdmin') : t('audit.scopeAll')}</option>
           </NativeSelect>

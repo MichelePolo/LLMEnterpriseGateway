@@ -205,6 +205,7 @@ function ProviderDetail({ orgId, providerId }: { orgId: string; providerId: stri
       <DeploymentFormDialog
         orgId={orgId}
         providerId={providerId}
+        family={provider.data?.family}
         deployment={editing}
         open={formOpen}
         onOpenChange={setFormOpen}

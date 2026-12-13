@@ -101,4 +101,11 @@ della console verdi in CI.
 PostgreSQL vuoto, in italiano e in inglese, tema chiaro e scuro. La prova ha trovato due
 difetti dell'Admin API, corretti nello stesso passo: l'audit era in ordine dal più vecchio
 (il contratto dice dal più recente) e `limit` veniva rifiutato nei filtri di chiavi e audit.
-Da fare sul PC di Michele: la stessa prova con un nodo vero e Ollama.
+Ripetuta lo stesso giorno sul PC di Michele con un nodo `gateway` vero e Ollama
+(`gemma4-coding:12b`), tutto dalla console: il nodo prende lo snapshot firmato in circa
+40 ms dall'avvio, Chat Completions risponde 200 (0,47 s a modello caldo, streaming con
+primo token dopo 0,27 s e usage finale), la panoramica mostra i nodi allineati alla
+versione corrente e la chiave revocata dalla console viene rifiutata dal nodo circa 0,1 s
+dopo il clic. Corretti subito due dettagli emersi: il segnaposto del modello nel form del
+deployment segue la famiglia del provider e l'ambito dell'audit si applica appena scelto.
+Gli altri sono in [domande aperte](open-questions.md#dashboard).
