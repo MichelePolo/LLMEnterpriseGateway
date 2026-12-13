@@ -46,7 +46,10 @@ funzione aggiunta.
 
 Sopra i ruoli, il PDP valuta regole ABAC (team, ambiente, costo, orario) scritte come
 policy as code in Cedar, validate contro lo schema del gateway prima del salvataggio
-([ADR-0015](adr/0015-cedar-motore-di-policy.md)).
+([ADR-0015](adr/0015-cedar-motore-di-policy.md)). Le policy possono solo restringere: il
+permesso di base è implicito, si scrivono solo regole `forbid`, valutate sul nodo per ogni
+destinazione della rotta; un rifiuto dà `403` e una voce di audit `inference.denied`
+([ADR-0026](adr/0026-policy-cedar-sulle-destinazioni.md)).
 
 ## Chiavi per i software esterni
 

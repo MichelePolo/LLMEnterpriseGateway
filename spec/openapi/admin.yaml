@@ -1682,7 +1682,12 @@ paths:
       operationId: createAccessPolicy
       tags: [Access policies]
       summary: Create an access policy
-      description: The source is compiled before saving; a compile error gives `422` (`policy_invalid`) with the diagnostics.
+      description: |
+        The source is compiled against the gateway Cedar schema
+        (`spec/cedar/gateway.cedarschema`) before saving. Policies can only restrict: the base
+        `permit` is implicit and only `forbid` rules are accepted, without templates, at most
+        100 rules and 64 KiB. Any other source gives `422` (`policy_invalid`) with the
+        diagnostics. An organization keeps at most 200 policies (ADR-0026).
       x-required-role: org_admin
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
@@ -1701,6 +1706,64 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/AccessPolicy'}
+        '4XX': {$ref: '#/components/responses/Problem'}
+        default: {$ref: '#/components/responses/Problem'}
+  /organizations/{org_id}/policies/validate:
+    parameters:
+      - $ref: '#/components/parameters/OrgId'
+    post:
+      operationId: validateAccessPolicy
+      tags: [Access policies]
+      summary: Check a policy source without saving it
+      description: |
+        For the console editor, called while the user types: an invalid source is a `200`
+        with `valid: false` and the diagnostics, never an error.
+      x-required-role: org_admin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [source]
+              additionalProperties: false
+              properties:
+                source:
+                  type: string
+      responses:
+        '200':
+          description: Outcome of the check.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PolicyValidation'}
+        '4XX': {$ref: '#/components/responses/Problem'}
+        default: {$ref: '#/components/responses/Problem'}
+  /organizations/{org_id}/policies/evaluate:
+    parameters:
+      - $ref: '#/components/parameters/OrgId'
+    post:
+      operationId: evaluateAccessPolicies
+      tags: [Access policies]
+      summary: Test the policies on a simulated request
+      description: |
+        What the enabled policies of the organization decide for a request of a key to a
+        model, target by target, as a node would decide it. A `draft` takes the place of a
+        saved policy (or joins them, without `policy_id`), so that the editor can test a
+        change before saving it. It reads the configuration in the database: the nodes
+        apply it with the next snapshot. Nothing is sent to a provider and nothing is
+        recorded.
+      x-required-role: org_admin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/PolicyEvaluationInput'}
+      responses:
+        '200':
+          description: Decision for each target and overall.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PolicyEvaluation'}
         '4XX': {$ref: '#/components/responses/Problem'}
         default: {$ref: '#/components/responses/Problem'}
   /organizations/{org_id}/policies/{policy_id}:
@@ -2476,7 +2539,7 @@ components:
         code:
           type: string
           description: Stable machine-readable code, for example `limit_exceeds_parent`.
-          examples: [validation_failed, limit_exceeds_parent, policy_widens_parent, parameter_locked, provider_in_use, precondition_failed, precondition_required]
+          examples: [validation_failed, limit_exceeds_parent, policy_widens_parent, parameter_locked, policy_invalid, provider_in_use, precondition_failed, precondition_required]
         request_id:
           type: string
         errors:
@@ -2492,6 +2555,10 @@ components:
                 type: string
               code:
                 type: string
+        diagnostics:
+          type: array
+          description: With `policy_invalid`, the problems found in the Cedar source.
+          items: {$ref: '#/components/schemas/PolicyDiagnostic'}
       additionalProperties: true
     Role:
       type: string
@@ -3909,9 +3976,141 @@ components:
         - $ref: '#/components/schemas/ResourceMeta'
         - $ref: '#/components/schemas/AccessPolicyFields'
         - type: object
-          required: [organization_id]
+          required: [organization_id, valid, rules]
           properties:
             organization_id: {$ref: '#/components/schemas/Id'}
+            valid:
+              type: boolean
+              description: |
+                False if the saved source no longer compiles against the current schema; such
+                a policy stays out of the snapshot until it is fixed.
+            rules:
+              type: [integer, 'null']
+              description: Number of `forbid` rules, null when not valid.
+    PolicyDiagnostic:
+      type: object
+      required: [message]
+      properties:
+        message:
+          type: string
+        line:
+          type: integer
+          minimum: 1
+        column:
+          type: integer
+          minimum: 1
+    PolicyValidation:
+      type: object
+      required: [valid, rules, diagnostics]
+      properties:
+        valid:
+          type: boolean
+        rules:
+          type: integer
+          minimum: 0
+        diagnostics:
+          type: array
+          items: {$ref: '#/components/schemas/PolicyDiagnostic'}
+    PolicyEvaluationInput:
+      type: object
+      required: [api_key_id, model]
+      additionalProperties: false
+      properties:
+        api_key_id: {$ref: '#/components/schemas/Id'}
+        model:
+          type: string
+          description: Name of the logical model.
+        dialect:
+          type: string
+          enum: [chat_completions, messages, responses]
+          default: chat_completions
+        stream:
+          type: boolean
+          default: false
+        tools:
+          type: boolean
+          default: false
+        images:
+          type: boolean
+          default: false
+        max_output_tokens:
+          type: integer
+          minimum: 0
+        at:
+          $ref: '#/components/schemas/Timestamp'
+          description: Time of the simulated request (hour and weekday in UTC); now when absent.
+        draft:
+          type: object
+          required: [source]
+          additionalProperties: false
+          properties:
+            policy_id:
+              $ref: '#/components/schemas/Id'
+              description: The saved policy the draft replaces.
+            source:
+              type: string
+            enabled:
+              type: boolean
+              default: true
+              description: False tests the organization without the policy.
+    PolicyEvaluation:
+      type: object
+      required: [decision, policy_ids, context, targets]
+      properties:
+        decision:
+          type: string
+          enum: [allow, deny]
+          description: '`deny` when no target is left: the node answers `403`.'
+        policy_ids:
+          type: array
+          description: With `deny`, the policies that forbade the targets.
+          items: {$ref: '#/components/schemas/Id'}
+        context:
+          type: object
+          description: The Cedar `context` the rules read.
+          required: [dialect, stream, tools, images, hour, weekday]
+          properties:
+            dialect:
+              type: string
+            stream:
+              type: boolean
+            tools:
+              type: boolean
+            images:
+              type: boolean
+            hour:
+              type: integer
+              minimum: 0
+              maximum: 23
+            weekday:
+              type: integer
+              minimum: 1
+              maximum: 7
+            max_output_tokens:
+              type: [integer, 'null']
+        targets:
+          type: array
+          items:
+            type: object
+            required: [deployment_id, provider, local, upstream_model, allowed, policy_ids]
+            properties:
+              deployment_id: {$ref: '#/components/schemas/Id'}
+              provider:
+                type: string
+              local:
+                type: boolean
+              upstream_model:
+                type: string
+              allowed:
+                type: boolean
+              policy_ids:
+                type: array
+                items: {$ref: '#/components/schemas/Id'}
+              errors:
+                type: array
+                description: Rules that could not be evaluated (Cedar skips them).
+                items:
+                  type: string
     AccessPolicyPage:
       type: object
       required: [data, next_cursor]

@@ -181,6 +181,9 @@ async fn poll(state: &AppState, src: &Source, client: &reqwest::Client) -> anyho
         tracing::error!(path = %path.display(), error = %e, "cannot write the local snapshot copy");
     }
     tracing::info!(version = snapshot.version(), hash = %snapshot.hash, counts = ?snapshot.summary(), "snapshot applied");
-    state.replace(Runtime::new(snapshot));
+    // Compile the policies before anything else changes: a snapshot this node cannot
+    // enforce is refused whole.
+    let runtime = Runtime::new(snapshot)?;
+    state.replace(runtime);
     Ok(Outcome::Applied)
 }

@@ -14,7 +14,7 @@ classe ci sono le CLI di coding: Claude Code, Codex CLI e le CLI OpenAI-compatib
 ([docs/clients.md](docs/clients.md)).
 
 **Fase attuale: fase 6 (MVP) in corso, 6.1 (piano di controllo minimo), 6.2 (console) e
-6.3 (login OIDC e ruoli) fatte, 6.4 (quote, budget e policy) in corso a passi (a, b e c fatte).** Il nodo
+6.3 (login OIDC e ruoli) fatte, 6.4 (quote, budget e policy) fatta nel codice (a, b, c e d), da provare sul PC.** Il nodo
 `gateway` serve Chat Completions, Messages e Responses (inoltro fedele per Claude Code e
 Codex) con fallback, metering con costi e tracce, prende la configurazione dal
 `control-plane` come snapshot firmato e gli rimanda gli eventi di consumo. Il piano di

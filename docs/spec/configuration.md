@@ -91,11 +91,12 @@ La versione 0.3 (fase 6.4) aggiunge, tutti facoltativi:
 - `keys[].logging`: la politica di logging dei payload effettiva della chiave, già
   risolta lungo la catena ([ADR-0005](../adr/0005-logging-payload-configurabile.md)).
 - `policies`: le policy Cedar abilitate, già validate dal piano di controllo
-  ([ADR-0015](../adr/0015-cedar-motore-di-policy.md)).
+  ([ADR-0015](../adr/0015-cedar-motore-di-policy.md)); il nodo le compila una volta per
+  snapshot e rifiuta uno snapshot che non riesce a compilare
+  ([ADR-0026](../adr/0026-policy-cedar-sulle-destinazioni.md)).
 
 Un nodo 0.3 tratta l'assenza come nessun prezzo (costo non calcolato), nessun limite,
-solo metadati e nessuna policy. Nella 6.4a il piano di controllo compila solo `prices`;
-gli altri campi arrivano con le sotto-fasi 6.4b, c e d. Uno snapshot con un prezzo di un
+solo metadati e nessuna policy. Dalla 6.4d il piano di controllo compila tutti i campi. Uno snapshot con un prezzo di un
 deployment sconosciuto o di un'altra organizzazione viene rifiutato.
 
 Il nodo valida lo snapshot contro lo schema e controlla i riferimenti interni (ogni

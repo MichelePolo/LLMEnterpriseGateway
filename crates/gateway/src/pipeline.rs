@@ -14,10 +14,15 @@ use tracing::{Span, field};
 use crate::AppState;
 use crate::capture::Capture;
 use crate::metering::{Attempt, Metering, Status, UsageRecord, estimated_usage};
-use crate::runtime::{Runtime, Target};
+use crate::runtime::{Gate, Runtime, Target};
 
 pub fn category_name(c: ErrorCategory) -> String {
-    serde_json::to_value(c)
+    wire_name(c)
+}
+
+/// Name of an enum value on the wire (`snake_case`).
+fn wire_name<T: serde::Serialize>(v: T) -> String {
+    serde_json::to_value(v)
         .ok()
         .and_then(|v| v.as_str().map(str::to_string))
         .unwrap_or_default()
@@ -106,15 +111,39 @@ pub fn new_record(
         price: None,
         admission: None,
         capture: None,
+        denied_by: vec![],
     }
 }
 
-/// Model lookup, key permission and routing plan: the targets to try, best first, and when
-/// to move on to the next one.
+/// What the access policies can read about a request (the Cedar `context`).
+pub fn policy_context(request: &CanonicalRequest, dialect: Dialect) -> lgw_policy::RequestContext {
+    let images = request.messages.iter().any(|m| {
+        m.content
+            .iter()
+            .any(|b| matches!(b, lgw_canonical::ContentBlock::Image { .. }))
+    });
+    lgw_policy::RequestContext {
+        dialect: wire_name(dialect),
+        stream: request.stream,
+        tools: request.tools.as_ref().is_some_and(|t| !t.is_empty()),
+        images,
+        max_output_tokens: request
+            .generation
+            .as_ref()
+            .and_then(|g| g.max_output_tokens),
+        ..Default::default()
+    }
+    .at_unix(crate::unix_now_i64())
+}
+
+/// Model lookup, key permission, access policies and routing plan: the targets to try,
+/// best first, and when to move on to the next one. A request that the policies refuse
+/// leaves their ids in the record.
 pub fn admit(
     runtime: &Runtime,
     key: &ApiKey,
     request: &CanonicalRequest,
+    record: &mut UsageRecord,
 ) -> Result<(Vec<Target>, Vec<FallbackOn>), CanonicalError> {
     let model = runtime
         .snapshot
@@ -134,8 +163,16 @@ pub fn admit(
             Some("model"),
         ));
     }
+    let gate = Gate {
+        who: lgw_policy::Principal {
+            organization_id: &key.organization_id,
+            project_id: &key.project_id,
+            api_key_id: &key.id,
+        },
+        context: policy_context(request, record.dialect),
+    };
     Ok((
-        runtime.plan(model, request)?,
+        runtime.plan(model, request, &gate, &mut record.denied_by)?,
         model.route.fallback_on.clone(),
     ))
 }

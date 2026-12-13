@@ -470,8 +470,10 @@ async fn compile(state: &AppState) -> anyhow::Result<Published> {
         keys: keys_out,
         prices: prices_out,
         limits: limits_out,
-        policies: Vec::new(),
+        policies: access_policies(&mut tx).await?,
     };
+    // The node refuses a snapshot whose policies do not compile: check here first.
+    lgw_policy::Engine::build(&doc.policies)?;
     let mut value = serde_json::to_value(&doc)?;
     strip_nulls(&mut value);
     let body = serde_json::to_vec(&value)?;
@@ -506,4 +508,32 @@ async fn compile(state: &AppState) -> anyhow::Result<Published> {
         etag,
         signature,
     })
+}
+
+/// Enabled access policies of the active organizations (ADR-0026). One that no longer
+/// compiles (a newer schema dropped something it uses) stays out, with a warning, rather
+/// than block every other change.
+async fn access_policies(conn: &mut sqlx::PgConnection) -> anyhow::Result<Vec<lgw_config::Policy>> {
+    let mut out = Vec::new();
+    for r in sqlx::query(
+        "SELECT a.id, a.organization_id, a.name, a.source FROM access_policies a
+         JOIN organizations o ON o.id = a.organization_id
+         WHERE a.enabled AND o.status = 'active' ORDER BY a.id",
+    )
+    .fetch_all(conn)
+    .await?
+    {
+        let p = lgw_config::Policy {
+            id: r.try_get("id")?,
+            organization_id: r.try_get("organization_id")?,
+            name: Some(r.try_get("name")?),
+            source: r.try_get("source")?,
+        };
+        if let Err(d) = lgw_policy::compile(&p.id, &p.source) {
+            tracing::warn!(policy = %p.id, problems = ?d, "access policy left out of the snapshot: it does not compile");
+            continue;
+        }
+        out.push(p);
+    }
+    Ok(out)
 }

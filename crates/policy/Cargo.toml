@@ -1,0 +1,18 @@
+[package]
+name = "lgw-policy"
+description = "Cedar access policies: gateway schema, validation and evaluation (ADR-0015)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+cedar-policy.workspace = true
+miette.workspace = true
+lgw-config.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true

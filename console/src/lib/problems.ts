@@ -44,6 +44,7 @@ export const KNOWN_CODES = [
   'limit_exceeds_parent',
   'policy_widens_parent',
   'parameter_locked',
+  'policy_invalid',
   'last_identity_provider',
   'already_member',
   'invitation_pending',

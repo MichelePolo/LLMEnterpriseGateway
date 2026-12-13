@@ -72,6 +72,8 @@ struct Row {
     price_list_id: Option<String>,
     duration_ms: i64,
     time_to_first_token_ms: Option<i64>,
+    /// Access policies that refused the request: one audit event each.
+    policy_ids: Vec<String>,
 }
 
 fn s(v: &Value) -> Option<String> {
@@ -145,6 +147,10 @@ fn parse_event(e: &Value, now: OffsetDateTime) -> Result<Row, String> {
         price_list_id: s(&d["cost"]["price_list_id"]),
         duration_ms: n(&d["timing"]["duration_ms"]),
         time_to_first_token_ms: d["timing"]["time_to_first_token_ms"].as_i64(),
+        policy_ids: d["outcome"]["policy_ids"]
+            .as_array()
+            .map(|a| a.iter().filter_map(s).take(20).collect())
+            .unwrap_or_default(),
     })
 }
 
@@ -333,6 +339,28 @@ async fn store(pool: &PgPool, rows: &[Row]) -> ApiResult<(usize, usize)> {
         .bind(r.time_to_first_token_ms)
         .execute(&mut *tx)
         .await?;
+        // A refusal by an access policy is an audit fact (ADR-0026), written once: only
+        // for events seen for the first time.
+        for policy in &r.policy_ids {
+            let meta = crate::auth::RequestMeta {
+                ip: None,
+                user_agent: None,
+                request_id: r.request_id.clone(),
+            };
+            let reason = format!("{} ({}, {})", r.model, r.dialect, r.source);
+            crate::audit::write_with_meta(
+                &mut tx,
+                &json!({"type": "api_key", "id": r.api_key_id, "email": null}),
+                Some(&meta),
+                crate::audit::Event::new("inference.denied", "access_policy")
+                    .resource(policy)
+                    .org(&r.organization_id)
+                    .project(&r.project_id)
+                    .outcome("denied")
+                    .reason(Some(&reason)),
+            )
+            .await?;
+        }
         upsert_aggregate(&mut tx, "usage_hourly", "hour", r, &currency).await?;
         upsert_aggregate(&mut tx, "usage_daily", "day", r, &currency).await?;
         let e = last_used.entry(&r.api_key_id).or_insert(r.occurred_at);

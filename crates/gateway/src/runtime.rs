@@ -10,6 +10,7 @@ use lgw_canonical::{
     CanonicalError, CanonicalRequest, ErrorCategory, ProviderFamily as CanonicalFamily,
 };
 use lgw_config::{AdapterKind, FallbackOn, LogicalModel, ProviderFamily, Snapshot};
+use lgw_policy::{Engine, EngineError, Principal, RequestContext};
 use lgw_spi::{
     Candidate, Deployment, DeploymentHints, Health, ProviderAdapter, RoutingStrategy, Timeouts,
 };
@@ -31,6 +32,14 @@ pub struct Runtime {
     openai_compatible: Arc<OpenAiCompatibleAdapter>,
     bifrost: Option<Arc<BifrostAdapter>>,
     strategies: Vec<Box<dyn RoutingStrategy>>,
+    /// Access policies of the snapshot, compiled once (ADR-0026).
+    policies: Engine,
+}
+
+/// Who sends a request and what the access policies can read about it.
+pub struct Gate<'a> {
+    pub who: Principal<'a>,
+    pub context: RequestContext,
 }
 
 fn canonical_family(f: ProviderFamily) -> CanonicalFamily {
@@ -82,18 +91,22 @@ fn no_target(message: impl Into<String>, field: Option<&str>) -> CanonicalError 
 }
 
 impl Runtime {
-    pub fn new(snapshot: Snapshot) -> Self {
+    /// Fails if a policy of the snapshot does not compile against the schema of this node:
+    /// the snapshot is then refused and the node keeps the one in use.
+    pub fn new(snapshot: Snapshot) -> Result<Self, EngineError> {
+        let policies = Engine::build(&snapshot.document.policies)?;
         let bifrost = snapshot.document.sidecars.bifrost.as_ref().map(|s| {
             Arc::new(BifrostAdapter::new(BifrostConfig {
                 base_url: s.base_url.clone(),
             }))
         });
-        Self {
+        Ok(Self {
             snapshot,
             openai_compatible: Arc::new(OpenAiCompatibleAdapter::new()),
             bifrost,
             strategies: vec![Box::new(PriorityStrategy)],
-        }
+            policies,
+        })
     }
 
     fn target(&self, deployment_id: &str) -> Option<Target> {
@@ -130,11 +143,15 @@ impl Runtime {
         })
     }
 
-    /// Targets able to serve `request`, best first, at most `route.max_attempts`.
+    /// Targets able to serve `request`, best first, at most `route.max_attempts`. The
+    /// targets an access policy forbids leave the plan; if none is left, the request gets
+    /// a permission error and `denied_by` the ids of the policies that forbade them.
     pub fn plan(
         &self,
         model: &LogicalModel,
         request: &CanonicalRequest,
+        gate: &Gate<'_>,
+        denied_by: &mut Vec<String>,
     ) -> Result<Vec<Target>, CanonicalError> {
         let n = request.generation.as_ref().and_then(|g| g.n).unwrap_or(1);
         if n > 1 {
@@ -172,6 +189,7 @@ impl Runtime {
                 health: Health::Healthy,
             })
             .collect();
+        let candidates = self.allowed(model, candidates, gate, denied_by)?;
         if candidates.is_empty() {
             return Err(no_target(
                 format!(
@@ -199,6 +217,66 @@ impl Runtime {
             .filter_map(|id| self.target(id))
             .take(model.route.max_attempts as usize)
             .collect())
+    }
+}
+
+impl Runtime {
+    /// Drops the candidates that an access policy forbids.
+    fn allowed(
+        &self,
+        model: &LogicalModel,
+        candidates: Vec<Candidate>,
+        gate: &Gate<'_>,
+        denied_by: &mut Vec<String>,
+    ) -> Result<Vec<Candidate>, CanonicalError> {
+        if candidates.is_empty() || !self.policies.applies_to(gate.who.organization_id) {
+            return Ok(candidates);
+        }
+        let mut forbidden = Vec::new();
+        let kept: Vec<Candidate> = candidates
+            .into_iter()
+            .filter(|c| {
+                let Some(d) = self.snapshot.deployment(&c.deployment_id) else {
+                    return false;
+                };
+                let Some(p) = self.snapshot.provider(&d.provider_id) else {
+                    return false;
+                };
+                let verdict = self.policies.check(
+                    gate.who,
+                    lgw_policy::Target {
+                        deployment_id: &d.id,
+                        model: &model.name,
+                        family: p.family,
+                        upstream_model: &d.upstream_model,
+                    },
+                    &gate.context,
+                );
+                for e in &verdict.errors {
+                    tracing::warn!(deployment = %d.id, error = %e, "access policy rule skipped");
+                }
+                forbidden.extend(verdict.policy_ids);
+                verdict.allowed
+            })
+            .collect();
+        if kept.is_empty() {
+            forbidden.sort();
+            forbidden.dedup();
+            *denied_by = forbidden;
+            return Err(CanonicalError {
+                category: ErrorCategory::Permission,
+                retryable: false,
+                retry_after: None,
+                message: format!(
+                    "Le policy dell'organizzazione non consentono il modello {} per questa richiesta ({})",
+                    model.name,
+                    denied_by.join(", ")
+                ),
+                field: Some("model".into()),
+                provider: None,
+            });
+        }
+        Ok(kept)
     }
 }
 

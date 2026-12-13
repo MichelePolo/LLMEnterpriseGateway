@@ -269,7 +269,11 @@ async fn main() -> anyhow::Result<()> {
         _ => Metering::start(source, vec![Arc::new(StdoutSink)]),
     };
     let initial = sync::load_disk(&boot, pull.as_ref().map(|s| &s.key));
-    let state = Arc::new(AppState::new(initial.map(Runtime::new), metering));
+    let state = Arc::new(AppState::new(initial.and_then(|s| {
+        Runtime::new(s)
+            .inspect_err(|e| tracing::error!(error = %e, "local snapshot refused: its access policies do not compile"))
+            .ok()
+    }), metering));
     if let Some(url) = &boot.counter_store_url {
         // A node never waits for the store: it counts on its own until it connects
         // (ADR-0011), then shares its counts.

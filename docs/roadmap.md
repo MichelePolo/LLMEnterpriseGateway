@@ -13,11 +13,11 @@ lavoro esplorativo dichiarato.
 | 4. Scheletro del repository | Workspace Cargo con un crate per componente, app React, docker compose con Bifrost sidecar, CI; verifica di Bifrost e sua mappatura | Build e test verdi in CI | Fatto (verifica di Bifrost in [spec/bifrost.md](spec/bifrost.md)) |
 | 5. Proof of concept verticale | Una chiave, Chat Completions in streaming via Bifrost verso Ollama e Anthropic, evento di consumo, traccia OpenTelemetry | Demo ripetibile con docker compose; misure di overhead | Fatto (Anthropic via passthrough di Bifrost e Ollama con l'adattatore nativo, come da [ADR-0018](adr/0018-bifrost-rotte-passthrough.md); [prova](development.md#prova-del-poc)) |
 | 5b. CLI di coding | Claude Code via Messages con inoltro fedele, Codex CLI via Responses, una CLI Chat Completions | Sessioni reali registrate funzionanti ([clients.md](clients.md#criteri-di-accettazione)) | Fatto (Codex e Aider verificati in sessioni reali; la prova reale di Claude Code è rinviata a quando ci sarà credito API pagato, scelta di Michele del 2026-12-13) |
-| 6. MVP | Tutte le funzioni del perimetro del primo rilascio ([vision.md](vision.md#perimetro)), in cinque sotto-fasi | Un criterio per sotto-fase (sotto) | In corso: 6.1 e 6.2 fatte; 6.3 fatta nel codice, da provare con Google; 6.4 in corso (6.4a, 6.4b e 6.4c fatte nel codice) |
+| 6. MVP | Tutte le funzioni del perimetro del primo rilascio ([vision.md](vision.md#perimetro)), in cinque sotto-fasi | Un criterio per sotto-fase (sotto) | In corso: 6.1 e 6.2 fatte; 6.3 fatta nel codice, da provare con Google; 6.4 fatta nel codice (6.4a-d), da provare sul PC |
 
 ## Prossimo passo consigliato
 
-**Prova della 6.3 con Google** e **fase 6.4, quote, budget e policy**, in quattro passi (6.4a, 6.4b e 6.4c fatte nel codice, poi 6.4d). Le sotto-fasi della fase 6, ognuna
+**Prova della 6.3 con Google** e **prova della fase 6.4 sul PC** (quote, budget e policy, i quattro passi fatti nel codice). Le sotto-fasi della fase 6, ognuna
 con il suo criterio di uscita:
 
 1. **Piano di controllo minimo:** Admin API su PostgreSQL per organizzazioni, progetti,
@@ -170,10 +170,12 @@ Quattro passi, ognuno con la sua pull request e provabile da solo (scelte di Mic
    cifrati con una chiave per organizzazione; lettura dalla console con il permesso di
    lettore di payload, sempre nell'audit. Il nodo cattura e redige, il piano di controllo
    cifra e conserva ([ADR-0025](adr/0025-cattura-e-archivio-dei-payload.md)).
-4. **6.4d, policy Cedar.** Policy che possono solo restringere (un `permit` di base è
+4. **6.4d, policy Cedar (fatta nel codice).** Policy che possono solo restringere (un `permit` di base è
    implicito, le regole utili sono `forbid`), validate contro lo schema Cedar del gateway
    all'Admin API e valutate in memoria sul nodo
-   ([ADR-0015](adr/0015-cedar-motore-di-policy.md)); editor e prova nella console.
+   ([ADR-0015](adr/0015-cedar-motore-di-policy.md)); editor e prova nella console. Ogni
+   destinazione della rotta si valuta a parte: le vietate escono dal routing, il 403 arriva
+   se non ne resta nessuna ([ADR-0026](adr/0026-policy-cedar-sulle-destinazioni.md)).
 
 **Fuori:** alert e notifiche dei budget verso l'esterno (oltre agli eventi), tassi di
 cambio, retention configurabile del ledger, consumi per utente, ClickHouse.
@@ -206,3 +208,9 @@ parti redatte, una in streaming con un numero di telefono pure; nel DB i payload
 cifrati, la lettura dalla console finisce nell'audit; una chiave portata a «solo metadati»
 non registra nulla; a piano di controllo spento i payload aspettano su disco (cartella 0700)
 e arrivano alla riaccensione.
+
+6.4d verificata in locale con un nodo vero e un provider finto: con la policy «solo modelli
+locali» sul progetto, un modello remoto riceve 403 sia da Chat Completions sia da Messages,
+con l'id della policy nel messaggio; un modello con destinazione locale e fallback remoto
+risponde dalla locale; ogni rifiuto compare nell'audit come `inference.denied` con la
+chiave come attore; la prova della console mostra le destinazioni consentite e vietate.

@@ -49,7 +49,7 @@ riga prima dell'update e avvisa se qualcun altro l'ha cambiata nel frattempo.
 | Politica di logging | `.../logging-policy` su organizzazione, progetto, chiave | Admin del livello |
 | Impostazioni effettive | `.../keys/{key}/effective-settings` | (sola lettura) Budget e rate limit di chiave, progetto e organizzazione, ognuno con il livello di origine; per ogni budget la spesa del periodo dal ledger; la politica di logging risolta, con il livello che decide ogni parametro |
 | Anteprima | `/organizations/{org}/settings-previews` | Admin di progetto |
-| Policy di accesso | `/organizations/{org}/policies` | Admin di organizzazione |
+| Policy di accesso | `/organizations/{org}/policies`, con `/validate` (diagnosi mentre si scrive) e `/evaluate` (prova di una richiesta, anche con una bozza) | Admin di organizzazione; solo regole `forbid` sullo schema `spec/cedar/gateway.cedarschema` ([ADR-0026](../adr/0026-policy-cedar-sulle-destinazioni.md)) |
 | Versioni, diff, rollback | `/organizations/{org}/config/versions` | Admin di organizzazione |
 | Propagazione | `/organizations/{org}/config/propagation` | (sola lettura) |
 | Export e import | `/organizations/{org}/config/export`, `/import` (anteprima di default) | Admin di organizzazione |

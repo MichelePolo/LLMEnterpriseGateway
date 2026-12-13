@@ -607,7 +607,8 @@
       "range_too_large": "Range too wide for this granularity.",
       "limit_exceeds_parent": "A lower level cannot exceed the limit of the level above.",
       "policy_widens_parent": "A lower level can only restrict the logging policy of the level above.",
-      "parameter_locked": "The organization locked this parameter for the levels below."
+      "parameter_locked": "The organization locked this parameter for the levels below.",
+      "policy_invalid": "The rules do not compile against the gateway Cedar schema: fix the errors shown."
     }
   },
   "placeholder": {
@@ -633,7 +634,8 @@
     "user": "user",
     "identity_provider": "identity provider",
     "invitation": "invitation",
-    "session": "session"
+    "session": "session",
+    "access_policy": "access policy"
   },
   "access": {
     "description": "Who can sign in to the organization's console and with which roles: identity providers, members and invitations.",
@@ -1039,6 +1041,92 @@
       "noResponse": "No response: the request failed before.",
       "truncated": "cut at 1 MB",
       "audited": "This read is recorded in the audit log."
+    }
+  },
+  "policies": {
+    "description": "Access rules written in Cedar that restrict what keys can use: the base permission is implicit, the rules are forbid. Nodes apply them to every request, target by target.",
+    "add": "New policy",
+    "created": "Policy created",
+    "updated": "Policy updated",
+    "deleted": "Policy deleted",
+    "enable": "Enable",
+    "disable": "Disable",
+    "invalid": "Does not compile with the current schema",
+    "rules_one": "{{count}} rule",
+    "rules_other": "{{count}} rules",
+    "deleteTitle": "Delete the policy {{name}}?",
+    "deleteDescription": "The requests it forbade will pass again as soon as the nodes get the new configuration.",
+    "empty": {
+      "title": "No policies",
+      "description": "Without policies, keys can use every model they see. Add a rule, for example “only local models” for a project."
+    },
+    "adminOnly": {
+      "title": "For administrators only",
+      "description": "Access policies can be seen and changed only with the organization administrator role."
+    },
+    "field": {
+      "name": "Name",
+      "description": "Description",
+      "source": "Cedar rules",
+      "enabled": "Enabled: nodes apply it",
+      "rules": "Rules"
+    },
+    "templates": {
+      "label": "Insert a template…",
+      "onlyLocal": "Only local models for the project",
+      "noProvider": "Exclude a provider",
+      "noStreaming": "No streaming for the project",
+      "officeHours": "Remote models during office hours only",
+      "maxTokens": "Cap on output tokens"
+    },
+    "editor": {
+      "createTitle": "New policy",
+      "editTitle": "Policy {{name}}",
+      "description": "Write forbid rules on the gateway schema: principal is the key (inside project and organization), resource is a target of the model with model, provider, local and upstream_model, context carries dialect, stream, tools, images, hour, weekday and max_output_tokens.",
+      "hint": "Start from a template or write a forbid rule.",
+      "checking": "Checking…",
+      "valid_one": "Valid: {{count}} rule",
+      "valid_other": "Valid: {{count}} rules",
+      "at": "Line {{line}}, column {{column}}:"
+    },
+    "test": {
+      "title": "Test",
+      "description": "Simulates a request with the saved policies and this draft in place of the saved version. No provider is called.",
+      "project": "Project",
+      "key": "Key",
+      "noKeys": "No keys in the project",
+      "model": "Model",
+      "dialect": "Dialect",
+      "maxTokens": "Output tokens",
+      "at": "Time (UTC)",
+      "stream": "Streaming",
+      "tools": "With tools",
+      "images": "With images",
+      "run": "Test the request",
+      "allow": "Passes",
+      "deny": "Refused with 403",
+      "context": "{{hour}}:00 UTC, {{weekday}}",
+      "local": "local",
+      "remote": "remote",
+      "targetAllowed": "Target allowed",
+      "targetDenied": "Target forbidden",
+      "by": "forbidden by {{names}}",
+      "thisPolicy": "this policy",
+      "noTargets": "The model has no targets."
+    },
+    "dialect": {
+      "chat_completions": "Chat Completions",
+      "messages": "Messages",
+      "responses": "Responses"
+    },
+    "weekday": {
+      "1": "Monday",
+      "2": "Tuesday",
+      "3": "Wednesday",
+      "4": "Thursday",
+      "5": "Friday",
+      "6": "Saturday",
+      "7": "Sunday"
     }
   }
 }

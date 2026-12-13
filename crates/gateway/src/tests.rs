@@ -123,7 +123,10 @@ async fn node_with(
     let sink = Arc::new(MemorySink::default());
     let metering = Metering::start("/gateway/test".into(), vec![sink.clone()]);
     (
-        Arc::new(AppState::new(Some(Runtime::new(snapshot)), metering)),
+        Arc::new(AppState::new(
+            Some(Runtime::new(snapshot).unwrap()),
+            metering,
+        )),
         sink,
     )
 }
@@ -698,7 +701,10 @@ async fn payloads_follow_the_logging_policy() {
         "/gateway/test".into(),
         payload_sink.clone(),
     ));
-    let state = Arc::new(AppState::new(Some(Runtime::new(snapshot)), metering));
+    let state = Arc::new(AppState::new(
+        Some(Runtime::new(snapshot).unwrap()),
+        metering,
+    ));
 
     let body = json!({"model": "local-chat", "messages": [{"role": "user", "content": "Scrivi a mario@example.it"}]});
     let (status, _, out) = call(&state, body, Some(KEY)).await;
@@ -767,9 +773,82 @@ async fn payloads_follow_the_logging_policy() {
         "/gateway/test".into(),
         payload_sink.clone(),
     ));
-    let state = Arc::new(AppState::new(Some(Runtime::new(plain)), metering));
+    let state = Arc::new(AppState::new(Some(Runtime::new(plain).unwrap()), metering));
     let (status, _, _) = call(&state, chat("local-chat", false), Some(KEY)).await;
     assert_eq!(status, StatusCode::OK);
     tokio::time::sleep(Duration::from_millis(100)).await;
     assert!(payload_sink.0.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn access_policies_filter_targets_and_refuse_with_403() {
+    let only_local = |doc: &mut Value| {
+        doc["policies"][0]["source"] = json!(
+            "forbid (principal in Lgw::Project::\"prj_default01\", action == Lgw::Action::\"infer\", resource) unless { resource.local };\nforbid (principal, action, resource) when { context.stream && context.dialect == \"chat_completions\" };"
+        );
+    };
+    let ollama = fake_ollama().await;
+    let (state, sink) = node_with(&ollama, only_local).await;
+
+    // A remote model: every target is forbidden.
+    let (status, _, out) = call(&state, chat("claude-fast", false), Some(KEY)).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{out}");
+    assert!(out.contains("pol_onlylocal01"), "{out}");
+    // The same through the Messages dialect and count_tokens.
+    let messages = json!({"model": "claude-fast", "max_tokens": 10, "messages": [{"role": "user", "content": "Ciao"}]}).to_string();
+    let (status, _, _) = call_at(&state, "/v1/messages", messages.clone(), Some(KEY), &[]).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, _, _) = call_at(
+        &state,
+        "/v1/messages/count_tokens",
+        messages,
+        Some(KEY),
+        &[],
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    // A local model passes; streaming on Chat Completions is forbidden by the second rule.
+    let (status, _, out) = call(&state, chat("local-chat", false), Some(KEY)).await;
+    assert_eq!(status, StatusCode::OK, "{out}");
+    let (status, _, _) = call(&state, chat("local-chat", true), Some(KEY)).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+
+    let got = events(&sink, 4).await;
+    assert_eq!(got.len(), 4, "count_tokens makes no usage event");
+    let denied = &got[0].data["outcome"];
+    assert_eq!(denied["http_status"], 403);
+    assert_eq!(denied["error_category"], "permission");
+    assert_eq!(denied["policy_ids"], json!(["pol_onlylocal01"]));
+    assert!(got[2].data["outcome"].get("policy_ids").is_none());
+    assert_eq!(
+        got[3].data["outcome"]["policy_ids"],
+        json!(["pol_onlylocal01"])
+    );
+    let schema: Value = serde_json::from_str(include_str!(
+        "../../../spec/schemas/events/0.1/usage.schema.json"
+    ))
+    .unwrap();
+    let validator = jsonschema::validator_for(&schema).unwrap();
+    for e in &got {
+        let doc = serde_json::to_value(e).unwrap();
+        let errors: Vec<String> = validator.iter_errors(&doc).map(|e| e.to_string()).collect();
+        assert!(errors.is_empty(), "{errors:?}");
+    }
+
+    // A mixed route keeps only its local target: when Ollama is down, the request does
+    // not fall back to Anthropic.
+    let (state, sink) = node_with("http://127.0.0.1:9", only_local).await;
+    let (status, _, _) = call(&state, chat("local-chat", false), Some(KEY)).await;
+    assert_ne!(status, StatusCode::OK);
+    let got = events(&sink, 1).await;
+    let attempts = got[0].data["attempts"].as_array().unwrap();
+    assert_eq!(attempts.len(), 1);
+    assert_eq!(attempts[0]["deployment_id"], "dep_ollamanimble");
+
+    // A snapshot whose policies do not compile is refused.
+    let bad = snapshot_with(&ollama, |doc| {
+        doc["policies"][0]["source"] = json!("permit (principal, action, resource);");
+    })
+    .await;
+    assert!(Runtime::new(bad).is_err());
 }
