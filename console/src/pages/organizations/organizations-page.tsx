@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { Archive, Building2, FolderKanban, MoreHorizontal, Pencil, Plus } from 'lucide-react'
+import { Archive, Building2, FolderKanban, Gauge, MoreHorizontal, Pencil, Plus } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -19,6 +19,8 @@ import { Switch } from '@/components/ui/switch'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { MERGE_PATCH } from '@/lib/merge-patch'
 import { useAction } from '@/lib/use-action'
+
+import { LimitsDialog, limitsSummary, useLimits, type LimitTarget } from '@/pages/limits/limits'
 
 import { CreateOrganizationDialog, EditOrganizationDialog, EmailDomainsDialog, ProjectDialog } from './organization-dialogs'
 
@@ -51,6 +53,8 @@ function CurrentOrganization({ orgId }: { orgId: string }) {
   const [editing, setEditing] = useState<Project | undefined>()
   const [projectOpen, setProjectOpen] = useState(false)
   const [archiving, setArchiving] = useState<Project | null>(null)
+  const [limitsOf, setLimitsOf] = useState<LimitTarget | null>(null)
+  const orgLimits = useLimits({ level: 'organization', orgId, name: '' })
 
   const archive = useAction({
     orgId,
@@ -96,6 +100,16 @@ function CurrentOrganization({ orgId }: { orgId: string }) {
                 <dd>{o.settings.disclose_deployment_header ? t('common.yes') : t('common.no')}</dd>
                 <dt className="text-muted-foreground">{t('org.field.domains')}</dt>
                 <dd>{o.allowed_email_domains?.length ? o.allowed_email_domains.join(', ') : '—'}</dd>
+                <dt className="text-muted-foreground">{t('limits.title')}</dt>
+                <dd className="flex flex-wrap items-center gap-2">
+                  <span>{limitsSummary(t, orgLimits.data).join(' · ') || t('limits.none')}</span>
+                  {isOrgAdmin && (
+                    <Button variant="ghost" size="sm" onClick={() => setLimitsOf({ level: 'organization', orgId, name: o.name })}>
+                      <Gauge aria-hidden />
+                      {t('limits.edit')}
+                    </Button>
+                  )}
+                </dd>
               </dl>
             </CardContent>
             <EditOrganizationDialog organization={o} open={editOrg} onOpenChange={setEditOrg} />
@@ -171,6 +185,10 @@ function CurrentOrganization({ orgId }: { orgId: string }) {
                               <Pencil aria-hidden />
                               {t('common.edit')}
                             </DropdownMenuItem>
+                            <DropdownMenuItem onSelect={() => setLimitsOf({ level: 'project', orgId, projectId: p.id, name: p.name })}>
+                              <Gauge aria-hidden />
+                              {t('limits.edit')}
+                            </DropdownMenuItem>
                             {!p.is_default && (
                               <DropdownMenuItem variant="destructive" onSelect={() => setArchiving(p)}>
                                 <Archive aria-hidden />
@@ -189,6 +207,7 @@ function CurrentOrganization({ orgId }: { orgId: string }) {
         }
       </QueryState>
       <ProjectDialog orgId={orgId} project={editing} open={projectOpen} onOpenChange={setProjectOpen} />
+      {limitsOf && <LimitsDialog target={limitsOf} open onOpenChange={(o) => !o && setLimitsOf(null)} />}
       <ConfirmDialog
         open={archiving !== null}
         onOpenChange={(o) => !o && setArchiving(null)}

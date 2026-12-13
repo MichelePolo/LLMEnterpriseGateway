@@ -111,6 +111,14 @@ async fn fake_bifrost() -> String {
 }
 
 async fn node(ollama_url: &str) -> (Arc<AppState>, Arc<MemorySink>) {
+    node_with(ollama_url, |_| {}).await
+}
+
+/// A node whose snapshot `edit` changes first.
+async fn node_with(
+    ollama_url: &str,
+    edit: impl FnOnce(&mut Value),
+) -> (Arc<AppState>, Arc<MemorySink>) {
     let raw = include_str!("../../../spec/fixtures/snapshot/0.3/example.json")
         .replace(
             "sha256:0000000000000000000000000000000000000000000000000000000000000000",
@@ -133,6 +141,7 @@ async fn node(ollama_url: &str) -> (Arc<AppState>, Arc<MemorySink>) {
     model["name"] = json!("codex-fast");
     model["route"]["targets"][0]["deployment_id"] = json!("dep_gpt54nano");
     doc["models"].as_array_mut().unwrap().push(model);
+    edit(&mut doc);
     let raw = doc.to_string();
     let snapshot = Snapshot::from_json(raw.as_bytes()).unwrap();
     let sink = Arc::new(MemorySink::default());
@@ -618,4 +627,52 @@ async fn client_schemas_may_use_resource_names() {
     .replace(r#"{"z":1,"a":2}"#, r#"{"file_id":"mine"}"#);
     let (status, _, text) = call_at(&state, "/v1/messages", b, Some(KEY), CLAUDE_CODE).await;
     assert_eq!(status, StatusCode::OK, "{text}");
+}
+
+#[tokio::test]
+async fn limits_refuse_with_429() {
+    let ollama = fake_ollama().await;
+    let (state, sink) = node_with(&ollama, |doc| {
+        doc["limits"][1]["rate_limits"] =
+            json!([{"metric": "requests", "limit": 1, "window_seconds": 3600}]);
+    })
+    .await;
+    let (status, _, body) = call(&state, chat("local-chat", false), Some(KEY)).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let (status, headers, body) = call(&state, chat("local-chat", false), Some(KEY)).await;
+    assert_eq!(status, StatusCode::TOO_MANY_REQUESTS, "{body}");
+    assert!(headers.contains_key(header::RETRY_AFTER));
+    let v: Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(v["error"]["code"], "rate_limit_exceeded", "{body}");
+    // The refused request has its usage event too, with the 429.
+    let evs = events(&sink, 2).await;
+    assert_eq!(
+        evs[1].data["outcome"]["http_status"], 429,
+        "{:?}",
+        evs[1].data
+    );
+
+    // A spent budget answers in the Messages dialect as Anthropic does.
+    let (state, _) = node_with(&ollama, |doc| {
+        doc["limits"][0]["budget"]["amount"] = json!("0");
+    })
+    .await;
+    let (status, _, body) = call_at(
+        &state,
+        "/v1/messages",
+        json!({"model": "local-chat", "max_tokens": 10, "messages": [{"role": "user", "content": "Ciao"}]}).to_string(),
+        Some(KEY),
+        &[],
+    )
+    .await;
+    assert_eq!(status, StatusCode::TOO_MANY_REQUESTS, "{body}");
+    let v: Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(v["error"]["type"], "rate_limit_error", "{body}");
+    assert!(
+        v["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("Budget mensile"),
+        "{body}"
+    );
 }

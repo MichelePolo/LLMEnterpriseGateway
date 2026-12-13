@@ -45,7 +45,8 @@ cd console && npm install && npm run dev              # console su localhost:517
 I container di sviluppo hanno `restart: unless-stopped`: ripartono da soli dopo un riavvio
 di Docker o della macchina, finché non li si ferma con `docker compose stop` o `down`.
 
-Con più nodi serve anche lo store dei contatori: `--profile multinode` avvia Valkey.
+Con più nodi serve anche lo store dei contatori: `--profile multinode` avvia Valkey, che i nodi
+trovano con `GATEWAY_COUNTER_STORE_URL=redis://127.0.0.1:6379`.
 
 ### Bifrost in locale
 

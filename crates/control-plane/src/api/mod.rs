@@ -11,6 +11,7 @@ pub mod config;
 pub mod identity_providers;
 pub mod installation;
 pub mod keys;
+pub mod limits;
 pub mod login;
 pub mod me;
 pub mod members;
@@ -166,6 +167,23 @@ pub fn router() -> Router<Arc<AppState>> {
             &format!("{org}/price-lists/{{price_list_id}}"),
             get(pricing::get),
         )
+        .route(
+            &format!("{org}/limits"),
+            get(limits::get_org_limits).put(limits::put_org_limits),
+        )
+        .route(
+            &format!("{project}/limits"),
+            get(limits::get_project_limits).put(limits::put_project_limits),
+        )
+        .route(
+            &format!("{project}/keys/{{key_id}}/limits"),
+            get(limits::get_key_limits).put(limits::put_key_limits),
+        )
+        .route(
+            &format!("{project}/keys/{{key_id}}/effective-settings"),
+            get(limits::effective_settings),
+        )
+        .route(&format!("{org}/settings-previews"), post(limits::preview))
         .route("/audit-events", get(config::audit_events))
         .route("/usage", get(usage::usage))
 }

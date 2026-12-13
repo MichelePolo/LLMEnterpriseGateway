@@ -19,8 +19,10 @@ attesa lunga ([ADR-0014](../adr/0014-distribuzione-snapshot-pull.md)).
   sostituisce in modo atomico quando ne arriva uno nuovo.
 - **Metering asincrono.** Il conteggio dei token si chiude a fine stream, l'evento parte
   sul bus senza bloccare la risposta.
-- **Rate limit a due livelli.** Token bucket locale per nodo, sincronizzazione periodica
-  con lo store condiviso. Si accetta un piccolo sforamento in cambio di zero latenza.
+- **Rate limit a due livelli.** Contatori locali a finestra fissa su ogni nodo,
+  sincronizzati ogni secondo con lo store condiviso; la spesa dei budget parte dal ledger
+  ([ADR-0024](../adr/0024-limiti-e-budget-sui-nodi.md)). Si accetta un piccolo sforamento in
+  cambio di zero latenza.
 - **Streaming end-to-end.** SSE con backpressure; il gateway non bufferizza mai una
   risposta intera.
 - **Isolamento dei guasti.** Pool di connessioni per provider (bulkhead), timeout e

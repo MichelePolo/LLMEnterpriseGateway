@@ -77,12 +77,14 @@ pub fn valid_decimal(s: &str) -> bool {
 
 /// True if a price list or a budget of the organization uses its currency.
 pub async fn currency_in_use(conn: &mut PgConnection, org_id: &str) -> ApiResult<bool> {
-    Ok(
-        sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM price_lists WHERE organization_id = $1)")
-            .bind(org_id)
-            .fetch_one(conn)
-            .await?,
+    Ok(sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM price_lists WHERE organization_id = $1)
+                 OR EXISTS (SELECT 1 FROM limit_sets WHERE organization_id = $1
+                            AND budget IS NOT NULL)",
     )
+    .bind(org_id)
+    .fetch_one(conn)
+    .await?)
 }
 
 impl PriceListInput {

@@ -21,6 +21,7 @@ pub mod http;
 pub mod idempotency;
 pub mod ledger;
 pub mod oidc;
+pub mod spend;
 pub mod state;
 
 pub use state::AppState;
@@ -33,6 +34,7 @@ pub fn app(state: Arc<AppState>) -> Router {
         .route("/healthz", get(|| async { "ok" }))
         .nest("/admin/v1", api::router())
         .route("/distribution/v1/snapshot", get(distribution::snapshot))
+        .route("/distribution/v1/spend", get(spend::baseline))
         .route(
             "/distribution/v1/events",
             post(ledger::ingest).layer(DefaultBodyLimit::max(ledger::MAX_BODY)),

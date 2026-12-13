@@ -8,6 +8,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use time::OffsetDateTime;
 
 /// JSON Schema of the snapshot, compiled into the binary so that a node never accepts a
 /// document the control plane could not have produced.
@@ -291,6 +292,43 @@ pub enum BudgetPeriod {
     Day,
     Week,
     Month,
+}
+
+impl BudgetPeriod {
+    /// Start of the period that contains `at`: the UTC day, the ISO week (from Monday) or
+    /// the month. The control plane and the nodes use the same boundaries.
+    pub fn start(self, at: OffsetDateTime) -> OffsetDateTime {
+        let at = at.to_offset(time::UtcOffset::UTC);
+        let day = at.date();
+        let first = match self {
+            BudgetPeriod::Day => day,
+            BudgetPeriod::Week => {
+                day - time::Duration::days(i64::from(day.weekday().number_days_from_monday()))
+            }
+            BudgetPeriod::Month => day.replace_day(1).unwrap_or(day),
+        };
+        first.midnight().assume_utc()
+    }
+
+    /// Start of the next period, when a spent budget is available again.
+    pub fn end(self, at: OffsetDateTime) -> OffsetDateTime {
+        let start = self.start(at);
+        match self {
+            BudgetPeriod::Day => start + time::Duration::days(1),
+            BudgetPeriod::Week => start + time::Duration::days(7),
+            BudgetPeriod::Month => {
+                let d = start.date();
+                let (y, m) = if d.month() == time::Month::December {
+                    (d.year() + 1, time::Month::January)
+                } else {
+                    (d.year(), d.month().next())
+                };
+                time::Date::from_calendar_date(y, m, 1)
+                    .map(|d| d.midnight().assume_utc())
+                    .unwrap_or(start + time::Duration::days(31))
+            }
+        }
+    }
 }
 
 /// What happens when a budget is spent.
@@ -683,6 +721,23 @@ mod tests {
             "dep_ollamanimble"
         );
         assert!(snap.hash.starts_with("sha256:"));
+    }
+
+    #[test]
+    fn budget_periods_are_utc_calendar_periods() {
+        let at = |s: &str| {
+            time::OffsetDateTime::parse(s, &time::format_description::well_known::Rfc3339).unwrap()
+        };
+        // Sunday 13 December 2026, late evening in Rome.
+        let now = at("2026-12-13T23:30:00+01:00");
+        assert_eq!(BudgetPeriod::Day.start(now), at("2026-12-13T00:00:00Z"));
+        assert_eq!(BudgetPeriod::Day.end(now), at("2026-12-14T00:00:00Z"));
+        assert_eq!(BudgetPeriod::Week.start(now), at("2026-12-07T00:00:00Z"));
+        assert_eq!(BudgetPeriod::Week.end(now), at("2026-12-14T00:00:00Z"));
+        assert_eq!(BudgetPeriod::Month.start(now), at("2026-12-01T00:00:00Z"));
+        assert_eq!(BudgetPeriod::Month.end(now), at("2027-01-01T00:00:00Z"));
+        let monday = at("2026-12-14T00:00:00Z");
+        assert_eq!(BudgetPeriod::Week.start(monday), monday);
     }
 
     #[test]
