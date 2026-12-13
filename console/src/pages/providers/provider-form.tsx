@@ -18,7 +18,8 @@ import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
 import { describedBy } from '@/lib/field'
 import { changedFields, formatHeaderLines, MERGE_PATCH, parseHeaderLines } from '@/lib/merge-patch'
-import { FAMILIES, SELF_HOSTED, URL_PLACEHOLDER, type ProviderFamily } from '@/lib/providers'
+import { FAMILIES, NOT_SERVED_YET, SELF_HOSTED, URL_PLACEHOLDER, type ProviderFamily } from '@/lib/providers'
+import { Alert, AlertDescription } from '@/components/ui/alert'
 import { useSaveFeedback } from '@/lib/save-feedback'
 
 type Timeouts = Required<Schemas['Timeouts']>
@@ -147,6 +148,11 @@ function ProviderForm({ orgId, provider, onDone }: { orgId: string; provider?: P
           </NativeSelect>
         </Field>
       </div>
+      {NOT_SERVED_YET.includes(family) && (
+        <Alert variant="warning">
+          <AlertDescription>{t('providers.form.notServedYet', { family: t(`family.${family}`) })}</AlertDescription>
+        </Alert>
+      )}
       <Field
         id="p-url"
         label={t('providers.field.baseUrl')}

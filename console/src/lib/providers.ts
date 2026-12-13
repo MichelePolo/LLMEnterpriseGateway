@@ -27,6 +27,12 @@ export const URL_PLACEHOLDER: Partial<Record<ProviderFamily, string>> = {
   openai_compatible: 'https://llm.internal',
 }
 
+/**
+ * Families the gateway node cannot serve yet (docs/spec/bifrost.md, adapter status): the
+ * console lets you configure them but warns that requests will be refused.
+ */
+export const NOT_SERVED_YET: ProviderFamily[] = ['xai', 'google']
+
 /** Typical upstream model name of each family, shown as placeholder in the deployment form. */
 export const MODEL_PLACEHOLDER: Record<ProviderFamily, string> = {
   anthropic: 'claude-sonnet-4-6',

@@ -22,7 +22,7 @@ I nomi dei campi vanno ricontrollati sui riferimenti al momento di scrivere il J
 | `tools` | `tools[].function` | `tools` | `tools` |
 | `tool_choice` | `tool_choice` = | `tool_choice` (`auto`, `any`, `tool`, `none`) = | `tool_choice` = |
 | `parallel_tool_calls` | `parallel_tool_calls` = | `tool_choice.disable_parallel_tool_use` (negato) = | `parallel_tool_calls` = |
-| `generation.max_output_tokens` | `max_completion_tokens` (o `max_tokens`) = | `max_tokens` = (obbligatorio) | `max_output_tokens` = |
+| `generation.max_output_tokens` | `max_completion_tokens` verso OpenAI, `max_tokens` verso i server OpenAI-compatibili; in ingresso si accettano entrambi = | `max_tokens` = (obbligatorio) | `max_output_tokens` = |
 | `generation.temperature`, `top_p` | = | = | = |
 | `generation.top_k` | ✗ | `top_k` = | ✗ |
 | `generation.stop` | `stop` = | `stop_sequences` = | ✗ |

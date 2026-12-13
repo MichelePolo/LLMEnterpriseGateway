@@ -21,6 +21,10 @@ pub struct Target {
     pub reasoning: bool,
     /// Accepts `n > 1`.
     pub supports_n: bool,
+    /// Writes the output limit as `max_completion_tokens` (OpenAI, which refuses
+    /// `max_tokens` on reasoning models) instead of `max_tokens` (servers that only know
+    /// the older name, such as some OpenAI-compatible ones).
+    pub max_completion_tokens: bool,
 }
 
 /// A request ready to send, with what the translation changed.
@@ -234,7 +238,12 @@ pub fn build_request(
                 body.insert(k.into(), v);
             }
         };
-        put("max_tokens", g.max_output_tokens.map(|v| json!(v)));
+        let limit = if target.max_completion_tokens {
+            "max_completion_tokens"
+        } else {
+            "max_tokens"
+        };
+        put(limit, g.max_output_tokens.map(|v| json!(v)));
         put("temperature", g.temperature.map(|v| json!(v)));
         put("top_p", g.top_p.map(|v| json!(v)));
         put("stop", g.stop.as_ref().map(|v| json!(v)));
