@@ -13,12 +13,13 @@ lavoro esplorativo dichiarato.
 | 4. Scheletro del repository | Workspace Cargo con un crate per componente, app React, docker compose con Bifrost sidecar, CI; verifica di Bifrost e sua mappatura | Build e test verdi in CI | Fatto (verifica di Bifrost in [spec/bifrost.md](spec/bifrost.md)) |
 | 5. Proof of concept verticale | Una chiave, Chat Completions in streaming via Bifrost verso Ollama e Anthropic, evento di consumo, traccia OpenTelemetry | Demo ripetibile con docker compose; misure di overhead | Fatto (Anthropic via passthrough di Bifrost e Ollama con l'adattatore nativo, come da [ADR-0018](adr/0018-bifrost-rotte-passthrough.md); [prova](development.md#prova-del-poc)) |
 | 5b. CLI di coding | Claude Code via Messages con inoltro fedele, Codex CLI via Responses, una CLI Chat Completions | Sessioni reali registrate funzionanti ([clients.md](clients.md#criteri-di-accettazione)) | Fatto (Codex e Aider verificati in sessioni reali; la prova reale di Claude Code è rinviata a quando ci sarà credito API pagato, scelta di Michele del 2026-12-13) |
-| 6. MVP | Tutte le funzioni del perimetro del primo rilascio ([vision.md](vision.md#perimetro)), in cinque sotto-fasi | Un criterio per sotto-fase (sotto) | In corso: 6.1 e 6.2 fatte; 6.3 fatta nel codice, da provare con Google; 6.4 fatta nel codice (6.4a-d), da provare sul PC |
+| 6. MVP | Tutte le funzioni del perimetro del primo rilascio ([vision.md](vision.md#perimetro)), in cinque sotto-fasi | Un criterio per sotto-fase (sotto) | In corso: 6.1, 6.2 e 6.3 fatte (6.3 provata con Google); 6.4 fatta nel codice (6.4a-d), prova sul PC in settimana; 6.5 da fare |
 
 ## Prossimo passo consigliato
 
-**Prova della 6.3 con Google** e **prova della fase 6.4 sul PC** (quote, budget e policy, i quattro passi fatti nel codice). Le sotto-fasi della fase 6, ognuna
-con il suo criterio di uscita:
+**Prova della fase 6.4 sul PC**, in settimana (quote, budget e policy, i quattro passi
+fatti nel codice), poi **fase 6.5**. Le sotto-fasi della fase 6, ognuna con il suo criterio
+di uscita:
 
 1. **Piano di controllo minimo:** Admin API su PostgreSQL per organizzazioni, progetti,
    chiavi, provider, deployment e modelli logici; generazione dello snapshot e
@@ -110,7 +111,7 @@ dopo il clic. Corretti subito due dettagli emersi: il segnaposto del modello nel
 deployment segue la famiglia del provider e l'ambito dell'audit si applica appena scelto.
 Gli altri sono in [domande aperte](open-questions.md#dashboard).
 
-### Fase 6.3: identità e permessi (fatta nel codice, da provare con Google)
+### Fase 6.3: identità e permessi (fatta)
 
 **Dentro:**
 
@@ -142,8 +143,15 @@ continuano a funzionare per gli script.
 
 **Stato (2026-12-13):** verificato in CI con l'identity provider finto su PostgreSQL
 (sessione legata all'organizzazione, login monouso e legato al browser, nessuna unione per
-email, mappature di gruppo, controlli del setup); manca la prova con Google sul PC di
-Michele.
+email, mappature di gruppo, controlli del setup).
+
+**Esito con Google (2026-12-13):** sul PC di Michele, da un database vuoto, l'identity
+provider Google creato dalla console con il suo client OAuth (app in modalità di test,
+redirect `http://localhost:5173/admin/v1/auth/callback`) fa entrare Michele con la sua
+Gmail: identità (`iss`, `sub`) collegata al primo amministratore, sessione di 12 ore
+nell'organizzazione default, `identity.linked` e `login.succeeded` nell'audit, nessun
+rifiuto. Inviti, ruolo auditor e domini respinti sono verificati con l'identity provider
+finto, non con un secondo account Google.
 
 ### Fase 6.4: quote, budget e policy (in corso)
 

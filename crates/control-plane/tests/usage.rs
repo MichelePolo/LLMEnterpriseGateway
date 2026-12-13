@@ -263,4 +263,30 @@ async fn price_lists_ledger_and_usage() {
         .call("GET", &format!("{keys}/{key_id}"), &s.token, &[], None)
         .await;
     assert_eq!(r.body["last_used_at"], "2026-12-10T14:15:00Z", "{}", r.body);
+
+    // Admin of another organization: naming it next to this project reads nothing.
+    let r = h
+        .call(
+            "POST",
+            "/admin/v1/organizations",
+            &s.token,
+            &[],
+            Some(json!({"name": "Other"})),
+        )
+        .await;
+    assert_eq!(r.status, 201, "{}", r.body);
+    let other = r.body["id"].as_str().unwrap();
+    let r = h
+        .call(
+            "GET",
+            &format!(
+                "/admin/v1/usage?organization_id={other}&project_id={}&from=2026-12-10T00:00:00Z&to=2026-12-11T00:00:00Z",
+                s.project
+            ),
+            &s.token,
+            &[],
+            None,
+        )
+        .await;
+    assert_eq!(r.status, 404, "{}", r.body);
 }

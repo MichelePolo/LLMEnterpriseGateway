@@ -755,3 +755,65 @@ async fn setup_checks_the_identity_provider_domains() {
     assert_eq!(r.status, 400, "{}", r.body);
     assert_eq!(r.body["errors"][0]["pointer"], "/administrator/email");
 }
+
+#[tokio::test]
+async fn an_organization_admin_provider_cannot_take_over_the_installation_admin() {
+    let Some(h) = harness().await else { return };
+    let trusted = dev_oidc(vec![
+        user("sub-dev", "dev@example.com", &[]),
+        user("sub-admin", "admin@example.com", &[]),
+    ])
+    .await;
+    let (token, org, _project, trusted_id) = prepared(&h, &trusted).await;
+
+    // dev becomes an organization admin, but not an installation admin.
+    let r = h
+        .call(
+            "POST",
+            &format!("/admin/v1/organizations/{org}/invitations"),
+            &token,
+            &[],
+            Some(json!({"email": "dev@example.com", "roles": ["org_admin"]})),
+        )
+        .await;
+    assert_eq!(r.status, 201, "{}", r.body);
+    let dev = login(&h, json!({"email": "dev@example.com"}))
+        .await
+        .unwrap();
+
+    // dev adds a provider of their own that claims the installation admin's email.
+    let rogue = dev_oidc(vec![user("sub-rogue", "admin@example.com", &[])]).await;
+    let r = raw(
+        &h,
+        "POST",
+        &format!("/admin/v1/organizations/{org}/identity-providers"),
+        &[&dev],
+        &[("x-gateway-csrf", "1")],
+        Some(json!({
+            "kind": "oidc", "display_name": "Rogue", "issuer": rogue.issuer,
+            "client_id": CLIENT_ID, "client_secret": CLIENT_SECRET,
+            "allowed_email_domains": ["example.com"],
+        })),
+    )
+    .await;
+    assert_eq!(r.status, 201, "{}", r.body);
+    let rogue_id = r.body["id"].as_str().unwrap().to_string();
+    assert_eq!(
+        login(
+            &h,
+            json!({"identity_provider_id": rogue_id, "email": "admin@example.com"})
+        )
+        .await,
+        Err("identity_conflict".into())
+    );
+
+    // The provider configured by the installation admin still links them.
+    let admin = login(
+        &h,
+        json!({"identity_provider_id": trusted_id, "email": "admin@example.com"}),
+    )
+    .await
+    .unwrap();
+    let me = raw(&h, "GET", "/admin/v1/me", &[&admin], &[], None).await;
+    assert_eq!(me.body["installation_admin"], true, "{}", me.body);
+}

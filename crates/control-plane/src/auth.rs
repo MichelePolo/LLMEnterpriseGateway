@@ -350,6 +350,18 @@ impl Principal {
         project_id: &str,
         role: ProjectRole,
     ) -> ApiResult<OrgAccess> {
+        // Organization roles reach every project of the organization, so the project must
+        // be checked to be one of them: never trust the pair given by the caller.
+        let in_org: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM projects WHERE id = $1 AND organization_id = $2)",
+        )
+        .bind(project_id)
+        .bind(org_id)
+        .fetch_one(&state.pool)
+        .await?;
+        if !in_org {
+            return Err(ApiError::not_found());
+        }
         let access = self
             .org_access(state, org_id)
             .await?

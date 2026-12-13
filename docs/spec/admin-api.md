@@ -78,7 +78,8 @@ Note sull'implementazione:
   senza header `X-Gateway-CSRF` ricevono `403 csrf_header_missing`
   ([ADR-0022](../adr/0022-login-oidc-e-sessione-della-console.md)).
 - Ruoli: un `org_admin` è admin di tutti i progetti, un `auditor` ne è viewer. Chi non è
-  membro riceve `404`, chi è membro senza il ruolo richiesto `403`.
+  membro riceve `404`, chi è membro senza il ruolo richiesto `403`. Un progetto indicato
+  insieme a un'organizzazione diversa dalla sua risponde `404`.
 - Membri, inviti e ruoli non creano versioni della configurazione: non entrano nello
   snapshot dei nodi, ma ogni modifica è nell'audit. Identity provider e domini email invece
   sì.
@@ -107,7 +108,7 @@ Note sull'implementazione:
 
 | Rischio | Regola nel contratto |
 | --- | --- |
-| Un admin di organizzazione configura un identity provider ostile e si impossessa di utenti di altre organizzazioni | L'identità di una persona è la coppia (`issuer`, `sub`) del token, mai l'email. Un identity provider fa entrare solo nella sua organizzazione, solo con email verificata e in domini che l'organizzazione possiede; i domini li assegna solo l'admin di installazione, ognuno appartiene a una sola organizzazione, e si confrontano solo in forma canonica (minuscolo, IDNA A-label). Rollback e import non toccano mai domini e lista di uscita, e rivalidano gli identity provider. La stessa persona da un altro provider è un utente diverso, salvo collegamento esplicito e auditato |
+| Un admin di organizzazione configura un identity provider ostile e si impossessa di utenti di altre organizzazioni | L'identità di una persona è la coppia (`issuer`, `sub`) del token, mai l'email. Un identity provider fa entrare solo nella sua organizzazione, solo con email verificata e in domini che l'organizzazione possiede; i domini li assegna solo l'admin di installazione, ognuno appartiene a una sola organizzazione, e si confrontano solo in forma canonica (minuscolo, IDNA A-label). Rollback e import non toccano mai domini e lista di uscita, e rivalidano gli identity provider. La stessa persona da un altro provider è un utente diverso, salvo collegamento esplicito e auditato. Al primo login un account esistente si collega per email solo da Google o da un provider configurato da un admin di installazione; un provider configurato da un admin di organizzazione collega solo account che appartengono soltanto alla sua organizzazione e non sono admin di installazione |
 | Il test di connessione o il traffico usati per raggiungere servizi interni (SSRF) | Destinazione controllata dopo la risoluzione DNS e a ogni connessione, redirect non seguiti, metadati cloud e link-local sempre vietati. Reti private e loopback solo se presenti nella lista di installazione, gestita dall'admin di installazione: serve per vLLM, Ollama e LM Studio interni. Errori con codici fissi, mai il corpo della risposta remota |
 | Una credenziale salvata viene spedita a un host diverso cambiando `base_url` | Cambiare `base_url` o `family` richiede una nuova credenziale nella stessa richiesta. Rollback e import che cambierebbero la destinazione staccano la credenziale e disattivano il provider |
 

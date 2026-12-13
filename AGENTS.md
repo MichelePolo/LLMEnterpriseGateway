@@ -13,16 +13,17 @@ osservabilità centralizzati. Tutto si configura da una dashboard web. Tra i cli
 classe ci sono le CLI di coding: Claude Code, Codex CLI e le CLI OpenAI-compatibili
 ([docs/clients.md](docs/clients.md)).
 
-**Fase attuale: fase 6 (MVP) in corso, 6.1 (piano di controllo minimo), 6.2 (console) e
-6.3 (login OIDC e ruoli) fatte, 6.4 (quote, budget e policy) fatta nel codice (a, b, c e d), da provare sul PC.** Il nodo
-`gateway` serve Chat Completions, Messages e Responses (inoltro fedele per Claude Code e
-Codex) con fallback, metering con costi e tracce, prende la configurazione dal
-`control-plane` come snapshot firmato e gli rimanda gli eventi di consumo. Il piano di
-controllo ha l'Admin API su PostgreSQL con login OIDC, ruoli, token personali, listini e
-ledger dei consumi, budget e rate limit a cascata applicati dai nodi; la console la usa per
-tutto, dalla procedura guidata a utenti, chiavi, limiti e consumi. Il lavoro
-procede dai contratti verso il codice (vedi [roadmap](docs/roadmap.md)). Non scrivere codice
-applicativo se il task non lo chiede esplicitamente. Struttura e regole del codice:
+**Fase attuale: fase 6 (MVP) in corso. Fatte 6.1 (piano di controllo minimo), 6.2
+(console) e 6.3 (login OIDC e ruoli, provata con Google); 6.4 (quote, budget e policy)
+fatta nel codice, prova sul PC in settimana; poi 6.5.** Il nodo `gateway` serve Chat
+Completions, Messages e Responses (inoltro fedele per Claude Code e Codex) con fallback,
+metering con costi e tracce, prende la configurazione dal `control-plane` come snapshot
+firmato e gli rimanda gli eventi di consumo. Il piano di controllo ha l'Admin API su
+PostgreSQL con login OIDC, ruoli, token personali, listini e ledger dei consumi, budget e
+rate limit a cascata applicati dai nodi; la console la usa per tutto, dalla procedura
+guidata a utenti, chiavi, limiti e consumi. Il lavoro procede dai contratti verso il
+codice (vedi [roadmap](docs/roadmap.md)). Non scrivere codice applicativo se il task non
+lo chiede esplicitamente. Struttura e regole del codice:
 [docs/development.md](docs/development.md).
 
 ## Come usare la documentazione (progressive disclosure)
