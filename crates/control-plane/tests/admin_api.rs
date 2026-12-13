@@ -283,6 +283,30 @@ async fn configuration_reaches_a_signed_snapshot() {
         )
         .await;
     assert_eq!(other.body["code"], "idempotency_key_reused");
+    // Another token of the same user never gets the stored result (and its secret):
+    // the key is scoped to the access token, so the same request creates a new key.
+    let r = h
+        .call(
+            "POST",
+            "/admin/v1/me/access-tokens",
+            &token,
+            &[],
+            Some(json!({"name": "second"})),
+        )
+        .await;
+    assert_eq!(r.status, 201, "{}", r.body);
+    let second = r.body["secret"].as_str().unwrap().to_string();
+    let replay = h
+        .call(
+            "POST",
+            &keys,
+            &second,
+            &[("idempotency-key", "k-1")],
+            Some(json!({"name": "app"})),
+        )
+        .await;
+    assert_eq!(replay.status, 201, "{}", replay.body);
+    assert_ne!(replay.body["secret"].as_str(), Some(secret.as_str()));
 
     let snap = h.settled().await;
     let key = snap.key(&secret).expect("the new key is in the snapshot");

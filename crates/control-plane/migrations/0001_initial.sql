@@ -205,12 +205,14 @@ CREATE TABLE snapshots (
 
 -- Stored results of POST requests with Idempotency-Key, for 24 hours. The body may hold
 -- a secret shown once (a new key), so it is encrypted with the master key.
+-- Scoped to the access token, not the user: the stored response can hold a secret
+-- shown once, and replaying it must not outlive or bypass the token that created it.
 CREATE TABLE idempotency_keys (
-    user_id       TEXT NOT NULL,
+    token_id      TEXT NOT NULL,
     key           TEXT NOT NULL,
     request_hash  TEXT NOT NULL,
     status        INTEGER,
     response_enc  BYTEA,
     created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
-    PRIMARY KEY (user_id, key)
+    PRIMARY KEY (token_id, key)
 );

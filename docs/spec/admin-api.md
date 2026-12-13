@@ -16,7 +16,7 @@ altro client.
 | Concorrenza | `ETag` su ogni risorsa; scritture con `If-Match` obbligatorio: senza dà `428`, se vecchio dà `412` | RFC 9110 |
 | Modifiche parziali | `PATCH` con JSON Merge Patch; le impostazioni singole (limiti, logging) si sostituiscono con `PUT` | RFC 7396 |
 | Versioni | Ogni scrittura crea una versione della configurazione dell'organizzazione (header `x-gateway-config-version`) e una voce di audit; motivo facoltativo in `x-gateway-change-reason` | |
-| Creazioni ripetibili | `Idempotency-Key` sui `POST` di creazione: un nuovo tentativo con la stessa chiave restituisce il primo risultato | Bozza IETF |
+| Creazioni ripetibili | `Idempotency-Key` sui `POST` di creazione: un nuovo tentativo con la stessa chiave e lo stesso token di accesso restituisce il primo risultato per 24 ore; la chiave vale solo per quel token, perché il risultato può contenere un segreto mostrato una volta | Bozza IETF |
 | Paginazione | A cursore: `limit` e `cursor`, risposta con `next_cursor`; filtri espliciti, nessuna query libera | |
 | Errori | Problem Details con un `code` stabile ed errori per campo con JSON Pointer | RFC 9457, RFC 6901 |
 | Segreti | Solo in scrittura: mai restituiti; le risposte dicono solo se sono impostati e gli ultimi caratteri | |

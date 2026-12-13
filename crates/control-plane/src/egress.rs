@@ -128,10 +128,18 @@ fn forbidden(ip: IpAddr) -> bool {
     in_any(
         ip,
         &[
+            // Link-local: cloud metadata services (AWS, GCP, Azure IMDS 169.254.169.254).
             ("169.254.0.0", 16),
             ("fe80::", 10),
+            // Alibaba Cloud metadata.
             ("100.100.100.200", 32),
+            // AWS IMDS over IPv6.
             ("fd00:ec2::254", 128),
+            // Azure WireServer (host agent, certificates).
+            ("168.63.129.16", 32),
+            // Local-use NAT64 (RFC 8215): the embedded IPv4 position is not fixed, so the
+            // real destination cannot be checked.
+            ("64:ff9b:1::", 48),
         ],
     )
 }
@@ -252,6 +260,34 @@ mod tests {
         assert!(decide(&none, "org_a", "api.example", 443, ip("93.184.216.34")).is_ok());
         assert!(decide(&none, "org_a", "localhost", 11434, ip("127.0.0.1")).is_err());
         assert!(decide(&none, "org_a", "x", 80, ip("::ffff:10.1.2.3")).is_err());
+        let everything = InstallationSettings {
+            egress_allowlist: vec![
+                AllowEntry {
+                    cidr_or_host: "0.0.0.0/0".into(),
+                    ports: vec![],
+                    organization_ids: vec![],
+                    note: None,
+                },
+                AllowEntry {
+                    cidr_or_host: "::/0".into(),
+                    ports: vec![],
+                    organization_ids: vec![],
+                    note: None,
+                },
+            ],
+        };
+        for metadata in [
+            "169.254.169.254",
+            "168.63.129.16",
+            "100.100.100.200",
+            "fd00:ec2::254",
+            "64:ff9b:1::a9fe:a9fe",
+        ] {
+            assert!(
+                decide(&everything, "org_a", "x", 80, ip(metadata)).is_err(),
+                "{metadata}"
+            );
+        }
         let listed = InstallationSettings {
             egress_allowlist: vec![
                 AllowEntry {

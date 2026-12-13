@@ -1,6 +1,7 @@
 //! `Idempotency-Key` on creation requests: a retry with the same key returns the first
 //! result for 24 hours. The stored response can hold a secret shown once (a new key or
-//! token), so it is sealed with the master key.
+//! token), so it is sealed with the master key and bound to the access token that made
+//! the request.
 
 use std::future::Future;
 
@@ -17,7 +18,8 @@ use crate::state::AppState;
 
 const KEPT_HEADERS: [&str; 3] = ["etag", "location", "x-gateway-config-version"];
 
-/// Runs `create` at most once per (user, key). `fingerprint` identifies the request
+/// Runs `create` at most once per (access token, key): another token of the same user,
+/// even one derived from it, never sees the stored response. `fingerprint` identifies the request
 /// (method, path and body): the same key with another request gives 422.
 pub async fn run<F, Fut>(
     state: &AppState,
@@ -41,31 +43,31 @@ where
     }
     let request_hash = hex::encode(Sha256::digest(fingerprint.as_bytes()));
     sqlx::query(
-        "DELETE FROM idempotency_keys WHERE user_id = $1 AND key = $2
+        "DELETE FROM idempotency_keys WHERE token_id = $1 AND key = $2
          AND created_at < now() - interval '24 hours'",
     )
-    .bind(&who.user_id)
+    .bind(&who.token_id)
     .bind(key)
     .execute(&state.pool)
     .await?;
     let inserted = sqlx::query(
-        "INSERT INTO idempotency_keys (user_id, key, request_hash) VALUES ($1, $2, $3)
+        "INSERT INTO idempotency_keys (token_id, key, request_hash) VALUES ($1, $2, $3)
          ON CONFLICT DO NOTHING",
     )
-    .bind(&who.user_id)
+    .bind(&who.token_id)
     .bind(key)
     .bind(&request_hash)
     .execute(&state.pool)
     .await?
     .rows_affected()
         == 1;
-    let context = format!("idempotency:{}:{key}", who.user_id);
+    let context = format!("idempotency:{}:{key}", who.token_id);
     if !inserted {
         let row = sqlx::query(
             "SELECT request_hash, status, response_enc FROM idempotency_keys
-             WHERE user_id = $1 AND key = $2",
+             WHERE token_id = $1 AND key = $2",
         )
-        .bind(&who.user_id)
+        .bind(&who.token_id)
         .bind(key)
         .fetch_one(&state.pool)
         .await?;
@@ -99,8 +101,8 @@ where
     let status = res.status();
     if status.is_server_error() {
         // Let the client retry a failure that was not its fault.
-        sqlx::query("DELETE FROM idempotency_keys WHERE user_id = $1 AND key = $2")
-            .bind(&who.user_id)
+        sqlx::query("DELETE FROM idempotency_keys WHERE token_id = $1 AND key = $2")
+            .bind(&who.token_id)
             .bind(key)
             .execute(&state.pool)
             .await?;
@@ -132,9 +134,9 @@ where
         "body": String::from_utf8_lossy(&bytes),
     });
     sqlx::query(
-        "UPDATE idempotency_keys SET status = $3, response_enc = $4 WHERE user_id = $1 AND key = $2",
+        "UPDATE idempotency_keys SET status = $3, response_enc = $4 WHERE token_id = $1 AND key = $2",
     )
-    .bind(&who.user_id)
+    .bind(&who.token_id)
     .bind(key)
     .bind(i32::from(status.as_u16()))
     .bind(state.vault.seal(&context, stored.to_string().as_bytes()))

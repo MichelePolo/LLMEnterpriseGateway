@@ -22,7 +22,7 @@ info:
       and an audit event. The optional `x-gateway-change-reason` header is stored with
       the version.
     - **Idempotent creation.** `POST` creations accept `Idempotency-Key`; a retry with the
-      same key returns the first result.
+      same key from the same access token returns the first result for 24 hours.
     - **Pagination.** Cursor based: `limit` and `cursor` in, `next_cursor` out (`null` on
       the last page). Filters are explicit query parameters; there is no free query.
     - **Errors** use Problem Details (RFC 9457, `application/problem+json`) with a stable
@@ -2042,7 +2042,7 @@ components:
       name: Idempotency-Key
       in: header
       required: false
-      description: Client-generated unique key; a retry with the same key returns the first result for 24 hours.
+      description: Client-generated unique key; a retry with the same key from the same access token returns the first result for 24 hours. Keys are scoped to the access token, because the first result can hold a secret shown once.
       schema:
         type: string
         maxLength: 255
