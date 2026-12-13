@@ -118,7 +118,14 @@ function MembersCard({ orgId }: { orgId: string }) {
                       </div>
                       <div className="text-muted-foreground text-xs">{m.email}</div>
                     </TableCell>
-                    <TableCell className="text-sm">{summary(m.roles, m.projects as ProjectGrant[], names)}</TableCell>
+                    <TableCell className="text-sm">
+                      {summary(m.roles, m.projects as ProjectGrant[], names)}
+                      {m.payload_reader && (
+                        <StatusBadge tone="warning" className="ml-2">
+                          {t('access.payloadReader.label')}
+                        </StatusBadge>
+                      )}
+                    </TableCell>
                     <TableCell className="text-muted-foreground text-sm">{fmt.relative(m.last_login_at)}</TableCell>
                     <TableCell>
                       <DropdownMenu>

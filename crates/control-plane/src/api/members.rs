@@ -16,7 +16,9 @@ use crate::audit::{self, Event};
 use crate::auth::{OrgRole, Principal, ProjectRole};
 use crate::crypto::new_id;
 use crate::error::{ApiError, ApiResult};
-use crate::http::{PageParams, check_if_match, no_content, page, parse_body, resource, ts, ts_opt};
+use crate::http::{
+    PageParams, change_reason, check_if_match, no_content, page, parse_body, resource, ts, ts_opt,
+};
 use crate::idempotency;
 use crate::state::AppState;
 
@@ -244,8 +246,9 @@ pub async fn patch(
     who.require_org(&state, &org_id, OrgRole::Admin).await?;
     let input: MembershipPatch = parse_body(body)?;
     let mut tx = state.pool.begin().await?;
-    let rev: i64 = sqlx::query_scalar(
-        "SELECT revision FROM organization_members WHERE organization_id = $1 AND user_id = $2 FOR UPDATE",
+    let (rev, was_payload_reader): (i64, bool) = sqlx::query_as(
+        "SELECT revision, payload_reader FROM organization_members
+         WHERE organization_id = $1 AND user_id = $2 FOR UPDATE",
     )
     .bind(&org_id)
     .bind(&user_id)
@@ -296,14 +299,34 @@ pub async fn patch(
     .bind(input.payload_reader)
     .execute(&mut *tx)
     .await?;
+    let reason = change_reason(&headers);
     audit::write(
         &mut tx,
         &who,
         Event::new("member.updated", "membership")
             .resource(&user_id)
-            .org(&org_id),
+            .org(&org_id)
+            .reason(reason.as_deref()),
     )
     .await?;
+    // Reading payloads opens recorded conversations, so granting or revoking it gets its own
+    // action: "who could read payloads, and since when" stays a query on the audit log.
+    if let Some(now_reader) = input.payload_reader.filter(|r| *r != was_payload_reader) {
+        let action = if now_reader {
+            "member.payload_reader_granted"
+        } else {
+            "member.payload_reader_revoked"
+        };
+        audit::write(
+            &mut tx,
+            &who,
+            Event::new(action, "membership")
+                .resource(&user_id)
+                .org(&org_id)
+                .reason(reason.as_deref()),
+        )
+        .await?;
+    }
     let (rev, body) = member_json(&mut tx, &org_id, &user_id).await?;
     tx.commit().await?;
     Ok(resource(StatusCode::OK, rev, None, None, body))

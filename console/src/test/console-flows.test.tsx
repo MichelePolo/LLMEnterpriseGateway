@@ -346,6 +346,49 @@ describe('users and access', () => {
     expect(post?.body).not.toHaveProperty('issuer')
   })
 
+  it('grants the payload reader permission from the roles of a member', async () => {
+    tokenStore.set(ACCESS, false)
+    const bea = {
+      user_id: 'usr_0000000002',
+      organization_id: 'org_0000000001',
+      email: 'bea@example.com',
+      display_name: 'Bea',
+      roles: ['auditor'],
+      payload_reader: false,
+      projects: [],
+      created_at: '2026-12-13T08:00:00Z',
+      updated_at: '2026-12-13T08:00:00Z',
+    }
+    let current = bea
+    const { calls } = mockAdminApi({
+      'GET /setup': () => ({ body: { required: false } }),
+      'GET /me': () => ({ body: ME }),
+      ...ORG_READS,
+      ...ACCESS_READS,
+      'GET /organizations/org_0000000001/members': () => ({ body: { data: [current], next_cursor: null } }),
+      'GET /organizations/org_0000000001/identity-providers': () => ({ body: { data: [], next_cursor: null } }),
+      'GET /organizations/org_0000000001/members/usr_0000000002': () => ({ body: current, headers: { ETag: '"3"' } }),
+      'PATCH /organizations/org_0000000001/members/usr_0000000002': (_req, body) => {
+        current = { ...current, ...(body as object) }
+        return { body: current, headers: { ETag: '"4"' } }
+      },
+    })
+    await renderApp('/access')
+    expect(await screen.findByText('bea@example.com')).toBeTruthy()
+    expect(screen.queryByText('Lettore di payload')).toBeNull()
+    fireEvent.pointerDown(screen.getByRole('button', { name: 'Azioni per Bea' }), { button: 0, ctrlKey: false })
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Modifica ruoli' }))
+    const reader = await screen.findByRole('checkbox', { name: 'Lettore di payload' })
+    expect(reader.getAttribute('aria-checked')).toBe('false')
+    fireEvent.click(reader)
+    fireEvent.click(screen.getByRole('button', { name: 'Salva' }))
+    await waitFor(() => expect(calls.some((c) => c.method === 'PATCH')).toBe(true))
+    const patch = calls.find((c) => c.method === 'PATCH')
+    expect(patch?.body).toEqual({ roles: ['auditor'], projects: [], payload_reader: true })
+    // The table marks who can read payloads.
+    expect(await screen.findByText('Lettore di payload')).toBeTruthy()
+  })
+
   it('shows an auditor only the pages of the role', async () => {
     const auditor = {
       ...ME_SESSION,

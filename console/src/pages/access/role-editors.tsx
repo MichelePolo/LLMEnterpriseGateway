@@ -48,6 +48,26 @@ export function OrgRolesEditor({
   )
 }
 
+/**
+ * The payload reader permission: separate from the roles, an organization admin does not
+ * read payloads unless granted it (ADR-0025).
+ */
+export function PayloadReaderEditor({ id, value, onChange }: { id: string; value: boolean; onChange: (v: boolean) => void }) {
+  const { t } = useTranslation()
+  return (
+    <fieldset className="grid gap-2">
+      <legend className="mb-1 text-sm font-medium">{t('access.field.extraPermissions')}</legend>
+      <div className="flex items-start gap-2">
+        <Checkbox id={id} checked={value} onCheckedChange={(v) => onChange(v === true)} />
+        <div className="grid gap-0.5">
+          <Label htmlFor={id}>{t('access.payloadReader.label')}</Label>
+          <p className="text-muted-foreground text-xs">{t('access.payloadReader.hint')}</p>
+        </div>
+      </div>
+    </fieldset>
+  )
+}
+
 /** One role (or none) per active project. */
 export function ProjectRolesEditor({
   idPrefix,

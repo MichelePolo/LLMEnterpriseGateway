@@ -856,6 +856,11 @@ paths:
       operationId: updateOrganizationMember
       tags: [Members]
       summary: Change the roles of a member
+      description: |
+        Every change is audited as `member.updated`. A change of `payload_reader` also
+        writes `member.payload_reader_granted` or `member.payload_reader_revoked`, so that
+        who can read recorded payloads is a query on the audit log. An administrator may
+        grant it to themselves: organizations often have a single administrator.
       x-required-role: org_admin
       parameters:
         - $ref: '#/components/parameters/IfMatch'
@@ -3112,6 +3117,7 @@ components:
             enum: [org_admin, auditor]
         payload_reader:
           type: boolean
+          description: Grants or revokes the permission to read recorded payloads.
         projects:
           type: array
           description: Replaces the whole list of project roles.
@@ -4282,7 +4288,7 @@ components:
         actor: {$ref: '#/components/schemas/Actor'}
         action:
           type: string
-          examples: [key.created, key.revoked, provider.updated, payload.read, login.succeeded, config.rolled_back]
+          examples: [key.created, key.revoked, provider.updated, payload.read, member.payload_reader_granted, login.succeeded, config.rolled_back]
         resource:
           type: object
           required: [type]
