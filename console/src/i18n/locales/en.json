@@ -15,7 +15,8 @@
     "models": "Models",
     "policies": "Policies",
     "usage": "Usage",
-    "audit": "Audit"
+    "audit": "Audit",
+    "settings": "Installation"
   },
   "theme": {
     "label": "Theme",
@@ -32,21 +33,558 @@
     "down": "Unreachable",
     "unknown": "Unknown"
   },
+  "common": {
+    "actions": "Actions",
+    "actionsFor": "Actions for {{name}}",
+    "back": "Back",
+    "cancel": "Cancel",
+    "close": "Close",
+    "copied": "Copied",
+    "copy": "Copy",
+    "create": "Create",
+    "default": "default",
+    "delete": "Delete",
+    "disabled": "Disabled",
+    "edit": "Edit",
+    "enabled": "Enabled",
+    "failed": "Operation failed",
+    "loading": "Loading…",
+    "next": "Next",
+    "no": "No",
+    "optional": "(optional)",
+    "retry": "Retry",
+    "save": "Save",
+    "yes": "Yes"
+  },
+  "user": {
+    "menu": "User",
+    "account": "Account and tokens",
+    "logout": "Sign out"
+  },
+  "org": {
+    "switch": "Organization",
+    "description": "The organization you work on, its projects and, for the installation administrator, every organization.",
+    "none": {
+      "title": "No organization",
+      "description": "You are not a member of any organization. Ask an administrator to add you."
+    },
+    "field": {
+      "name": "Name",
+      "slug": "Identifier",
+      "status": "Status",
+      "domains": "Email domains",
+      "active": "Active",
+      "membersCanCreateKeys": "Members can create keys",
+      "discloseDeployment": "Disclose the deployment in responses"
+    },
+    "status": {
+      "active": "Active",
+      "disabled": "Disabled"
+    },
+    "create": {
+      "title": "New organization",
+      "description": "Whoever creates it becomes its first administrator.",
+      "slugHint": "Lowercase letters, digits and dashes. Left empty, it is derived from the name.",
+      "domainsHint": "Comma separated, lowercase. A domain belongs to one organization only.",
+      "done": "Organization created"
+    },
+    "edit": {
+      "title": "Edit organization",
+      "description": "Name and settings of the organization.",
+      "membersKeysHint": "When off, only project administrators create and rotate keys.",
+      "discloseHint": "Adds the x-gateway-deployment header to inference responses."
+    },
+    "all": {
+      "title": "All organizations",
+      "description": "Only the installation administrator creates, enables and disables organizations."
+    },
+    "toggle": "Enable or disable {{name}}",
+    "statusChanged": "Organization status updated",
+    "disable": "Disable",
+    "enable": "Enable",
+    "disableTitle": "Disable {{name}}?",
+    "disableDescription": "The organization's keys stop working with the next snapshot.",
+    "enableTitle": "Enable {{name}}?",
+    "enableDescription": "The organization's active keys work again with the next snapshot."
+  },
+  "projects": {
+    "title": "Projects",
+    "description": "They group keys, for budgets and chargeback.",
+    "add": "New project",
+    "empty": "No projects",
+    "field": {
+      "name": "Name",
+      "slug": "Identifier",
+      "description": "Description"
+    },
+    "status": {
+      "active": "Active",
+      "archived": "Archived"
+    },
+    "form": {
+      "createTitle": "New project",
+      "editTitle": "Edit project",
+      "description": "Keys belong to a project."
+    },
+    "archive": "Archive",
+    "archived": "Project archived",
+    "archiveTitle": "Archive {{name}}?",
+    "archiveDescription": "The project's keys stop working with the next snapshot. This cannot be undone."
+  },
   "overview": {
     "title": "Overview",
-    "description": "Status of the gateway and of the configured providers.",
+    "description": "Gateway status and the organization's configuration.",
     "controlPlane": "Control plane",
-    "requests": "Requests (24 hours)",
-    "spend": "Spend (month)",
-    "noData": "No data"
+    "controlPlaneHint": "Admin API reachable",
+    "providers": "Providers",
+    "providersHealthy_one": "{{count}} healthy",
+    "providersHealthy_other": "{{count}} healthy",
+    "models": "Models",
+    "modelsEnabled_one": "{{count}} enabled",
+    "modelsEnabled_other": "{{count}} enabled",
+    "nodes": "Nodes up to date",
+    "noNodes": "No nodes",
+    "nodesVersion": "Configuration version {{version}}",
+    "start": {
+      "title": "Getting started",
+      "description": "Four steps to serve the first request.",
+      "provider": "Add a provider: Anthropic, OpenAI or an in-house server such as Ollama.",
+      "deployment": "Add a deployment to the provider, that is a model it offers.",
+      "model": "Create a logical model: the name clients will use, with its routes.",
+      "key": "Create an API key and configure it in the client.",
+      "cta": "Add a provider"
+    },
+    "versions": {
+      "title": "Latest configuration versions",
+      "description": "Every save creates a version and an audit event.",
+      "empty": "No changes yet.",
+      "version": "Version",
+      "when": "When",
+      "author": "Author",
+      "changes": "Changes",
+      "change": "{{type}} {{action}}"
+    },
+    "usageLater": "Usage and spend arrive with the usage ledger (phase 6.4)."
+  },
+  "actor": {
+    "user": "User",
+    "api_key": "API key",
+    "system": "System",
+    "setup": "First-run setup"
+  },
+  "change": {
+    "created": "created",
+    "updated": "updated",
+    "deleted": "deleted"
+  },
+  "role": {
+    "installation_admin": "Installation admin",
+    "org_admin": "Organization admin",
+    "auditor": "Auditor",
+    "project_admin": "Project admin",
+    "project_member": "Project member",
+    "project_viewer": "Project viewer"
+  },
+  "family": {
+    "anthropic": "Anthropic",
+    "openai": "OpenAI",
+    "xai": "xAI",
+    "google": "Google",
+    "openai_compatible": "OpenAI compatible",
+    "ollama": "Ollama",
+    "vllm": "vLLM",
+    "lmstudio": "LM Studio"
+  },
+  "providers": {
+    "description": "Connections to vendors and in-house servers, with their credentials.",
+    "add": "Add provider",
+    "noCredential": "none",
+    "empty": {
+      "title": "No providers",
+      "description": "Add the first provider: a remote vendor or a server such as Ollama, vLLM or LM Studio."
+    },
+    "field": {
+      "name": "Name",
+      "family": "Type",
+      "baseUrl": "Base URL",
+      "credential": "Credential",
+      "status": "Status",
+      "enabled": "Enabled",
+      "extraHeaders": "Extra headers"
+    },
+    "timeouts": {
+      "connect_ms": "Connect (ms)",
+      "first_byte_ms": "First byte (ms)",
+      "stream_idle_ms": "Maximum stream silence (ms)",
+      "total_ms": "Total (ms)"
+    },
+    "form": {
+      "createTitle": "New provider",
+      "editTitle": "Edit provider",
+      "description": "The credential is encrypted and never shown again.",
+      "familyFixed": "The type cannot change: create another provider.",
+      "urlSelfHosted": "Server address, without /v1. Private networks must be allowed under Installation.",
+      "urlVendor": "Leave empty for the vendor's official address.",
+      "credentialKeep": "Configured (ends with {{last}}). Leave empty to keep it.",
+      "credentialRequiredOnUrl": "You changed the URL: the credential is needed again, because it is never sent to a different address.",
+      "credentialSelfHosted": "Only if the server requires one.",
+      "credentialVendor": "The vendor's API key.",
+      "advanced": "Timeouts and headers",
+      "headersHint": "One per line, as Name: value. They are not secrets.",
+      "egressHint": "The destination is not allowed: ask the installation administrator to add it.",
+      "egressHintAdmin": "Add the address to the allowed internal destinations under"
+    },
+    "deleted": "Provider deleted",
+    "deleteTitle": "Delete {{name}}?",
+    "deleteDescription": "The provider and its credential are deleted. Not possible while a route still uses its deployments."
+  },
+  "deployments": {
+    "title": "Deployments",
+    "description": "The models this provider offers, with their capabilities.",
+    "add": "Add deployment",
+    "empty": {
+      "title": "No deployments",
+      "description": "Add the first model of this provider."
+    },
+    "field": {
+      "name": "Name",
+      "upstreamModel": "Provider model",
+      "enabled": "Enabled"
+    },
+    "form": {
+      "createTitle": "New deployment",
+      "editTitle": "Edit deployment",
+      "description": "A deployment is a model of the provider; logical models use it in their routes.",
+      "upstreamHint": "The name the provider knows it by, for example llama3.1:70b.",
+      "capabilities": "Capabilities",
+      "capabilitiesHint": "Default uses the value of the provider type.",
+      "capDefault": "Default"
+    },
+    "deleted": "Deployment deleted",
+    "deleteTitle": "Delete {{name}}?",
+    "deleteDescription": "Not possible while a route still uses it."
+  },
+  "capability": {
+    "chat": "Chat",
+    "embeddings": "Embeddings",
+    "tools": "Tools",
+    "parallel_tool_calls": "Parallel tools",
+    "vision": "Images",
+    "documents": "Documents",
+    "reasoning": "Reasoning",
+    "opaque_reasoning": "Encrypted reasoning",
+    "prompt_caching": "Prompt caching",
+    "structured_output": "Structured output",
+    "logprobs": "Logprobs",
+    "supports_n": "Multiple choices (n)",
+    "supports_freeform_tools": "Free-form tools",
+    "context_window": "Context window (tokens)",
+    "max_output_tokens": "Maximum output (tokens)"
+  },
+  "fallback": {
+    "connect_error": "Connection error",
+    "timeout": "Timeout",
+    "rate_limited": "Rate limited",
+    "overloaded": "Overloaded",
+    "server_error": "Server error"
+  },
+  "models": {
+    "description": "The stable names clients use in the model field, with their routes.",
+    "add": "New model",
+    "empty": {
+      "title": "No logical models",
+      "description": "Create a logical model to give clients a stable name and a route with fallback."
+    },
+    "field": {
+      "name": "Name",
+      "displayName": "Display name",
+      "description": "Description",
+      "maxAttempts": "Maximum attempts",
+      "freeform": "Free-form tools",
+      "allowMultiple": "Allow multiple choices (n > 1)",
+      "maxN": "Maximum n",
+      "enabled": "Enabled"
+    },
+    "form": {
+      "createTitle": "New logical model",
+      "editTitle": "Edit logical model",
+      "description": "Requests for this name go to the deployments in priority order.",
+      "nameHint": "Letters, digits and ._:/-. For Claude Code the name must contain claude.",
+      "targets": "Route",
+      "targetsHint": "The first deployment is preferred; the next ones are fallbacks, in order.",
+      "chooseDeployment": "Choose a deployment…",
+      "noDeployments": "No deployments: add one to a provider",
+      "addTarget": "Add",
+      "moveUp": "Move up",
+      "moveDown": "Move down",
+      "removeTarget": "Remove from the route",
+      "fallbackOn": "Move to the next one on",
+      "freeformHint": "What to do with free-form tools when no deployment supports them.",
+      "projects": "Projects that see the model",
+      "projectsHint": "No selection means every project."
+    },
+    "freeform": {
+      "translate": "Translate to JSON tools",
+      "reject": "Reject the request"
+    },
+    "warnings": "Configuration warnings",
+    "deleted": "Model deleted",
+    "deleteTitle": "Delete {{name}}?",
+    "deleteDescription": "Clients using this name will get an error."
+  },
+  "keys": {
+    "description": "The keys external software uses to call the gateway.",
+    "add": "New key",
+    "project": "Project",
+    "allModels": "All",
+    "never": "Never",
+    "empty": {
+      "title": "No keys",
+      "description": "Create a key and configure it in the client (Claude Code, Codex, SDK)."
+    },
+    "noProject": {
+      "title": "No active project",
+      "description": "Keys belong to a project: create one under Organizations."
+    },
+    "field": {
+      "name": "Name",
+      "key": "Key",
+      "status": "Status",
+      "expires": "Expires",
+      "lastUsed": "Last used",
+      "models": "Allowed models"
+    },
+    "status": {
+      "active": "Active",
+      "expiring": "Expiring",
+      "expired": "Expired",
+      "revoked": "Revoked"
+    },
+    "form": {
+      "createTitle": "New key",
+      "editTitle": "Edit key",
+      "description": "The secret is shown only once, at creation.",
+      "nameHint": "To recognise it: who uses it and where.",
+      "expiresHint": "Valid until the end of the chosen day. Empty: no expiry.",
+      "allModels": "Every model visible to the project",
+      "someModels": "Only some models",
+      "noModels": "No logical models.",
+      "create": "Create key"
+    },
+    "created": "Key created",
+    "createdDescription": "Copy the secret now: it cannot be shown again.",
+    "rotate": "Rotate",
+    "rotated": "Key rotated",
+    "rotateTitle": "Rotate {{name}}?",
+    "rotateDescription": "A new key is created with the same settings; the old one stays valid for the overlap period.",
+    "overlap": "Overlap",
+    "overlapHint": "Time to update the clients before the old key expires.",
+    "overlapOption": {
+      "0": "None: the old key expires at once",
+      "3600": "1 hour",
+      "86400": "24 hours",
+      "604800": "7 days"
+    },
+    "revoke": "Revoke",
+    "revoked": "Key revoked",
+    "revokeTitle": "Revoke {{name}}?",
+    "revokeDescription": "The key stops working within seconds. This cannot be undone."
+  },
+  "audit": {
+    "description": "Immutable log of configuration changes and access.",
+    "scope": "Scope",
+    "scopeOrg": "{{name}}",
+    "scopeAll": "All my organizations",
+    "scopeAllAdmin": "Everything, installation included",
+    "resourceType": "Resource",
+    "anyType": "Any",
+    "action": "Action",
+    "from": "From",
+    "to": "To",
+    "apply": "Filter",
+    "empty": "No events match these filters.",
+    "time": "When",
+    "actor": "Who",
+    "resource": "Resource",
+    "outcome": "Outcome",
+    "version": "Version",
+    "more": "Load more",
+    "outcomes": {
+      "success": "Succeeded",
+      "denied": "Denied",
+      "failed": "Failed"
+    }
+  },
+  "settings": {
+    "description": "Installation-wide settings, reserved to the installation administrator.",
+    "egress": {
+      "title": "Allowed internal destinations",
+      "description": "Private and loopback networks providers may reach (internal Ollama, vLLM, LM Studio). Public addresses need no entry; cloud metadata and link-local are always refused.",
+      "empty": "No internal destination allowed.",
+      "host": "Network or host",
+      "ports": "Ports",
+      "note": "Note",
+      "add": "Add destination",
+      "remove": "Remove destination",
+      "savedHint": "Applies to the next provider saves."
+    },
+    "nodes": {
+      "title": "Data plane nodes",
+      "description": "The gateway nodes that download the signed snapshot. Each has its own token.",
+      "add": "Register node",
+      "addDescription": "The node token is shown only once.",
+      "empty": "No nodes registered.",
+      "name": "Name",
+      "token": "Token",
+      "lastSeen": "Last seen",
+      "snapshot": "Applied snapshot",
+      "tokenDescription": "Copy the token now: it cannot be shown again.",
+      "envHint": "On the node it goes in GATEWAY_NODE_TOKEN, together with GATEWAY_CONTROL_PLANE_URL and the public key below in GATEWAY_SNAPSHOT_PUBLIC_KEY.",
+      "revokedBadge": "Revoked",
+      "revoked": "Node revoked",
+      "revokeFor": "Revoke {{name}}",
+      "revokeTitle": "Revoke {{name}}?",
+      "revokeDescription": "The node gets no more snapshots; it keeps serving with the last one it has."
+    },
+    "signing": {
+      "title": "Snapshot public key",
+      "description": "Nodes verify the signature of every snapshot with this key."
+    }
+  },
+  "account": {
+    "title": "Account",
+    "description": "Your profile, your roles and your personal access tokens.",
+    "installation": "Installation",
+    "tokens": {
+      "title": "Personal access tokens",
+      "description": "Used to sign in to the console and by scripts and CI. They act with your permissions, never more.",
+      "add": "New token",
+      "addDescription": "A token created from this session cannot expire after the token you are using.",
+      "name": "Name",
+      "nameHint": "To recognise it: for example console-laptop or ci-deploy.",
+      "days": "Validity (days)",
+      "daysHint": "From 1 to 365.",
+      "token": "Token",
+      "expires": "Expires",
+      "lastUsed": "Last used",
+      "current": "this session",
+      "revoked": "Token revoked",
+      "revokeFor": "Revoke {{name}}",
+      "revokeTitle": "Revoke {{name}}?",
+      "revokeDescription": "Whoever uses it loses access at once.",
+      "revokeCurrent": "This is the token of this session: you will be signed out.",
+      "revokeAll": "Revoke every token",
+      "revokeAllTitle": "Revoke all your tokens?",
+      "revokeAllDescription": "All your tokens stop working at once, including the one of this session: you will be signed out."
+    }
+  },
+  "login": {
+    "title": "Sign in to the console",
+    "description": "Paste one of your personal access tokens.",
+    "token": "Access token",
+    "tokenHint": "It starts with lgw_adm_. The first-run setup issues the first one.",
+    "formatHint": "An access token starts with lgw_adm_.",
+    "remember": "Remember on this device",
+    "rememberHint": "Otherwise the token stays in this tab only and is lost when it closes.",
+    "submit": "Sign in",
+    "oidcLater": "Sign-in with Google arrives with phase 6.3."
+  },
+  "setup": {
+    "title": "First-run setup",
+    "description": "Create the first administrator of the installation.",
+    "stepsLabel": "Setup steps",
+    "step": {
+      "token": "Setup token",
+      "admin": "Administrator",
+      "done": "Access token"
+    },
+    "token": {
+      "intro": "At first start the control plane writes a one-time token in its log. Look for a line like this:",
+      "label": "Setup token",
+      "hint": "It works once, and only while no administrator exists.",
+      "formatError": "The setup token starts with lgw_setup_."
+    },
+    "admin": {
+      "email": "Administrator email",
+      "emailHint": "With OIDC sign-in this will be the email you sign in with.",
+      "displayName": "Display name",
+      "organization": "Organization name",
+      "organizationHint": "If you work for a single team you can keep default: the hierarchy stays hidden.",
+      "oidcLater": "Google sign-in will be configured with phase 6.3. Until then you sign in with personal access tokens.",
+      "submit": "Complete setup"
+    },
+    "done": {
+      "intro": "Setup complete. This is your first personal access token: you need it to sign in to the console.",
+      "expires": "It expires on {{date}}. From the Account page you can create others and revoke them.",
+      "enter": "Enter the console"
+    },
+    "completedTitle": "Setup already completed",
+    "completedDescription": "The installation already has an administrator.",
+    "goToLogin": "Go to sign-in"
+  },
+  "secret": {
+    "warning": "This secret will not be shown again. Copy it and keep it somewhere safe, such as a password manager.",
+    "saved": "I have saved the secret"
+  },
+  "save": {
+    "saved": "Saved",
+    "version": "Version {{version}}: propagating to the nodes…",
+    "propagating": "Version {{version}}: applied by {{applied}} of {{total}} nodes…",
+    "propagated": "Version {{version}}: applied by all {{total}} nodes in {{seconds}} s",
+    "noNodes": "Version {{version}}. No registered node to propagate it to.",
+    "slow": "Version {{version}}: not every node has applied it yet. Check the status under Installation."
+  },
+  "problem": {
+    "body": "body",
+    "code": {
+      "network_error": "The control plane does not answer. Check that it is running.",
+      "unauthorized": "Missing, expired or revoked token.",
+      "forbidden": "Your role does not allow this operation.",
+      "not_found": "The resource does not exist or is not visible to you.",
+      "validation_failed": "Some fields are not valid.",
+      "stale_etag": "Someone else changed the resource meanwhile. Reload and try again.",
+      "concurrent_change": "Concurrent change: try again.",
+      "egress_denied": "The destination is not allowed by the installation egress rules.",
+      "base_url_required": "In-house servers need the base URL.",
+      "credential_destination_changed": "Changing the URL needs the credential again.",
+      "provider_in_use": "The provider is still used by a route.",
+      "deployment_in_use": "The deployment is still used by a route.",
+      "in_use": "The resource is still in use.",
+      "slug_taken": "Identifier already in use.",
+      "already_exists": "It already exists.",
+      "domain_claimed": "The domain belongs to another organization.",
+      "domain_not_canonical": "Write domains in lowercase, without a trailing dot (IDNA for international names).",
+      "model_name_taken": "A model with this name already exists.",
+      "unknown_strategy": "Routing strategy not supported.",
+      "unknown_deployment": "A deployment of the route no longer exists.",
+      "default_project": "The default project cannot be archived.",
+      "project_archived": "The project is archived.",
+      "key_revoked": "The key is already revoked.",
+      "key_not_active": "The key is not active.",
+      "setup_completed": "The first-run setup has already been completed.",
+      "internal_error": "Unexpected error. Try again shortly."
+    }
   },
   "placeholder": {
     "title": "Under construction",
-    "description": "This section will arrive with the Admin API implementation."
+    "description": "This section arrives with quotas, budgets and policies (phase 6.4)."
   },
   "notFound": {
     "title": "Page not found",
     "description": "The address does not match any section of the console.",
     "back": "Back to the overview"
+  },
+  "resource": {
+    "organization": "organization",
+    "project": "project",
+    "api_key": "API key",
+    "provider": "provider",
+    "deployment": "deployment",
+    "logical_model": "logical model",
+    "membership": "membership",
+    "access_token": "access token",
+    "node": "node",
+    "installation": "installation",
+    "user": "user"
   }
 }

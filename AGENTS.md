@@ -13,11 +13,12 @@ osservabilità centralizzati. Tutto si configura da una dashboard web. Tra i cli
 classe ci sono le CLI di coding: Claude Code, Codex CLI e le CLI OpenAI-compatibili
 ([docs/clients.md](docs/clients.md)).
 
-**Fase attuale: fase 6 (MVP) in corso, 6.1 fatta (piano di controllo minimo).** Il nodo
-`gateway` serve Chat Completions, Messages e Responses (inoltro fedele per Claude Code e
-Codex) con fallback, metering e tracce, e prende la configurazione dal `control-plane` come
-snapshot firmato. Il piano di controllo ha l'Admin API su PostgreSQL con token di accesso
-personali; la console è ancora uno scheletro. Il lavoro
+**Fase attuale: fase 6 (MVP) in corso, 6.1 (piano di controllo minimo) e 6.2 (console)
+fatte.** Il nodo `gateway` serve Chat Completions, Messages e Responses (inoltro fedele per
+Claude Code e Codex) con fallback, metering e tracce, e prende la configurazione dal
+`control-plane` come snapshot firmato. Il piano di controllo ha l'Admin API su PostgreSQL
+con token di accesso personali; la console la usa per tutto, dalla procedura guidata del
+primo avvio alle chiavi. Il lavoro
 procede dai contratti verso il codice (vedi [roadmap](docs/roadmap.md)). Non scrivere codice
 applicativo se il task non lo chiede esplicitamente. Struttura e regole del codice:
 [docs/development.md](docs/development.md).

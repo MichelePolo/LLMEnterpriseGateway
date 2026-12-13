@@ -390,13 +390,25 @@ async fn configuration_reaches_a_signed_snapshot() {
     let audit = h
         .call(
             "GET",
-            &format!("/admin/v1/audit-events?organization_id={org}&action=key.revoked"),
+            &format!("/admin/v1/audit-events?organization_id={org}&action=key.revoked&limit=10"),
             &token,
             &[],
             None,
         )
         .await;
     assert_eq!(audit.body["data"].as_array().unwrap().len(), 1);
+    // Filters with a page size, as the console sends them.
+    let revoked = h
+        .call(
+            "GET",
+            &format!("{keys}?limit=10&status=revoked"),
+            &token,
+            &[],
+            None,
+        )
+        .await;
+    assert_eq!(revoked.status, StatusCode::OK);
+    assert_eq!(revoked.body["data"].as_array().unwrap().len(), 1);
 
     // A provider still used by a route cannot be deleted.
     let etag = h

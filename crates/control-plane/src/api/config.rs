@@ -180,7 +180,7 @@ fn audit_json(r: &PgRow) -> ApiResult<Value> {
 /// An organization's events need org_admin or auditor there (ADR-0009: the installation
 /// administrator does not read a tenant's audit unless a member). Without a filter, the
 /// caller sees the organizations they belong to, plus installation events if they are
-/// the installation administrator.
+/// the installation administrator. Newest first, as the contract says.
 pub async fn audit_events(
     State(state): State<Arc<AppState>>,
     who: Principal,
@@ -207,8 +207,8 @@ pub async fn audit_events(
            AND ($7::text IS NULL OR e.resource_type = $7)
            AND ($8::timestamptz IS NULL OR e.time >= $8)
            AND ($9::timestamptz IS NULL OR e.time < $9)
-           AND ($10::text IS NULL OR e.id > $10)
-         ORDER BY e.id LIMIT $11",
+           AND ($10::text IS NULL OR e.id < $10)
+         ORDER BY e.id DESC LIMIT $11",
     )
     .bind(&q.organization_id)
     .bind(&who.user_id)

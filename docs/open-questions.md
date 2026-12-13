@@ -66,8 +66,10 @@ esce dalla memoria; strumenti a testo libero evitati a monte con `supports_freef
 
 | Domanda | Blocca | Note |
 | --- | --- | --- |
-| Libreria di componenti e design system | Fase 4 | |
-| Lingue dell'interfaccia | Fase 6 | Italiano e inglese? |
+| Libreria di componenti e design system | Risolta | shadcn/ui con palette semantica ([ADR-0017](adr/0017-console-shadcn-palette-semantica.md)) |
+| Lingue dell'interfaccia | Risolta | Italiano (riferimento) e inglese |
+| Come si serve la console in produzione: file statici dal `control-plane` sullo stesso origine, o un server statico separato dietro lo stesso reverse proxy? | Primo rilascio | Lo stesso origine evita CORS e semplifica la Content-Security-Policy; oggi la console gira con `npm run dev` o `npm run preview`, che inoltrano `/admin` |
+| Content-Security-Policy della console | Primo rilascio | Requisito di [ADR-0021](adr/0021-accesso-console-con-token-personale.md): niente script in linea (il tema si applica già da un file esterno) |
 
 ## Obiettivi non funzionali
 

@@ -15,7 +15,8 @@
     "models": "Modelli",
     "policies": "Policy",
     "usage": "Consumi",
-    "audit": "Audit"
+    "audit": "Audit",
+    "settings": "Installazione"
   },
   "theme": {
     "label": "Tema",
@@ -32,21 +33,558 @@
     "down": "Non raggiungibile",
     "unknown": "Sconosciuto"
   },
+  "common": {
+    "actions": "Azioni",
+    "actionsFor": "Azioni per {{name}}",
+    "back": "Indietro",
+    "cancel": "Annulla",
+    "close": "Chiudi",
+    "copied": "Copiato",
+    "copy": "Copia",
+    "create": "Crea",
+    "default": "predefinito",
+    "delete": "Elimina",
+    "disabled": "Disattivato",
+    "edit": "Modifica",
+    "enabled": "Attivo",
+    "failed": "Operazione non riuscita",
+    "loading": "Caricamento…",
+    "next": "Avanti",
+    "no": "No",
+    "optional": "(facoltativo)",
+    "retry": "Riprova",
+    "save": "Salva",
+    "yes": "Sì"
+  },
+  "user": {
+    "menu": "Utente",
+    "account": "Account e token",
+    "logout": "Esci"
+  },
+  "org": {
+    "switch": "Organizzazione",
+    "description": "L'organizzazione su cui lavori, i suoi progetti e, per l'admin di installazione, tutte le organizzazioni.",
+    "none": {
+      "title": "Nessuna organizzazione",
+      "description": "Non sei membro di nessuna organizzazione. Chiedi a un amministratore di aggiungerti."
+    },
+    "field": {
+      "name": "Nome",
+      "slug": "Identificativo",
+      "status": "Stato",
+      "domains": "Domini email",
+      "active": "Attiva",
+      "membersCanCreateKeys": "I membri possono creare chiavi",
+      "discloseDeployment": "Rivela il deployment nelle risposte"
+    },
+    "status": {
+      "active": "Attiva",
+      "disabled": "Disattivata"
+    },
+    "create": {
+      "title": "Nuova organizzazione",
+      "description": "Chi la crea ne diventa il primo amministratore.",
+      "slugHint": "Lettere minuscole, cifre e trattini. Se lo lasci vuoto viene ricavato dal nome.",
+      "domainsHint": "Separati da virgola, in minuscolo. Un dominio appartiene a una sola organizzazione.",
+      "done": "Organizzazione creata"
+    },
+    "edit": {
+      "title": "Modifica organizzazione",
+      "description": "Nome e impostazioni dell'organizzazione.",
+      "membersKeysHint": "Se spento, solo gli amministratori di progetto creano e ruotano le chiavi.",
+      "discloseHint": "Aggiunge l'header x-gateway-deployment alle risposte di inferenza."
+    },
+    "all": {
+      "title": "Tutte le organizzazioni",
+      "description": "Solo l'amministratore di installazione crea, attiva e disattiva le organizzazioni."
+    },
+    "toggle": "Attiva o disattiva {{name}}",
+    "statusChanged": "Stato dell'organizzazione aggiornato",
+    "disable": "Disattiva",
+    "enable": "Riattiva",
+    "disableTitle": "Disattivare {{name}}?",
+    "disableDescription": "Le chiavi dell'organizzazione smettono di funzionare con il prossimo snapshot.",
+    "enableTitle": "Riattivare {{name}}?",
+    "enableDescription": "Le chiavi attive dell'organizzazione tornano a funzionare con il prossimo snapshot."
+  },
+  "projects": {
+    "title": "Progetti",
+    "description": "Raggruppano le chiavi, per budget e ripartizione dei costi.",
+    "add": "Nuovo progetto",
+    "empty": "Nessun progetto",
+    "field": {
+      "name": "Nome",
+      "slug": "Identificativo",
+      "description": "Descrizione"
+    },
+    "status": {
+      "active": "Attivo",
+      "archived": "Archiviato"
+    },
+    "form": {
+      "createTitle": "Nuovo progetto",
+      "editTitle": "Modifica progetto",
+      "description": "Le chiavi appartengono a un progetto."
+    },
+    "archive": "Archivia",
+    "archived": "Progetto archiviato",
+    "archiveTitle": "Archiviare {{name}}?",
+    "archiveDescription": "Le chiavi del progetto smettono di funzionare con il prossimo snapshot. L'operazione non si annulla."
+  },
   "overview": {
     "title": "Panoramica",
-    "description": "Stato del gateway e dei provider configurati.",
+    "description": "Stato del gateway e della configurazione dell'organizzazione.",
     "controlPlane": "Piano di controllo",
-    "requests": "Richieste (24 ore)",
-    "spend": "Spesa (mese)",
-    "noData": "Nessun dato"
+    "controlPlaneHint": "Admin API raggiungibile",
+    "providers": "Provider",
+    "providersHealthy_one": "{{count}} operativo",
+    "providersHealthy_other": "{{count}} operativi",
+    "models": "Modelli",
+    "modelsEnabled_one": "{{count}} attivo",
+    "modelsEnabled_other": "{{count}} attivi",
+    "nodes": "Nodi aggiornati",
+    "noNodes": "Nessun nodo",
+    "nodesVersion": "Versione di configurazione {{version}}",
+    "start": {
+      "title": "Primi passi",
+      "description": "Quattro passi per servire la prima richiesta.",
+      "provider": "Aggiungi un provider: Anthropic, OpenAI o un server in casa come Ollama.",
+      "deployment": "Aggiungi al provider un deployment, cioè un modello che offre.",
+      "model": "Crea un modello logico: il nome che useranno i client, con le sue rotte.",
+      "key": "Crea una chiave API e configurala nel client.",
+      "cta": "Aggiungi un provider"
+    },
+    "versions": {
+      "title": "Ultime versioni della configurazione",
+      "description": "Ogni salvataggio crea una versione e una voce di audit.",
+      "empty": "Nessuna modifica ancora.",
+      "version": "Versione",
+      "when": "Quando",
+      "author": "Autore",
+      "changes": "Modifiche",
+      "change": "{{action}} {{type}}"
+    },
+    "usageLater": "Consumi e spesa arrivano con il ledger dei consumi (fase 6.4)."
+  },
+  "actor": {
+    "user": "Utente",
+    "api_key": "Chiave API",
+    "system": "Sistema",
+    "setup": "Setup iniziale"
+  },
+  "change": {
+    "created": "Creazione",
+    "updated": "Modifica",
+    "deleted": "Eliminazione"
+  },
+  "role": {
+    "installation_admin": "Admin di installazione",
+    "org_admin": "Admin di organizzazione",
+    "auditor": "Auditor",
+    "project_admin": "Admin di progetto",
+    "project_member": "Membro di progetto",
+    "project_viewer": "Lettore di progetto"
+  },
+  "family": {
+    "anthropic": "Anthropic",
+    "openai": "OpenAI",
+    "xai": "xAI",
+    "google": "Google",
+    "openai_compatible": "Compatibile OpenAI",
+    "ollama": "Ollama",
+    "vllm": "vLLM",
+    "lmstudio": "LM Studio"
+  },
+  "providers": {
+    "description": "Connessioni ai fornitori e ai server ospitati in casa, con le loro credenziali.",
+    "add": "Aggiungi provider",
+    "noCredential": "nessuna",
+    "empty": {
+      "title": "Nessun provider",
+      "description": "Aggiungi il primo provider: un fornitore remoto o un server come Ollama, vLLM o LM Studio."
+    },
+    "field": {
+      "name": "Nome",
+      "family": "Tipo",
+      "baseUrl": "URL base",
+      "credential": "Credenziale",
+      "status": "Stato",
+      "enabled": "Attivo",
+      "extraHeaders": "Header aggiuntivi"
+    },
+    "timeouts": {
+      "connect_ms": "Connessione (ms)",
+      "first_byte_ms": "Primo byte (ms)",
+      "stream_idle_ms": "Silenzio massimo in stream (ms)",
+      "total_ms": "Totale (ms)"
+    },
+    "form": {
+      "createTitle": "Nuovo provider",
+      "editTitle": "Modifica provider",
+      "description": "La credenziale viene cifrata e non viene più mostrata.",
+      "familyFixed": "Il tipo non si cambia: crea un altro provider.",
+      "urlSelfHosted": "Indirizzo del server, senza /v1. Le reti private vanno consentite in Installazione.",
+      "urlVendor": "Lascia vuoto per l'indirizzo ufficiale del fornitore.",
+      "credentialKeep": "Configurata (termina con {{last}}). Lascia vuoto per non cambiarla.",
+      "credentialRequiredOnUrl": "Hai cambiato l'URL: serve di nuovo la credenziale, perché non viene mai spedita a un indirizzo diverso.",
+      "credentialSelfHosted": "Solo se il server la richiede.",
+      "credentialVendor": "Chiave API del fornitore.",
+      "advanced": "Timeout e header",
+      "headersHint": "Uno per riga, nel formato Nome: valore. Non sono segreti.",
+      "egressHint": "La destinazione non è consentita: chiedi all'amministratore di installazione di aggiungerla.",
+      "egressHintAdmin": "Aggiungi l'indirizzo alle destinazioni interne consentite in"
+    },
+    "deleted": "Provider eliminato",
+    "deleteTitle": "Eliminare {{name}}?",
+    "deleteDescription": "Il provider e la sua credenziale vengono eliminati. Non è possibile se una rotta usa ancora i suoi deployment."
+  },
+  "deployments": {
+    "title": "Deployment",
+    "description": "I modelli offerti da questo provider, con le loro capacità.",
+    "add": "Aggiungi deployment",
+    "empty": {
+      "title": "Nessun deployment",
+      "description": "Aggiungi il primo modello di questo provider."
+    },
+    "field": {
+      "name": "Nome",
+      "upstreamModel": "Modello del provider",
+      "enabled": "Attivo"
+    },
+    "form": {
+      "createTitle": "Nuovo deployment",
+      "editTitle": "Modifica deployment",
+      "description": "Un deployment è un modello del provider; i modelli logici lo usano nelle rotte.",
+      "upstreamHint": "Il nome come lo conosce il provider, per esempio llama3.1:70b.",
+      "capabilities": "Capacità",
+      "capabilitiesHint": "Predefinito usa il valore del tipo di provider.",
+      "capDefault": "Predefinito"
+    },
+    "deleted": "Deployment eliminato",
+    "deleteTitle": "Eliminare {{name}}?",
+    "deleteDescription": "Non è possibile se una rotta lo usa ancora."
+  },
+  "capability": {
+    "chat": "Chat",
+    "embeddings": "Embeddings",
+    "tools": "Strumenti",
+    "parallel_tool_calls": "Strumenti in parallelo",
+    "vision": "Immagini",
+    "documents": "Documenti",
+    "reasoning": "Ragionamento",
+    "opaque_reasoning": "Ragionamento cifrato",
+    "prompt_caching": "Cache del prompt",
+    "structured_output": "Output strutturato",
+    "logprobs": "Logprob",
+    "supports_n": "Più risposte (n)",
+    "supports_freeform_tools": "Strumenti a testo libero",
+    "context_window": "Finestra di contesto (token)",
+    "max_output_tokens": "Output massimo (token)"
+  },
+  "fallback": {
+    "connect_error": "Errore di connessione",
+    "timeout": "Timeout",
+    "rate_limited": "Limite di frequenza",
+    "overloaded": "Sovraccarico",
+    "server_error": "Errore del server"
+  },
+  "models": {
+    "description": "I nomi stabili che i client usano nel campo model, con le loro rotte.",
+    "add": "Nuovo modello",
+    "empty": {
+      "title": "Nessun modello logico",
+      "description": "Crea un modello logico per dare ai client un nome stabile e una rotta con fallback."
+    },
+    "field": {
+      "name": "Nome",
+      "displayName": "Nome visualizzato",
+      "description": "Descrizione",
+      "maxAttempts": "Tentativi massimi",
+      "freeform": "Strumenti a testo libero",
+      "allowMultiple": "Consenti più risposte (n > 1)",
+      "maxN": "n massimo",
+      "enabled": "Attivo"
+    },
+    "form": {
+      "createTitle": "Nuovo modello logico",
+      "editTitle": "Modifica modello logico",
+      "description": "Le richieste per questo nome vanno ai deployment in ordine di priorità.",
+      "nameHint": "Lettere, cifre e ._:/-. Per Claude Code il nome deve contenere claude.",
+      "targets": "Rotta",
+      "targetsHint": "Il primo deployment è il preferito; i successivi sono i fallback, nell'ordine.",
+      "chooseDeployment": "Scegli un deployment…",
+      "noDeployments": "Nessun deployment: aggiungine uno a un provider",
+      "addTarget": "Aggiungi",
+      "moveUp": "Sposta su",
+      "moveDown": "Sposta giù",
+      "removeTarget": "Togli dalla rotta",
+      "fallbackOn": "Passa al successivo in caso di",
+      "freeformHint": "Cosa fare con gli strumenti a testo libero se nessun deployment li supporta.",
+      "projects": "Progetti che vedono il modello",
+      "projectsHint": "Nessuna selezione significa tutti i progetti."
+    },
+    "freeform": {
+      "translate": "Traduci in strumenti JSON",
+      "reject": "Rifiuta la richiesta"
+    },
+    "warnings": "Avvisi di configurazione",
+    "deleted": "Modello eliminato",
+    "deleteTitle": "Eliminare {{name}}?",
+    "deleteDescription": "I client che usano questo nome riceveranno un errore."
+  },
+  "keys": {
+    "description": "Le chiavi con cui i software esterni chiamano il gateway.",
+    "add": "Nuova chiave",
+    "project": "Progetto",
+    "allModels": "Tutti",
+    "never": "Mai",
+    "empty": {
+      "title": "Nessuna chiave",
+      "description": "Crea una chiave e configurala nel client (Claude Code, Codex, SDK)."
+    },
+    "noProject": {
+      "title": "Nessun progetto attivo",
+      "description": "Le chiavi appartengono a un progetto: creane uno in Organizzazioni."
+    },
+    "field": {
+      "name": "Nome",
+      "key": "Chiave",
+      "status": "Stato",
+      "expires": "Scadenza",
+      "lastUsed": "Ultimo uso",
+      "models": "Modelli consentiti"
+    },
+    "status": {
+      "active": "Attiva",
+      "expiring": "In scadenza",
+      "expired": "Scaduta",
+      "revoked": "Revocata"
+    },
+    "form": {
+      "createTitle": "Nuova chiave",
+      "editTitle": "Modifica chiave",
+      "description": "Il segreto si vede una sola volta, alla creazione.",
+      "nameHint": "Per riconoscerla: chi la usa e dove.",
+      "expiresHint": "Vale fino alla fine del giorno scelto. Vuoto: nessuna scadenza.",
+      "allModels": "Tutti i modelli visibili al progetto",
+      "someModels": "Solo alcuni modelli",
+      "noModels": "Nessun modello logico.",
+      "create": "Crea chiave"
+    },
+    "created": "Chiave creata",
+    "createdDescription": "Copia il segreto adesso: non sarà più possibile vederlo.",
+    "rotate": "Ruota",
+    "rotated": "Chiave ruotata",
+    "rotateTitle": "Ruotare {{name}}?",
+    "rotateDescription": "Nasce una nuova chiave con le stesse impostazioni; la vecchia resta valida per il periodo di sovrapposizione.",
+    "overlap": "Sovrapposizione",
+    "overlapHint": "Il tempo per aggiornare i client prima che la vecchia chiave scada.",
+    "overlapOption": {
+      "0": "Nessuna: la vecchia scade subito",
+      "3600": "1 ora",
+      "86400": "24 ore",
+      "604800": "7 giorni"
+    },
+    "revoke": "Revoca",
+    "revoked": "Chiave revocata",
+    "revokeTitle": "Revocare {{name}}?",
+    "revokeDescription": "La chiave smette di funzionare entro pochi secondi. L'operazione non si annulla."
+  },
+  "audit": {
+    "description": "Registro immutabile delle modifiche di configurazione e degli accessi.",
+    "scope": "Ambito",
+    "scopeOrg": "{{name}}",
+    "scopeAll": "Tutte le mie organizzazioni",
+    "scopeAllAdmin": "Tutto, compresa l'installazione",
+    "resourceType": "Risorsa",
+    "anyType": "Qualunque",
+    "action": "Azione",
+    "from": "Dal",
+    "to": "Al",
+    "apply": "Filtra",
+    "empty": "Nessun evento con questi filtri.",
+    "time": "Quando",
+    "actor": "Chi",
+    "resource": "Risorsa",
+    "outcome": "Esito",
+    "version": "Versione",
+    "more": "Carica altri",
+    "outcomes": {
+      "success": "Riuscito",
+      "denied": "Negato",
+      "failed": "Fallito"
+    }
+  },
+  "settings": {
+    "description": "Impostazioni di tutta l'installazione, riservate all'amministratore di installazione.",
+    "egress": {
+      "title": "Destinazioni interne consentite",
+      "description": "Reti private e loopback che i provider possono raggiungere (Ollama, vLLM, LM Studio interni). Gli indirizzi pubblici non servono; metadati cloud e link-local restano sempre vietati.",
+      "empty": "Nessuna destinazione interna consentita.",
+      "host": "Rete o host",
+      "ports": "Porte",
+      "note": "Nota",
+      "add": "Aggiungi destinazione",
+      "remove": "Togli destinazione",
+      "savedHint": "Vale per i nuovi salvataggi dei provider."
+    },
+    "nodes": {
+      "title": "Nodi del piano dati",
+      "description": "I nodi gateway che scaricano lo snapshot firmato. Ognuno ha il suo token.",
+      "add": "Registra nodo",
+      "addDescription": "Il token del nodo si vede una sola volta.",
+      "empty": "Nessun nodo registrato.",
+      "name": "Nome",
+      "token": "Token",
+      "lastSeen": "Ultimo contatto",
+      "snapshot": "Snapshot applicato",
+      "tokenDescription": "Copia il token adesso: non sarà più possibile vederlo.",
+      "envHint": "Sul nodo va in GATEWAY_NODE_TOKEN, insieme a GATEWAY_CONTROL_PLANE_URL e alla chiave pubblica qui sotto in GATEWAY_SNAPSHOT_PUBLIC_KEY.",
+      "revokedBadge": "Revocato",
+      "revoked": "Nodo revocato",
+      "revokeFor": "Revoca {{name}}",
+      "revokeTitle": "Revocare {{name}}?",
+      "revokeDescription": "Il nodo non riceve più snapshot; continua a servire con l'ultimo che ha."
+    },
+    "signing": {
+      "title": "Chiave pubblica degli snapshot",
+      "description": "I nodi verificano con questa chiave la firma di ogni snapshot."
+    }
+  },
+  "account": {
+    "title": "Account",
+    "description": "Il tuo profilo, i tuoi ruoli e i token di accesso personali.",
+    "installation": "Installazione",
+    "tokens": {
+      "title": "Token di accesso personali",
+      "description": "Servono per entrare nella console e per script e CI. Agiscono con i tuoi permessi, mai di più.",
+      "add": "Nuovo token",
+      "addDescription": "Un token creato da questa sessione non può scadere dopo il token che stai usando.",
+      "name": "Nome",
+      "nameHint": "Per riconoscerlo: per esempio console-portatile o ci-deploy.",
+      "days": "Validità (giorni)",
+      "daysHint": "Da 1 a 365.",
+      "token": "Token",
+      "expires": "Scadenza",
+      "lastUsed": "Ultimo uso",
+      "current": "questa sessione",
+      "revoked": "Token revocato",
+      "revokeFor": "Revoca {{name}}",
+      "revokeTitle": "Revocare {{name}}?",
+      "revokeDescription": "Chi lo usa perde l'accesso subito.",
+      "revokeCurrent": "È il token di questa sessione: uscirai dalla console.",
+      "revokeAll": "Revoca tutti i token",
+      "revokeAllTitle": "Revocare tutti i tuoi token?",
+      "revokeAllDescription": "Tutti i tuoi token smettono di funzionare subito, compreso quello di questa sessione: uscirai dalla console."
+    }
+  },
+  "login": {
+    "title": "Accedi alla console",
+    "description": "Incolla un tuo token di accesso personale.",
+    "token": "Token di accesso",
+    "tokenHint": "Inizia con lgw_adm_. Il primo lo rilascia il setup iniziale.",
+    "formatHint": "Un token di accesso inizia con lgw_adm_.",
+    "remember": "Ricorda su questo dispositivo",
+    "rememberHint": "Altrimenti il token resta solo in questa scheda e si perde alla chiusura.",
+    "submit": "Accedi",
+    "oidcLater": "L'accesso con Google arriverà con la fase 6.3."
+  },
+  "setup": {
+    "title": "Configurazione iniziale",
+    "description": "Crea il primo amministratore dell'installazione.",
+    "stepsLabel": "Passi della configurazione",
+    "step": {
+      "token": "Token di setup",
+      "admin": "Amministratore",
+      "done": "Token di accesso"
+    },
+    "token": {
+      "intro": "Al primo avvio il piano di controllo scrive nel suo log un token monouso. Cerca una riga come questa:",
+      "label": "Token di setup",
+      "hint": "Vale una sola volta e solo finché non esiste un amministratore.",
+      "formatError": "Il token di setup inizia con lgw_setup_."
+    },
+    "admin": {
+      "email": "Email dell'amministratore",
+      "emailHint": "Con l'accesso OIDC sarà l'email con cui entrerai.",
+      "displayName": "Nome visualizzato",
+      "organization": "Nome dell'organizzazione",
+      "organizationHint": "Se lavori per un solo team puoi lasciare default: la gerarchia resta nascosta.",
+      "oidcLater": "Il login con Google si configurerà con la fase 6.3. Fino ad allora si entra con i token di accesso personali.",
+      "submit": "Completa la configurazione"
+    },
+    "done": {
+      "intro": "Configurazione completata. Questo è il tuo primo token di accesso personale: serve per entrare nella console.",
+      "expires": "Scade il {{date}}. Dalla pagina Account potrai crearne altri e revocarli.",
+      "enter": "Entra nella console"
+    },
+    "completedTitle": "Configurazione già completata",
+    "completedDescription": "L'installazione ha già un amministratore.",
+    "goToLogin": "Vai all'accesso"
+  },
+  "secret": {
+    "warning": "Questo segreto non verrà più mostrato. Copialo e conservalo in un posto sicuro, come un gestore di password.",
+    "saved": "Ho salvato il segreto"
+  },
+  "save": {
+    "saved": "Salvato",
+    "version": "Versione {{version}}: propagazione ai nodi in corso…",
+    "propagating": "Versione {{version}}: applicata da {{applied}} nodi su {{total}}…",
+    "propagated": "Versione {{version}}: applicata da tutti i {{total}} nodi in {{seconds}} s",
+    "noNodes": "Versione {{version}}. Nessun nodo registrato a cui propagarla.",
+    "slow": "Versione {{version}}: non tutti i nodi l'hanno ancora applicata. Controlla lo stato in Installazione."
+  },
+  "problem": {
+    "body": "corpo",
+    "code": {
+      "network_error": "Il piano di controllo non risponde. Controlla che sia in esecuzione.",
+      "unauthorized": "Token mancante, scaduto o revocato.",
+      "forbidden": "Il tuo ruolo non consente questa operazione.",
+      "not_found": "La risorsa non esiste o non ti è visibile.",
+      "validation_failed": "Alcuni campi non sono validi.",
+      "stale_etag": "Qualcun altro ha modificato la risorsa nel frattempo. Ricarica e riprova.",
+      "concurrent_change": "Modifica concorrente: riprova.",
+      "egress_denied": "La destinazione non è consentita dalle regole di uscita dell'installazione.",
+      "base_url_required": "I server ospitati in casa richiedono l'URL base.",
+      "credential_destination_changed": "Cambiando l'URL serve di nuovo la credenziale.",
+      "provider_in_use": "Il provider è ancora usato da una rotta.",
+      "deployment_in_use": "Il deployment è ancora usato da una rotta.",
+      "in_use": "La risorsa è ancora in uso.",
+      "slug_taken": "Identificativo già usato.",
+      "already_exists": "Esiste già.",
+      "domain_claimed": "Il dominio appartiene a un'altra organizzazione.",
+      "domain_not_canonical": "Scrivi i domini in minuscolo, senza punto finale (IDNA per i nomi internazionali).",
+      "model_name_taken": "Esiste già un modello con questo nome.",
+      "unknown_strategy": "Strategia di instradamento non supportata.",
+      "unknown_deployment": "Un deployment della rotta non esiste più.",
+      "default_project": "Il progetto predefinito non si può archiviare.",
+      "project_archived": "Il progetto è archiviato.",
+      "key_revoked": "La chiave è già revocata.",
+      "key_not_active": "La chiave non è attiva.",
+      "setup_completed": "La configurazione iniziale è già stata completata.",
+      "internal_error": "Errore inatteso. Riprova tra poco."
+    }
   },
   "placeholder": {
     "title": "In costruzione",
-    "description": "Questa sezione arriverà con l'implementazione dell'Admin API."
+    "description": "Questa sezione arriverà con quote, budget e policy (fase 6.4)."
   },
   "notFound": {
     "title": "Pagina non trovata",
     "description": "L'indirizzo non corrisponde a nessuna sezione della console.",
     "back": "Torna alla panoramica"
+  },
+  "resource": {
+    "organization": "organizzazione",
+    "project": "progetto",
+    "api_key": "chiave API",
+    "provider": "provider",
+    "deployment": "deployment",
+    "logical_model": "modello logico",
+    "membership": "appartenenza",
+    "access_token": "token di accesso",
+    "node": "nodo",
+    "installation": "installazione",
+    "user": "utente"
   }
 }

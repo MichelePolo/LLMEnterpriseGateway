@@ -251,10 +251,39 @@ segue la lingua scelta. Per aggiungere una lingua: un file in `locales/`, una ri
 
 | Cartella | Cosa | Regola |
 | --- | --- | --- |
-| `src/components/ui` | Primitive shadcn/ui (`button`, `card`, `sidebar`...) | Generate con `npx shadcn@latest add <nome>`; si modificano poco, solo per allinearle alla palette |
-| `src/components/app` | Componenti riusabili del prodotto: `AppShell`, `PageHeader`, `EmptyState`, `StatCard`, `StatusBadge`, `ThemeToggle`, `LanguageSwitcher` | Nessun testo fisso: le etichette arrivano già tradotte dalle props o da `t()` |
+| `src/components/ui` | Primitive shadcn/ui (`button`, `card`, `sidebar`, `dialog`...) | Generate con `npx shadcn@latest add <nome>`; si modificano poco, solo per allinearle alla palette. `dialog`, `alert-dialog`, `alert`, `label`, `switch`, `checkbox`, `textarea` e `native-select` sono state scritte sullo stesso modello (stile `radix-nova`) da un ambiente senza accesso al registro: rigenerarle con la CLI è sicuro |
+| `src/components/app` | Componenti riusabili del prodotto: `AppShell`, `PageHeader`, `EmptyState`, `StatCard`, `StatusBadge`, `ThemeToggle`, `LanguageSwitcher`, `Field`, `SecretOnce`, `ConfirmDialog`, `ProblemAlert`, `QueryState`, `CopyButton`, `OrganizationSwitcher`, `UserMenu` | Nessun testo fisso: le etichette arrivano già tradotte dalle props o da `t()` |
 | `src/pages` | Una pagina per area della console | Compongono i componenti di `app`; chiamano l'Admin API solo tramite `src/api/client.ts` |
 
 **Client dell'Admin API.** `npm run gen:api` genera `src/api/admin.d.ts` da
 `spec/openapi/admin.yaml` (file non versionato, rigenerato da `build` e `typecheck`). Se un
 endpoint cambia nella specifica, il compilatore segnala ogni chiamata da correggere.
+
+**Dati e scritture.** Le letture passano da TanStack Query (`src/api/queries.ts`); le chiavi
+della cache iniziano con `['org', orgId, ...]`, così una scrittura rinfresca tutto ciò che
+riguarda un'organizzazione. Ogni scrittura segue le regole dell'Admin API:
+
+| Regola | Dove |
+| --- | --- |
+| `If-Match`: si rilegge la risorsa per avere l'`ETag` subito prima di `PATCH`, `DELETE`, rotazione e revoca | ogni form di modifica |
+| `Idempotency-Key`: una per form aperto, riusata nei nuovi tentativi | ogni creazione |
+| `PATCH` con `application/merge-patch+json`; un campo tolto si manda come `null` | `src/lib/merge-patch.ts` |
+| Errori come Problem Details: messaggio tradotto per i `code` noti, errori per campo sotto il controllo giusto | `src/lib/problems.ts`, `ProblemAlert` |
+| Dopo il salvataggio: nuova versione e propagazione ai nodi in un avviso | `src/lib/save-feedback.ts` |
+| Segreti (chiavi, token, credenziali) mostrati una volta, chiusura solo dopo la conferma | `SecretOnce` |
+
+**Sessione.** `src/auth/` tiene il token di accesso ([ADR-0021](adr/0021-accesso-console-con-token-personale.md)),
+il controllo del setup e l'organizzazione corrente. Le pagine dentro la console stanno
+dietro `RequireSession`: senza setup completato si va alla procedura guidata, senza token
+all'accesso.
+
+**Contro un piano di controllo vero.** Con il `control-plane` avviato (sezione
+[Piano di controllo in locale](#piano-di-controllo-in-locale)), `npm run dev` apre la console
+su `localhost:5173` e inoltra `/admin` alla porta 8081; `npm run preview` fa lo stesso con
+la build di produzione. Al primo avvio la console mostra la procedura guidata: il token di
+setup è nel log del `control-plane`.
+
+**Test.** `src/test/console-flows.test.tsx` percorre la console intera con un'Admin API
+finta (`src/test/helpers.tsx`): procedura guidata, accesso, fine della sessione su `401`,
+organizzazione `default` nascosta, creazione di una chiave. I testi si cercano in
+italiano, come li vede l'utente.

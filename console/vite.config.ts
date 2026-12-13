@@ -12,8 +12,22 @@ export default defineConfig({
     // The control plane serves the Admin API; the console is a pure client of it.
     proxy: { '/admin': 'http://localhost:8081' },
   },
+  build: {
+    // The vendor chunk (React, Radix, i18next, TanStack Query) is about 560 kB, 180 kB
+    // gzipped; it is cached separately, so the warning threshold sits just above it.
+    chunkSizeWarningLimit: 600,
+    rolldownOptions: {
+      // Third-party code changes rarely: a separate chunk stays cached across releases.
+      output: { codeSplitting: { groups: [{ name: 'vendor', test: /node_modules/ }] } },
+    },
+  },
+  // `vite preview` serves the production build with the same proxy.
+  preview: {
+    proxy: { '/admin': 'http://localhost:8081' },
+  },
   test: {
     environment: 'jsdom',
     globals: false,
+    setupFiles: ['src/test/setup.ts'],
   },
 })

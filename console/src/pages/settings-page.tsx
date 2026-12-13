@@ -1,0 +1,349 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { Ban, Plus, RadioTower, Trash2 } from 'lucide-react'
+import { useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+
+import { ApiError, adminApi, call, etagOf, fetchAll, idempotencyKey, type Schemas } from '@/api/client'
+import { keys, type Node } from '@/api/queries'
+import { useMe } from '@/auth/session'
+import { ConfirmDialog } from '@/components/app/confirm-dialog'
+import { CopyButton } from '@/components/app/copy-button'
+import { Field } from '@/components/app/field'
+import { PageHeader } from '@/components/app/page-header'
+import { ProblemAlert } from '@/components/app/problem-alert'
+import { QueryState } from '@/components/app/query-state'
+import { SecretOnce } from '@/components/app/secret-once'
+import { StatusBadge } from '@/components/app/status-badge'
+import { Button } from '@/components/ui/button'
+import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { Input } from '@/components/ui/input'
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import { describedBy } from '@/lib/field'
+import { useFormat } from '@/lib/format'
+import { useAction } from '@/lib/use-action'
+import { toast } from 'sonner'
+
+import { NotFoundPage } from './not-found-page'
+
+type EgressEntry = NonNullable<Schemas['InstallationSettings']['egress_allowlist']>[number]
+
+/** Installation-wide settings (installation administrator only). */
+export function SettingsPage() {
+  const { t } = useTranslation()
+  const me = useMe()
+  if (!me.installation_admin) return <NotFoundPage />
+  return (
+    <>
+      <PageHeader title={t('nav.settings')} description={t('settings.description')} />
+      <EgressCard />
+      <NodesCard />
+      <SigningKeyCard />
+    </>
+  )
+}
+
+interface EgressRow {
+  host: string
+  ports: string
+  note: string
+  orgs: string[]
+}
+
+function toRows(list: EgressEntry[] | undefined): EgressRow[] {
+  return (list ?? []).map((e) => ({
+    host: e.cidr_or_host,
+    ports: (e.ports ?? []).join(', '),
+    note: e.note ?? '',
+    orgs: e.organization_ids ?? [],
+  }))
+}
+
+function EgressCard() {
+  const { t } = useTranslation()
+  const queryClient = useQueryClient()
+  const settings = useQuery({
+    queryKey: keys.installationSettings,
+    queryFn: async () => {
+      const { data, response } = await call(adminApi.GET('/installation/settings'))
+      return { data, etag: etagOf(response) }
+    },
+  })
+  const [rows, setRows] = useState<EgressRow[] | null>(null)
+  const current = rows ?? toRows(settings.data?.data.egress_allowlist)
+
+  const save = useMutation({
+    mutationFn: () =>
+      call(
+        adminApi.PUT('/installation/settings', {
+          params: { header: { 'If-Match': settings.data?.etag ?? '*' } },
+          body: {
+            egress_allowlist: current
+              .filter((r) => r.host.trim())
+              .map((r) => ({
+                cidr_or_host: r.host.trim(),
+                ...(r.ports.trim() && {
+                  ports: r.ports
+                    .split(/[\s,]+/)
+                    .filter(Boolean)
+                    .map(Number),
+                }),
+                ...(r.note.trim() && { note: r.note.trim() }),
+                ...(r.orgs.length > 0 && { organization_ids: r.orgs }),
+              })),
+          },
+        }),
+      ),
+    onSuccess: () => {
+      setRows(null)
+      void queryClient.invalidateQueries({ queryKey: keys.installationSettings })
+      toast.success(t('save.saved'), { description: t('settings.egress.savedHint') })
+    },
+  })
+  const update = (i: number, patch: Partial<EgressRow>) => setRows(current.map((r, j) => (j === i ? { ...r, ...patch } : r)))
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>{t('settings.egress.title')}</CardTitle>
+        <CardDescription>{t('settings.egress.description')}</CardDescription>
+      </CardHeader>
+      <CardContent className="grid gap-3">
+        <QueryState query={settings} rows={2}>
+          {() => (
+            <>
+              {current.length === 0 && <p className="text-muted-foreground text-sm">{t('settings.egress.empty')}</p>}
+              {current.map((r, i) => (
+                <div key={i} className="grid items-end gap-2 sm:grid-cols-[2fr_1fr_2fr_auto]">
+                  <Field id={`eg-host-${i}`} label={t('settings.egress.host')}>
+                    <Input
+                      {...describedBy(`eg-host-${i}`)}
+                      className="font-mono"
+                      placeholder="127.0.0.1/32"
+                      value={r.host}
+                      onChange={(e) => update(i, { host: e.target.value })}
+                    />
+                  </Field>
+                  <Field id={`eg-ports-${i}`} label={t('settings.egress.ports')}>
+                    <Input
+                      {...describedBy(`eg-ports-${i}`)}
+                      className="font-mono"
+                      placeholder="11434"
+                      value={r.ports}
+                      onChange={(e) => update(i, { ports: e.target.value })}
+                    />
+                  </Field>
+                  <Field id={`eg-note-${i}`} label={t('settings.egress.note')}>
+                    <Input {...describedBy(`eg-note-${i}`)} value={r.note} onChange={(e) => update(i, { note: e.target.value })} />
+                  </Field>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    aria-label={t('settings.egress.remove')}
+                    onClick={() => setRows(current.filter((_, j) => j !== i))}
+                  >
+                    <Trash2 aria-hidden />
+                  </Button>
+                </div>
+              ))}
+              <ProblemAlert error={save.error} />
+              <div className="flex flex-wrap justify-between gap-2">
+                <Button type="button" variant="outline" onClick={() => setRows([...current, { host: '', ports: '', note: '', orgs: [] }])}>
+                  <Plus aria-hidden />
+                  {t('settings.egress.add')}
+                </Button>
+                <div className="flex gap-2">
+                  {rows && (
+                    <Button type="button" variant="ghost" onClick={() => setRows(null)}>
+                      {t('common.cancel')}
+                    </Button>
+                  )}
+                  <Button type="button" disabled={!rows || save.isPending} onClick={() => save.mutate()}>
+                    {t('common.save')}
+                  </Button>
+                </div>
+              </div>
+            </>
+          )}
+        </QueryState>
+      </CardContent>
+    </Card>
+  )
+}
+
+function NodesCard() {
+  const { t } = useTranslation()
+  const fmt = useFormat()
+  const nodes = useQuery({
+    queryKey: keys.nodes,
+    queryFn: () => fetchAll<Node>((cursor) => call(adminApi.GET('/installation/nodes', { params: { query: { limit: 200, cursor } } }))),
+    refetchInterval: 15_000,
+  })
+  const [creating, setCreating] = useState(false)
+  const [revoking, setRevoking] = useState<Node | null>(null)
+  const revoke = useAction({
+    invalidate: [keys.nodes],
+    success: t('settings.nodes.revoked'),
+    run: (n: Node) => call(adminApi.DELETE('/installation/nodes/{node_id}', { params: { path: { node_id: n.id } } })),
+  })
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>{t('settings.nodes.title')}</CardTitle>
+        <CardDescription>{t('settings.nodes.description')}</CardDescription>
+        <CardAction>
+          <Button size="sm" onClick={() => setCreating(true)}>
+            <Plus aria-hidden />
+            {t('settings.nodes.add')}
+          </Button>
+        </CardAction>
+      </CardHeader>
+      <CardContent>
+        <QueryState query={nodes} rows={2}>
+          {(list) =>
+            list.length === 0 ? (
+              <p className="text-muted-foreground text-sm">{t('settings.nodes.empty')}</p>
+            ) : (
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>{t('settings.nodes.name')}</TableHead>
+                    <TableHead>{t('settings.nodes.token')}</TableHead>
+                    <TableHead>{t('settings.nodes.lastSeen')}</TableHead>
+                    <TableHead>{t('settings.nodes.snapshot')}</TableHead>
+                    <TableHead className="w-10">
+                      <span className="sr-only">{t('common.actions')}</span>
+                    </TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {list.map((n) => (
+                    <TableRow key={n.id}>
+                      <TableCell className="font-medium">{n.name}</TableCell>
+                      <TableCell className="font-mono text-xs">{n.prefix}…</TableCell>
+                      <TableCell title={fmt.dateTime(n.last_seen_at)}>
+                        {n.revoked ? <StatusBadge tone="destructive">{t('settings.nodes.revokedBadge')}</StatusBadge> : fmt.relative(n.last_seen_at)}
+                      </TableCell>
+                      <TableCell className="font-mono text-xs">{n.applied_snapshot_version ?? '—'}</TableCell>
+                      <TableCell>
+                        {!n.revoked && (
+                          <Button variant="ghost" size="icon-sm" aria-label={t('settings.nodes.revokeFor', { name: n.name })} onClick={() => setRevoking(n)}>
+                            <Ban aria-hidden />
+                          </Button>
+                        )}
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            )
+          }
+        </QueryState>
+      </CardContent>
+      <CreateNodeDialog open={creating} onOpenChange={setCreating} />
+      <ConfirmDialog
+        open={revoking !== null}
+        onOpenChange={(o) => !o && setRevoking(null)}
+        title={t('settings.nodes.revokeTitle', { name: revoking?.name ?? '' })}
+        description={t('settings.nodes.revokeDescription')}
+        confirmLabel={t('keys.revoke')}
+        onConfirm={() => revoking && revoke.mutate(revoking)}
+      />
+    </Card>
+  )
+}
+
+function CreateNodeDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o: boolean) => void }) {
+  const { t } = useTranslation()
+  const queryClient = useQueryClient()
+  const idem = useRef(idempotencyKey())
+  const [name, setName] = useState('')
+  const [token, setToken] = useState<string | null>(null)
+  const create = useMutation({
+    mutationFn: () =>
+      call(
+        adminApi.POST('/installation/nodes', {
+          params: { header: { 'Idempotency-Key': idem.current } },
+          body: { name: name.trim() },
+        }),
+      ),
+    onSuccess: ({ data }) => {
+      void queryClient.invalidateQueries({ queryKey: keys.nodes })
+      setToken(data.token)
+    },
+  })
+  const close = () => {
+    setToken(null)
+    setName('')
+    create.reset()
+    idem.current = idempotencyKey()
+    onOpenChange(false)
+  }
+  const err = create.error instanceof ApiError ? create.error : undefined
+  return (
+    <Dialog open={open} onOpenChange={(o) => !o && !token && close()}>
+      <DialogContent showCloseButton={!token} closeLabel={t('common.close')}>
+        <DialogHeader>
+          <DialogTitle>{t('settings.nodes.add')}</DialogTitle>
+          <DialogDescription>{token ? t('settings.nodes.tokenDescription') : t('settings.nodes.addDescription')}</DialogDescription>
+        </DialogHeader>
+        {token ? (
+          <SecretOnce secret={token} onDone={close}>
+            <p className="text-muted-foreground text-xs">{t('settings.nodes.envHint')}</p>
+          </SecretOnce>
+        ) : (
+          <form
+            className="grid gap-4"
+            onSubmit={(e) => {
+              e.preventDefault()
+              create.mutate()
+            }}
+          >
+            <Field id="n-name" label={t('settings.nodes.name')} error={err?.field('/name')}>
+              <Input {...describedBy('n-name', err?.field('/name'))} required maxLength={200} value={name} onChange={(e) => setName(e.target.value)} />
+            </Field>
+            <ProblemAlert error={create.error} />
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={close}>
+                {t('common.cancel')}
+              </Button>
+              <Button type="submit" disabled={create.isPending}>
+                {t('common.create')}
+              </Button>
+            </DialogFooter>
+          </form>
+        )}
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+function SigningKeyCard() {
+  const { t } = useTranslation()
+  const key = useQuery({
+    queryKey: keys.signingKey,
+    queryFn: async () => (await call(adminApi.GET('/installation/snapshot-signing-key'))).data,
+  })
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="flex items-center gap-2">
+          <RadioTower aria-hidden className="size-4" />
+          {t('settings.signing.title')}
+        </CardTitle>
+        <CardDescription>{t('settings.signing.description')}</CardDescription>
+      </CardHeader>
+      <CardContent>
+        <QueryState query={key} rows={1}>
+          {(k) => (
+            <div className="flex items-center gap-2">
+              <code className="bg-muted flex-1 overflow-x-auto rounded-md px-2.5 py-2 font-mono text-xs break-all">{k.public_key}</code>
+              <CopyButton value={k.public_key} />
+            </div>
+          )}
+        </QueryState>
+      </CardContent>
+    </Card>
+  )
+}

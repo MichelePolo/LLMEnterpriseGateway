@@ -13,11 +13,11 @@ lavoro esplorativo dichiarato.
 | 4. Scheletro del repository | Workspace Cargo con un crate per componente, app React, docker compose con Bifrost sidecar, CI; verifica di Bifrost e sua mappatura | Build e test verdi in CI | Fatto (verifica di Bifrost in [spec/bifrost.md](spec/bifrost.md)) |
 | 5. Proof of concept verticale | Una chiave, Chat Completions in streaming via Bifrost verso Ollama e Anthropic, evento di consumo, traccia OpenTelemetry | Demo ripetibile con docker compose; misure di overhead | Fatto (Anthropic via passthrough di Bifrost e Ollama con l'adattatore nativo, come da [ADR-0018](adr/0018-bifrost-rotte-passthrough.md); [prova](development.md#prova-del-poc)) |
 | 5b. CLI di coding | Claude Code via Messages con inoltro fedele, Codex CLI via Responses, una CLI Chat Completions | Sessioni reali registrate funzionanti ([clients.md](clients.md#criteri-di-accettazione)) | Fatto (Codex e Aider verificati in sessioni reali; la prova reale di Claude Code è rinviata a quando ci sarà credito API pagato, scelta di Michele del 2026-12-13) |
-| 6. MVP | Tutte le funzioni del perimetro del primo rilascio ([vision.md](vision.md#perimetro)), in cinque sotto-fasi | Un criterio per sotto-fase (sotto) | In corso: 6.1 fatta nel codice, da rivedere |
+| 6. MVP | Tutte le funzioni del perimetro del primo rilascio ([vision.md](vision.md#perimetro)), in cinque sotto-fasi | Un criterio per sotto-fase (sotto) | In corso: 6.1 fatta; 6.2 fatta nel codice, da rivedere |
 
 ## Prossimo passo consigliato
 
-**Fase 6.2, la console**, dopo la revisione della 6.1. Le sotto-fasi della fase 6, ognuna
+**Fase 6.3, identità e permessi**, dopo la revisione della 6.2. Le sotto-fasi della fase 6, ognuna
 con il suo criterio di uscita:
 
 1. **Piano di controllo minimo:** Admin API su PostgreSQL per organizzazioni, progetti,
@@ -32,7 +32,7 @@ con il suo criterio di uscita:
 
 Rinviato dalla fase 5b: la prova reale di Claude Code, da ripetere con credito API pagato.
 
-### Fase 6.1: piano di controllo minimo (fatta, in revisione)
+### Fase 6.1: piano di controllo minimo (fatta)
 
 **Dentro:**
 
@@ -67,3 +67,38 @@ controllo spento e dopo il riavvio del nodo. Tre scenari dell'Admin API girano i
 PostgreSQL. Restano aperti, in [open-questions.md](open-questions.md): il controllo di
 uscita a ogni connessione sul nodo (oggi si controlla al salvataggio e alla compilazione)
 e un limite di età degli snapshot.
+
+### Fase 6.2: console (fatta, in revisione)
+
+**Dentro:**
+
+- Procedura guidata al primo avvio: token monouso dai log, primo amministratore e
+  organizzazione, primo token di accesso mostrato una volta sola.
+- Accesso con il token di accesso personale fino all'OIDC
+  ([ADR-0021](adr/0021-accesso-console-con-token-personale.md)).
+- Le entità della 6.1, tutte dalla console e solo con l'Admin API: organizzazioni e
+  progetti, provider (credenziale in sola scrittura, timeout, header), deployment con
+  capacità, modelli logici con rotta a priorità e fallback, chiavi (creazione con segreto
+  mostrato una volta, rotazione con sovrapposizione, revoca), impostazioni di installazione
+  (destinazioni interne consentite, nodi, chiave pubblica degli snapshot), token personali,
+  audit con filtri.
+- Comportamenti trasversali di [dashboard.md](dashboard.md#comportamenti-trasversali):
+  organizzazione e progetto `default` nascosti finché sono gli unici, segreti mostrati una
+  volta, nuova versione e propagazione ai nodi dopo ogni salvataggio, `If-Match` e
+  `Idempotency-Key` su ogni scrittura.
+
+**Fuori:** login OIDC, membri, inviti e ruoli di progetto (6.3); limiti, logging, policy,
+consumi (6.4); diff, rollback, export/import e test di connessione dei provider, che
+l'Admin API non implementa ancora; il servizio della console in produzione
+([open-questions.md](open-questions.md#dashboard)).
+
+**Criterio di uscita:** partendo da un database vuoto, dalla sola console si completa il
+setup e si arriva a una chiave funzionante (provider, deployment, modello logico, chiave),
+la si ruota e la si revoca, e ogni passo compare nell'audit; lint, typecheck, test e build
+della console verdi in CI.
+
+**Esito (2026-12-13):** criterio verificato nel browser contro un `control-plane` vero su
+PostgreSQL vuoto, in italiano e in inglese, tema chiaro e scuro. La prova ha trovato due
+difetti dell'Admin API, corretti nello stesso passo: l'audit era in ordine dal più vecchio
+(il contratto dice dal più recente) e `limit` veniva rifiutato nei filtri di chiavi e audit.
+Da fare sul PC di Michele: la stessa prova con un nodo vero e Ollama.

@@ -1,33 +1,76 @@
+import { QueryClientProvider } from '@tanstack/react-query'
+import { lazy, Suspense } from 'react'
 import { BrowserRouter, Route, Routes } from 'react-router'
 
+import { makeQueryClient } from '@/api/query-client'
+import { RequireSession } from '@/auth/require-session'
+import { SessionProvider } from '@/auth/session'
 import { AppShell } from '@/components/app/app-shell'
-import { NAV_SECTIONS } from '@/components/app/navigation'
+import { FullPageState } from '@/components/app/full-page-state'
 import { Toaster } from '@/components/ui/sonner'
 import { TooltipProvider } from '@/components/ui/tooltip'
+import { LoginPage } from '@/pages/login-page'
 import { NotFoundPage } from '@/pages/not-found-page'
 import { OverviewPage } from '@/pages/overview-page'
 import { PlaceholderPage } from '@/pages/placeholder-page'
+import { SetupPage } from '@/pages/setup-page'
 import { ThemeProvider } from '@/theme/theme-provider'
 
-const sections = NAV_SECTIONS.flatMap((s) => s.items).filter((i) => i.key !== 'overview')
+
+// Section pages load on first visit; setup, login and overview are in the main bundle.
+const AccountPage = lazy(() => import('@/pages/account-page').then((m) => ({ default: m.AccountPage })))
+const AuditPage = lazy(() => import('@/pages/audit-page').then((m) => ({ default: m.AuditPage })))
+const KeysPage = lazy(() => import('@/pages/keys/keys-page').then((m) => ({ default: m.KeysPage })))
+const ModelsPage = lazy(() => import('@/pages/models/models-page').then((m) => ({ default: m.ModelsPage })))
+const OrganizationsPage = lazy(() => import('@/pages/organizations/organizations-page').then((m) => ({ default: m.OrganizationsPage })))
+const ProviderDetailPage = lazy(() => import('@/pages/providers/provider-detail-page').then((m) => ({ default: m.ProviderDetailPage })))
+const ProvidersPage = lazy(() => import('@/pages/providers/providers-page').then((m) => ({ default: m.ProvidersPage })))
+const SettingsPage = lazy(() => import('@/pages/settings-page').then((m) => ({ default: m.SettingsPage })))
+
+const queryClient = makeQueryClient()
+
+/** Routes of the console; exported for tests. */
+// oxlint-disable-next-line react/only-export-components
+export function AppRoutes() {
+  return (
+    <Suspense fallback={<FullPageState />}>
+      <Routes>
+        <Route path="/setup" element={<SetupPage />} />
+        <Route path="/login" element={<LoginPage />} />
+        <Route element={<RequireSession />}>
+          <Route element={<AppShell />}>
+            <Route index element={<OverviewPage />} />
+            <Route path="providers" element={<ProvidersPage />} />
+            <Route path="providers/:providerId" element={<ProviderDetailPage />} />
+            <Route path="models" element={<ModelsPage />} />
+            <Route path="keys" element={<KeysPage />} />
+            <Route path="usage" element={<PlaceholderPage section="usage" />} />
+            <Route path="organizations" element={<OrganizationsPage />} />
+            <Route path="policies" element={<PlaceholderPage section="policies" />} />
+            <Route path="audit" element={<AuditPage />} />
+            <Route path="settings" element={<SettingsPage />} />
+            <Route path="account" element={<AccountPage />} />
+            <Route path="*" element={<NotFoundPage />} />
+          </Route>
+        </Route>
+      </Routes>
+    </Suspense>
+  )
+}
 
 export default function App() {
   return (
-    <ThemeProvider>
-      <TooltipProvider>
-        <BrowserRouter>
-          <Routes>
-            <Route element={<AppShell />}>
-              <Route index element={<OverviewPage />} />
-              {sections.map((item) => (
-                <Route key={item.key} path={item.path} element={<PlaceholderPage section={item.key} />} />
-              ))}
-              <Route path="*" element={<NotFoundPage />} />
-            </Route>
-          </Routes>
-        </BrowserRouter>
-        <Toaster />
-      </TooltipProvider>
-    </ThemeProvider>
+    <QueryClientProvider client={queryClient}>
+      <ThemeProvider>
+        <TooltipProvider>
+          <BrowserRouter>
+            <SessionProvider>
+              <AppRoutes />
+            </SessionProvider>
+          </BrowserRouter>
+          <Toaster />
+        </TooltipProvider>
+      </ThemeProvider>
+    </QueryClientProvider>
   )
 }
