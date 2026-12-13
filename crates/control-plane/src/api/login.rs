@@ -474,7 +474,21 @@ async fn admit(
                         "this email already belongs to another identity",
                     )));
                 }
-                Some(r) => r.get("id"),
+                Some(r) => {
+                    let uid: String = r.get("id");
+                    if !may_link_by_email(&mut *tx, idp_row, org_id, &uid)
+                        .await
+                        .map_err(|e| Err(ApiError::from(e)))?
+                    {
+                        // An organization admin's own provider must not take over an
+                        // installation admin or someone who belongs elsewhere.
+                        return Err(Ok(denied(
+                            "identity_conflict",
+                            "this provider may not link an account that reaches beyond its organization",
+                        )));
+                    }
+                    uid
+                }
                 None => {
                     let invited: bool = sqlx::query_scalar(
                         "SELECT EXISTS (SELECT 1 FROM invitations WHERE organization_id = $1 AND email = $2
@@ -649,6 +663,33 @@ async fn admit(
 }
 
 /// Group mappings of the identity provider that match the verified claims.
+/// Whether a first login from this provider may link the existing account `user_id`,
+/// found by email. Google and providers configured by an installation admin are trusted
+/// for any account; a provider configured by an organization admin only for accounts that
+/// belong to its organization alone and are not installation admins.
+async fn may_link_by_email(
+    conn: &mut PgConnection,
+    idp_row: &PgRow,
+    org_id: &str,
+    user_id: &str,
+) -> Result<bool, sqlx::Error> {
+    if idp_row.get::<String, _>("kind") == "google"
+        || idp_row.get::<bool, _>("created_by_installation_admin")
+    {
+        return Ok(true);
+    }
+    let reaches_beyond: bool = sqlx::query_scalar(
+        "SELECT u.installation_admin OR EXISTS (
+             SELECT 1 FROM organization_members m WHERE m.user_id = u.id AND m.organization_id <> $2)
+         FROM users u WHERE u.id = $1",
+    )
+    .bind(user_id)
+    .bind(org_id)
+    .fetch_one(&mut *conn)
+    .await?;
+    Ok(!reaches_beyond)
+}
+
 fn mappings(idp_row: &PgRow, claims: &Value) -> Vec<GroupRoleMapping> {
     serde_json::from_value::<Vec<GroupRoleMapping>>(idp_row.get("group_role_mappings"))
         .unwrap_or_default()

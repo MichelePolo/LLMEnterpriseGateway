@@ -210,6 +210,7 @@ pub async fn insert(
     conn: &mut PgConnection,
     org_id: &str,
     input: Value,
+    by_installation_admin: bool,
 ) -> ApiResult<PgRow> {
     let input: IdpInput = parse_body(input)?;
     let issuer = match input.kind.as_str() {
@@ -265,8 +266,8 @@ pub async fn insert(
     Ok(sqlx::query(
         "INSERT INTO identity_providers (id, organization_id, kind, display_name, issuer, client_id,
             client_secret_enc, client_secret_last_four, scopes, allowed_email_domains,
-            group_role_mappings, enabled)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) RETURNING *",
+            group_role_mappings, enabled, created_by_installation_admin)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) RETURNING *",
     )
     .bind(&id)
     .bind(org_id)
@@ -280,6 +281,7 @@ pub async fn insert(
     .bind(json!(f.allowed_email_domains))
     .bind(json!(f.group_role_mappings))
     .bind(f.enabled)
+    .bind(by_installation_admin)
     .fetch_one(&mut *conn)
     .await?)
 }
@@ -322,7 +324,7 @@ pub async fn create(
     let fingerprint = format!("POST /organizations/{org_id}/identity-providers {body}");
     idempotency::run(&state, &who, &headers, &fingerprint, || async {
         let mut tx = state.pool.begin().await?;
-        let row = insert(&state, &mut tx, &org_id, body).await?;
+        let row = insert(&state, &mut tx, &org_id, body, who.installation_admin).await?;
         let id: String = row.try_get("id")?;
         let reason = change_reason(&headers);
         let v = audit::config_change(

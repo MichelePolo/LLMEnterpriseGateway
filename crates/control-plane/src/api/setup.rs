@@ -179,7 +179,7 @@ pub async fn complete(
             .bind(json!(domains))
             .execute(&mut *tx)
             .await?;
-        let row = super::identity_providers::insert(&state, &mut tx, &org_id, idp).await?;
+        let row = super::identity_providers::insert(&state, &mut tx, &org_id, idp, true).await?;
         idp_id = Some(row.try_get::<String, _>("id")?);
     }
     sqlx::query("INSERT INTO projects (id, organization_id, name, slug, is_default) VALUES ($1, $2, 'default', 'default', true)")
