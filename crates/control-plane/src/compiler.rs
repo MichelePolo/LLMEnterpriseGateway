@@ -342,6 +342,9 @@ async fn compile(state: &AppState) -> anyhow::Result<Published> {
         }
     }
 
+    let policies = crate::api::logging::AllPolicies::load(&mut tx)
+        .await
+        .map_err(|e| anyhow::anyhow!("logging policies: {}", e.detail))?;
     let mut keys_out = Vec::new();
     for r in sqlx::query(
         "SELECT k.* FROM api_keys k
@@ -357,6 +360,14 @@ async fn compile(state: &AppState) -> anyhow::Result<Published> {
             .map(serde_json::from_value)
             .transpose()?;
         let status: String = r.try_get("status")?;
+        let (key_id, org_id, project_id): (String, String, String) = (
+            r.try_get("id")?,
+            r.try_get("organization_id")?,
+            r.try_get("project_id")?,
+        );
+        let logging = policies
+            .for_key(&org_id, &project_id, &key_id)
+            .to_snapshot();
         let item = ApiKey {
             id: r.try_get("id")?,
             hash: r.try_get("key_hash")?,
@@ -377,7 +388,7 @@ async fn compile(state: &AppState) -> anyhow::Result<Published> {
                     .filter_map(|i| model_names.get(i).cloned())
                     .collect()
             }),
-            logging: None,
+            logging: Some(logging),
         };
         if fits(&schemas.key, "key", &item.id.clone(), &item) {
             keys_out.push(item);

@@ -1,0 +1,33 @@
+{
+  "specversion": "1.0",
+  "id": "evt_0193c7a2b1f84c4e9d2a7b6c5d4e3f22",
+  "source": "/gateway/node-1",
+  "type": "lgw.payload.captured",
+  "time": "2026-12-13T18:02:00.000Z",
+  "datacontenttype": "application/json",
+  "dataschema": "https://github.com/MichelePolo/LLMEnterpriseGateway/spec/schemas/events/0.1/payload.schema.json",
+  "subject": "req_01JF3Z7Q4V8N",
+  "data": {
+    "request_id": "req_01JF3Z7Q4V8N",
+    "tenant": { "organization_id": "org_default01", "project_id": "prj_default01", "api_key_id": "key_example0001" },
+    "model": "claude-coding",
+    "dialect": "messages",
+    "stream": true,
+    "status": "success",
+    "http_status": 200,
+    "retention_days": 7,
+    "redacted": false,
+    "request": {
+      "encoding": "json",
+      "content": { "model": "claude-coding", "max_tokens": 64, "stream": true, "messages": [{ "role": "user", "content": "Ciao" }] },
+      "size_bytes": 96,
+      "truncated": false
+    },
+    "response": {
+      "encoding": "text",
+      "content": "event: message_start\ndata: {\"type\":\"message_start\"}\n\nevent: message_stop\ndata: {\"type\":\"message_stop\"}\n\n",
+      "size_bytes": 98,
+      "truncated": false
+    }
+  }
+}

@@ -2,6 +2,7 @@
 //! adapters, metering). Stateless: it serves from the in-memory snapshot and never
 //! queries a database on the hot path.
 
+mod capture;
 mod chat;
 mod counters;
 mod faithful;
@@ -9,6 +10,7 @@ mod limits;
 mod messages;
 mod metering;
 mod pipeline;
+mod redact;
 mod responses;
 mod runtime;
 mod spool;
@@ -235,8 +237,35 @@ async fn main() -> anyhow::Result<()> {
                     token: src.token.clone(),
                 },
             ));
+            // Recorded payloads: a second buffer, private to the node's user (ADR-0025).
+            let payload_dir = boot.spool_dir.join("payloads");
+            let payload_buffer = spool::Spool::open_private(
+                &payload_dir,
+                spool::MAX_BYTES,
+                capture::BATCH,
+                "payloads",
+            )
+            .map_err(|e| {
+                anyhow::anyhow!(
+                    "cannot open the payload buffer {}: {e}",
+                    payload_dir.display()
+                )
+            })?;
+            tokio::spawn(spool::ship(
+                payload_buffer.clone(),
+                spool::Target {
+                    url: format!("{}/distribution/v1/payloads", base.trim_end_matches('/')),
+                    token: src.token.clone(),
+                },
+            ));
+            let payloads = capture::Payloads::start(
+                source.clone(),
+                Arc::new(spool::SpoolSink(payload_buffer)),
+            );
             Metering::start(source, vec![Arc::new(spool::SpoolSink(buffer))])
+                .with_payloads(payloads)
         }
+        // Without a control plane there is no payload store: captures are discarded.
         _ => Metering::start(source, vec![Arc::new(StdoutSink)]),
     };
     let initial = sync::load_disk(&boot, pull.as_ref().map(|s| &s.key));

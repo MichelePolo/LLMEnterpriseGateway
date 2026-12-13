@@ -311,7 +311,7 @@ pub async fn serve(
     }
     let (targets, fallback_on) = match admit(runtime, key, request)
         .and_then(|(t, f)| Ok((faithful_targets(t, d.dialect, &request.model)?, f)))
-        .and_then(|t| limit(ctx.state, runtime, key, &mut record).map(|()| t))
+        .and_then(|t| limit(ctx.state, runtime, key, &mut record, body).map(|()| t))
     {
         Ok(t) => t,
         Err(e) => return ctx.fail(record, &e),
@@ -368,7 +368,10 @@ pub async fn serve(
                         record.status = Status::Success;
                         record.http_status = Some(200);
                         record.duration_ms = ctx.started.elapsed().as_millis() as u64;
-                        ctx.state.metering.record(&record);
+                        if let Some(c) = record.capture.as_mut() {
+                            c.push_response(&bytes);
+                        }
+                        ctx.state.metering.record(&mut record);
                         full_response(&ctx.request_id, &resp.content_type, bytes)
                     }
                 };
@@ -402,6 +405,7 @@ struct Relay {
 
 impl Relay {
     fn observe_chunk(&mut self, chunk: &[u8]) {
+        self.meter.capture(chunk);
         for ev in self.splitter.push(chunk) {
             let Ok(v) = serde_json::from_str::<Value>(&ev.data) else {
                 continue;
@@ -453,6 +457,7 @@ fn relay(
             Some(Err(error)) => {
                 st.done = true;
                 let bytes = (st.sse_error)(&error);
+                st.meter.capture(&bytes);
                 st.meter.observe(&StreamEvent::Error { error });
                 Some((Ok(bytes), st))
             }

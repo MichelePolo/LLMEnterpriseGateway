@@ -1,4 +1,4 @@
-import { Ban, Gauge, KeyRound, ListChecks, MoreHorizontal, Pencil, Plus, RefreshCw } from 'lucide-react'
+import { Ban, FileText, Gauge, KeyRound, ListChecks, MoreHorizontal, Pencil, Plus, RefreshCw } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -18,6 +18,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { useFormat } from '@/lib/format'
 import { useAction } from '@/lib/use-action'
 import { EffectiveSettingsDialog, LimitsDialog } from '@/pages/limits/limits'
+import { LoggingPolicyDialog } from '@/pages/limits/logging'
 import { NoOrganization } from '@/pages/no-organization'
 
 import { KeyFormDialog, RotateKeyDialog } from './key-dialogs'
@@ -51,6 +52,7 @@ function Keys({ orgId }: { orgId: string }) {
   const [rotating, setRotating] = useState<ApiKey | null>(null)
   const [revoking, setRevoking] = useState<ApiKey | null>(null)
   const [limitsOf, setLimitsOf] = useState<ApiKey | null>(null)
+  const [loggingOf, setLoggingOf] = useState<ApiKey | null>(null)
   const [effectiveOf, setEffectiveOf] = useState<ApiKey | null>(null)
 
   const revoke = useAction({
@@ -165,6 +167,10 @@ function Keys({ orgId }: { orgId: string }) {
                                 <Gauge aria-hidden />
                                 {t('limits.edit')}
                               </DropdownMenuItem>
+                              <DropdownMenuItem onSelect={() => setLoggingOf(k)}>
+                                <FileText aria-hidden />
+                                {t('logging.edit')}
+                              </DropdownMenuItem>
                               <DropdownMenuItem onSelect={() => setEffectiveOf(k)}>
                                 <ListChecks aria-hidden />
                                 {t('limits.effective.open')}
@@ -202,6 +208,13 @@ function Keys({ orgId }: { orgId: string }) {
           target={{ level: 'key', orgId, projectId: limitsOf.project_id, keyId: limitsOf.id, name: limitsOf.name }}
           open
           onOpenChange={(o) => !o && setLimitsOf(null)}
+        />
+      )}
+      {loggingOf && (
+        <LoggingPolicyDialog
+          target={{ level: 'key', orgId, projectId: loggingOf.project_id, keyId: loggingOf.id, name: loggingOf.name }}
+          open
+          onOpenChange={(o) => !o && setLoggingOf(null)}
         />
       )}
       {effectiveOf && (

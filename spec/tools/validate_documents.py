@@ -2,9 +2,11 @@
 
 Uso: python3 spec/tools/validate_documents.py
 
-Controlla spec/fixtures/snapshot/0.3/*.json contro lo schema dello snapshot e ogni evento
-di consumo (spec/fixtures/events/0.1/*.json e gli expected-usage-event.json dei casi del
-modello canonico) contro lo schema degli eventi. Esce con codice 1 al primo errore.
+Controlla spec/fixtures/snapshot/0.3/*.json contro lo schema dello snapshot, ogni evento
+di consumo (spec/fixtures/events/0.1/usage-*.json e gli expected-usage-event.json dei casi
+del modello canonico) contro lo schema degli eventi di consumo e ogni payload registrato
+(spec/fixtures/events/0.1/payload-*.json) contro il suo schema. Esce con codice 1 se trova
+errori.
 """
 import json, pathlib, sys
 
@@ -13,7 +15,8 @@ from jsonschema import Draft202012Validator
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 SETS = [
     ("spec/schemas/snapshot/0.3/snapshot.schema.json", ["spec/fixtures/snapshot/0.3/*.json"]),
-    ("spec/schemas/events/0.1/usage.schema.json", ["spec/fixtures/events/0.1/*.json", "spec/fixtures/canonical/0.1/*/expected-usage-event.json"]),
+    ("spec/schemas/events/0.1/usage.schema.json", ["spec/fixtures/events/0.1/usage-*.json", "spec/fixtures/canonical/0.1/*/expected-usage-event.json"]),
+    ("spec/schemas/events/0.1/payload.schema.json", ["spec/fixtures/events/0.1/payload-*.json"]),
 ]
 
 

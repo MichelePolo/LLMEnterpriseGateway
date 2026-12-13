@@ -18,6 +18,7 @@ use serde_json::{Value, json};
 use sqlx::{PgConnection, Row};
 use time::OffsetDateTime;
 
+use crate::api::logging;
 use crate::api::orgs::currency_of;
 use crate::api::pricing::valid_decimal;
 use crate::audit::{self, Change, Event};
@@ -115,16 +116,16 @@ fn budget_json(b: &StoredBudget, currency: &str) -> Value {
 
 /// A level of the chain, checked to exist in the organization.
 #[derive(Debug, Clone)]
-struct Scope {
-    level: LimitLevel,
-    id: String,
-    org: String,
-    project: Option<String>,
+pub(crate) struct Scope {
+    pub level: LimitLevel,
+    pub id: String,
+    pub org: String,
+    pub project: Option<String>,
 }
 
 impl Scope {
     /// This level and the ones above it, nearest first.
-    fn chain(&self) -> Vec<(LimitLevel, String)> {
+    pub fn chain(&self) -> Vec<(LimitLevel, String)> {
         let mut out = vec![(self.level, self.id.clone())];
         if self.level == LimitLevel::Key
             && let Some(p) = &self.project
@@ -138,7 +139,11 @@ impl Scope {
     }
 }
 
-async fn project_scope(conn: &mut PgConnection, org: &str, project: &str) -> ApiResult<Scope> {
+pub(crate) async fn project_scope(
+    conn: &mut PgConnection,
+    org: &str,
+    project: &str,
+) -> ApiResult<Scope> {
     let ok: bool = sqlx::query_scalar(
         "SELECT EXISTS (SELECT 1 FROM projects WHERE id = $1 AND organization_id = $2)",
     )
@@ -157,7 +162,7 @@ async fn project_scope(conn: &mut PgConnection, org: &str, project: &str) -> Api
     })
 }
 
-async fn key_scope(
+pub(crate) async fn key_scope(
     conn: &mut PgConnection,
     org: &str,
     project: &str,
@@ -183,7 +188,7 @@ async fn key_scope(
     })
 }
 
-async fn org_scope(conn: &mut PgConnection, org: &str) -> ApiResult<Scope> {
+pub(crate) async fn org_scope(conn: &mut PgConnection, org: &str) -> ApiResult<Scope> {
     let ok: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM organizations WHERE id = $1)")
         .bind(org)
         .fetch_one(conn)
@@ -591,9 +596,10 @@ async fn spend_of(
         .collect())
 }
 
-/// `EffectiveSettings` of a chain (nearest level first).
+/// `EffectiveSettings` of a chain (nearest level first) and its logging policy.
 fn effective_json(
     chain: &[(LimitLevel, String, Stored)],
+    logging: &logging::Effective,
     currency: &str,
     spent: &SpendMap,
     now: OffsetDateTime,
@@ -616,7 +622,10 @@ fn effective_json(
             rate_limits.push(v);
         }
     }
-    json!({"limits": {"budgets": budgets, "rate_limits": rate_limits}})
+    json!({
+        "limits": {"budgets": budgets, "rate_limits": rate_limits},
+        "logging": logging.to_json(),
+    })
 }
 
 async fn load_chain(
@@ -644,7 +653,8 @@ pub async fn effective_settings(
     let chain = load_chain(&mut conn, &scope).await?;
     let now = OffsetDateTime::now_utc();
     let spent = spend_of(&mut conn, &org_id, &currency, &chain, now).await?;
-    Ok(Json(effective_json(&chain, &currency, &spent, now)).into_response())
+    let policy = logging::resolve(&logging::load_chain(&mut conn, &scope).await?);
+    Ok(Json(effective_json(&chain, &policy, &currency, &spent, now)).into_response())
 }
 
 #[derive(Debug, Deserialize)]
@@ -658,12 +668,15 @@ struct PreviewInput {
     logging_policy: Option<Value>,
 }
 
-/// Levels below a scope that have limits of their own (at most 200).
-async fn children_with_limits(conn: &mut PgConnection, scope: &Scope) -> ApiResult<Vec<Scope>> {
+/// Levels below a scope that have limits or a logging policy of their own (at most 200).
+async fn children_with_settings(conn: &mut PgConnection, scope: &Scope) -> ApiResult<Vec<Scope>> {
     let rows = match scope.level {
         LimitLevel::Organization => {
             sqlx::query(
                 "SELECT level, target_id, project_id FROM limit_sets
+                 WHERE organization_id = $1 AND level <> 'organization'
+                 UNION
+                 SELECT level, target_id, project_id FROM logging_policies
                  WHERE organization_id = $1 AND level <> 'organization'
                  ORDER BY level DESC, target_id LIMIT 200",
             )
@@ -674,7 +687,11 @@ async fn children_with_limits(conn: &mut PgConnection, scope: &Scope) -> ApiResu
         LimitLevel::Project => {
             sqlx::query(
                 "SELECT level, target_id, project_id FROM limit_sets
-                 WHERE project_id = $1 AND level = 'key' ORDER BY target_id LIMIT 200",
+                 WHERE project_id = $1 AND level = 'key'
+                 UNION
+                 SELECT level, target_id, project_id FROM logging_policies
+                 WHERE project_id = $1 AND level = 'key'
+                 ORDER BY target_id LIMIT 200",
             )
             .bind(&scope.id)
             .fetch_all(conn)
@@ -697,8 +714,9 @@ async fn children_with_limits(conn: &mut PgConnection, scope: &Scope) -> ApiResu
     Ok(out)
 }
 
-/// `POST /organizations/{org}/settings-previews`: what a change of limits would give on the
-/// level and on the levels below that have limits of their own. Nothing is stored.
+/// `POST /organizations/{org}/settings-previews`: what a change of limits or of the logging
+/// policy would give on the level and on the levels below that have settings of their
+/// own. Nothing is stored.
 pub async fn preview(
     State(state): State<Arc<AppState>>,
     who: Principal,
@@ -706,12 +724,6 @@ pub async fn preview(
     Json(body): Json<Value>,
 ) -> ApiResult<Response> {
     let input: PreviewInput = parse_body(body)?;
-    if input.logging_policy.is_some() {
-        return Err(ApiError::validation(
-            "/logging_policy",
-            "the payload logging policy arrives with phase 6.4c",
-        ));
-    }
     let level = spend::parse_level(&input.level)
         .ok_or_else(|| ApiError::validation("/level", "organization, project or key"))?;
     let mut conn = state.pool.acquire().await?;
@@ -757,11 +769,37 @@ pub async fn preview(
             }
         },
     };
+    let current_policy = logging::load(&mut conn, scope.level, &scope.id).await?.0;
+    let proposed_policy = match input.logging_policy {
+        None => current_policy,
+        Some(v) => match logging::check(&mut conn, &scope, v).await {
+            Ok(p) => p,
+            Err(e) => {
+                problems.push(e.body());
+                current_policy
+            }
+        },
+    };
     let now = OffsetDateTime::now_utc();
     let mut affected = Vec::new();
     let mut targets = vec![scope.clone()];
-    targets.extend(children_with_limits(&mut conn, &scope).await?);
+    targets.extend(children_with_settings(&mut conn, &scope).await?);
     for t in targets {
+        let before_policies = logging::load_chain(&mut conn, &t).await?;
+        let after_policies: Vec<_> = before_policies
+            .iter()
+            .map(|(l, id, p)| {
+                if *l == scope.level && *id == scope.id {
+                    (*l, id.clone(), proposed_policy.clone())
+                } else {
+                    (*l, id.clone(), p.clone())
+                }
+            })
+            .collect();
+        let (policy_before, policy_after) = (
+            logging::resolve(&before_policies),
+            logging::resolve(&after_policies),
+        );
         let before = load_chain(&mut conn, &t).await?;
         let after: Vec<_> = before
             .iter()
@@ -776,8 +814,8 @@ pub async fn preview(
         let spent = spend_of(&mut conn, &org_id, &currency, &after, now).await?;
         let before_spent = spend_of(&mut conn, &org_id, &currency, &before, now).await?;
         let (b, a) = (
-            effective_json(&before, &currency, &before_spent, now),
-            effective_json(&after, &currency, &spent, now),
+            effective_json(&before, &policy_before, &currency, &before_spent, now),
+            effective_json(&after, &policy_after, &currency, &spent, now),
         );
         if t.level == scope.level || b != a {
             affected.push(json!({

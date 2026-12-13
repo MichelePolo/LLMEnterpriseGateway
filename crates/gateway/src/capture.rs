@@ -1,0 +1,283 @@
+//! Payload capture (ADR-0005, ADR-0025): what a key's logging policy records of a request.
+//!
+//! The decision is taken once the request is admitted: `full` records it, `sampled`
+//! records the policy's share, `metadata_only` (or no policy) records nothing. The node
+//! keeps the client's body and what it sends back, in the client's dialect, up to
+//! [`MAX_BODY`] bytes per side. When the usage record is written, the capture becomes a
+//! [`Job`]; a background task redacts it, if the policy says so, and only then writes it
+//! to the payload buffer on disk.
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use bytes::Bytes;
+use lgw_config::{LoggingMode, LoggingPolicy};
+use lgw_spi::{CloudEvent, EventSink};
+use serde_json::{Value, json};
+use tokio::sync::mpsc;
+
+use crate::metering::{Status, UsageRecord, now_rfc3339};
+use crate::redact::{self, Counts};
+
+pub const EVENT_TYPE: &str = "lgw.payload.captured";
+pub const DATA_SCHEMA: &str = "https://github.com/MichelePolo/LLMEnterpriseGateway/spec/schemas/events/0.1/payload.schema.json";
+/// Bytes kept per side (request, response).
+pub const MAX_BODY: usize = 1024 * 1024;
+/// Payloads per segment of the buffer, and so per delivery at most.
+pub const BATCH: usize = 20;
+
+/// What is being recorded of one request.
+#[derive(Debug, Clone)]
+pub struct Capture {
+    request: Bytes,
+    response: Option<Vec<u8>>,
+    response_size: usize,
+    retention_days: u32,
+    redaction: bool,
+}
+
+/// True for the given share of calls (0 to 100).
+fn sampled(percent: f64) -> bool {
+    let roll = (uuid::Uuid::new_v4().as_u128() % 10_000) as f64 / 100.0;
+    roll < percent
+}
+
+impl Capture {
+    /// The capture the policy asks for, if any.
+    pub fn decide(policy: Option<&LoggingPolicy>, request: &Bytes) -> Option<Box<Self>> {
+        let p = policy?;
+        let take = match p.mode {
+            LoggingMode::Full => true,
+            LoggingMode::Sampled => sampled(p.sample_percent),
+            LoggingMode::MetadataOnly => false,
+        };
+        (take && p.retention_days > 0).then(|| {
+            Box::new(Self {
+                request: request.clone(),
+                response: None,
+                response_size: 0,
+                retention_days: p.retention_days,
+                redaction: p.redaction,
+            })
+        })
+    }
+
+    /// Appends bytes sent to the client, keeping at most [`MAX_BODY`].
+    pub fn push_response(&mut self, chunk: &[u8]) {
+        let buf = self.response.get_or_insert_with(Vec::new);
+        let room = MAX_BODY.saturating_sub(buf.len());
+        buf.extend_from_slice(&chunk[..chunk.len().min(room)]);
+        self.response_size += chunk.len();
+    }
+}
+
+/// A `Body` of the payload schema.
+fn body(bytes: &[u8], size: usize, stream: bool, redaction: bool, counts: &mut Counts) -> Value {
+    let truncated = size > bytes.len();
+    if !truncated
+        && !stream
+        && let Ok(mut v) = serde_json::from_slice::<Value>(bytes)
+    {
+        if redaction {
+            redact::redact_value(&mut v, counts);
+        }
+        return json!({"encoding": "json", "content": v, "size_bytes": size, "truncated": false});
+    }
+    let text = String::from_utf8_lossy(bytes);
+    let text = if redaction {
+        redact::redact_str(&text, counts).unwrap_or_else(|| text.into_owned())
+    } else {
+        text.into_owned()
+    };
+    json!({"encoding": "text", "content": text, "size_bytes": size, "truncated": truncated})
+}
+
+/// A capture with the facts of its request, waiting to be redacted and buffered.
+pub struct Job {
+    meta: Value,
+    stream: bool,
+    capture: Box<Capture>,
+}
+
+impl Job {
+    pub fn new(record: &UsageRecord, capture: Box<Capture>) -> Self {
+        let mut meta = json!({
+            "request_id": record.request_id,
+            "tenant": {
+                "organization_id": record.organization_id,
+                "project_id": record.project_id,
+                "api_key_id": record.api_key_id,
+            },
+            "model": record.model,
+            "dialect": serde_json::to_value(record.dialect).unwrap_or(Value::Null),
+            "stream": record.stream,
+            "status": match record.status {
+                Status::Success => "success",
+                Status::Error => "error",
+                Status::ClientAborted => "client_aborted",
+            },
+            "retention_days": capture.retention_days,
+            "redacted": capture.redaction,
+        });
+        if let Some(h) = record.http_status {
+            meta["http_status"] = json!(h);
+        }
+        Self {
+            meta,
+            stream: record.stream,
+            capture,
+        }
+    }
+
+    /// The CloudEvent, redacted if the policy says so. CPU work: run it off the request.
+    pub fn into_event(self, source: &str) -> CloudEvent {
+        let c = self.capture;
+        let mut counts = Counts::new();
+        let mut data = self.meta;
+        let req = &c.request[..c.request.len().min(MAX_BODY)];
+        data["request"] = body(req, c.request.len(), false, c.redaction, &mut counts);
+        if let Some(resp) = &c.response {
+            data["response"] = body(resp, c.response_size, self.stream, c.redaction, &mut counts);
+        }
+        if !counts.is_empty() {
+            data["redactions"] = json!(counts);
+        }
+        let request_id = data["request_id"].as_str().map(str::to_string);
+        CloudEvent {
+            specversion: "1.0".into(),
+            id: format!("evt_{}", uuid::Uuid::now_v7().simple()),
+            source: source.to_string(),
+            kind: EVENT_TYPE.into(),
+            subject: request_id,
+            time: Some(now_rfc3339()),
+            datacontenttype: Some("application/json".into()),
+            dataschema: Some(DATA_SCHEMA.into()),
+            data,
+        }
+    }
+}
+
+/// Front of the payload pipeline, cheap to clone.
+#[derive(Clone)]
+pub struct Payloads {
+    tx: mpsc::Sender<Job>,
+}
+
+impl Payloads {
+    /// Starts the task that redacts captures and hands them to the sink in batches.
+    pub fn start(source: String, sink: Arc<dyn EventSink>) -> Self {
+        let (tx, mut rx) = mpsc::channel::<Job>(1000);
+        let source: Arc<str> = source.into();
+        tokio::spawn(async move {
+            let mut jobs = Vec::with_capacity(BATCH);
+            while rx.recv_many(&mut jobs, BATCH).await > 0 {
+                let src = source.clone();
+                let batch: Vec<Job> = std::mem::take(&mut jobs);
+                let events = match tokio::task::spawn_blocking(move || {
+                    batch
+                        .into_iter()
+                        .map(|j| j.into_event(&src))
+                        .collect::<Vec<_>>()
+                })
+                .await
+                {
+                    Ok(e) => e,
+                    Err(_) => continue,
+                };
+                for attempt in 0..3u32 {
+                    match sink.deliver(&events).await {
+                        Ok(()) => break,
+                        Err(e) if e.retryable && attempt < 2 => {
+                            tokio::time::sleep(Duration::from_millis(200 << attempt)).await
+                        }
+                        Err(e) => {
+                            tracing::error!(payloads = events.len(), error = %e.message, "payloads lost");
+                            break;
+                        }
+                    }
+                }
+            }
+        });
+        Self { tx }
+    }
+
+    /// Queues a capture; never waits.
+    pub fn record(&self, job: Job) {
+        if self.tx.try_send(job).is_err() {
+            tracing::warn!("payload queue full: payload dropped");
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::metering::tests::record;
+
+    fn policy(mode: LoggingMode, redaction: bool) -> LoggingPolicy {
+        LoggingPolicy {
+            mode,
+            sample_percent: 0.0,
+            retention_days: 7,
+            redaction,
+        }
+    }
+
+    #[test]
+    fn the_policy_decides() {
+        let body = Bytes::from_static(b"{}");
+        assert!(Capture::decide(None, &body).is_none());
+        assert!(Capture::decide(Some(&policy(LoggingMode::MetadataOnly, true)), &body).is_none());
+        assert!(Capture::decide(Some(&policy(LoggingMode::Sampled, true)), &body).is_none());
+        assert!(Capture::decide(Some(&policy(LoggingMode::Full, true)), &body).is_some());
+        let all = LoggingPolicy {
+            sample_percent: 100.0,
+            ..policy(LoggingMode::Sampled, true)
+        };
+        assert!(Capture::decide(Some(&all), &body).is_some());
+    }
+
+    #[test]
+    fn events_follow_the_schema_and_are_redacted() {
+        let body = Bytes::from(
+            r#"{"model":"local-chat","messages":[{"role":"user","content":"mail a mario@example.it"}]}"#,
+        );
+        let mut c = Capture::decide(Some(&policy(LoggingMode::Full, true)), &body).unwrap();
+        c.push_response(b"data: {\"choices\":[{\"delta\":{\"content\":\"ok\"}}]}\n\n");
+        c.push_response(b"data: [DONE]\n\n");
+        let mut rec = record();
+        rec.status = Status::Success;
+        let e = serde_json::to_value(Job::new(&rec, c).into_event("/gateway/test")).unwrap();
+        assert_eq!(
+            e["data"]["request"]["content"]["messages"][0]["content"],
+            "mail a [REDACTED:email]"
+        );
+        assert_eq!(e["data"]["redactions"], json!({"email": 1}));
+        assert_eq!(e["data"]["response"]["encoding"], "text");
+        let schema: Value = serde_json::from_str(include_str!(
+            "../../../spec/schemas/events/0.1/payload.schema.json"
+        ))
+        .unwrap();
+        let v = jsonschema::validator_for(&schema).unwrap();
+        let errors: Vec<String> = v.iter_errors(&e).map(|e| e.to_string()).collect();
+        assert!(errors.is_empty(), "{errors:?}");
+    }
+
+    #[test]
+    fn big_bodies_are_cut() {
+        let big = Bytes::from(vec![b'a'; MAX_BODY + 10]);
+        let mut c = Capture::decide(Some(&policy(LoggingMode::Full, false)), &big).unwrap();
+        c.push_response(&vec![b'b'; MAX_BODY]);
+        c.push_response(b"more");
+        let mut rec = record();
+        rec.stream = false;
+        let e = serde_json::to_value(Job::new(&rec, c).into_event("/gateway/test")).unwrap();
+        let req = &e["data"]["request"];
+        assert_eq!(req["encoding"], "text");
+        assert_eq!(req["truncated"], true);
+        assert_eq!(req["size_bytes"], MAX_BODY + 10);
+        assert_eq!(req["content"].as_str().unwrap().len(), MAX_BODY);
+        assert_eq!(e["data"]["response"]["size_bytes"], MAX_BODY + 4);
+        assert!(e["data"].get("redactions").is_none());
+    }
+}

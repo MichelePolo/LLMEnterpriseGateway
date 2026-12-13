@@ -16,6 +16,8 @@ interface OrganizationContext {
   isAuditor: boolean
   /** Reads configuration every project sees (models): admin, auditor or a project role. */
   isReader: boolean
+  /** May read recorded payloads of the current organization. */
+  isPayloadReader: boolean
   /** Effective role on a project, as `/me` computes it. */
   projectRole: (projectId: string) => ProjectRoleName | undefined
 }
@@ -43,6 +45,7 @@ export function OrganizationProvider({ children }: { children: ReactNode }) {
       isOrgAdmin: admin,
       isAuditor: admin || (current?.roles.includes('auditor') ?? false),
       isReader: admin || (current?.roles.includes('auditor') ?? false) || (current?.projects.length ?? 0) > 0,
+      isPayloadReader: current?.payload_reader ?? false,
       projectRole: (projectId) => current?.projects.find((p) => p.project_id === projectId)?.role,
     }
   }, [me, selected])

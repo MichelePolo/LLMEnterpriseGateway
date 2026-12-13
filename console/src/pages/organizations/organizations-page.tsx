@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { Archive, Building2, FolderKanban, Gauge, MoreHorizontal, Pencil, Plus } from 'lucide-react'
+import { Archive, Building2, FileText, FolderKanban, Gauge, MoreHorizontal, Pencil, Plus } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -21,6 +21,7 @@ import { MERGE_PATCH } from '@/lib/merge-patch'
 import { useAction } from '@/lib/use-action'
 
 import { LimitsDialog, limitsSummary, useLimits, type LimitTarget } from '@/pages/limits/limits'
+import { LoggingPolicyDialog, loggingPolicySummary, useLoggingPolicy } from '@/pages/limits/logging'
 
 import { CreateOrganizationDialog, EditOrganizationDialog, EmailDomainsDialog, ProjectDialog } from './organization-dialogs'
 
@@ -55,6 +56,8 @@ function CurrentOrganization({ orgId }: { orgId: string }) {
   const [archiving, setArchiving] = useState<Project | null>(null)
   const [limitsOf, setLimitsOf] = useState<LimitTarget | null>(null)
   const orgLimits = useLimits({ level: 'organization', orgId, name: '' })
+  const [loggingOf, setLoggingOf] = useState<LimitTarget | null>(null)
+  const orgLogging = useLoggingPolicy({ level: 'organization', orgId, name: '' })
 
   const archive = useAction({
     orgId,
@@ -107,6 +110,16 @@ function CurrentOrganization({ orgId }: { orgId: string }) {
                     <Button variant="ghost" size="sm" onClick={() => setLimitsOf({ level: 'organization', orgId, name: o.name })}>
                       <Gauge aria-hidden />
                       {t('limits.edit')}
+                    </Button>
+                  )}
+                </dd>
+                <dt className="text-muted-foreground">{t('logging.title')}</dt>
+                <dd className="flex flex-wrap items-center gap-2">
+                  <span>{loggingPolicySummary(t, orgLogging.data) || t('logging.defaults')}</span>
+                  {isOrgAdmin && (
+                    <Button variant="ghost" size="sm" onClick={() => setLoggingOf({ level: 'organization', orgId, name: o.name })}>
+                      <FileText aria-hidden />
+                      {t('logging.edit')}
                     </Button>
                   )}
                 </dd>
@@ -189,6 +202,10 @@ function CurrentOrganization({ orgId }: { orgId: string }) {
                               <Gauge aria-hidden />
                               {t('limits.edit')}
                             </DropdownMenuItem>
+                            <DropdownMenuItem onSelect={() => setLoggingOf({ level: 'project', orgId, projectId: p.id, name: p.name })}>
+                              <FileText aria-hidden />
+                              {t('logging.edit')}
+                            </DropdownMenuItem>
                             {!p.is_default && (
                               <DropdownMenuItem variant="destructive" onSelect={() => setArchiving(p)}>
                                 <Archive aria-hidden />
@@ -208,6 +225,7 @@ function CurrentOrganization({ orgId }: { orgId: string }) {
       </QueryState>
       <ProjectDialog orgId={orgId} project={editing} open={projectOpen} onOpenChange={setProjectOpen} />
       {limitsOf && <LimitsDialog target={limitsOf} open onOpenChange={(o) => !o && setLimitsOf(null)} />}
+      {loggingOf && <LoggingPolicyDialog target={loggingOf} open onOpenChange={(o) => !o && setLoggingOf(null)} />}
       <ConfirmDialog
         open={archiving !== null}
         onOpenChange={(o) => !o && setArchiving(null)}

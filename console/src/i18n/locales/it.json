@@ -605,7 +605,9 @@
       "currency_in_use": "La valuta è già usata da un listino o da un budget: non si può cambiare.",
       "currency_mismatch": "Ogni voce del listino deve usare la valuta dell'organizzazione.",
       "range_too_large": "Intervallo troppo ampio per questa granularità.",
-      "limit_exceeds_parent": "Un livello inferiore non può superare il limite del livello sopra."
+      "limit_exceeds_parent": "Un livello inferiore non può superare il limite del livello sopra.",
+      "policy_widens_parent": "Un livello inferiore può solo restringere la politica di logging del livello sopra.",
+      "parameter_locked": "L'organizzazione ha bloccato questo parametro per i livelli sotto."
     }
   },
   "placeholder": {
@@ -919,15 +921,124 @@
       "invalid": "Non valido"
     },
     "effective": {
-      "open": "Limiti effettivi",
-      "title": "Limiti effettivi di {{name}}",
-      "description": "Quello che i nodi applicano alla chiave: i limiti della chiave, del suo progetto e dell'organizzazione, ognuno per conto suo.",
+      "open": "Impostazioni effettive",
+      "title": "Impostazioni effettive di {{name}}",
+      "description": "Quello che i nodi applicano alla chiave: i limiti della chiave, del suo progetto e dell'organizzazione, ognuno per conto suo, e la politica di logging risolta lungo la catena.",
       "none": "Nessun limite su questa chiave, sul suo progetto o sull'organizzazione.",
       "budget": "Budget {{period}} ({{level}})",
       "spent": "{{spent}} di {{amount}} {{currency}}",
       "since": "Dal {{date}}",
       "source": "Livello",
       "note": "La spesa viene dal ledger: le richieste degli ultimi secondi possono mancare. Periodi in UTC."
+    }
+  },
+  "logging": {
+    "title": "Logging dei payload",
+    "edit": "Logging dei payload",
+    "saved": "Politica di logging salvata",
+    "defaults": "Predefinita: solo metadati, 30 giorni, redazione attiva",
+    "mode": {
+      "full": "Completo",
+      "sampled": "Campionato",
+      "metadata_only": "Solo metadati"
+    },
+    "param": {
+      "mode": "Modalità",
+      "sample_percent": "Campionamento (%)",
+      "retention_days": "Conservazione (giorni)",
+      "redaction": "Redazione"
+    },
+    "summary": {
+      "sampled": "Campionato {{percent}}%",
+      "share": "Campionamento {{percent}}%",
+      "days_one": "{{count}} giorno",
+      "days_other": "{{count}} giorni",
+      "redactionOn": "redazione attiva",
+      "redactionOff": "redazione spenta",
+      "locked": "bloccati: {{params}}"
+    },
+    "source": {
+      "organization": "Organizzazione",
+      "project": "Progetto",
+      "key": "Chiave",
+      "default": "Predefinito"
+    },
+    "dialog": {
+      "title": "Logging dei payload di {{name}}",
+      "description": {
+        "organization": "Il tetto per tutta l'organizzazione: progetti e chiavi possono solo restringerlo. I metadati (modello, token, costo, esito) si registrano sempre.",
+        "project": "Vale per le chiavi del progetto. Può solo restringere la politica dell'organizzazione.",
+        "key": "Vale solo per questa chiave. Può solo restringere la politica del progetto e dell'organizzazione."
+      },
+      "cascade": {
+        "organization": "Un campo vuoto usa il valore predefinito. I parametri bloccati non si possono cambiare nei livelli sotto.",
+        "project": "Un campo vuoto eredita dall'organizzazione. Un valore più aperto del livello sopra viene rifiutato.",
+        "key": "Un campo vuoto eredita dal progetto. Un valore più aperto del livello sopra viene rifiutato."
+      }
+    },
+    "form": {
+      "inherit": "Eredita dal livello sopra",
+      "default": "Valore predefinito",
+      "sampleHint": "Quota di richieste registrate in modalità campionata.",
+      "redactionHint": "Toglie email, telefoni, IBAN, carte e chiavi prima che il payload lasci il nodo.",
+      "on": "Attiva",
+      "off": "Spenta",
+      "locked": "Blocca per progetti e chiavi",
+      "lockedHint": "Un parametro bloccato resta quello dell'organizzazione in tutti i livelli sotto.",
+      "notApplicable": "Non si applica"
+    },
+    "effective": {
+      "param": "Parametro",
+      "value": "Valore",
+      "lockedTag": "bloccato"
+    }
+  },
+  "payloads": {
+    "title": "Richieste registrate",
+    "description": "Payload registrati dalle politiche di logging, già redatti sul nodo. Aprirne uno lo registra nell'audit.",
+    "empty": {
+      "title": "Nessuna richiesta registrata",
+      "description": "Con la politica «solo metadati» non si registra nessun payload. Le richieste registrate restano fino alla scadenza della conservazione."
+    },
+    "col": {
+      "time": "Ora",
+      "model": "Modello",
+      "key": "Chiave",
+      "status": "Esito",
+      "size": "Dimensione"
+    },
+    "status": {
+      "success": "Riuscita",
+      "error": "Errore",
+      "client_aborted": "Interrotta"
+    },
+    "dialect": {
+      "chat_completions": "Chat Completions",
+      "messages": "Messages",
+      "responses": "Responses"
+    },
+    "stream": "streaming",
+    "open": "Apri",
+    "more": "Altre richieste",
+    "noRedactions": "Nessuna sostituzione",
+    "rule": {
+      "email": "Email",
+      "phone": "Telefoni",
+      "iban": "IBAN",
+      "card": "Carte",
+      "secret": "Chiavi e segreti"
+    },
+    "dialog": {
+      "title": "Payload della richiesta",
+      "expires": "Scade",
+      "tenant": "Progetto / chiave",
+      "redaction": "Redazione",
+      "notRedacted": "Spenta per questa chiave",
+      "request": "Richiesta",
+      "response": "Risposta",
+      "noResponse": "Nessuna risposta: la richiesta è fallita prima.",
+      "truncated": "tagliato a 1 MB",
+      "audited": "Questa lettura è registrata nell'audit log."
     }
   }
 }

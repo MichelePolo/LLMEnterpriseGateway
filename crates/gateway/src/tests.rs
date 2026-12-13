@@ -119,6 +119,17 @@ async fn node_with(
     ollama_url: &str,
     edit: impl FnOnce(&mut Value),
 ) -> (Arc<AppState>, Arc<MemorySink>) {
+    let snapshot = snapshot_with(ollama_url, edit).await;
+    let sink = Arc::new(MemorySink::default());
+    let metering = Metering::start("/gateway/test".into(), vec![sink.clone()]);
+    (
+        Arc::new(AppState::new(Some(Runtime::new(snapshot)), metering)),
+        sink,
+    )
+}
+
+/// The example snapshot pointed at the fake providers, changed by `edit`.
+async fn snapshot_with(ollama_url: &str, edit: impl FnOnce(&mut Value)) -> Snapshot {
     let raw = include_str!("../../../spec/fixtures/snapshot/0.3/example.json")
         .replace(
             "sha256:0000000000000000000000000000000000000000000000000000000000000000",
@@ -142,14 +153,7 @@ async fn node_with(
     model["route"]["targets"][0]["deployment_id"] = json!("dep_gpt54nano");
     doc["models"].as_array_mut().unwrap().push(model);
     edit(&mut doc);
-    let raw = doc.to_string();
-    let snapshot = Snapshot::from_json(raw.as_bytes()).unwrap();
-    let sink = Arc::new(MemorySink::default());
-    let metering = Metering::start("/gateway/test".into(), vec![sink.clone()]);
-    (
-        Arc::new(AppState::new(Some(Runtime::new(snapshot)), metering)),
-        sink,
-    )
+    Snapshot::from_json(doc.to_string().as_bytes()).unwrap()
 }
 
 async fn call(
@@ -675,4 +679,97 @@ async fn limits_refuse_with_429() {
             .contains("Budget mensile"),
         "{body}"
     );
+}
+
+#[tokio::test]
+async fn payloads_follow_the_logging_policy() {
+    let ollama = fake_ollama().await;
+    let snapshot = snapshot_with(&ollama, |doc| {
+        doc["keys"][0]["logging"] =
+            json!({"mode": "full", "sample_percent": 0, "retention_days": 7, "redaction": true});
+    })
+    .await;
+    let payload_sink = Arc::new(MemorySink::default());
+    let metering = Metering::start(
+        "/gateway/test".into(),
+        vec![Arc::new(MemorySink::default())],
+    )
+    .with_payloads(capture::Payloads::start(
+        "/gateway/test".into(),
+        payload_sink.clone(),
+    ));
+    let state = Arc::new(AppState::new(Some(Runtime::new(snapshot)), metering));
+
+    let body = json!({"model": "local-chat", "messages": [{"role": "user", "content": "Scrivi a mario@example.it"}]});
+    let (status, _, out) = call(&state, body, Some(KEY)).await;
+    assert_eq!(status, StatusCode::OK, "{out}");
+    let (status, _, _) = call(&state, chat("local-chat", true), Some(KEY)).await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, _, _) = call_at(
+        &state,
+        "/v1/messages",
+        json!({"model": "claude-fast", "max_tokens": 10, "stream": true, "messages": [{"role": "user", "content": "Ciao"}]}).to_string(),
+        Some(KEY),
+        &[],
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let got = events(&payload_sink, 3).await;
+    assert_eq!(got.len(), 3);
+    let first = &got[0].data;
+    assert_eq!(got[0].kind, "lgw.payload.captured");
+    assert_eq!(
+        first["request"]["content"]["messages"][0]["content"],
+        "Scrivi a [REDACTED:email]"
+    );
+    assert_eq!(first["redactions"]["email"], 1);
+    assert_eq!(first["response"]["encoding"], "json");
+    assert_eq!(
+        first["response"]["content"]["choices"][0]["message"]["content"],
+        "Ciao"
+    );
+    let streamed = &got[1].data;
+    assert_eq!(streamed["response"]["encoding"], "text");
+    assert!(
+        streamed["response"]["content"]
+            .as_str()
+            .unwrap()
+            .ends_with("data: [DONE]\n\n"),
+        "{streamed}"
+    );
+    let faithful = &got[2].data;
+    assert_eq!(faithful["dialect"], "messages");
+    assert!(
+        faithful["response"]["content"]
+            .as_str()
+            .unwrap()
+            .contains("message_stop")
+    );
+    let schema: Value = serde_json::from_str(include_str!(
+        "../../../spec/schemas/events/0.1/payload.schema.json"
+    ))
+    .unwrap();
+    let validator = jsonschema::validator_for(&schema).unwrap();
+    for e in &got {
+        let doc = serde_json::to_value(e).unwrap();
+        let errors: Vec<String> = validator.iter_errors(&doc).map(|e| e.to_string()).collect();
+        assert!(errors.is_empty(), "{errors:?}");
+    }
+
+    // The example key records metadata only: no payload.
+    let plain = snapshot_with(&ollama, |_| {}).await;
+    let payload_sink = Arc::new(MemorySink::default());
+    let metering = Metering::start(
+        "/gateway/test".into(),
+        vec![Arc::new(MemorySink::default())],
+    )
+    .with_payloads(capture::Payloads::start(
+        "/gateway/test".into(),
+        payload_sink.clone(),
+    ));
+    let state = Arc::new(AppState::new(Some(Runtime::new(plain)), metering));
+    let (status, _, _) = call(&state, chat("local-chat", false), Some(KEY)).await;
+    assert_eq!(status, StatusCode::OK);
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert!(payload_sink.0.lock().unwrap().is_empty());
 }

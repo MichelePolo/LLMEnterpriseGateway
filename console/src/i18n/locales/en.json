@@ -605,7 +605,9 @@
       "currency_in_use": "A price list or a budget already uses the currency: it cannot change.",
       "currency_mismatch": "Every entry of the price list must use the organization's currency.",
       "range_too_large": "Range too wide for this granularity.",
-      "limit_exceeds_parent": "A lower level cannot exceed the limit of the level above."
+      "limit_exceeds_parent": "A lower level cannot exceed the limit of the level above.",
+      "policy_widens_parent": "A lower level can only restrict the logging policy of the level above.",
+      "parameter_locked": "The organization locked this parameter for the levels below."
     }
   },
   "placeholder": {
@@ -919,15 +921,124 @@
       "invalid": "Not valid"
     },
     "effective": {
-      "open": "Effective limits",
-      "title": "Effective limits of {{name}}",
-      "description": "What the nodes apply to the key: the limits of the key, of its project and of the organization, each on its own.",
+      "open": "Effective settings",
+      "title": "Effective settings of {{name}}",
+      "description": "What the nodes apply to the key: the limits of the key, of its project and of the organization, each on its own, and the logging policy resolved along the chain.",
       "none": "No limits on this key, its project or the organization.",
       "budget": "{{period}} budget ({{level}})",
       "spent": "{{spent}} of {{amount}} {{currency}}",
       "since": "Since {{date}}",
       "source": "Level",
       "note": "Spend comes from the ledger: requests of the last few seconds may be missing. Periods in UTC."
+    }
+  },
+  "logging": {
+    "title": "Payload logging",
+    "edit": "Payload logging",
+    "saved": "Logging policy saved",
+    "defaults": "Default: metadata only, 30 days, redaction on",
+    "mode": {
+      "full": "Full",
+      "sampled": "Sampled",
+      "metadata_only": "Metadata only"
+    },
+    "param": {
+      "mode": "Mode",
+      "sample_percent": "Sampling (%)",
+      "retention_days": "Retention (days)",
+      "redaction": "Redaction"
+    },
+    "summary": {
+      "sampled": "Sampled {{percent}}%",
+      "share": "Sampling {{percent}}%",
+      "days_one": "{{count}} day",
+      "days_other": "{{count}} days",
+      "redactionOn": "redaction on",
+      "redactionOff": "redaction off",
+      "locked": "locked: {{params}}"
+    },
+    "source": {
+      "organization": "Organization",
+      "project": "Project",
+      "key": "Key",
+      "default": "Default"
+    },
+    "dialog": {
+      "title": "Payload logging of {{name}}",
+      "description": {
+        "organization": "The ceiling for the whole organization: projects and keys can only restrict it. Metadata (model, tokens, cost, outcome) is always recorded.",
+        "project": "Applies to the keys of the project. It can only restrict the organization policy.",
+        "key": "Applies to this key only. It can only restrict the project and organization policies."
+      },
+      "cascade": {
+        "organization": "An empty field uses the default. Locked parameters cannot change on the levels below.",
+        "project": "An empty field inherits from the organization. A value more open than the level above is refused.",
+        "key": "An empty field inherits from the project. A value more open than the level above is refused."
+      }
+    },
+    "form": {
+      "inherit": "Inherit from the level above",
+      "default": "Default value",
+      "sampleHint": "Share of requests recorded in sampled mode.",
+      "redactionHint": "Removes emails, phone numbers, IBANs, cards and keys before the payload leaves the node.",
+      "on": "On",
+      "off": "Off",
+      "locked": "Lock for projects and keys",
+      "lockedHint": "A locked parameter stays the organization's on every level below.",
+      "notApplicable": "Does not apply"
+    },
+    "effective": {
+      "param": "Parameter",
+      "value": "Value",
+      "lockedTag": "locked"
+    }
+  },
+  "payloads": {
+    "title": "Recorded requests",
+    "description": "Payloads recorded by the logging policies, already redacted on the node. Opening one records it in the audit log.",
+    "empty": {
+      "title": "No recorded requests",
+      "description": "With the metadata-only policy no payload is recorded. Recorded requests stay until their retention ends."
+    },
+    "col": {
+      "time": "Time",
+      "model": "Model",
+      "key": "Key",
+      "status": "Outcome",
+      "size": "Size"
+    },
+    "status": {
+      "success": "Success",
+      "error": "Error",
+      "client_aborted": "Aborted"
+    },
+    "dialect": {
+      "chat_completions": "Chat Completions",
+      "messages": "Messages",
+      "responses": "Responses"
+    },
+    "stream": "streaming",
+    "open": "Open",
+    "more": "More requests",
+    "noRedactions": "No replacements",
+    "rule": {
+      "email": "Emails",
+      "phone": "Phone numbers",
+      "iban": "IBANs",
+      "card": "Cards",
+      "secret": "Keys and secrets"
+    },
+    "dialog": {
+      "title": "Request payload",
+      "expires": "Expires",
+      "tenant": "Project / key",
+      "redaction": "Redaction",
+      "notRedacted": "Off for this key",
+      "request": "Request",
+      "response": "Response",
+      "noResponse": "No response: the request failed before.",
+      "truncated": "cut at 1 MB",
+      "audited": "This read is recorded in the audit log."
     }
   }
 }

@@ -21,6 +21,7 @@ import { describedBy } from '@/lib/field'
 import { useFormat } from '@/lib/format'
 import { useProblemMessage } from '@/lib/problems'
 import { useSaveFeedback } from '@/lib/save-feedback'
+import { EffectiveLoggingTable } from '@/pages/limits/logging'
 
 export type Limits = Schemas['Limits']
 type RateLimit = Schemas['RateLimit']
@@ -425,11 +426,11 @@ export function EffectiveSettingsDialog({
           <DialogDescription>{t('limits.effective.description')}</DialogDescription>
         </DialogHeader>
         <QueryState query={effective} rows={3}>
-          {(e) =>
-            e.limits.budgets.length === 0 && e.limits.rate_limits.length === 0 ? (
-              <p className="text-muted-foreground text-sm">{t('limits.effective.none')}</p>
-            ) : (
-              <div className="grid gap-4">
+          {(e) => (
+            <div className="grid gap-4">
+              {e.limits.budgets.length === 0 && e.limits.rate_limits.length === 0 && (
+                <p className="text-muted-foreground text-sm">{t('limits.effective.none')}</p>
+              )}
                 {e.limits.budgets.map((b) => {
                   const pct = spentPercent(b.spent.amount, b.amount.amount)
                   const tone = pct >= 100 ? 'bg-destructive' : pct >= 80 ? 'bg-warning' : 'bg-primary'
@@ -478,10 +479,10 @@ export function EffectiveSettingsDialog({
                     </TableBody>
                   </Table>
                 )}
-                <p className="text-muted-foreground text-xs">{t('limits.effective.note')}</p>
-              </div>
-            )
-          }
+              <EffectiveLoggingTable logging={e.logging} />
+              <p className="text-muted-foreground text-xs">{t('limits.effective.note')}</p>
+            </div>
+          )}
         </QueryState>
       </DialogContent>
     </Dialog>

@@ -21,6 +21,7 @@ pub mod http;
 pub mod idempotency;
 pub mod ledger;
 pub mod oidc;
+pub mod payload_store;
 pub mod spend;
 pub mod state;
 
@@ -38,6 +39,10 @@ pub fn app(state: Arc<AppState>) -> Router {
         .route(
             "/distribution/v1/events",
             post(ledger::ingest).layer(DefaultBodyLimit::max(ledger::MAX_BODY)),
+        )
+        .route(
+            "/distribution/v1/payloads",
+            post(payload_store::ingest).layer(DefaultBodyLimit::max(payload_store::MAX_BODY)),
         )
         .layer(TraceLayer::new_for_http())
         .with_state(state)

@@ -84,7 +84,12 @@ Base per:
 
 Separato dai metadati, cifrato per organizzazione, con retention propria. Scritto solo se
 l'impostazione effettiva lo consente
-([ADR-0005](adr/0005-logging-payload-configurabile.md)).
+([ADR-0005](adr/0005-logging-payload-configurabile.md)). Il nodo cattura il corpo della
+richiesta e della risposta nel dialetto del client (al più 1 MiB per lato), lo redige se la
+politica lo chiede e lo manda come CloudEvent `lgw.payload.captured` a
+`POST /distribution/v1/payloads` da un buffer su disco separato; il piano di controllo lo
+cifra con la chiave dati dell'organizzazione e lo cancella alla scadenza
+([ADR-0025](adr/0025-cattura-e-archivio-dei-payload.md)).
 
 ## Audit log
 

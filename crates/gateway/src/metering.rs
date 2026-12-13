@@ -58,6 +58,9 @@ pub struct UsageRecord {
     /// Limits the request was admitted with; it gets the tokens and the cost once the
     /// record is written, and frees its concurrency slots when the record is dropped.
     pub admission: Option<Arc<crate::limits::Admission>>,
+    /// Request and response kept for the payload store, when the key's logging policy
+    /// records this request.
+    pub capture: Option<Box<crate::capture::Capture>>,
 }
 
 fn snake<T: serde::Serialize>(v: T) -> Value {
@@ -207,6 +210,7 @@ impl EventSink for StdoutSink {
 pub struct Metering {
     tx: mpsc::Sender<CloudEvent>,
     source: Arc<str>,
+    payloads: Option<crate::capture::Payloads>,
 }
 
 impl Metering {
@@ -236,11 +240,23 @@ impl Metering {
         Self {
             tx,
             source: source.into(),
+            payloads: None,
         }
     }
 
-    /// Queues a record; never waits.
-    pub fn record(&self, record: &UsageRecord) {
+    /// Sends captured payloads there; without it captures are discarded.
+    pub fn with_payloads(mut self, payloads: crate::capture::Payloads) -> Self {
+        self.payloads = Some(payloads);
+        self
+    }
+
+    /// Queues a record, and its payload if one was captured; never waits.
+    pub fn record(&self, record: &mut UsageRecord) {
+        if let Some(c) = record.capture.take()
+            && let Some(p) = &self.payloads
+        {
+            p.record(crate::capture::Job::new(record, c));
+        }
         if let Some(a) = &record.admission {
             a.observe(
                 record.usage.as_ref(),
@@ -286,6 +302,7 @@ pub(crate) mod tests {
             duration_ms: 20,
             price: None,
             admission: None,
+            capture: None,
         }
     }
 

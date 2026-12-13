@@ -19,6 +19,7 @@ import { NativeSelect } from '@/components/ui/native-select'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { tokenStore } from '@/auth/token-store'
 import { NoOrganization } from '@/pages/no-organization'
+import { RecordedPayloads } from '@/pages/payloads'
 
 type Bucket = Schemas['UsageBucket']
 type Period = '24h' | '7d' | '30d' | 'month' | '12m'
@@ -89,7 +90,7 @@ export function UsagePage() {
 function Usage({ orgId }: { orgId: string }) {
   const { t, i18n } = useTranslation()
   const lng = i18n.resolvedLanguage ?? 'it'
-  const { isAuditor } = useOrganization()
+  const { isAuditor, isPayloadReader } = useOrganization()
   const [period, setPeriod] = useState<Period>('30d')
   const [project, setProject] = useState('')
   const [model, setModel] = useState('')
@@ -341,6 +342,7 @@ function Usage({ orgId }: { orgId: string }) {
           }
         </QueryState>
       )}
+      {isPayloadReader && <RecordedPayloads orgId={orgId} projectId={project || undefined} from={range.from} to={range.to} />}
       <p className="text-muted-foreground text-xs">{t('usage.utcNote')}</p>
     </>
   )

@@ -42,6 +42,8 @@ export const KNOWN_CODES = [
   'currency_mismatch',
   'range_too_large',
   'limit_exceeds_parent',
+  'policy_widens_parent',
+  'parameter_locked',
   'last_identity_provider',
   'already_member',
   'invitation_pending',

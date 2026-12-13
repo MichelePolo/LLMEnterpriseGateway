@@ -39,7 +39,9 @@ parte piuttosto che applicare snapshot non verificati. Senza URL il nodo serve i
 `GATEWAY_SNAPSHOT_PATH` così com'è, solo per lo sviluppo. `GATEWAY_SPOOL_DIR` è la
 cartella del buffer su disco degli eventi di consumo in attesa del piano di controllo
 ([ADR-0013](../adr/0013-eventi-senza-broker.md)); se manca è `events/` accanto alla copia
-dello snapshot, altrimenti `./lgw-events`. `GATEWAY_COUNTER_STORE_URL` (`redis://` o
+dello snapshot, altrimenti `./lgw-events`. Dentro c'è `payloads/`, il buffer dei payload
+registrati, leggibile solo dall'utente del nodo
+([ADR-0025](../adr/0025-cattura-e-archivio-dei-payload.md)). `GATEWAY_COUNTER_STORE_URL` (`redis://` o
 `rediss://`, facoltativo) è lo store dei contatori condiviso fra i nodi
 ([ADR-0011](../adr/0011-store-contatori-protocollo-redis.md),
 [ADR-0024](../adr/0024-limiti-e-budget-sui-nodi.md)): serve con più di un nodo; se manca o
