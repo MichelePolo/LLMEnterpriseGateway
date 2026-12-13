@@ -1,37 +1,14 @@
-//! `control-plane`: Admin API, config store, identity, credentials and snapshot
-//! distribution. Out of the critical path: if it is down, nodes keep serving with the
-//! last snapshot.
+//! `control-plane` binary: reads the bootstrap parameters, migrates the database, starts
+//! the snapshot compiler and serves the Admin API and the distribution endpoint.
 
-use axum::Router;
-use axum::http::{StatusCode, header};
-use axum::response::{IntoResponse, Response};
-use axum::routing::get;
-use lgw_config::{ControlPlaneBootstrap, ProcessEnv};
-use serde_json::json;
-use tower_http::trace::TraceLayer;
+use std::net::SocketAddr;
+use std::sync::Arc;
 
-fn app() -> Router {
-    Router::new()
-        .route("/healthz", get(|| async { "ok" }))
-        .nest("/admin/v1", Router::new().fallback(not_implemented))
-        .layer(TraceLayer::new_for_http())
-}
-
-/// Placeholder for the Admin API, as RFC 9457 Problem Details.
-async fn not_implemented() -> Response {
-    let body = json!({
-        "type": "about:blank",
-        "title": "Not Implemented",
-        "status": 501,
-        "detail": "The Admin API is not implemented yet."
-    });
-    (
-        StatusCode::NOT_IMPLEMENTED,
-        [(header::CONTENT_TYPE, "application/problem+json")],
-        body.to_string(),
-    )
-        .into_response()
-}
+use lgw_config::{ControlPlaneBootstrap, Env, ProcessEnv};
+use lgw_control_plane::crypto::Vault;
+use lgw_control_plane::{AppState, MIGRATOR, app, compiler};
+use sqlx::postgres::PgPoolOptions;
+use tokio::sync::{Notify, watch};
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
@@ -41,34 +18,42 @@ async fn main() -> anyhow::Result<()> {
         )
         .init();
     let boot = ControlPlaneBootstrap::from_env(&ProcessEnv)?;
-    let listener = tokio::net::TcpListener::bind(boot.listen).await?;
-    tracing::info!(addr = %boot.listen, public_url = %boot.public_url, "control-plane listening");
-    axum::serve(listener, app())
-        .with_graceful_shutdown(async {
-            tokio::signal::ctrl_c().await.ok();
-        })
-        .await?;
-    Ok(())
-}
-
-#[cfg(test)]
-mod tests {
-    use axum::body::Body;
-    use axum::http::Request;
-    use tower::ServiceExt;
-
-    use super::*;
-
-    #[tokio::test]
-    async fn admin_api_answers_with_problem_details() {
-        let res = app()
-            .oneshot(Request::get("/admin/v1/me").body(Body::empty()).unwrap())
-            .await
-            .unwrap();
-        assert_eq!(res.status(), StatusCode::NOT_IMPLEMENTED);
-        assert_eq!(
-            res.headers()[header::CONTENT_TYPE],
-            "application/problem+json"
+    if boot.master_key.expose().len() < 32 {
+        tracing::warn!(
+            "GATEWAY_MASTER_KEY is shorter than 32 characters: acceptable only in development"
         );
     }
+    let pool = PgPoolOptions::new()
+        .max_connections(16)
+        .connect(boot.database_url.expose())
+        .await?;
+    MIGRATOR.run(&pool).await?;
+    let vault = Vault::new(&boot.master_key);
+    if let Some(token) = compiler::ensure_installation(&pool, &vault).await? {
+        // The one-time setup token is meant to be read in these logs (ADR-0009).
+        tracing::warn!(setup_token = %token, "first-run setup pending: POST /admin/v1/setup with this bearer token");
+    }
+    let (publish, published) = watch::channel(compiler::latest(&pool).await?.map(Arc::new));
+    let state = Arc::new(AppState {
+        pool,
+        vault,
+        compile: Arc::new(Notify::new()),
+        published,
+        bifrost_url: ProcessEnv
+            .get("GATEWAY_BIFROST_URL")
+            .unwrap_or_else(|| "http://127.0.0.1:8090".into()),
+    });
+    tokio::spawn(compiler::run(state.clone(), publish));
+
+    let listener = tokio::net::TcpListener::bind(boot.listen).await?;
+    tracing::info!(addr = %boot.listen, public_url = %boot.public_url, "control-plane listening");
+    axum::serve(
+        listener,
+        app(state).into_make_service_with_connect_info::<SocketAddr>(),
+    )
+    .with_graceful_shutdown(async {
+        tokio::signal::ctrl_c().await.ok();
+    })
+    .await?;
+    Ok(())
 }

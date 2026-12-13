@@ -1,0 +1,203 @@
+//! Installation-level resources: egress allowlist, data plane nodes, snapshot signing
+//! key (ADR-0020). Installation administrator only.
+
+use std::sync::Arc;
+
+use axum::Json;
+use axum::extract::{Path, Query, State};
+use axum::http::{HeaderMap, StatusCode};
+use axum::response::Response;
+use serde::Deserialize;
+use serde_json::{Value, json};
+use sqlx::Row;
+use sqlx::postgres::PgRow;
+
+use crate::audit::{self, Event};
+use crate::auth::Principal;
+use crate::crypto::{new_id, new_token};
+use crate::egress::InstallationSettings;
+use crate::error::{ApiError, ApiResult};
+use crate::http::{
+    PageParams, change_reason, check_if_match, no_content, page, parse_body, resource, ts, ts_opt,
+};
+use crate::idempotency;
+use crate::state::AppState;
+
+pub const NODE_TOKEN_PREFIX: &str = "lgw_node_";
+
+pub async fn get_settings(
+    State(state): State<Arc<AppState>>,
+    who: Principal,
+) -> ApiResult<Response> {
+    who.require_installation_admin()?;
+    let row = sqlx::query("SELECT settings, settings_revision FROM installation")
+        .fetch_one(&state.pool)
+        .await?;
+    Ok(resource(
+        StatusCode::OK,
+        row.try_get("settings_revision")?,
+        None,
+        None,
+        row.try_get("settings")?,
+    ))
+}
+
+pub async fn put_settings(
+    State(state): State<Arc<AppState>>,
+    who: Principal,
+    headers: HeaderMap,
+    Json(body): Json<Value>,
+) -> ApiResult<Response> {
+    who.require_installation_admin()?;
+    let settings: InstallationSettings = parse_body(body)?;
+    settings.validate()?;
+    let mut tx = state.pool.begin().await?;
+    let revision: i64 = sqlx::query_scalar("SELECT settings_revision FROM installation FOR UPDATE")
+        .fetch_one(&mut *tx)
+        .await?;
+    check_if_match(&headers, revision)?;
+    let value = serde_json::to_value(&settings).map_err(|_| ApiError::internal())?;
+    sqlx::query("UPDATE installation SET settings = $1, settings_revision = settings_revision + 1")
+        .bind(&value)
+        .execute(&mut *tx)
+        .await?;
+    let reason = change_reason(&headers);
+    audit::write(
+        &mut tx,
+        &who,
+        Event::new("installation.settings_updated", "installation").reason(reason.as_deref()),
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(resource(StatusCode::OK, revision + 1, None, None, value))
+}
+
+pub async fn load_settings(state: &AppState) -> ApiResult<InstallationSettings> {
+    let v: Value = sqlx::query_scalar("SELECT settings FROM installation")
+        .fetch_one(&state.pool)
+        .await?;
+    serde_json::from_value(v).map_err(|_| ApiError::internal())
+}
+
+fn node_json(r: &PgRow) -> ApiResult<Value> {
+    Ok(json!({
+        "id": r.try_get::<String, _>("id")?,
+        "created_at": ts(r.try_get("created_at")?),
+        "updated_at": ts(r.try_get("updated_at")?),
+        "name": r.try_get::<String, _>("name")?,
+        "prefix": r.try_get::<String, _>("prefix")?,
+        "revoked": r.try_get::<Option<time::OffsetDateTime>, _>("revoked_at")?.is_some(),
+        "last_seen_at": ts_opt(r.try_get("last_seen_at")?),
+        "applied_snapshot_version": r.try_get::<Option<i64>, _>("applied_snapshot_version")?,
+    }))
+}
+
+pub async fn list_nodes(
+    State(state): State<Arc<AppState>>,
+    who: Principal,
+    Query(p): Query<PageParams>,
+) -> ApiResult<Json<Value>> {
+    who.require_installation_admin()?;
+    let limit = p.limit()?;
+    let rows =
+        sqlx::query("SELECT * FROM nodes WHERE ($1::text IS NULL OR id > $1) ORDER BY id LIMIT $2")
+            .bind(p.after()?)
+            .bind(limit + 1)
+            .fetch_all(&state.pool)
+            .await?;
+    let ids = rows.iter().map(|r| r.get::<String, _>("id")).collect();
+    let items = rows.iter().map(node_json).collect::<ApiResult<_>>()?;
+    Ok(Json(page(items, ids, limit)))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct NodeInput {
+    name: String,
+}
+
+pub async fn create_node(
+    State(state): State<Arc<AppState>>,
+    who: Principal,
+    headers: HeaderMap,
+    Json(body): Json<Value>,
+) -> ApiResult<Response> {
+    who.require_installation_admin()?;
+    let fingerprint = format!("POST /installation/nodes {body}");
+    idempotency::run(&state, &who, &headers, &fingerprint, || async {
+        let input: NodeInput = parse_body(body)?;
+        if input.name.trim().is_empty() || input.name.len() > 200 {
+            return Err(ApiError::validation("/name", "1 to 200 characters"));
+        }
+        let t = new_token(NODE_TOKEN_PREFIX);
+        let id = new_id("node");
+        let mut tx = state.pool.begin().await?;
+        let row = sqlx::query(
+            "INSERT INTO nodes (id, name, token_hash, prefix) VALUES ($1, $2, $3, $4) RETURNING *",
+        )
+        .bind(&id)
+        .bind(input.name.trim())
+        .bind(&t.hash)
+        .bind(&t.prefix)
+        .fetch_one(&mut *tx)
+        .await?;
+        audit::write(
+            &mut tx,
+            &who,
+            Event::new("node.created", "node").resource(&id),
+        )
+        .await?;
+        tx.commit().await?;
+        let mut body = node_json(&row)?;
+        body["token"] = Value::String(t.secret);
+        Ok(resource(
+            StatusCode::CREATED,
+            1,
+            None,
+            Some(format!("/admin/v1/installation/nodes/{id}")),
+            body,
+        ))
+    })
+    .await
+}
+
+pub async fn revoke_node(
+    State(state): State<Arc<AppState>>,
+    who: Principal,
+    Path(node_id): Path<String>,
+) -> ApiResult<Response> {
+    who.require_installation_admin()?;
+    let mut tx = state.pool.begin().await?;
+    let n = sqlx::query("UPDATE nodes SET revoked_at = now(), updated_at = now() WHERE id = $1 AND revoked_at IS NULL")
+        .bind(&node_id)
+        .execute(&mut *tx)
+        .await?
+        .rows_affected();
+    if n == 0 {
+        return Err(ApiError::not_found());
+    }
+    audit::write(
+        &mut tx,
+        &who,
+        Event::new("node.revoked", "node").resource(&node_id),
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(no_content(None))
+}
+
+pub async fn signing_key(
+    State(state): State<Arc<AppState>>,
+    who: Principal,
+) -> ApiResult<Json<Value>> {
+    who.require_installation_admin()?;
+    let public: Vec<u8> = sqlx::query_scalar("SELECT signing_public_key FROM installation")
+        .fetch_one(&state.pool)
+        .await?;
+    let key: [u8; 32] = public.try_into().map_err(|_| ApiError::internal())?;
+    let key = ed25519_dalek::VerifyingKey::from_bytes(&key).map_err(|_| ApiError::internal())?;
+    Ok(Json(json!({
+        "algorithm": "ed25519",
+        "public_key": lgw_config::signing::encode_public_key(&key),
+    })))
+}

@@ -1,0 +1,138 @@
+//! Secrets of the control plane: encryption with the master key, random tokens and ids.
+
+use aes_gcm::aead::{Aead, KeyInit, Payload};
+use aes_gcm::{Aes256Gcm, Key, Nonce};
+use hkdf::Hkdf;
+use lgw_config::Secret;
+use rand::RngExt;
+use sha2::Sha256;
+
+/// AES-256-GCM with a key derived from `GATEWAY_MASTER_KEY` (HKDF-SHA256). Every sealed
+/// value is bound to its context (for example the provider id) as associated data, so a
+/// ciphertext copied into another row does not decrypt.
+pub struct Vault {
+    cipher: Aes256Gcm,
+}
+
+#[derive(Debug, thiserror::Error)]
+#[error("sealed value does not decrypt with this master key and context")]
+pub struct OpenError;
+
+impl Vault {
+    pub fn new(master_key: &Secret) -> Self {
+        let hk = Hkdf::<Sha256>::new(Some(b"lgw-master-key-v1"), master_key.expose().as_bytes());
+        let mut okm = [0u8; 32];
+        hk.expand(b"aes-256-gcm", &mut okm)
+            .expect("32 bytes is a valid HKDF output length");
+        Self {
+            cipher: Aes256Gcm::new(&Key::<Aes256Gcm>::from(okm)),
+        }
+    }
+
+    /// `nonce (12 bytes) || ciphertext`.
+    pub fn seal(&self, context: &str, plain: &[u8]) -> Vec<u8> {
+        let nonce_bytes: [u8; 12] = random_bytes();
+        let nonce = Nonce::from(nonce_bytes);
+        let ct = self
+            .cipher
+            .encrypt(
+                &nonce,
+                Payload {
+                    msg: plain,
+                    aad: context.as_bytes(),
+                },
+            )
+            .expect("AES-GCM encryption does not fail on in-memory input");
+        let mut out = nonce_bytes.to_vec();
+        out.extend(ct);
+        out
+    }
+
+    pub fn open(&self, context: &str, sealed: &[u8]) -> Result<Vec<u8>, OpenError> {
+        if sealed.len() < 12 {
+            return Err(OpenError);
+        }
+        let (nonce, ct) = sealed.split_at(12);
+        let nonce: [u8; 12] = nonce.try_into().map_err(|_| OpenError)?;
+        self.cipher
+            .decrypt(
+                &Nonce::from(nonce),
+                Payload {
+                    msg: ct,
+                    aad: context.as_bytes(),
+                },
+            )
+            .map_err(|_| OpenError)
+    }
+}
+
+pub fn random_bytes<const N: usize>() -> [u8; N] {
+    let mut b = [0u8; N];
+    rand::rng().fill(&mut b);
+    b
+}
+
+/// 40 alphanumeric characters (about 238 bits), unbiased.
+pub fn random_secret() -> String {
+    rand::rng()
+        .sample_iter(rand::distr::Alphanumeric)
+        .take(40)
+        .map(char::from)
+        .collect()
+}
+
+/// A new token with its public parts: `(secret, hash, prefix, last_four)`.
+pub struct NewToken {
+    pub secret: String,
+    pub hash: String,
+    pub prefix: String,
+    pub last_four: String,
+}
+
+/// `kind` is the fixed start: `lgw_` for client keys, `lgw_adm_`, `lgw_node_`, `lgw_setup_`.
+pub fn new_token(kind: &str) -> NewToken {
+    let body = random_secret();
+    let secret = format!("{kind}{body}");
+    NewToken {
+        hash: hash_token(&secret),
+        prefix: format!("{kind}{}", &body[..4]),
+        last_four: body[body.len() - 4..].to_string(),
+        secret,
+    }
+}
+
+/// Same format as the key hashes in the snapshot (`sha256:<hex>`).
+pub fn hash_token(token: &str) -> String {
+    lgw_config::hash_api_key(token)
+}
+
+/// Opaque id with a type prefix: a UUIDv7 in hex, so ids sort by creation time and serve
+/// as pagination cursors.
+pub fn new_id(prefix: &str) -> String {
+    format!("{prefix}_{}", uuid::Uuid::now_v7().simple())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sealed_values_are_bound_to_key_and_context() {
+        let vault = Vault::new(&Secret::new("test-master-key"));
+        let sealed = vault.seal("provider:prv_1", b"sk-test");
+        assert_eq!(vault.open("provider:prv_1", &sealed).unwrap(), b"sk-test");
+        assert!(vault.open("provider:prv_2", &sealed).is_err());
+        let other = Vault::new(&Secret::new("another-master-key"));
+        assert!(other.open("provider:prv_1", &sealed).is_err());
+    }
+
+    #[test]
+    fn tokens_and_ids_have_the_documented_shape() {
+        let t = new_token("lgw_adm_");
+        assert!(t.secret.starts_with("lgw_adm_") && t.secret.len() == 48);
+        assert!(t.secret.starts_with(&t.prefix) && t.secret.ends_with(&t.last_four));
+        assert_eq!(t.hash, hash_token(&t.secret));
+        let id = new_id("org");
+        assert!(id.starts_with("org_") && id.len() == 36);
+    }
+}

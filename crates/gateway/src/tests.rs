@@ -8,6 +8,7 @@ use async_trait::async_trait;
 use axum::body::Body;
 use axum::http::Request;
 use http_body_util::BodyExt;
+use lgw_config::Snapshot;
 use lgw_spi::{CloudEvent, EventSink, SinkError};
 use tower::ServiceExt;
 

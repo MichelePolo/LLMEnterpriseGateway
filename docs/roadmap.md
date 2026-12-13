@@ -13,14 +13,12 @@ lavoro esplorativo dichiarato.
 | 4. Scheletro del repository | Workspace Cargo con un crate per componente, app React, docker compose con Bifrost sidecar, CI; verifica di Bifrost e sua mappatura | Build e test verdi in CI | Fatto (verifica di Bifrost in [spec/bifrost.md](spec/bifrost.md)) |
 | 5. Proof of concept verticale | Una chiave, Chat Completions in streaming via Bifrost verso Ollama e Anthropic, evento di consumo, traccia OpenTelemetry | Demo ripetibile con docker compose; misure di overhead | Fatto (Anthropic via passthrough di Bifrost e Ollama con l'adattatore nativo, come da [ADR-0018](adr/0018-bifrost-rotte-passthrough.md); [prova](development.md#prova-del-poc)) |
 | 5b. CLI di coding | Claude Code via Messages con inoltro fedele, Codex CLI via Responses, una CLI Chat Completions | Sessioni reali registrate funzionanti ([clients.md](clients.md#criteri-di-accettazione)) | Fatto (Codex e Aider verificati in sessioni reali; la prova reale di Claude Code è rinviata a quando ci sarà credito API pagato, scelta di Michele del 2026-12-13) |
-| 6. MVP | Tutte le funzioni del perimetro del primo rilascio ([vision.md](vision.md#perimetro)) | Da dettagliare dopo il PoC | Da fare |
+| 6. MVP | Tutte le funzioni del perimetro del primo rilascio ([vision.md](vision.md#perimetro)), in cinque sotto-fasi | Un criterio per sotto-fase (sotto) | In corso: 6.1 fatta nel codice, da rivedere |
 
 ## Prossimo passo consigliato
 
-**Dettagliare la fase 6 (MVP).** Le fasi 5 e 5b hanno dimostrato il piano dati: tre dialetti,
-inoltro fedele, fallback, metering e tracce. Tutto però gira con uno snapshot scritto a mano
-e una chiave sola. La proposta è dividere la fase 6 in sotto-fasi con un criterio di uscita
-ciascuna, partendo da ciò che toglie lo snapshot manuale:
+**Fase 6.2, la console**, dopo la revisione della 6.1. Le sotto-fasi della fase 6, ognuna
+con il suo criterio di uscita:
 
 1. **Piano di controllo minimo:** Admin API su PostgreSQL per organizzazioni, progetti,
    chiavi, provider, deployment e modelli logici; generazione dello snapshot e
@@ -34,7 +32,7 @@ ciascuna, partendo da ciò che toglie lo snapshot manuale:
 
 Rinviato dalla fase 5b: la prova reale di Claude Code, da ripetere con credito API pagato.
 
-### Fase 6.1: piano di controllo minimo (in corso)
+### Fase 6.1: piano di controllo minimo (fatta, in revisione)
 
 **Dentro:**
 
@@ -61,3 +59,11 @@ l'Admin API organizzazione, progetto, chiave, provider, deployment e modello log
 ogni modifica e serve traffico con la chiave creata; una chiave revocata smette di
 funzionare entro pochi secondi; con il piano di controllo fermo il nodo continua a servire,
 anche dopo un riavvio; la propagazione mostra la versione applicata dal nodo.
+
+**Esito (2026-12-13):** criterio verificato da un database vuoto con
+`deploy/dev/bootstrap_control_plane.py` e un nodo vero ([misure](development.md#piano-di-controllo-in-locale)):
+nodo pronto in 0,4 secondi, revoca applicata in 44 ms, servizio continuo a piano di
+controllo spento e dopo il riavvio del nodo. Tre scenari dell'Admin API girano in CI su
+PostgreSQL. Restano aperti, in [open-questions.md](open-questions.md): il controllo di
+uscita a ogni connessione sul nodo (oggi si controlla al salvataggio e alla compilazione)
+e un limite di età degli snapshot.

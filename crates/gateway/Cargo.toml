@@ -37,6 +37,8 @@ tracing.workspace = true
 tracing-opentelemetry.workspace = true
 tracing-subscriber.workspace = true
 uuid.workspace = true
+reqwest.workspace = true
+ed25519-dalek.workspace = true
 
 [dev-dependencies]
 tower.workspace = true

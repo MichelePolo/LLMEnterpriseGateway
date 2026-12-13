@@ -1,0 +1,432 @@
+//! Snapshot compiler (ADR-0014, ADR-0020). One task compiles, signs and stores the
+//! installation snapshot after each configuration change; distribution serves the last
+//! one. A snapshot that the data plane would refuse is never published.
+
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use bytes::Bytes;
+use ed25519_dalek::SigningKey;
+use lgw_config::{
+    AdapterKind, ApiKey, Capabilities, Deployment, KeyStatus, LogicalModel, Provider, Route,
+    RouteTarget, SidecarAddress, Sidecars, Snapshot, SnapshotDocument,
+};
+use serde_json::Value;
+use sqlx::{PgPool, Row};
+use time::OffsetDateTime;
+use tokio::sync::watch;
+
+use crate::api::models::ModelInput;
+use crate::api::providers::{self, Capabilities as AdminCaps};
+use crate::api::setup::SETUP_TOKEN_PREFIX;
+use crate::crypto::{Vault, new_token, random_bytes};
+use crate::egress::{self, InstallationSettings};
+use crate::http::ts;
+use crate::state::{AppState, Published};
+
+const SIGNING_KEY_CONTEXT: &str = "snapshot-signing-key";
+/// Snapshots kept in the database besides the latest.
+const KEEP: i64 = 20;
+
+/// Validators of single snapshot items, built from the embedded snapshot schema. Each
+/// item is checked on its own, so one odd row leaves out that row only and never blocks
+/// the snapshot of the whole installation (every tenant).
+struct ItemSchemas {
+    provider: jsonschema::Validator,
+    deployment: jsonschema::Validator,
+    model: jsonschema::Validator,
+    key: jsonschema::Validator,
+}
+
+impl ItemSchemas {
+    fn new() -> anyhow::Result<Self> {
+        let schema: Value = serde_json::from_str(lgw_config::SNAPSHOT_SCHEMA)?;
+        let item = |def: &str| -> anyhow::Result<jsonschema::Validator> {
+            let s = serde_json::json!({"$defs": schema["$defs"], "$ref": format!("#/$defs/{def}")});
+            jsonschema::validator_for(&s).map_err(|e| anyhow::anyhow!("snapshot schema: {e}"))
+        };
+        Ok(Self {
+            provider: item("Provider")?,
+            deployment: item("Deployment")?,
+            model: item("LogicalModel")?,
+            key: item("ApiKey")?,
+        })
+    }
+}
+
+/// True if `item` matches `validator`; otherwise logs why it is left out.
+fn fits<T: serde::Serialize>(
+    validator: &jsonschema::Validator,
+    kind: &str,
+    id: &str,
+    item: &T,
+) -> bool {
+    let Ok(mut v) = serde_json::to_value(item) else {
+        return false;
+    };
+    strip_nulls(&mut v);
+    match validator.validate(&v) {
+        Ok(()) => true,
+        Err(e) => {
+            tracing::warn!(kind, id, error = %e, "item left out of the snapshot: it does not match the schema");
+            false
+        }
+    }
+}
+
+/// Creates the installation row (with its signing key) at first start. While setup is
+/// pending, issues a fresh one-time setup token and returns it, to be printed in the logs.
+pub async fn ensure_installation(pool: &PgPool, vault: &Vault) -> anyhow::Result<Option<String>> {
+    let exists: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM installation)")
+        .fetch_one(pool)
+        .await?;
+    if !exists {
+        let key = SigningKey::from_bytes(&random_bytes::<32>());
+        sqlx::query(
+            "INSERT INTO installation (signing_key_enc, signing_public_key) VALUES ($1, $2)
+             ON CONFLICT DO NOTHING",
+        )
+        .bind(vault.seal(SIGNING_KEY_CONTEXT, &key.to_bytes()))
+        .bind(key.verifying_key().to_bytes().to_vec())
+        .execute(pool)
+        .await?;
+    }
+    let pending: bool = sqlx::query_scalar("SELECT setup_completed_at IS NULL FROM installation")
+        .fetch_one(pool)
+        .await?;
+    if !pending {
+        return Ok(None);
+    }
+    let t = new_token(SETUP_TOKEN_PREFIX);
+    sqlx::query("UPDATE installation SET setup_token_hash = $1 WHERE setup_completed_at IS NULL")
+        .bind(&t.hash)
+        .execute(pool)
+        .await?;
+    Ok(Some(t.secret))
+}
+
+/// Last stored snapshot, if any.
+pub async fn latest(pool: &PgPool) -> anyhow::Result<Option<Published>> {
+    let row =
+        sqlx::query("SELECT version, body, signature FROM snapshots ORDER BY version DESC LIMIT 1")
+            .fetch_optional(pool)
+            .await?;
+    Ok(match row {
+        None => None,
+        Some(r) => {
+            let body: Vec<u8> = r.try_get("body")?;
+            Some(Published {
+                version: r.try_get("version")?,
+                etag: lgw_config::signing::etag(&body),
+                body: Bytes::from(body),
+                signature: r.try_get("signature")?,
+            })
+        }
+    })
+}
+
+/// Runs forever: compiles at start if needed, then after every change notification.
+pub async fn run(state: Arc<AppState>, publish: watch::Sender<Option<Arc<Published>>>) {
+    let mut first = true;
+    loop {
+        if !first {
+            state.compile.notified().await;
+        }
+        let needed = match needs_compile(&state.pool).await {
+            Ok(n) => n || first && publish.borrow().is_none(),
+            Err(e) => {
+                tracing::error!(error = %e, "cannot read the configuration state");
+                true
+            }
+        };
+        first = false;
+        if !needed {
+            continue;
+        }
+        match compile(&state).await {
+            Ok(p) => {
+                tracing::info!(version = p.version, etag = %p.etag, "snapshot published");
+                publish.send_replace(Some(Arc::new(p)));
+            }
+            Err(e) => {
+                tracing::error!(error = %e, "snapshot not published; nodes keep the previous one")
+            }
+        }
+    }
+}
+
+async fn needs_compile(pool: &PgPool) -> anyhow::Result<bool> {
+    Ok(sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM config_versions WHERE snapshot_version IS NULL)
+             OR NOT EXISTS (SELECT 1 FROM snapshots)",
+    )
+    .fetch_one(pool)
+    .await?)
+}
+
+fn strip_nulls(v: &mut Value) {
+    match v {
+        Value::Object(m) => {
+            m.retain(|_, x| !x.is_null());
+            m.values_mut().for_each(strip_nulls);
+        }
+        Value::Array(a) => a.iter_mut().for_each(strip_nulls),
+        _ => {}
+    }
+}
+
+fn snapshot_caps(c: &AdminCaps) -> Capabilities {
+    let e = c.effective();
+    let b = |v: Option<bool>| v.unwrap_or(false);
+    Capabilities {
+        chat: b(e.chat),
+        tools: b(e.tools),
+        parallel_tool_calls: b(e.parallel_tool_calls),
+        vision: b(e.vision),
+        reasoning: b(e.reasoning),
+        opaque_reasoning: b(e.opaque_reasoning),
+        structured_output: b(e.structured_output),
+        prompt_caching: b(e.prompt_caching),
+        supports_n: b(e.supports_n),
+        supports_freeform_tools: b(e.supports_freeform_tools),
+        max_output_tokens: e.max_output_tokens,
+        context_window: e.context_window,
+    }
+}
+
+/// Builds, checks, signs and stores the next snapshot. The read runs in one
+/// REPEATABLE READ transaction, so the configuration versions marked as included are
+/// exactly those the snapshot was built from.
+async fn compile(state: &AppState) -> anyhow::Result<Published> {
+    let mut tx = state.pool.begin().await?;
+    sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
+        .execute(&mut *tx)
+        .await?;
+    let inst = sqlx::query(
+        "SELECT signing_key_enc, snapshot_version, settings FROM installation FOR UPDATE",
+    )
+    .fetch_one(&mut *tx)
+    .await?;
+    let sealed: Vec<u8> = inst.try_get("signing_key_enc")?;
+    let key_bytes: [u8; 32] = state
+        .vault
+        .open(SIGNING_KEY_CONTEXT, &sealed)
+        .map_err(|_| anyhow::anyhow!("signing key does not decrypt: wrong GATEWAY_MASTER_KEY?"))?
+        .try_into()
+        .map_err(|_| anyhow::anyhow!("signing key has the wrong length"))?;
+    let signing = SigningKey::from_bytes(&key_bytes);
+    let version = inst.try_get::<i64, _>("snapshot_version")? + 1;
+    let settings: InstallationSettings = serde_json::from_value(inst.try_get("settings")?)?;
+    let schemas = ItemSchemas::new()?;
+
+    // Providers of active organizations; a destination that the current egress rules no
+    // longer allow is left out (the rules may have changed after the provider was saved).
+    let mut providers_out = Vec::new();
+    for r in sqlx::query(
+        "SELECT p.* FROM providers p JOIN organizations o ON o.id = p.organization_id
+         WHERE p.enabled AND o.status = 'active' ORDER BY p.id",
+    )
+    .fetch_all(&mut *tx)
+    .await?
+    {
+        let id: String = r.try_get("id")?;
+        let org: String = r.try_get("organization_id")?;
+        let family: String = r.try_get("family")?;
+        let base_url: Option<String> = r.try_get("base_url")?;
+        if let Some(url) = &base_url
+            && let Err(e) = egress::check(&settings, &org, url).await
+        {
+            tracing::warn!(provider = %id, reason = %e.detail, "provider left out of the snapshot by the egress rules");
+            continue;
+        }
+        let self_hosted = providers::self_hosted(&family);
+        let item = Provider {
+            id: id.clone(),
+            organization_id: org,
+            family: serde_json::from_value(Value::String(family))?,
+            adapter: if self_hosted {
+                AdapterKind::OpenaiCompatible
+            } else {
+                AdapterKind::Bifrost
+            },
+            // Vendor families go through Bifrost, which holds their endpoint and keys.
+            base_url: if self_hosted { base_url } else { None },
+            timeouts: serde_json::from_value(r.try_get("timeouts")?)?,
+        };
+        if fits(&schemas.provider, "provider", &id, &item) {
+            providers_out.push(item);
+        }
+    }
+    let provider_ids: std::collections::HashSet<&str> =
+        providers_out.iter().map(|p| p.id.as_str()).collect();
+
+    let mut deployments_out = Vec::new();
+    for r in sqlx::query("SELECT * FROM deployments WHERE enabled ORDER BY id")
+        .fetch_all(&mut *tx)
+        .await?
+    {
+        let provider_id: String = r.try_get("provider_id")?;
+        if !provider_ids.contains(provider_id.as_str()) {
+            continue;
+        }
+        let caps: AdminCaps = serde_json::from_value(r.try_get("capability_overrides")?)?;
+        let item = Deployment {
+            id: r.try_get("id")?,
+            organization_id: r.try_get("organization_id")?,
+            provider_id,
+            upstream_model: r.try_get("upstream_model")?,
+            capabilities: snapshot_caps(&caps),
+        };
+        if fits(&schemas.deployment, "deployment", &item.id.clone(), &item) {
+            deployments_out.push(item);
+        }
+    }
+    let deployment_ids: std::collections::HashSet<&str> =
+        deployments_out.iter().map(|d| d.id.as_str()).collect();
+
+    let mut models_out = Vec::new();
+    let mut model_names: HashMap<String, String> = HashMap::new();
+    for r in sqlx::query(
+        "SELECT m.* FROM logical_models m JOIN organizations o ON o.id = m.organization_id
+         WHERE o.status = 'active' ORDER BY m.id",
+    )
+    .fetch_all(&mut *tx)
+    .await?
+    {
+        let id: String = r.try_get("id")?;
+        let mut body: Value = r.try_get("body")?;
+        body["name"] = Value::String(r.try_get("name")?);
+        let m: ModelInput = serde_json::from_value(body)?;
+        if !m.enabled {
+            continue;
+        }
+        let targets: Vec<RouteTarget> = m
+            .route
+            .targets
+            .iter()
+            .filter(|t| deployment_ids.contains(t.deployment_id.as_str()))
+            .map(|t| RouteTarget {
+                deployment_id: t.deployment_id.clone(),
+                priority: t.priority,
+                weight: t.weight,
+            })
+            .collect();
+        if targets.is_empty() {
+            tracing::warn!(model = %id, "model left out of the snapshot: no usable target");
+            continue;
+        }
+        let item = LogicalModel {
+            name: m.name,
+            organization_id: r.try_get("organization_id")?,
+            display_name: m.display_name,
+            description: m.description,
+            allow_multiple_choices: m.allow_multiple_choices,
+            max_n: Some(m.max_n),
+            freeform_fallback: serde_json::from_value(Value::String(m.freeform_fallback))?,
+            project_ids: (!m.project_ids.is_empty()).then_some(m.project_ids),
+            route: Route {
+                strategy: m.route.strategy,
+                targets,
+                fallback_on: serde_json::from_value(serde_json::to_value(&m.route.fallback_on)?)?,
+                max_attempts: m.route.max_attempts,
+            },
+        };
+        if fits(&schemas.model, "model", &id, &item) {
+            model_names.insert(id.clone(), item.name.clone());
+            models_out.push(item);
+        }
+    }
+
+    let mut keys_out = Vec::new();
+    for r in sqlx::query(
+        "SELECT k.* FROM api_keys k
+         JOIN projects p ON p.id = k.project_id JOIN organizations o ON o.id = k.organization_id
+         WHERE k.status IN ('active', 'expiring') AND (k.expires_at IS NULL OR k.expires_at > now())
+           AND p.status = 'active' AND o.status = 'active' ORDER BY k.id",
+    )
+    .fetch_all(&mut *tx)
+    .await?
+    {
+        let allowed: Option<Vec<String>> = r
+            .try_get::<Option<Value>, _>("allowed_models")?
+            .map(serde_json::from_value)
+            .transpose()?;
+        let status: String = r.try_get("status")?;
+        let item = ApiKey {
+            id: r.try_get("id")?,
+            hash: r.try_get("key_hash")?,
+            organization_id: r.try_get("organization_id")?,
+            project_id: r.try_get("project_id")?,
+            status: if status == "expiring" {
+                KeyStatus::Expiring
+            } else {
+                KeyStatus::Active
+            },
+            expires_at: r
+                .try_get::<Option<OffsetDateTime>, _>("expires_at")?
+                .map(ts),
+            // Ids become names; a model that is gone or left out allows nothing (fail
+            // closed), while an empty list in the Admin API means every model.
+            allowed_models: allowed.map(|ids| {
+                ids.iter()
+                    .filter_map(|i| model_names.get(i).cloned())
+                    .collect()
+            }),
+        };
+        if fits(&schemas.key, "key", &item.id.clone(), &item) {
+            keys_out.push(item);
+        }
+    }
+
+    let bifrost = providers_out
+        .iter()
+        .any(|p| p.adapter == AdapterKind::Bifrost);
+    let doc = SnapshotDocument {
+        schema_version: lgw_config::SNAPSHOT_SCHEMA_VERSION.into(),
+        version: u64::try_from(version)?,
+        generated_at: ts(OffsetDateTime::now_utc()),
+        sidecars: Sidecars {
+            bifrost: bifrost.then(|| SidecarAddress {
+                base_url: state.bifrost_url.clone(),
+            }),
+        },
+        providers: providers_out,
+        deployments: deployments_out,
+        models: models_out,
+        keys: keys_out,
+    };
+    let mut value = serde_json::to_value(&doc)?;
+    strip_nulls(&mut value);
+    let body = serde_json::to_vec(&value)?;
+    // The same checks a node runs: schema and references.
+    Snapshot::from_json(&body).map_err(|e| anyhow::anyhow!("compiled snapshot is invalid: {e}"))?;
+    let signature = lgw_config::signing::sign(&signing, &body);
+    let etag = lgw_config::signing::etag(&body);
+
+    sqlx::query("INSERT INTO snapshots (version, body, hash, signature) VALUES ($1, $2, $3, $4)")
+        .bind(version)
+        .bind(&body)
+        .bind(etag.trim_matches('"'))
+        .bind(&signature)
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("UPDATE installation SET snapshot_version = $1")
+        .bind(version)
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("UPDATE config_versions SET snapshot_version = $1 WHERE snapshot_version IS NULL")
+        .bind(version)
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("DELETE FROM snapshots WHERE version < $1")
+        .bind(version - KEEP)
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    Ok(Published {
+        version,
+        body: Bytes::from(body),
+        etag,
+        signature,
+    })
+}

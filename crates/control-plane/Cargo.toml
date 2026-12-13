@@ -6,6 +6,9 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[lib]
+path = "src/lib.rs"
+
 [[bin]]
 name = "control-plane"
 path = "src/main.rs"
@@ -14,14 +17,31 @@ path = "src/main.rs"
 lgw-config.workspace = true
 anyhow.workspace = true
 axum.workspace = true
+serde.workspace = true
 serde_json.workspace = true
 tokio.workspace = true
 tower-http.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
+thiserror.workspace = true
+sqlx.workspace = true
+aes-gcm.workspace = true
+ed25519-dalek.workspace = true
+hkdf.workspace = true
+sha2.workspace = true
+hex.workspace = true
+rand.workspace = true
+base64.workspace = true
+time.workspace = true
+uuid.workspace = true
+bytes.workspace = true
+url.workspace = true
+jsonschema.workspace = true
+futures.workspace = true
 
 [dev-dependencies]
 tower.workspace = true
+http-body-util = "0.1"
 
 [lints]
 workspace = true

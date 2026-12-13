@@ -1,0 +1,202 @@
+//! HTTP conventions of the Admin API: ETag and If-Match, pagination, response shapes.
+
+use axum::Json;
+use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
+use axum::response::{IntoResponse, Response};
+use base64::Engine;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use serde::Deserialize;
+use serde_json::{Value, json};
+use time::OffsetDateTime;
+use time::format_description::well_known::Rfc3339;
+
+use crate::error::{ApiError, ApiResult};
+
+pub const CONFIG_VERSION_HEADER: &str = "x-gateway-config-version";
+
+pub fn etag(revision: i64) -> String {
+    format!("\"{revision}\"")
+}
+
+/// Writes need `If-Match` with the current ETag: missing gives 428, stale gives 412.
+pub fn check_if_match(headers: &HeaderMap, revision: i64) -> ApiResult<()> {
+    let Some(value) = headers.get(header::IF_MATCH) else {
+        return Err(ApiError::new(
+            StatusCode::PRECONDITION_REQUIRED,
+            "if_match_required",
+            "Send If-Match with the ETag of the resource as last read.",
+        ));
+    };
+    let current = etag(revision);
+    let matches = value
+        .to_str()
+        .ok()
+        .is_some_and(|v| v.split(',').any(|t| t.trim() == current || t.trim() == "*"));
+    if matches {
+        Ok(())
+    } else {
+        Err(ApiError::new(
+            StatusCode::PRECONDITION_FAILED,
+            "stale_etag",
+            "The resource changed since you read it; read it again.",
+        ))
+    }
+}
+
+/// A resource response with its ETag and, after a write, the configuration version.
+pub fn resource(
+    status: StatusCode,
+    revision: i64,
+    config_version: Option<i64>,
+    location: Option<String>,
+    body: Value,
+) -> Response {
+    let mut res = (status, Json(body)).into_response();
+    let h = res.headers_mut();
+    h.insert(
+        header::ETAG,
+        HeaderValue::from_str(&etag(revision)).expect("digits and quotes"),
+    );
+    if let Some(v) = config_version {
+        h.insert(CONFIG_VERSION_HEADER, HeaderValue::from(v));
+    }
+    if let Some(l) = location.and_then(|l| HeaderValue::from_str(&l).ok()) {
+        h.insert(header::LOCATION, l);
+    }
+    res
+}
+
+pub fn no_content(config_version: Option<i64>) -> Response {
+    let mut res = StatusCode::NO_CONTENT.into_response();
+    if let Some(v) = config_version {
+        res.headers_mut()
+            .insert(CONFIG_VERSION_HEADER, HeaderValue::from(v));
+    }
+    res
+}
+
+/// Optional `x-gateway-change-reason`.
+pub fn change_reason(headers: &HeaderMap) -> Option<String> {
+    headers
+        .get("x-gateway-change-reason")
+        .and_then(|v| v.to_str().ok())
+        .map(|v| v.chars().take(500).collect())
+}
+
+#[derive(Debug, Deserialize)]
+pub struct PageParams {
+    pub limit: Option<i64>,
+    pub cursor: Option<String>,
+}
+
+impl PageParams {
+    pub fn limit(&self) -> ApiResult<i64> {
+        match self.limit {
+            None => Ok(50),
+            Some(l @ 1..=200) => Ok(l),
+            Some(_) => Err(ApiError::validation(
+                "/limit",
+                "limit must be between 1 and 200",
+            )),
+        }
+    }
+
+    /// The id after which the page starts.
+    pub fn after(&self) -> ApiResult<Option<String>> {
+        self.cursor
+            .as_deref()
+            .map(|c| {
+                URL_SAFE_NO_PAD
+                    .decode(c)
+                    .ok()
+                    .and_then(|b| String::from_utf8(b).ok())
+                    .ok_or_else(|| ApiError::validation("/cursor", "invalid cursor"))
+            })
+            .transpose()
+    }
+}
+
+/// `items` were fetched with `LIMIT limit + 1` ordered by id; `ids` are their ids.
+pub fn page(mut items: Vec<Value>, ids: Vec<String>, limit: i64) -> Value {
+    let limit = usize::try_from(limit).unwrap_or(50);
+    let next = if items.len() > limit {
+        items.truncate(limit);
+        ids.get(limit - 1).map(|id| URL_SAFE_NO_PAD.encode(id))
+    } else {
+        None
+    };
+    json!({"data": items, "next_cursor": next})
+}
+
+pub fn ts(t: OffsetDateTime) -> String {
+    t.format(&Rfc3339).expect("valid timestamp")
+}
+
+pub fn ts_opt(t: Option<OffsetDateTime>) -> Value {
+    t.map_or(Value::Null, |t| Value::String(ts(t)))
+}
+
+pub fn parse_ts(pointer: &str, raw: &str) -> ApiResult<OffsetDateTime> {
+    OffsetDateTime::parse(raw, &Rfc3339)
+        .map_err(|_| ApiError::validation(pointer, "expected an RFC 3339 timestamp"))
+}
+
+/// JSON Merge Patch (RFC 7396).
+pub fn merge_patch(target: &mut Value, patch: &Value) {
+    if let Value::Object(p) = patch {
+        if !target.is_object() {
+            *target = Value::Object(Default::default());
+        }
+        let t = target.as_object_mut().expect("just made an object");
+        for (k, v) in p {
+            if v.is_null() {
+                t.remove(k);
+            } else {
+                merge_patch(t.entry(k.clone()).or_insert(Value::Null), v);
+            }
+        }
+    } else {
+        *target = patch.clone();
+    }
+}
+
+/// Deserializes a request body into an input type, mapping serde errors to 400.
+pub fn parse_body<T: serde::de::DeserializeOwned>(body: Value) -> ApiResult<T> {
+    serde_json::from_value(body).map_err(|e| ApiError::validation("", e.to_string()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn merge_patch_follows_rfc_7396() {
+        let mut t = json!({"a": "b", "c": {"d": "e", "f": "g"}});
+        merge_patch(&mut t, &json!({"a": "z", "c": {"f": null}}));
+        assert_eq!(t, json!({"a": "z", "c": {"d": "e"}}));
+    }
+
+    #[test]
+    fn if_match_is_mandatory_and_exact() {
+        let mut h = HeaderMap::new();
+        assert_eq!(check_if_match(&h, 3).unwrap_err().status, 428);
+        h.insert(header::IF_MATCH, HeaderValue::from_static("\"2\""));
+        assert_eq!(check_if_match(&h, 3).unwrap_err().status, 412);
+        h.insert(header::IF_MATCH, HeaderValue::from_static("\"3\""));
+        assert!(check_if_match(&h, 3).is_ok());
+    }
+
+    #[test]
+    fn pages_carry_a_cursor_only_when_more_items_exist() {
+        let items = vec![json!(1), json!(2), json!(3)];
+        let ids = vec!["a".into(), "b".into(), "c".into()];
+        let p = page(items.clone(), ids.clone(), 2);
+        let cursor = p["next_cursor"].as_str().unwrap().to_string();
+        let params = PageParams {
+            limit: None,
+            cursor: Some(cursor),
+        };
+        assert_eq!(params.after().unwrap().as_deref(), Some("b"));
+        assert!(page(items, ids, 3)["next_cursor"].is_null());
+    }
+}
