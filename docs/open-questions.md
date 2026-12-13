@@ -23,19 +23,14 @@ esce dalla memoria; strumenti a testo libero evitati a monte con `supports_freef
 | Domanda | Blocca | Note |
 | --- | --- | --- |
 | Fallback dopo il primo token già inviato al client: vietato, o ripartenza con errore esplicito? | Fase 6 | Il PoC lo vieta: fallback solo prima del primo byte, poi errore nello stream |
-| Esporre al client il deployment effettivo? Sempre, mai, per policy? | Fase 2 | |
-| Alias con lo stesso nome dei modelli del provider: ammessi? | Fase 6 | Proposta: sì. Claude Code e Codex scelgono i parametri della richiesta dal nome del modello; con un nome sconosciuto Claude Code manda parametri che i modelli più vecchi rifiutano (verificato in fase 5b) |
 
 ## Client CLI
 
 | Domanda | Blocca | Note |
 | --- | --- | --- |
-| Bifrost preserva corpo e header `anthropic-*` per l'inoltro fedele di Claude Code, o serve un adattatore Anthropic nativo? | Risolta | Sì, solo sulla rotta passthrough ([spec/bifrost.md](spec/bifrost.md), [ADR-0018](adr/0018-bifrost-rotte-passthrough.md)) |
-| Bifrost supporta Responses in ingresso e in uscita, con ragionamento cifrato e strumenti a testo libero? | Risolta | Sì sulla rotta passthrough; la rotta di integrazione scarta in silenzio il ragionamento rifiutato ([spec/bifrost.md](spec/bifrost.md)) |
-| Bifrost è fedele anche per Google e xAI? | Fase 5 | Da verificare famiglia per famiglia; i modelli locali usano l'adattatore `openai-compatible` ([ADR-0018](adr/0018-bifrost-rotte-passthrough.md)) |
-| Quale CLI Chat Completions usare come riferimento (Aider, OpenCode, Continue)? | Risolta | Aider (scelta di Michele, 2026-12-13), verificata ([clients.md](clients.md#criteri-di-accettazione)) |
+| Bifrost è fedele anche per Google e xAI? | Fase 6.5 | Da verificare famiglia per famiglia; i modelli locali usano l'adattatore `openai-compatible` ([ADR-0018](adr/0018-bifrost-rotte-passthrough.md)) |
 | Supporto a Antigravity e Gemini CLI: quale dialetto usano verso un gateway? | Fase 6 | |
-| Codex verso modelli non OpenAI: lo permettiamo, con quale avviso di qualità? | Fase 5b | |
+| Codex verso modelli non OpenAI: lo permettiamo, con quale avviso di qualità? | Fase 6.5 | Richiede la traduzione da Responses verso le altre famiglie |
 | Stato lato provider (risposte salvate, file, vector store, container) in inoltro fedele: credenziali o progetto del provider per tenant, oppure archivio del gateway? | Fase 6 | Oggi rifiutato ([clients.md](clients.md#claude-code)) perché l'account del provider è condiviso tra i tenant |
 
 ## Admin API
@@ -55,29 +50,11 @@ esce dalla memoria; strumenti a testo libero evitati a monte con `supports_freef
 | Redazione delle risposte in streaming: si applica evento per evento, quindi un dato spezzato fra due eventi SSE può sfuggire | Primo rilascio | Alternative: redigere il testo ricomposto dei delta del dialetto, o ritardare di un evento la scrittura; le richieste sono redatte per intero ([ADR-0025](adr/0025-cattura-e-archivio-dei-payload.md)) |
 | Prima richiesta di una chiave su un nodo con lo store dei contatori: il nodo non conosce ancora il totale degli altri nodi e può ammettere più del limite per circa un secondo | Primo rilascio | Alternative: leggere dallo store tutte le finestre dello snapshot, o una lettura sincrona solo alla prima richiesta; i budget sono già letti tutti |
 | Richieste contemporanee contate per nodo, non sull'insieme dei nodi | Primo rilascio | Un contatore condiviso con `INCR`/`DECR` resterebbe sbagliato dopo la caduta di un nodo; servirebbero lease con scadenza |
-| Esiste un ruolo "super admin" sopra le organizzazioni? | Risolta | Sì, admin di installazione ([ADR-0009](adr/0009-admin-di-installazione.md)) |
-| I provider sono per organizzazione o condivisibili tra organizzazioni? | Risolta | Solo per organizzazione nel primo rilascio (scelta di Michele, 2026-12-12); la condivisione si potrà aggiungere a livello di installazione senza rompere l'API |
-| Un membro di progetto può creare chiavi? | Risolta | Sì, entro i limiti del progetto, con l'interruttore di organizzazione `members_can_create_keys` (default attivo) che può riservarle agli admin di progetto (scelta di Michele, 2026-12-12) |
-
-## Infrastruttura
-
-| Domanda | Blocca | Candidati |
-| --- | --- | --- |
-| Database relazionale | Risolta | PostgreSQL 16+ ([ADR-0010](adr/0010-postgresql-database-configurazione.md)) |
-| Store dei contatori di quota | Risolta | Protocollo Redis, Valkey di riferimento, opzionale ([ADR-0011](adr/0011-store-contatori-protocollo-redis.md)) |
-| Event bus | Risolta | Nessun broker: buffer su disco, CloudEvents HTTP, outbox ([ADR-0013](adr/0013-eventi-senza-broker.md)) |
-| Database del ledger | Risolta | PostgreSQL dietro interfaccia ([ADR-0012](adr/0012-ledger-consumi-postgresql.md)) |
-| Motore di policy | Risolta | Cedar ([ADR-0015](adr/0015-cedar-motore-di-policy.md)) |
-| Caricamento dei plugin SPI | Risolta | Compilati nel binario; WebAssembly come strada futura ([ADR-0016](adr/0016-plugin-compilati-nel-binario.md)) |
-| Distribuzione degli snapshot: push o pull? | Risolta | Pull con attesa lunga, snapshot firmato ([ADR-0014](adr/0014-distribuzione-snapshot-pull.md)) |
-| Raggruppamento dei componenti in processi | Fase 4 | Proposta in [architecture/components.md](architecture/components.md) |
 
 ## Dashboard
 
 | Domanda | Blocca | Note |
 | --- | --- | --- |
-| Libreria di componenti e design system | Risolta | shadcn/ui con palette semantica ([ADR-0017](adr/0017-console-shadcn-palette-semantica.md)) |
-| Lingue dell'interfaccia | Risolta | Italiano (riferimento) e inglese |
 | Come si serve la console in produzione: file statici dal `control-plane` sullo stesso origine, o un server statico separato dietro lo stesso reverse proxy? | Primo rilascio | Lo stesso origine evita CORS e semplifica la Content-Security-Policy; oggi la console gira con `npm run dev` o `npm run preview`, che inoltrano `/admin` |
 | Content-Security-Policy della console | Primo rilascio | Requisito di [ADR-0021](adr/0021-accesso-console-con-token-personale.md): niente script in linea (il tema si applica già da un file esterno) |
 | Stato di salute dei provider resta «Sconosciuto» anche col traffico: da dove arriva? | Primo rilascio | Servono i dati dei nodi (esiti per deployment nel ledger o un rapporto dei nodi). L'«ultimo uso» delle chiavi invece arriva dal ledger dalla 6.4a |

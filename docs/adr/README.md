@@ -35,9 +35,9 @@ discussione.
 | [0016](0016-plugin-compilati-nel-binario.md) | Plugin compilati nel binario nel primo rilascio | Accettato |
 | [0017](0017-console-shadcn-palette-semantica.md) | Console con shadcn/ui, palette semantica, i18n e temi | Accettato |
 | [0018](0018-bifrost-rotte-passthrough.md) | Adattatore Bifrost sulle rotte passthrough, modelli locali senza Bifrost | Accettato |
-| [0019](0019-token-di-accesso-admin-api.md) | Token di accesso all'Admin API | Proposto |
-| [0020](0020-firma-snapshot-e-credenziale-dei-nodi.md) | Firma degli snapshot e credenziale dei nodi | Proposto |
-| [0021](0021-accesso-console-con-token-personale.md) | Accesso alla console con il token di accesso personale | Proposto |
+| [0019](0019-token-di-accesso-admin-api.md) | Token di accesso all'Admin API | Accettato |
+| [0020](0020-firma-snapshot-e-credenziale-dei-nodi.md) | Firma degli snapshot e credenziale dei nodi | Accettato |
+| [0021](0021-accesso-console-con-token-personale.md) | Accesso alla console con il token di accesso personale | Accettato, in parte superato da 0022 |
 | [0022](0022-login-oidc-e-sessione-della-console.md) | Login OIDC e sessione della console | Accettato |
 | [0023](0023-costi-listini-e-valuta.md) | Costi dai listini, una valuta per organizzazione, calcolo sul nodo | Accettato |
 | [0024](0024-limiti-e-budget-sui-nodi.md) | Limiti e budget applicati sui nodi, spesa ricalcolata dal ledger | Accettato |
