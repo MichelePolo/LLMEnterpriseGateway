@@ -37,7 +37,7 @@ export function UserMenu() {
             {t('user.account')}
           </Link>
         </DropdownMenuItem>
-        <DropdownMenuItem onSelect={logout}>
+        <DropdownMenuItem onSelect={() => void logout()}>
           <LogOut aria-hidden />
           {t('user.logout')}
         </DropdownMenuItem>

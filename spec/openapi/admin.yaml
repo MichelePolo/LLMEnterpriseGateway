@@ -32,6 +32,13 @@ info:
       last characters.
     - **Authorization.** Every operation states the minimum role in `x-required-role`.
       The policy decision point may restrict further with attribute-based rules.
+    - **Authentication** (ADR-0022). People log in to the console through an OIDC
+      identity provider of their organization (`/auth/login`, `/auth/callback`): the
+      result is a console session in the HttpOnly cookie `lgw_session`, bound to the
+      organization of that identity provider. Writes authenticated by the cookie must
+      carry the header `x-gateway-csrf` (any value), otherwise `403 csrf_header_missing`.
+      Scripts and CI use personal access tokens as bearer tokens (ADR-0019); a bearer
+      token, when present, takes precedence over the cookie.
 
     ## Security rules
 
@@ -64,7 +71,7 @@ servers:
       baseUrl:
         default: https://gateway.example.com
 security:
-  - gatewayToken: []
+  - sessionCookie: []
   - accessToken: []
 tags:
   - name: Session
@@ -188,6 +195,107 @@ paths:
       tags: [Session]
       summary: Revoke a personal access token
       description: Takes effect at once; revocation cannot be undone.
+      x-required-role: any
+      responses:
+        '204': {$ref: '#/components/responses/NoContent'}
+        '4XX': {$ref: '#/components/responses/Problem'}
+        default: {$ref: '#/components/responses/Problem'}
+
+  # ------------------------------------------------------------- auth (OIDC)
+  /auth/login:
+    post:
+      operationId: startLogin
+      tags: [Session]
+      summary: Start an OIDC login
+      description: |
+        Email first: the control plane finds the organization that owns the email domain
+        and its enabled identity providers for that domain. With exactly one (or with
+        `identity_provider_id`), the answer carries `authorization_url`, where the
+        browser must go, and sets the short cookie `lgw_login` that binds the login to
+        this browser (ten minutes). With several, `authorization_url` is null and the
+        person chooses one of `identity_providers`, then calls again with its id.
+        The flow is the authorization code flow with PKCE (S256), `state` and `nonce`;
+        the email is passed to the provider as `login_hint`.
+      security: []
+      x-required-role: none
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/LoginRequest'}
+      responses:
+        '200':
+          description: Where to send the browser, or the providers to choose from.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/LoginStart'}
+        '422':
+          description: '`no_identity_provider`: no enabled identity provider admits this email.'
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Problem'}
+        '502':
+          description: '`identity_provider_error`: the provider discovery failed.'
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Problem'}
+        '4XX': {$ref: '#/components/responses/Problem'}
+        default: {$ref: '#/components/responses/Problem'}
+  /auth/callback:
+    get:
+      operationId: completeLogin
+      tags: [Session]
+      summary: OIDC redirect target
+      description: |
+        The identity provider sends the browser here; it is the `redirect_uri` of every
+        identity provider (`{public URL}/admin/v1/auth/callback`). The control plane
+        exchanges the code, verifies the ID token (signature, issuer, audience, expiry,
+        nonce) and admits the person only with a verified email in the domains of the
+        provider and of its organization. The identity is the pair (`iss`, `sub`): the
+        email links it only to a user who never logged in with OIDC or to a pending
+        invitation. Without membership, invitation or matching group mapping the login
+        is refused. Success answers `303` to the `return_to` path with the session
+        cookie; failure answers `303` to `/login?error=<code>`, where code is one of
+        `login_expired`, `login_failed`, `identity_provider_denied`,
+        `identity_provider_error`, `invalid_id_token`, `email_not_verified`,
+        `domain_not_allowed`, `identity_conflict`, `not_a_member`,
+        `organization_disabled`. Refusals are audited (`login.failed`).
+      security: []
+      x-required-role: none
+      parameters:
+        - name: code
+          in: query
+          schema:
+            type: string
+        - name: state
+          in: query
+          schema:
+            type: string
+        - name: error
+          in: query
+          description: Set by the identity provider when the person refused or the request was invalid.
+          schema:
+            type: string
+      responses:
+        '303':
+          description: To the console, with or without a session.
+          headers:
+            Location:
+              description: Console path.
+              schema:
+                type: string
+            Set-Cookie:
+              description: '`lgw_session` on success; `lgw_login` cleared in any case.'
+              schema:
+                type: string
+        '4XX': {$ref: '#/components/responses/Problem'}
+        default: {$ref: '#/components/responses/Problem'}
+  /auth/logout:
+    post:
+      operationId: logout
+      tags: [Session]
+      summary: End the console session
+      description: Revokes the session of the cookie and clears it. With an access token it does nothing; tokens are revoked under `/me/access-tokens`.
       x-required-role: any
       responses:
         '204': {$ref: '#/components/responses/NoContent'}
@@ -1942,11 +2050,15 @@ paths:
 
 components:
   securitySchemes:
-    gatewayToken:
-      type: http
-      scheme: bearer
-      bearerFormat: JWT
-      description: Short-lived gateway token issued by the Identity Broker after OIDC login.
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: lgw_session
+      description: |
+        Console session opened by an OIDC login (ADR-0022): opaque, HttpOnly, `Secure`,
+        `SameSite=Strict`, path `/admin/v1`. It ends after 12 hours, after 2 hours without
+        requests, at logout, or when the member or the identity provider is removed or
+        disabled. Writes need the `x-gateway-csrf` header.
     setupToken:
       type: http
       scheme: bearer
@@ -2352,8 +2464,23 @@ components:
     # ---------------------------------------------------------------- session
     CurrentUser:
       type: object
-      required: [id, email, display_name, installation_admin, organizations]
+      required: [id, email, display_name, installation_admin, organizations, authentication]
       properties:
+        authentication:
+          type: object
+          description: How this request was authenticated.
+          required: [type, credential_id, expires_at, organization_id]
+          properties:
+            type:
+              type: string
+              enum: [session, access_token]
+            credential_id: {$ref: '#/components/schemas/Id'}
+            expires_at: {$ref: '#/components/schemas/Timestamp'}
+            organization_id:
+              description: For a session, the only organization it can act in.
+              oneOf:
+                - $ref: '#/components/schemas/Id'
+                - type: 'null'
         id: {$ref: '#/components/schemas/Id'}
         email:
           type: string
@@ -2364,6 +2491,7 @@ components:
           type: boolean
         organizations:
           type: array
+          description: Organizations reachable with this credential; a session reaches only its own.
           items:
             type: object
             required: [organization_id, name, roles, payload_reader, projects]
@@ -2387,6 +2515,42 @@ components:
                       type: string
                     role: {$ref: '#/components/schemas/Role'}
 
+    LoginRequest:
+      type: object
+      properties:
+        email:
+          type: string
+          format: email
+        identity_provider_id:
+          $ref: '#/components/schemas/Id'
+        return_to:
+          type: string
+          description: Console path to open after the login; anything that is not a local path becomes `/`.
+          default: /
+      additionalProperties: false
+    LoginStart:
+      type: object
+      required: [authorization_url, identity_providers]
+      properties:
+        authorization_url:
+          description: Where to send the browser; null when the person must choose a provider.
+          oneOf:
+            - type: string
+              format: uri
+            - type: 'null'
+        identity_providers:
+          type: array
+          items:
+            type: object
+            required: [id, display_name, kind]
+            properties:
+              id: {$ref: '#/components/schemas/Id'}
+              display_name:
+                type: string
+              kind:
+                type: string
+                enum: [google, oidc]
+
     # ------------------------------------------------------------------ setup
     SetupRequest:
       type: object
@@ -2407,6 +2571,9 @@ components:
           default: default
         identity_provider:
           $ref: '#/components/schemas/IdentityProviderInput'
+          description: |
+            Optional. Its `allowed_email_domains` become the domains of the default
+            organization and must contain the administrator's domain.
       additionalProperties: false
     SetupResult:
       type: object
@@ -2883,12 +3050,17 @@ components:
         issuer:
           type: string
           format: uri
+          description: |
+            Required for `oidc`; for `google` it is `https://accounts.google.com`. Must be
+            https (http only on loopback, for development) and allowed by the egress
+            rules. Cannot change after creation.
           examples: [https://accounts.google.com]
         client_id:
           type: string
         client_secret: {$ref: '#/components/schemas/SecretInput'}
         scopes:
           type: array
+          description: '`openid` is added if missing.'
           items:
             type: string
           default: [openid, email, profile]
@@ -2900,11 +3072,16 @@ components:
           items: {$ref: '#/components/schemas/EmailDomain'}
         group_role_mappings:
           type: array
+          description: |
+            Applied at the first login of someone who is not yet a member and has no
+            invitation: matching mappings create the membership. Existing members keep
+            the roles set in the Admin API.
           items: {$ref: '#/components/schemas/GroupRoleMapping'}
         enabled:
           type: boolean
           default: true
-      required: [kind, display_name, issuer, client_id, client_secret, allowed_email_domains]
+          description: Disabling ends the sessions opened through this provider.
+      required: [kind, display_name, client_id, client_secret, allowed_email_domains]
       additionalProperties: false
     IdentityProviderPatch:
       type: object

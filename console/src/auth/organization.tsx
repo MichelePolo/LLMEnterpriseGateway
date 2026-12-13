@@ -12,7 +12,15 @@ interface OrganizationContext {
   /** The `default` organization stays hidden while it is the only one (dashboard.md). */
   showSwitcher: boolean
   isOrgAdmin: boolean
+  /** Organization administrator or auditor: reads the audit and every project. */
+  isAuditor: boolean
+  /** Reads configuration every project sees (models): admin, auditor or a project role. */
+  isReader: boolean
+  /** Effective role on a project, as `/me` computes it. */
+  projectRole: (projectId: string) => ProjectRoleName | undefined
 }
+
+export type ProjectRoleName = Membership['projects'][number]['role']
 
 const KEY = 'lgw-organization'
 const Ctx = createContext<OrganizationContext | null>(null)
@@ -23,6 +31,7 @@ export function OrganizationProvider({ children }: { children: ReactNode }) {
   const value = useMemo<OrganizationContext>(() => {
     const orgs = me.organizations
     const current = orgs.find((o) => o.organization_id === selected) ?? orgs[0] ?? null
+    const admin = current?.roles.includes('org_admin') ?? false
     return {
       current,
       organizations: orgs,
@@ -31,7 +40,10 @@ export function OrganizationProvider({ children }: { children: ReactNode }) {
         setSelected(id)
       },
       showSwitcher: orgs.length > 1,
-      isOrgAdmin: current?.roles.includes('org_admin') ?? false,
+      isOrgAdmin: admin,
+      isAuditor: admin || (current?.roles.includes('auditor') ?? false),
+      isReader: admin || (current?.roles.includes('auditor') ?? false) || (current?.projects.length ?? 0) > 0,
+      projectRole: (projectId) => current?.projects.find((p) => p.project_id === projectId)?.role,
     }
   }, [me, selected])
   return <Ctx value={value}>{children}</Ctx>

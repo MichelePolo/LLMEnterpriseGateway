@@ -18,6 +18,9 @@ export type AccessToken = Schemas['AccessToken']
 export type Node = Schemas['Node']
 export type ConfigVersion = Schemas['ConfigVersion']
 export type AuditEvent = Schemas['AuditEvent']
+export type Membership = Schemas['Membership']
+export type Invitation = Schemas['Invitation']
+export type IdentityProvider = Schemas['IdentityProvider']
 
 export const keys = {
   organizations: ['organizations'] as const,
@@ -27,6 +30,9 @@ export const keys = {
   deployments: (org: string, provider: string) => ['org', org, 'deployments', provider] as const,
   models: (org: string) => ['org', org, 'models'] as const,
   apiKeys: (org: string, project: string) => ['org', org, 'keys', project] as const,
+  members: (org: string) => ['org', org, 'members'] as const,
+  invitations: (org: string) => ['org', org, 'invitations'] as const,
+  identityProviders: (org: string) => ['org', org, 'identity-providers'] as const,
   versions: (org: string) => ['org', org, 'config', 'versions'] as const,
   propagation: (org: string) => ['org', org, 'config', 'propagation'] as const,
   accessTokens: ['me', 'access-tokens'] as const,
@@ -149,5 +155,41 @@ export function usePropagation(org: string) {
     queryFn: async () =>
       (await call(adminApi.GET('/organizations/{org_id}/config/propagation', { params: { path: { org_id: org } } }))).data,
     refetchInterval: 15_000,
+  })
+}
+
+export function useMembers(org: string) {
+  return useQuery({
+    queryKey: keys.members(org),
+    queryFn: () =>
+      fetchAll<Membership>((cursor) =>
+        call(
+          adminApi.GET('/organizations/{org_id}/members', {
+            params: { path: { org_id: org }, query: { limit: PAGE, cursor } },
+          }),
+        ),
+      ),
+  })
+}
+
+export function useInvitations(org: string) {
+  return useQuery({
+    queryKey: keys.invitations(org),
+    queryFn: () =>
+      fetchAll<Invitation>((cursor) =>
+        call(
+          adminApi.GET('/organizations/{org_id}/invitations', {
+            params: { path: { org_id: org }, query: { limit: PAGE, cursor } },
+          }),
+        ),
+      ),
+  })
+}
+
+export function useIdentityProviders(org: string) {
+  return useQuery({
+    queryKey: keys.identityProviders(org),
+    queryFn: async () =>
+      (await call(adminApi.GET('/organizations/{org_id}/identity-providers', { params: { path: { org_id: org } } }))).data.data,
   })
 }

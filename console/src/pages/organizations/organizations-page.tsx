@@ -20,7 +20,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { MERGE_PATCH } from '@/lib/merge-patch'
 import { useAction } from '@/lib/use-action'
 
-import { CreateOrganizationDialog, EditOrganizationDialog, ProjectDialog } from './organization-dialogs'
+import { CreateOrganizationDialog, EditOrganizationDialog, EmailDomainsDialog, ProjectDialog } from './organization-dialogs'
 
 export function OrganizationsPage() {
   const { t } = useTranslation()
@@ -207,6 +207,7 @@ function AllOrganizations() {
   const orgs = useOrganizations()
   const [creating, setCreating] = useState(false)
   const [toggling, setToggling] = useState<Organization | null>(null)
+  const [domainsOf, setDomainsOf] = useState<Organization | null>(null)
 
   const toggle = useAction({
     invalidate: [keys.organizations, ['me']],
@@ -260,7 +261,14 @@ function AllOrganizations() {
                       )}
                     </TableCell>
                     <TableCell className="font-mono text-xs">{o.slug}</TableCell>
-                    <TableCell className="text-muted-foreground text-xs">{o.allowed_email_domains?.join(', ') || '—'}</TableCell>
+                    <TableCell className="text-muted-foreground text-xs">
+                      <div className="flex items-center gap-1">
+                        <span className="truncate">{o.allowed_email_domains?.join(', ') || '—'}</span>
+                        <Button variant="ghost" size="icon-sm" aria-label={t('org.domains.editFor', { name: o.name })} onClick={() => setDomainsOf(o)}>
+                          <Pencil aria-hidden />
+                        </Button>
+                      </div>
+                    </TableCell>
                     <TableCell>
                       <Switch
                         checked={o.status === 'active'}
@@ -276,6 +284,7 @@ function AllOrganizations() {
         </QueryState>
       </CardContent>
       <CreateOrganizationDialog open={creating} onOpenChange={setCreating} />
+      {domainsOf && <EmailDomainsDialog organization={domainsOf} open onOpenChange={(o) => !o && setDomainsOf(null)} />}
       <ConfirmDialog
         open={toggling !== null}
         onOpenChange={(o) => !o && setToggling(null)}

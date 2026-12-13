@@ -1,6 +1,6 @@
 import createClient, { type Middleware } from 'openapi-fetch'
 
-import { tokenStore } from '@/auth/token-store'
+import { cookieSessionState, tokenStore } from '@/auth/token-store'
 
 import type { components, paths } from './admin'
 
@@ -10,8 +10,12 @@ export type Problem = Schemas['Problem']
 /** Requests that bring their own credential (setup, login check) skip the stored token. */
 const OWN_CREDENTIAL = 'x-lgw-own-credential'
 
+/** Writes authenticated by the session cookie must carry it (ADR-0022, CSRF). */
+const CSRF_HEADER = 'x-gateway-csrf'
+
 const auth: Middleware = {
   onRequest({ request }) {
+    if (request.method !== 'GET' && request.method !== 'HEAD') request.headers.set(CSRF_HEADER, '1')
     if (request.headers.has(OWN_CREDENTIAL)) {
       request.headers.delete(OWN_CREDENTIAL)
       return request
@@ -23,9 +27,11 @@ const auth: Middleware = {
     return request
   },
   onResponse({ request, response }) {
-    // An expired or revoked token ends the session; the login page takes over.
-    if (response.status === 401 && tokenStore.get() && request.headers.get('Authorization') === `Bearer ${tokenStore.get()}`) {
-      tokenStore.clear()
+    // An expired or revoked token or session ends the session; the login page takes over.
+    if (response.status === 401) {
+      const sent = request.headers.get('Authorization')
+      if (tokenStore.get() && sent === `Bearer ${tokenStore.get()}`) tokenStore.clear()
+      else if (!sent) cookieSessionState.ended()
     }
     return response
   },

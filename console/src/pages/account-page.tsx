@@ -26,7 +26,9 @@ import { useAction } from '@/lib/use-action'
 /** The signed-in user: identity, roles and personal access tokens (ADR-0019). */
 export function AccountPage() {
   const { t } = useTranslation()
+  const fmt = useFormat()
   const me = useMe()
+  const auth = me.authentication
   return (
     <>
       <PageHeader title={t('account.title')} description={t('account.description')} />
@@ -37,6 +39,10 @@ export function AccountPage() {
         </CardHeader>
         <CardContent>
           <dl className="grid gap-x-6 gap-y-2 text-sm sm:grid-cols-[auto_1fr]">
+            <dt className="text-muted-foreground">{t('account.signedInWith')}</dt>
+            <dd>
+              {t(auth.type === 'session' ? 'account.viaSession' : 'account.viaToken', { until: fmt.dateTime(auth.expires_at) })}
+            </dd>
             {me.installation_admin && (
               <>
                 <dt className="text-muted-foreground">{t('account.installation')}</dt>
@@ -54,6 +60,12 @@ export function AccountPage() {
                       {t(`role.${r}`)}
                     </StatusBadge>
                   ))}
+                  {o.roles.length === 0 &&
+                    o.projects.map((p) => (
+                      <StatusBadge key={p.project_id} tone="neutral">
+                        {p.name}: {t(`role.${p.role}`)}
+                      </StatusBadge>
+                    ))}
                 </dd>
               </div>
             ))}
@@ -69,6 +81,7 @@ function TokensCard() {
   const { t } = useTranslation()
   const fmt = useFormat()
   const { logout } = useSession()
+  const queryClient = useQueryClient()
   const tokens = useQuery({
     queryKey: keys.accessTokens,
     queryFn: () =>
@@ -86,7 +99,8 @@ function TokensCard() {
   })
   const revokeAll = useMutation({
     mutationFn: () => call(adminApi.DELETE('/me/access-tokens')),
-    onSuccess: () => logout(),
+    // Signed in with a token, that token is gone too; with a console session, stay.
+    onSuccess: () => (current ? logout() : queryClient.invalidateQueries({ queryKey: keys.accessTokens })),
   })
 
   const isCurrent = (tk: AccessToken) => current !== null && current.startsWith(tk.prefix) && current.endsWith(tk.last_four)

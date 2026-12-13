@@ -18,6 +18,7 @@ import { ThemeProvider } from '@/theme/theme-provider'
 
 
 // Section pages load on first visit; setup, login and overview are in the main bundle.
+const AccessPage = lazy(() => import('@/pages/access/access-page').then((m) => ({ default: m.AccessPage })))
 const AccountPage = lazy(() => import('@/pages/account-page').then((m) => ({ default: m.AccountPage })))
 const AuditPage = lazy(() => import('@/pages/audit-page').then((m) => ({ default: m.AuditPage })))
 const KeysPage = lazy(() => import('@/pages/keys/keys-page').then((m) => ({ default: m.KeysPage })))
@@ -46,6 +47,7 @@ export function AppRoutes() {
             <Route path="keys" element={<KeysPage />} />
             <Route path="usage" element={<PlaceholderPage section="usage" />} />
             <Route path="organizations" element={<OrganizationsPage />} />
+            <Route path="access" element={<AccessPage />} />
             <Route path="policies" element={<PlaceholderPage section="policies" />} />
             <Route path="audit" element={<AuditPage />} />
             <Route path="settings" element={<SettingsPage />} />
