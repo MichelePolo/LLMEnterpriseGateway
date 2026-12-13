@@ -34,6 +34,9 @@ regole che lo mantengono sostituibile sono in
 [ADR-0001](../adr/0001-piano-dati-ibrido-bifrost.md). La garanzia pratica è la **suite di
 conformità della SPI**: qualunque adattatore la superi (un adattatore Rust nativo,
 LiteLLM) può prendere il posto di Bifrost, anche un provider alla volta (strangler fig).
+Le condizioni per aggiungere LiteLLM come secondo adattatore sono
+nell'[ADR-0027](../adr/0027-litellm-secondo-adattatore.md), rinviato finché non serve un
+provider che manca.
 
 ## Nota sullo "standard" OpenAI
 
