@@ -76,7 +76,8 @@
       "domains": "Email domains",
       "active": "Active",
       "membersCanCreateKeys": "Members can create keys",
-      "discloseDeployment": "Disclose the deployment in responses"
+      "discloseDeployment": "Disclose the deployment in responses",
+      "currency": "Currency"
     },
     "status": {
       "active": "Active",
@@ -93,7 +94,8 @@
       "title": "Edit organization",
       "description": "Name and settings of the organization.",
       "membersKeysHint": "When off, only project administrators create and rotate keys.",
-      "discloseHint": "Adds the x-gateway-deployment header to inference responses."
+      "discloseHint": "Adds the x-gateway-deployment header to inference responses.",
+      "currencyHint": "ISO 4217 code (EUR, USD...) of price lists, budgets and costs. It cannot change after the first price list."
     },
     "all": {
       "title": "All organizations",
@@ -599,7 +601,10 @@
       "last_identity_provider": "Administrators sign in only with this identity provider: add another one first.",
       "already_member": "The person is already a member.",
       "invitation_pending": "A pending invitation for this email already exists.",
-      "internal_error": "Unexpected error. Try again shortly."
+      "internal_error": "Unexpected error. Try again shortly.",
+      "currency_in_use": "A price list or a budget already uses the currency: it cannot change.",
+      "currency_mismatch": "Every entry of the price list must use the organization's currency.",
+      "range_too_large": "Range too wide for this granularity."
     }
   },
   "placeholder": {
@@ -736,5 +741,93 @@
         "remove": "Remove mapping"
       }
     }
+  },
+  "pricing": {
+    "title": "Price lists",
+    "description": "Prices per million tokens in {{currency}}, used to compute costs. A price list never changes: to change a price, create a new one with a later effective date.",
+    "add": "New price list",
+    "copyFrom": "New price list from {{name}}",
+    "created": "Price list created",
+    "empty": {
+      "title": "No price lists",
+      "description": "Without a price list usage is still recorded, at zero cost."
+    },
+    "field": {
+      "name": "Name",
+      "effectiveFrom": "Effective from",
+      "entries": "Entries",
+      "deployment": "Deployment"
+    },
+    "state": {
+      "current": "In force",
+      "future": "Future",
+      "superseded": "Superseded"
+    },
+    "price": {
+      "input_per_mtok": "Input",
+      "cached_input_per_mtok": "Cached input",
+      "cache_write_per_mtok": "Cache write",
+      "output_per_mtok": "Output",
+      "per_request": "Per request"
+    },
+    "form": {
+      "title": "New price list",
+      "description": "Prices in {{currency}}. Leave empty the deployments whose price does not change: the previous list still applies to them.",
+      "copyName": "{{name}} (copy)",
+      "effectiveHint": "From this instant the nodes use these prices, with no further save.",
+      "hint": "Prices per million tokens, «Per request» per call. Without a cache price the input price applies; output includes reasoning.",
+      "submit": "Create price list"
+    }
+  },
+  "usage": {
+    "description": "Requests, tokens and costs recorded by the node metering, by organization, project, key and model.",
+    "csv": "Export CSV",
+    "period": "Period",
+    "periods": {
+      "24h": "Last 24 hours",
+      "7d": "Last 7 days",
+      "30d": "Last 30 days",
+      "month": "This month",
+      "12m": "Last 12 months"
+    },
+    "project": "Project",
+    "allProjects": "All projects",
+    "myProjects": "My projects",
+    "model": "Model",
+    "allModels": "All models",
+    "groupBy": "Group by",
+    "dimensions": {
+      "none": "No grouping",
+      "project": "Project",
+      "model": "Model",
+      "key": "Key",
+      "provider": "Provider"
+    },
+    "metric": "Measure",
+    "metrics": {
+      "cost": "Cost",
+      "tokens": "Tokens",
+      "requests": "Requests"
+    },
+    "stat": {
+      "cost": "Cost",
+      "requests": "Requests",
+      "tokens": "Tokens",
+      "errors": "Errors"
+    },
+    "tokensSplit": "{{input}} in, {{output}} out",
+    "errorRate": "{{rate}}% of requests",
+    "estimated": "Partly estimated (interrupted streams)",
+    "chartTitle": "{{metric}} over time",
+    "input": "Input tokens",
+    "output": "Output tokens",
+    "other": "Other",
+    "all": "Total",
+    "none": "(none)",
+    "empty": {
+      "title": "No usage in this period",
+      "description": "Nodes send usage to the control plane a few seconds after each request."
+    },
+    "utcNote": "Days and months are in UTC, as in the ledger."
   }
 }

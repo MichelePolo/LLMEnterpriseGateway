@@ -26,6 +26,7 @@ const ModelsPage = lazy(() => import('@/pages/models/models-page').then((m) => (
 const OrganizationsPage = lazy(() => import('@/pages/organizations/organizations-page').then((m) => ({ default: m.OrganizationsPage })))
 const ProviderDetailPage = lazy(() => import('@/pages/providers/provider-detail-page').then((m) => ({ default: m.ProviderDetailPage })))
 const ProvidersPage = lazy(() => import('@/pages/providers/providers-page').then((m) => ({ default: m.ProvidersPage })))
+const UsagePage = lazy(() => import('@/pages/usage-page').then((m) => ({ default: m.UsagePage })))
 const SettingsPage = lazy(() => import('@/pages/settings-page').then((m) => ({ default: m.SettingsPage })))
 
 const queryClient = makeQueryClient()
@@ -45,7 +46,7 @@ export function AppRoutes() {
             <Route path="providers/:providerId" element={<ProviderDetailPage />} />
             <Route path="models" element={<ModelsPage />} />
             <Route path="keys" element={<KeysPage />} />
-            <Route path="usage" element={<PlaceholderPage section="usage" />} />
+            <Route path="usage" element={<UsagePage />} />
             <Route path="organizations" element={<OrganizationsPage />} />
             <Route path="access" element={<AccessPage />} />
             <Route path="policies" element={<PlaceholderPage section="policies" />} />

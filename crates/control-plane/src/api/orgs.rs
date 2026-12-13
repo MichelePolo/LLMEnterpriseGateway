@@ -29,10 +29,33 @@ pub struct OrgSettings {
     pub members_can_create_keys: bool,
     #[serde(default)]
     pub disclose_deployment_header: bool,
+    /// ISO 4217 currency of price lists, budgets and costs.
+    #[serde(default = "usd")]
+    pub currency: String,
 }
 
 fn yes() -> bool {
     true
+}
+
+fn usd() -> String {
+    "USD".into()
+}
+
+/// Three uppercase ASCII letters (ISO 4217 shape).
+pub fn valid_currency(c: &str) -> bool {
+    c.len() == 3 && c.bytes().all(|b| b.is_ascii_uppercase())
+}
+
+/// Currency of an organization.
+pub async fn currency_of(conn: &mut sqlx::PgConnection, org_id: &str) -> ApiResult<String> {
+    let v: Option<Value> = sqlx::query_scalar("SELECT settings FROM organizations WHERE id = $1")
+        .bind(org_id)
+        .fetch_optional(conn)
+        .await?;
+    let v = v.ok_or_else(ApiError::not_found)?;
+    let s: OrgSettings = serde_json::from_value(v).map_err(|_| ApiError::internal())?;
+    Ok(s.currency)
 }
 
 /// Lowercase letters, digits and dashes, at most 63, starting with a letter or digit.
@@ -278,6 +301,21 @@ pub async fn patch_org(
         return Err(ApiError::validation("/status", "active or disabled"));
     }
     let settings: OrgSettings = parse_body(target["settings"].take())?;
+    if !valid_currency(&settings.currency) {
+        return Err(ApiError::validation(
+            "/settings/currency",
+            "an ISO 4217 code such as EUR or USD",
+        ));
+    }
+    let old_currency = current["settings"]["currency"].as_str().unwrap_or("USD");
+    if settings.currency != old_currency
+        && crate::api::pricing::currency_in_use(&mut tx, &org_id).await?
+    {
+        return Err(ApiError::conflict(
+            "currency_in_use",
+            "Price lists or budgets of this organization already use its currency.",
+        ));
+    }
     let updated = sqlx::query(
         "UPDATE organizations SET name = $2, status = $3, settings = $4, revision = revision + 1,
          updated_at = now() WHERE id = $1 RETURNING *",

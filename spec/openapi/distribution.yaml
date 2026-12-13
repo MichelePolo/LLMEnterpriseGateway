@@ -1,8 +1,8 @@
 openapi: 3.1.0
 info:
   title: LLM Enterprise Gateway - Snapshot distribution
-  version: 0.1.0
-  summary: How data plane nodes fetch the configuration snapshot from the control plane.
+  version: 0.2.0
+  summary: How data plane nodes fetch the configuration snapshot and hand back their events.
   description: |
     Internal contract between the `control-plane` and the `gateway` nodes (ADR-0014,
     ADR-0020). Nodes pull the snapshot with long polling; the control plane is never in
@@ -21,6 +21,10 @@ info:
       open up to `wait` seconds and ends with `304`. The node then asks again.
     - **Propagation.** Each request reports the version the node has applied, which feeds
       `GET /organizations/{org}/config/propagation` of the Admin API.
+    - **Events back (ADR-0013).** The node writes its usage events to a local disk buffer
+      and sends them in batches with `POST /distribution/v1/events`, retrying until the
+      control plane confirms. Delivery is at least once: the control plane drops events
+      whose `id` it already has.
   license:
     name: Apache-2.0
     identifier: Apache-2.0
@@ -35,6 +39,8 @@ security:
 tags:
   - name: Distribution
     description: Snapshot delivery to data plane nodes.
+  - name: Events
+    description: Usage events from data plane nodes to the ledger.
 paths:
   /distribution/v1/snapshot:
     get:
@@ -70,7 +76,7 @@ paths:
           content:
             application/json:
               schema:
-                description: Snapshot document, schema `spec/schemas/snapshot/0.2/snapshot.schema.json`.
+                description: Snapshot document, schema `spec/schemas/snapshot/0.3/snapshot.schema.json`.
                 type: object
         '304':
           description: No newer snapshot within the wait time.
@@ -84,6 +90,63 @@ paths:
           headers:
             Retry-After:
               schema: {type: integer}
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Problem'}
+        default:
+          description: Error.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Problem'}
+  /distribution/v1/events:
+    post:
+      operationId: postEvents
+      tags: [Events]
+      summary: Hand a batch of usage events to the control plane
+      description: |
+        CloudEvents 1.0 in batched JSON mode. Each event must validate against its
+        `dataschema` (today `spec/schemas/events/0.1/usage.schema.json`). The batch is
+        stored in one transaction: `200` means every event is in the ledger, already or
+        now. A batch with an invalid event is refused whole with `422`, and the node keeps
+        it aside instead of retrying it forever.
+      requestBody:
+        required: true
+        content:
+          application/cloudevents-batch+json:
+            schema:
+              type: array
+              minItems: 1
+              maxItems: 1000
+              items:
+                type: object
+                description: A CloudEvent (structured JSON).
+      responses:
+        '200':
+          description: The whole batch is stored.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [accepted, duplicates]
+                properties:
+                  accepted:
+                    type: integer
+                    description: Events stored by this call.
+                  duplicates:
+                    type: integer
+                    description: Events already stored by an earlier call, ignored.
+        '401':
+          description: Missing, unknown or revoked node token.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Problem'}
+        '413':
+          description: More than 1000 events or more than 8 MiB.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Problem'}
+        '422':
+          description: An event is not valid; `detail` says which one and why.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Problem'}

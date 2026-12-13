@@ -53,6 +53,8 @@ pub struct UsageRecord {
     pub attempts: Vec<Attempt>,
     pub time_to_first_token_ms: Option<u64>,
     pub duration_ms: u64,
+    /// Price of the deployment that answered, in force at admission.
+    pub price: Option<lgw_config::Price>,
 }
 
 fn snake<T: serde::Serialize>(v: T) -> Value {
@@ -60,6 +62,22 @@ fn snake<T: serde::Serialize>(v: T) -> Value {
 }
 
 impl UsageRecord {
+    /// Cost from the price and the usage; none without either.
+    fn cost(&self) -> Option<Value> {
+        let (price, u) = (self.price.as_ref()?, self.usage.as_ref()?);
+        let amount = price.cost(lgw_config::Billable {
+            input_tokens: u.input_tokens,
+            cache_read_tokens: u.cache_read_tokens.unwrap_or(0),
+            cache_write_tokens: u.cache_write_tokens.unwrap_or(0),
+            output_tokens: u.output_tokens,
+        });
+        Some(json!({
+            "amount": lgw_config::money::format(amount.max(0)),
+            "currency": price.currency,
+            "price_list_id": price.price_list_id,
+        }))
+    }
+
     /// The CloudEvent for this record.
     pub fn to_event(&self, source: &str) -> CloudEvent {
         let mut data = json!({
@@ -93,6 +111,9 @@ impl UsageRecord {
                 }
             }
             data["usage"] = usage;
+        }
+        if let Some(cost) = self.cost() {
+            data["cost"] = cost;
         }
         if let Some(s) = self.stop_reason {
             data["outcome"]["stop_reason"] = snake(s);
@@ -248,6 +269,7 @@ pub(crate) mod tests {
             }],
             time_to_first_token_ms: Some(10),
             duration_ms: 20,
+            price: None,
         }
     }
 
@@ -260,12 +282,34 @@ pub(crate) mod tests {
             e["data"]["usage"],
             json!({"input_tokens": 10, "output_tokens": 3, "source": "estimated"})
         );
+        assert!(e["data"].get("cost").is_none());
+        let mut priced = record();
+        priced.price = Some(lgw_config::Price {
+            deployment_id: "dep_ollamanimble".into(),
+            organization_id: "org_default01".into(),
+            price_list_id: "prl_test".into(),
+            currency: "EUR".into(),
+            effective_from: "2026-01-01T00:00:00Z".into(),
+            input_per_mtok: Some("2".into()),
+            cached_input_per_mtok: None,
+            cache_write_per_mtok: None,
+            output_per_mtok: Some("10".into()),
+            per_request: None,
+        });
+        let p = serde_json::to_value(priced.to_event("/gateway/test")).unwrap();
+        // 10 input at 2 and 3 output at 10 per million
+        assert_eq!(
+            p["data"]["cost"],
+            json!({"amount": "0.00005", "currency": "EUR", "price_list_id": "prl_test"})
+        );
         let schema: Value = serde_json::from_str(include_str!(
             "../../../spec/schemas/events/0.1/usage.schema.json"
         ))
         .unwrap();
         let validator = jsonschema::validator_for(&schema).unwrap();
-        let errors: Vec<String> = validator.iter_errors(&e).map(|e| e.to_string()).collect();
-        assert!(errors.is_empty(), "{errors:?}");
+        for doc in [&e, &p] {
+            let errors: Vec<String> = validator.iter_errors(doc).map(|e| e.to_string()).collect();
+            assert!(errors.is_empty(), "{errors:?}");
+        }
     }
 }

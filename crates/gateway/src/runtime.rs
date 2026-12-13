@@ -21,6 +21,8 @@ pub struct Target {
     /// Provider family as configured (`ollama`, `anthropic`...), for events and traces.
     pub provider_family: ProviderFamily,
     pub adapter: Arc<dyn ProviderAdapter>,
+    /// Price in force when the request was admitted, for the cost in the usage event.
+    pub price: Option<lgw_config::Price>,
 }
 
 /// Snapshot and adapters of a node.
@@ -121,6 +123,10 @@ impl Runtime {
             },
             provider_family: p.family,
             adapter,
+            price: self
+                .snapshot
+                .price_at(&d.id, time::OffsetDateTime::now_utc())
+                .cloned(),
         })
     }
 

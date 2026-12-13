@@ -9,6 +9,7 @@ mod metering;
 mod pipeline;
 mod responses;
 mod runtime;
+mod spool;
 mod sync;
 mod telemetry;
 
@@ -206,8 +207,29 @@ async fn main() -> anyhow::Result<()> {
         "/gateway/{}",
         std::env::var("HOSTNAME").unwrap_or_else(|_| "local".into())
     );
-    let metering = Metering::start(source, vec![Arc::new(StdoutSink)]);
     let pull = sync::Source::from_bootstrap(&boot)?;
+    // With a control plane the events go to its ledger through the disk buffer; without
+    // one (development) they are printed on stdout.
+    let metering = match (&pull, &boot.control_plane_url) {
+        (Some(src), Some(base)) => {
+            let buffer = spool::Spool::open(&boot.spool_dir, spool::MAX_BYTES).map_err(|e| {
+                anyhow::anyhow!(
+                    "cannot open the event buffer {}: {e}",
+                    boot.spool_dir.display()
+                )
+            })?;
+            tracing::info!(dir = %buffer.dir().display(), pending_bytes = buffer.pending_bytes(), "usage events buffered on disk for the control plane");
+            tokio::spawn(spool::ship(
+                buffer.clone(),
+                spool::Target {
+                    url: format!("{}/distribution/v1/events", base.trim_end_matches('/')),
+                    token: src.token.clone(),
+                },
+            ));
+            Metering::start(source, vec![Arc::new(spool::SpoolSink(buffer))])
+        }
+        _ => Metering::start(source, vec![Arc::new(StdoutSink)]),
+    };
     let initial = sync::load_disk(&boot, pull.as_ref().map(|s| &s.key));
     let state = Arc::new(AppState::new(initial.map(Runtime::new), metering));
     match pull {

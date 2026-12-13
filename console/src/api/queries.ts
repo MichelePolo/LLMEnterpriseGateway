@@ -21,6 +21,8 @@ export type AuditEvent = Schemas['AuditEvent']
 export type Membership = Schemas['Membership']
 export type Invitation = Schemas['Invitation']
 export type IdentityProvider = Schemas['IdentityProvider']
+export type PriceList = Schemas['PriceList']
+export type UsageReport = Schemas['UsageReport']
 
 export const keys = {
   organizations: ['organizations'] as const,
@@ -33,6 +35,8 @@ export const keys = {
   members: (org: string) => ['org', org, 'members'] as const,
   invitations: (org: string) => ['org', org, 'invitations'] as const,
   identityProviders: (org: string) => ['org', org, 'identity-providers'] as const,
+  priceLists: (org: string) => ['org', org, 'price-lists'] as const,
+  usage: (org: string) => ['org', org, 'usage'] as const,
   versions: (org: string) => ['org', org, 'config', 'versions'] as const,
   propagation: (org: string) => ['org', org, 'config', 'propagation'] as const,
   accessTokens: ['me', 'access-tokens'] as const,
@@ -191,5 +195,27 @@ export function useIdentityProviders(org: string) {
     queryKey: keys.identityProviders(org),
     queryFn: async () =>
       (await call(adminApi.GET('/organizations/{org_id}/identity-providers', { params: { path: { org_id: org } } }))).data.data,
+  })
+}
+
+export function useOrganizationDetail(org: string) {
+  return useQuery({
+    queryKey: keys.organization(org),
+    queryFn: async () => (await call(adminApi.GET('/organizations/{org_id}', { params: { path: { org_id: org } } }))).data,
+  })
+}
+
+export function usePriceLists(org: string, enabled = true) {
+  return useQuery({
+    queryKey: keys.priceLists(org),
+    enabled,
+    queryFn: () =>
+      fetchAll<PriceList>((cursor) =>
+        call(
+          adminApi.GET('/organizations/{org_id}/price-lists', {
+            params: { path: { org_id: org }, query: { limit: PAGE, cursor } },
+          }),
+        ),
+      ),
   })
 }

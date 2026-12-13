@@ -6,6 +6,7 @@ use std::net::SocketAddr;
 
 use serde::{Deserialize, Serialize};
 
+pub mod money;
 pub mod signing;
 mod snapshot;
 pub use snapshot::*;
@@ -128,6 +129,9 @@ pub struct GatewayBootstrap {
     /// `GATEWAY_SNAPSHOT_PATH`: the node's on-disk copy of the last snapshot (ADR-0014),
     /// with its signature next to it in `<path>.sig`.
     pub snapshot_path: Option<std::path::PathBuf>,
+    /// `GATEWAY_SPOOL_DIR`: disk buffer of the usage events waiting for the control plane
+    /// (ADR-0013). Default: `events/` next to the snapshot copy, else `./lgw-events`.
+    pub spool_dir: std::path::PathBuf,
 }
 
 impl GatewayBootstrap {
@@ -143,6 +147,14 @@ impl GatewayBootstrap {
             snapshot_public_key: env.get("GATEWAY_SNAPSHOT_PUBLIC_KEY"),
             listen: listen_addr(env, "GATEWAY_LISTEN", "0.0.0.0:8080")?,
             snapshot_path: env.get("GATEWAY_SNAPSHOT_PATH").map(Into::into),
+            spool_dir: match env.get("GATEWAY_SPOOL_DIR") {
+                Some(d) => d.into(),
+                None => env
+                    .get("GATEWAY_SNAPSHOT_PATH")
+                    .map(std::path::PathBuf::from)
+                    .and_then(|p| p.parent().map(|d| d.join("events")))
+                    .unwrap_or_else(|| "lgw-events".into()),
+            },
         })
     }
 }
@@ -215,5 +227,15 @@ mod tests {
         let cfg = GatewayBootstrap::from_env(&MapEnv(HashMap::new())).unwrap();
         assert_eq!(cfg.listen.port(), 8080);
         assert!(cfg.control_plane_url.is_none());
+        assert_eq!(cfg.spool_dir, std::path::PathBuf::from("lgw-events"));
+        let near = GatewayBootstrap::from_env(&MapEnv(HashMap::from([(
+            "GATEWAY_SNAPSHOT_PATH",
+            "/var/lib/lgw/snapshot.json",
+        )])))
+        .unwrap();
+        assert_eq!(
+            near.spool_dir,
+            std::path::PathBuf::from("/var/lib/lgw/events")
+        );
     }
 }

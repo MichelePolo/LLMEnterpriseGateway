@@ -54,7 +54,7 @@ riga prima dell'update e avvisa se qualcun altro l'ha cambiata nel frattempo.
 | Propagazione | `/organizations/{org}/config/propagation` | (sola lettura) |
 | Export e import | `/organizations/{org}/config/export`, `/import` (anteprima di default) | Admin di organizzazione |
 | Audit | `/audit-events` (JSON o NDJSON per l'export) | Sola lettura: admin, auditor |
-| Consumi | `/usage` (JSON o CSV) | Sola lettura, sul proprio perimetro |
+| Consumi | `/usage` (JSON o CSV) | Sola lettura, sul proprio perimetro (organizzazione intera per admin e auditor, altrimenti i progetti del proprio ruolo); periodi in UTC con `from` arrotondato all'unità, al massimo 31 giorni a granularità oraria e 1100 giorni nelle altre (`422 range_too_large`) |
 | Payload | `/payloads/{request_id}` | Lettore di payload; ogni lettura è auditata |
 
 Rispetto alla prima bozza, versioni ed export stanno **sotto l'organizzazione**: con più

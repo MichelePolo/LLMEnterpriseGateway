@@ -8,7 +8,7 @@ use std::sync::Arc;
 use bytes::Bytes;
 use ed25519_dalek::SigningKey;
 use lgw_config::{
-    AdapterKind, ApiKey, Capabilities, Deployment, KeyStatus, LogicalModel, Provider, Route,
+    AdapterKind, ApiKey, Capabilities, Deployment, KeyStatus, LogicalModel, Price, Provider, Route,
     RouteTarget, SidecarAddress, Sidecars, Snapshot, SnapshotDocument,
 };
 use serde_json::Value;
@@ -17,6 +17,7 @@ use time::OffsetDateTime;
 use tokio::sync::watch;
 
 use crate::api::models::ModelInput;
+use crate::api::pricing::PriceEntry;
 use crate::api::providers::{self, Capabilities as AdminCaps};
 use crate::api::setup::SETUP_TOKEN_PREFIX;
 use crate::crypto::{Vault, new_token, random_bytes};
@@ -36,6 +37,7 @@ struct ItemSchemas {
     deployment: jsonschema::Validator,
     model: jsonschema::Validator,
     key: jsonschema::Validator,
+    price: jsonschema::Validator,
 }
 
 impl ItemSchemas {
@@ -50,6 +52,7 @@ impl ItemSchemas {
             deployment: item("Deployment")?,
             model: item("LogicalModel")?,
             key: item("ApiKey")?,
+            price: item("Price")?,
         })
     }
 }
@@ -372,11 +375,60 @@ async fn compile(state: &AppState) -> anyhow::Result<Published> {
                     .filter_map(|i| model_names.get(i).cloned())
                     .collect()
             }),
+            logging: None,
         };
         if fits(&schemas.key, "key", &item.id.clone(), &item) {
             keys_out.push(item);
         }
     }
+
+    // Prices: for each deployment, the entry in force now and every later one, so that a
+    // list with a future `effective_from` applies without a new snapshot.
+    let now = OffsetDateTime::now_utc();
+    let mut prices_out: Vec<Price> = Vec::new();
+    let mut current_seen: std::collections::HashSet<String> = std::collections::HashSet::new();
+    for r in sqlx::query(
+        "SELECT l.* FROM price_lists l JOIN organizations o ON o.id = l.organization_id
+         WHERE o.status = 'active' ORDER BY l.effective_from DESC, l.id DESC",
+    )
+    .fetch_all(&mut *tx)
+    .await?
+    {
+        let list_id: String = r.try_get("id")?;
+        let org: String = r.try_get("organization_id")?;
+        let from: OffsetDateTime = r.try_get("effective_from")?;
+        let entries: Vec<PriceEntry> = serde_json::from_value(r.try_get("entries")?)?;
+        for e in entries {
+            if !deployment_ids.contains(e.deployment_id.as_str()) {
+                continue;
+            }
+            // Newest first: once the entry in force is taken, older ones never apply.
+            if current_seen.contains(&e.deployment_id) {
+                continue;
+            }
+            if from <= now {
+                current_seen.insert(e.deployment_id.clone());
+            }
+            let item = Price {
+                deployment_id: e.deployment_id,
+                organization_id: org.clone(),
+                price_list_id: list_id.clone(),
+                currency: e.currency,
+                effective_from: ts(from),
+                input_per_mtok: e.input_per_mtok,
+                cached_input_per_mtok: e.cached_input_per_mtok,
+                cache_write_per_mtok: e.cache_write_per_mtok,
+                output_per_mtok: e.output_per_mtok,
+                per_request: e.per_request,
+            };
+            if fits(&schemas.price, "price", &list_id, &item) {
+                prices_out.push(item);
+            }
+        }
+    }
+    prices_out.sort_by(|a, b| {
+        (&a.deployment_id, &a.effective_from).cmp(&(&b.deployment_id, &b.effective_from))
+    });
 
     let bifrost = providers_out
         .iter()
@@ -394,6 +446,9 @@ async fn compile(state: &AppState) -> anyhow::Result<Published> {
         deployments: deployments_out,
         models: models_out,
         keys: keys_out,
+        prices: prices_out,
+        limits: Vec::new(),
+        policies: Vec::new(),
     };
     let mut value = serde_json::to_value(&doc)?;
     strip_nulls(&mut value);

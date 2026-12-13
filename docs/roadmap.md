@@ -13,11 +13,11 @@ lavoro esplorativo dichiarato.
 | 4. Scheletro del repository | Workspace Cargo con un crate per componente, app React, docker compose con Bifrost sidecar, CI; verifica di Bifrost e sua mappatura | Build e test verdi in CI | Fatto (verifica di Bifrost in [spec/bifrost.md](spec/bifrost.md)) |
 | 5. Proof of concept verticale | Una chiave, Chat Completions in streaming via Bifrost verso Ollama e Anthropic, evento di consumo, traccia OpenTelemetry | Demo ripetibile con docker compose; misure di overhead | Fatto (Anthropic via passthrough di Bifrost e Ollama con l'adattatore nativo, come da [ADR-0018](adr/0018-bifrost-rotte-passthrough.md); [prova](development.md#prova-del-poc)) |
 | 5b. CLI di coding | Claude Code via Messages con inoltro fedele, Codex CLI via Responses, una CLI Chat Completions | Sessioni reali registrate funzionanti ([clients.md](clients.md#criteri-di-accettazione)) | Fatto (Codex e Aider verificati in sessioni reali; la prova reale di Claude Code è rinviata a quando ci sarà credito API pagato, scelta di Michele del 2026-12-13) |
-| 6. MVP | Tutte le funzioni del perimetro del primo rilascio ([vision.md](vision.md#perimetro)), in cinque sotto-fasi | Un criterio per sotto-fase (sotto) | In corso: 6.1 e 6.2 fatte; 6.3 fatta nel codice, da provare con Google |
+| 6. MVP | Tutte le funzioni del perimetro del primo rilascio ([vision.md](vision.md#perimetro)), in cinque sotto-fasi | Un criterio per sotto-fase (sotto) | In corso: 6.1 e 6.2 fatte; 6.3 fatta nel codice, da provare con Google; 6.4 in corso (6.4a fatta nel codice) |
 
 ## Prossimo passo consigliato
 
-**Prova della 6.3 con Google**, poi **fase 6.4, quote, budget e policy**. Le sotto-fasi della fase 6, ognuna
+**Prova della 6.3 con Google** e **fase 6.4, quote, budget e policy**, in quattro passi (6.4a fatta nel codice, poi 6.4b, c e d). Le sotto-fasi della fase 6, ognuna
 con il suo criterio di uscita:
 
 1. **Piano di controllo minimo:** Admin API su PostgreSQL per organizzazioni, progetti,
@@ -144,3 +144,48 @@ continuano a funzionare per gli script.
 (sessione legata all'organizzazione, login monouso e legato al browser, nessuna unione per
 email, mappature di gruppo, controlli del setup); manca la prova con Google sul PC di
 Michele.
+
+### Fase 6.4: quote, budget e policy (in corso)
+
+Quattro passi, ognuno con la sua pull request e provabile da solo (scelte di Michele del
+2026-12-13):
+
+1. **6.4a, consumi e listini (fatta nel codice).** Valuta dell'organizzazione e listini
+   prezzi ([ADR-0023](adr/0023-costi-listini-e-valuta.md)); costo calcolato dal nodo
+   nell'evento di consumo; buffer su disco degli eventi e consegna a lotti a
+   `POST /distribution/v1/events` ([ADR-0013](adr/0013-eventi-senza-broker.md)); ledger
+   partizionato per mese con aggregati orari e giornalieri
+   ([ADR-0012](adr/0012-ledger-consumi-postgresql.md)); `GET /usage` con JSON e CSV
+   limitato al perimetro di chi chiede; pagina Consumi e listini nella console; «ultimo
+   uso» delle chiavi dal ledger. Snapshot 0.3 con tutti i campi della 6.4 già nel contratto.
+2. **6.4b, limiti e budget a cascata.** Budget e rate limit su organizzazione, progetto e
+   chiave, con il figlio che non supera il padre; contatori in memoria sul nodo, condivisi
+   con Valkey se c'è ([ADR-0011](adr/0011-store-contatori-protocollo-redis.md)); spesa del
+   periodo ricalcolata dal ledger e scaricata dai nodi, così non si azzera a un riavvio;
+   429 a budget esaurito (le richieste già in volo possono sforare); impostazioni effettive
+   e anteprima dalla console.
+3. **6.4c, politica di logging dei payload.** Livelli organizzazione, progetto e chiave che
+   possono solo restringere ([ADR-0005](adr/0005-logging-payload-configurabile.md));
+   redazione con regole su email, telefoni, IBAN, carte e chiavi; payload in PostgreSQL
+   cifrati con una chiave per organizzazione; lettura dalla console con il permesso di
+   lettore di payload, sempre nell'audit.
+4. **6.4d, policy Cedar.** Policy che possono solo restringere (un `permit` di base è
+   implicito, le regole utili sono `forbid`), validate contro lo schema Cedar del gateway
+   all'Admin API e valutate in memoria sul nodo
+   ([ADR-0015](adr/0015-cedar-motore-di-policy.md)); editor e prova nella console.
+
+**Fuori:** alert e notifiche dei budget verso l'esterno (oltre agli eventi), tassi di
+cambio, retention configurabile del ledger, consumi per utente, ClickHouse.
+
+**Criterio di uscita:** con due nodi e Valkey, un budget mensile di progetto blocca le
+richieste entro pochi secondi dall'esaurimento e resta esaurito dopo il riavvio di un nodo;
+un rate limit di chiave vale sull'insieme dei nodi; la pagina Consumi mostra costi coerenti
+con il listino; una chiave con politica «completo» registra i payload redatti e una con
+«solo metadati» no; una policy «solo modelli locali» rifiuta un modello remoto con 403 e
+l'audit lo registra.
+
+**Stato (2026-12-13):** 6.4a verificata in locale con un nodo vero e un provider finto: tre
+richieste (anche in streaming) arrivano nel ledger con il costo del listino; a piano di
+controllo spento il nodo continua a servire e tiene gli eventi su disco, che arrivano da
+soli alla riaccensione; test su PostgreSQL in CI per listini, ingestione con doppioni e lotti
+non validi, `GET /usage` e CSV.

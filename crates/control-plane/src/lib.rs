@@ -5,7 +5,8 @@
 use std::sync::Arc;
 
 use axum::Router;
-use axum::routing::get;
+use axum::extract::DefaultBodyLimit;
+use axum::routing::{get, post};
 use tower_http::trace::TraceLayer;
 
 pub mod api;
@@ -18,6 +19,7 @@ pub mod egress;
 pub mod error;
 pub mod http;
 pub mod idempotency;
+pub mod ledger;
 pub mod oidc;
 pub mod state;
 
@@ -31,6 +33,10 @@ pub fn app(state: Arc<AppState>) -> Router {
         .route("/healthz", get(|| async { "ok" }))
         .nest("/admin/v1", api::router())
         .route("/distribution/v1/snapshot", get(distribution::snapshot))
+        .route(
+            "/distribution/v1/events",
+            post(ledger::ingest).layer(DefaultBodyLimit::max(ledger::MAX_BODY)),
+        )
         .layer(TraceLayer::new_for_http())
         .with_state(state)
 }

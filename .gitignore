@@ -20,3 +20,7 @@ deploy/dev/gateway-key.local
 deploy/dev/*.local
 deploy/dev/*.local.json
 deploy/dev/*.local.json.sig
+
+# Usage event buffer of development nodes (GATEWAY_SPOOL_DIR)
+deploy/dev/events/
+lgw-events/

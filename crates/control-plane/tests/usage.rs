@@ -1,0 +1,266 @@
+//! Price lists, the event intake of the nodes and `GET /usage`, against a real
+//! PostgreSQL. Runs only with `LGW_TEST_DATABASE_URL` (see `common`).
+
+mod common;
+
+use common::{Harness, harness};
+use serde_json::{Value, json};
+
+struct Setup {
+    token: String,
+    org: String,
+    project: String,
+    deployment: String,
+}
+
+async fn setup(h: &Harness) -> Setup {
+    let r = h
+        .call(
+            "POST",
+            "/admin/v1/setup",
+            &h.setup_token,
+            &[],
+            Some(json!({"administrator": {"email": "admin@example.com"}})),
+        )
+        .await;
+    assert_eq!(r.status, 201, "{}", r.body);
+    let token = r.body["access_token"]["secret"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let org = r.body["organization_id"].as_str().unwrap().to_string();
+    let project = r.body["project_id"].as_str().unwrap().to_string();
+    // A vendor provider needs no egress rule: Bifrost holds its endpoint.
+    let r = h
+        .call(
+            "POST",
+            &format!("/admin/v1/organizations/{org}/providers"),
+            &token,
+            &[],
+            Some(json!({"name": "anthropic", "family": "anthropic"})),
+        )
+        .await;
+    assert_eq!(r.status, 201, "{}", r.body);
+    let prv = r.body["id"].as_str().unwrap().to_string();
+    let r = h
+        .call(
+            "POST",
+            &format!("/admin/v1/organizations/{org}/providers/{prv}/deployments"),
+            &token,
+            &[],
+            Some(json!({"name": "haiku", "upstream_model": "claude-haiku-4-5"})),
+        )
+        .await;
+    assert_eq!(r.status, 201, "{}", r.body);
+    Setup {
+        token,
+        org,
+        project,
+        deployment: r.body["id"].as_str().unwrap().to_string(),
+    }
+}
+
+fn event(id: &str, s: &Setup, key: &str, time: &str, cost: Option<&str>) -> Value {
+    let mut e = json!({
+        "specversion": "1.0",
+        "id": id,
+        "source": "/gateway/test",
+        "type": "lgw.usage.recorded",
+        "time": time,
+        "datacontenttype": "application/json",
+        "dataschema": "https://github.com/MichelePolo/LLMEnterpriseGateway/spec/schemas/events/0.1/usage.schema.json",
+        "subject": format!("req_{id}"),
+        "data": {
+            "request_id": format!("req_{id}"),
+            "config_version": 1,
+            "tenant": {"organization_id": s.org, "project_id": s.project, "api_key_id": key},
+            "model": "haiku",
+            "deployment": {"id": s.deployment, "provider_family": "anthropic", "upstream_model": "claude-haiku-4-5"},
+            "dialect": "messages",
+            "stream": false,
+            "usage": {"input_tokens": 1000, "output_tokens": 500, "source": "provider"},
+            "outcome": {"status": "success", "http_status": 200},
+            "attempts": [{"deployment_id": s.deployment, "status": "success"}],
+            "timing": {"duration_ms": 900}
+        }
+    });
+    if let Some(c) = cost {
+        e["data"]["cost"] = json!({"amount": c, "currency": "EUR", "price_list_id": "prl_x"});
+    }
+    e
+}
+
+#[tokio::test]
+async fn price_lists_ledger_and_usage() {
+    let Some(h) = harness().await else { return };
+    let s = setup(&h).await;
+    let lists = format!("/admin/v1/organizations/{}/price-lists", s.org);
+    let entry = |currency: &str| {
+        json!({"name": "Listino 2026", "effective_from": "2026-01-01T00:00:00Z",
+               "entries": [{"deployment_id": s.deployment, "currency": currency,
+                            "input_per_mtok": "0.8", "output_per_mtok": "4"}]})
+    };
+
+    // The organization uses USD until changed; a list in another currency is refused.
+    let r = h
+        .call("POST", &lists, &s.token, &[], Some(entry("EUR")))
+        .await;
+    assert_eq!(r.body["code"], "currency_mismatch", "{}", r.body);
+    let org_path = format!("/admin/v1/organizations/{}", s.org);
+    let etag = h.etag(&org_path, &s.token).await;
+    let r = h
+        .call(
+            "PATCH",
+            &org_path,
+            &s.token,
+            &[("if-match", &etag)],
+            Some(json!({"settings": {"currency": "EUR"}})),
+        )
+        .await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    assert_eq!(r.body["settings"]["currency"], "EUR");
+    let bad = json!({"name": "x", "effective_from": "2026-01-01T00:00:00Z",
+                     "entries": [{"deployment_id": s.deployment, "currency": "EUR", "input_per_mtok": "1,5"}]});
+    let r = h.call("POST", &lists, &s.token, &[], Some(bad)).await;
+    assert_eq!(r.status, 400, "{}", r.body);
+    let r = h
+        .call("POST", &lists, &s.token, &[], Some(entry("EUR")))
+        .await;
+    assert_eq!(r.status, 201, "{}", r.body);
+    let list_id = r.body["id"].as_str().unwrap().to_string();
+    let r = h.call("GET", &lists, &s.token, &[], None).await;
+    assert_eq!(r.body["data"][0]["id"], list_id.as_str());
+    // Once a list uses it, the currency is fixed.
+    let etag = h.etag(&org_path, &s.token).await;
+    let r = h
+        .call(
+            "PATCH",
+            &org_path,
+            &s.token,
+            &[("if-match", &etag)],
+            Some(json!({"settings": {"currency": "USD"}})),
+        )
+        .await;
+    assert_eq!(r.body["code"], "currency_in_use", "{}", r.body);
+
+    let snap = h.settled().await;
+    let now = time::OffsetDateTime::now_utc();
+    let price = snap
+        .price_at(&s.deployment, now)
+        .expect("price in the snapshot");
+    assert_eq!(
+        (price.currency.as_str(), price.price_list_id.as_str()),
+        ("EUR", list_id.as_str())
+    );
+
+    // A node hands events over; duplicates are ignored, invalid batches refused whole.
+    let keys = format!(
+        "/admin/v1/organizations/{}/projects/{}/keys",
+        s.org, s.project
+    );
+    let r = h
+        .call("POST", &keys, &s.token, &[], Some(json!({"name": "app"})))
+        .await;
+    let key_id = r.body["id"].as_str().unwrap().to_string();
+    let r = h
+        .call(
+            "POST",
+            "/admin/v1/installation/nodes",
+            &s.token,
+            &[],
+            Some(json!({"name": "n1"})),
+        )
+        .await;
+    assert_eq!(r.status, 201, "{}", r.body);
+    let node = r.body["token"].as_str().unwrap().to_string();
+    let t = |h: u8| format!("2026-12-10T{h:02}:15:00Z");
+    let batch = json!([
+        event("evt_1", &s, &key_id, &t(9), Some("0.0028")),
+        event("evt_2", &s, &key_id, &t(9), Some("0.0028")),
+        event("evt_3", &s, &key_id, &t(14), None),
+    ]);
+    let r = h
+        .call(
+            "POST",
+            "/distribution/v1/events",
+            "",
+            &[],
+            Some(batch.clone()),
+        )
+        .await;
+    assert_eq!(r.status, 401);
+    let r = h
+        .call("POST", "/distribution/v1/events", &node, &[], Some(batch))
+        .await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    assert_eq!(r.body, json!({"accepted": 3, "duplicates": 0}));
+    let again = json!([event("evt_1", &s, &key_id, &t(9), Some("0.0028"))]);
+    let r = h
+        .call("POST", "/distribution/v1/events", &node, &[], Some(again))
+        .await;
+    assert_eq!(r.body, json!({"accepted": 0, "duplicates": 1}));
+    let mut invalid = event("evt_4", &s, &key_id, &t(10), None);
+    invalid["data"]["usage"]["output_tokens"] = json!("many");
+    let r = h
+        .call(
+            "POST",
+            "/distribution/v1/events",
+            &node,
+            &[],
+            Some(json!([invalid])),
+        )
+        .await;
+    assert_eq!(r.body["code"], "event_invalid", "{}", r.body);
+
+    // Daily totals by model, then hourly buckets.
+    let usage = |q: &str| {
+        format!(
+            "/admin/v1/usage?organization_id={}&from=2026-12-10T00:00:00Z&to=2026-12-11T00:00:00Z{q}",
+            s.org
+        )
+    };
+    let r = h
+        .call("GET", &usage("&group_by=model"), &s.token, &[], None)
+        .await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    let b = &r.body["buckets"];
+    assert_eq!(b.as_array().unwrap().len(), 1, "{}", r.body);
+    assert_eq!(b[0]["group"], json!({"model": "haiku"}));
+    assert_eq!(b[0]["requests"], 3);
+    assert_eq!(b[0]["output_tokens"], 1500);
+    assert_eq!(b[0]["cost"], json!({"amount": "0.0056", "currency": "EUR"}));
+    let r = h
+        .call("GET", &usage("&granularity=hour"), &s.token, &[], None)
+        .await;
+    let hours: Vec<&str> = r.body["buckets"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|b| b["start"].as_str().unwrap())
+        .collect();
+    assert_eq!(hours, ["2026-12-10T09:00:00Z", "2026-12-10T14:00:00Z"]);
+    let r = h
+        .call(
+            "GET",
+            &usage("&granularity=total"),
+            &s.token,
+            &[("accept", "text/csv")],
+            None,
+        )
+        .await;
+    let csv = String::from_utf8(r.raw.to_vec()).unwrap();
+    assert!(csv.starts_with("start,end,requests"), "{csv}");
+    assert!(csv.contains(",0.0056,EUR,false"), "{csv}");
+    let wide = format!(
+        "/admin/v1/usage?organization_id={}&from=2026-12-01T00:00:00Z&to=2027-02-01T00:00:00Z&granularity=hour",
+        s.org
+    );
+    let r = h.call("GET", &wide, &s.token, &[], None).await;
+    assert_eq!(r.body["code"], "range_too_large");
+
+    // The key shows when it was last used.
+    let r = h
+        .call("GET", &format!("{keys}/{key_id}"), &s.token, &[], None)
+        .await;
+    assert_eq!(r.body["last_used_at"], "2026-12-10T14:15:00Z", "{}", r.body);
+}

@@ -1,9 +1,9 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/MichelePolo/LLMEnterpriseGateway/spec/schemas/snapshot/0.2/snapshot.schema.json",
-  "title": "Snapshot di configurazione del piano dati v0.1",
+  "$id": "https://github.com/MichelePolo/LLMEnterpriseGateway/spec/schemas/snapshot/0.3/snapshot.schema.json",
+  "title": "Snapshot di configurazione del piano dati v0.3",
   "description": "Ciò che un nodo gateway tiene in memoria per servire il traffico senza leggere il database. Generato dal Config Distributor dallo stato desiderato: limiti e politiche sono già risolti, i segreti non compaiono mai (solo hash delle chiavi; le chiavi dei vendor restano nel sidecar o nel vault). Specifica: docs/spec/configuration.md#snapshot.",
-  "$comment": "schema_version 0.1.0. Sottoinsieme della fase 5: chiavi, provider, deployment, modelli logici e rotte. Limiti, policy, logging e listini arrivano in versioni minori successive.",
+  "$comment": "schema_version 0.3.0. Aggiunge alla 0.2 listini (prices), limiti e budget a cascata (limits), politica di logging effettiva per chiave (ApiKey.logging) e policy Cedar (policies), tutti facoltativi: un nodo 0.3 tratta l'assenza come nessun prezzo, nessun limite, solo metadati e nessuna policy.",
   "type": "object",
   "required": [
     "schema_version",
@@ -17,7 +17,7 @@
   "additionalProperties": false,
   "properties": {
     "schema_version": {
-      "const": "0.2.0"
+      "const": "0.3.0"
     },
     "version": {
       "description": "Versione della configurazione da cui è generato (ConfigVersion dell'Admin API).",
@@ -69,6 +69,24 @@
       "type": "array",
       "items": {
         "$ref": "#/$defs/ApiKey"
+      }
+    },
+    "prices": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Price"
+      }
+    },
+    "limits": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/LimitSet"
+      }
+    },
+    "policies": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Policy"
       }
     }
   },
@@ -397,6 +415,227 @@
           "items": {
             "type": "string"
           }
+        },
+        "logging": {
+          "$ref": "#/$defs/LoggingPolicy"
+        }
+      }
+    },
+    "Decimal": {
+      "description": "Decimale non negativo come stringa, per evitare errori di virgola mobile.",
+      "type": "string",
+      "pattern": "^[0-9]+(\\.[0-9]{1,10})?$"
+    },
+    "Currency": {
+      "description": "Codice ISO 4217.",
+      "type": "string",
+      "pattern": "^[A-Z]{3}$"
+    },
+    "Price": {
+      "description": "Prezzo di un deployment da un listino. Il nodo usa, per ogni deployment, la voce con effective_from più recente non successiva all'istante della richiesta: un listino futuro entra in vigore senza un nuovo snapshot.",
+      "type": "object",
+      "required": [
+        "deployment_id",
+        "organization_id",
+        "price_list_id",
+        "currency",
+        "effective_from"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "deployment_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "organization_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "price_list_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "currency": {
+          "$ref": "#/$defs/Currency"
+        },
+        "effective_from": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "input_per_mtok": {
+          "$ref": "#/$defs/Decimal"
+        },
+        "cached_input_per_mtok": {
+          "$ref": "#/$defs/Decimal"
+        },
+        "cache_write_per_mtok": {
+          "$ref": "#/$defs/Decimal"
+        },
+        "output_per_mtok": {
+          "$ref": "#/$defs/Decimal"
+        },
+        "per_request": {
+          "$ref": "#/$defs/Decimal"
+        }
+      }
+    },
+    "Budget": {
+      "type": "object",
+      "required": [
+        "amount",
+        "currency",
+        "period"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "amount": {
+          "$ref": "#/$defs/Decimal"
+        },
+        "currency": {
+          "$ref": "#/$defs/Currency"
+        },
+        "period": {
+          "type": "string",
+          "enum": [
+            "day",
+            "week",
+            "month"
+          ]
+        },
+        "on_exhausted": {
+          "type": "string",
+          "enum": [
+            "block",
+            "alert_only"
+          ],
+          "default": "block"
+        },
+        "alert_thresholds": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          }
+        }
+      }
+    },
+    "RateLimit": {
+      "type": "object",
+      "required": [
+        "metric",
+        "limit",
+        "window_seconds"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "metric": {
+          "type": "string",
+          "enum": [
+            "requests",
+            "input_tokens",
+            "output_tokens",
+            "total_tokens",
+            "concurrent_requests"
+          ]
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "window_seconds": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "LimitSet": {
+      "description": "Limiti impostati su un livello. Il nodo applica quelli di ogni livello della catena della chiave (chiave, progetto, organizzazione): il budget di un'organizzazione è condiviso da tutte le sue chiavi.",
+      "type": "object",
+      "required": [
+        "level",
+        "id",
+        "organization_id"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "level": {
+          "type": "string",
+          "enum": [
+            "organization",
+            "project",
+            "key"
+          ]
+        },
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "organization_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "budget": {
+          "$ref": "#/$defs/Budget"
+        },
+        "rate_limits": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/RateLimit"
+          }
+        }
+      }
+    },
+    "LoggingPolicy": {
+      "description": "Politica di logging dei payload effettiva per la chiave, già risolta lungo la catena (ADR-0005).",
+      "type": "object",
+      "required": [
+        "mode",
+        "sample_percent",
+        "retention_days",
+        "redaction"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "mode": {
+          "type": "string",
+          "enum": [
+            "full",
+            "sampled",
+            "metadata_only"
+          ]
+        },
+        "sample_percent": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "retention_days": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "redaction": {
+          "type": "boolean"
+        }
+      }
+    },
+    "Policy": {
+      "description": "Policy di accesso Cedar abilitata di un'organizzazione, già validata dal piano di controllo contro lo schema Cedar del gateway (ADR-0015).",
+      "type": "object",
+      "required": [
+        "id",
+        "organization_id",
+        "source"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "organization_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "name": {
+          "type": "string"
+        },
+        "source": {
+          "type": "string",
+          "minLength": 1
         }
       }
     }
