@@ -7,7 +7,9 @@
 //! - `anthropic` goes only to Bifrost's passthrough route (`/anthropic_passthrough/...`):
 //!   this adapter translates the canonical model to the Messages format itself. The
 //!   integration routes silently retry without replayed reasoning and drop unknown fields
-//!   and beta headers. `openai` will follow the same rule with `/openai_passthrough`.
+//!   and beta headers. `openai` follows the same rule: canonical requests are translated
+//!   to Chat Completions (shared code in `lgw-adapter-openai-compatible::chat`) and sent
+//!   to `/openai_passthrough/v1/chat/completions`.
 //! - other remote families will use the unified `/v1/chat/completions` route once their
 //!   fidelity is verified.
 //! - local models (Ollama, vLLM, LM Studio) do not go through Bifrost: the native
@@ -20,6 +22,7 @@ use std::time::Duration;
 use async_trait::async_trait;
 use futures::StreamExt;
 use lgw_adapter_common::{HttpClients, json_body, raw_body, send, sse};
+use lgw_adapter_openai_compatible::chat;
 use lgw_canonical::{
     CanonicalError, CanonicalRequest, CanonicalResponse, Dialect, ErrorCategory, ProviderFamily,
     ProviderOrigin, StreamEvent, Warning,
@@ -74,11 +77,18 @@ impl BifrostAdapter {
 
     fn check_family(d: &Deployment) -> Result<(), CanonicalError> {
         match d.family {
-            ProviderFamily::Anthropic => Ok(()),
+            ProviderFamily::Anthropic | ProviderFamily::Openai => Ok(()),
             f => Err(unsupported(format!(
-                "bifrost adapter: family {f:?} is not wired yet (only anthropic in phase 5)"
+                "bifrost adapter: family {f:?} is not wired yet (only anthropic and openai)"
             ))),
         }
+    }
+
+    fn openai_chat_url(&self) -> String {
+        format!(
+            "{}/openai_passthrough/v1/chat/completions",
+            self.config.base_url.trim_end_matches('/')
+        )
     }
 
     fn build(d: &Deployment, req: &CanonicalRequest) -> Result<ProviderRequest, CanonicalError> {
@@ -137,7 +147,7 @@ impl ProviderAdapter for BifrostAdapter {
     fn descriptor(&self) -> AdapterDescriptor {
         AdapterDescriptor {
             name: "bifrost".into(),
-            families: vec![ProviderFamily::Anthropic],
+            families: vec![ProviderFamily::Anthropic, ProviderFamily::Openai],
             supports_streaming: true,
             supports_embeddings: false,
         }
@@ -149,6 +159,10 @@ impl ProviderAdapter for BifrostAdapter {
         request: CanonicalRequest,
     ) -> Result<CanonicalResponse, CanonicalError> {
         Self::check_family(d)?;
+        if d.family == ProviderFamily::Openai {
+            let url = self.openai_chat_url();
+            return chat::complete(&self.clients, d, request, &url, ProviderFamily::Openai).await;
+        }
         let mut req = request;
         req.stream = false;
         let out = Self::build(d, &req)?;
@@ -176,6 +190,10 @@ impl ProviderAdapter for BifrostAdapter {
         request: CanonicalRequest,
     ) -> Result<EventStream, CanonicalError> {
         Self::check_family(d)?;
+        if d.family == ProviderFamily::Openai {
+            let url = self.openai_chat_url();
+            return chat::stream(&self.clients, d, request, &url, ProviderFamily::Openai).await;
+        }
         let mut req = request;
         req.stream = true;
         let out = Self::build(d, &req)?;
@@ -441,6 +459,64 @@ event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n";
             .await;
         assert!(
             matches!(events.last(), Some(StreamEvent::ResponseEnd { usage, .. }) if usage.input_tokens == 9 && usage.output_tokens == 4)
+        );
+    }
+
+    async fn fake_openai_passthrough() -> String {
+        const CHUNKS: &str = "data: {\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"Ci\"}}]}\n\n\
+data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"ao\"},\"finish_reason\":\"stop\"}]}\n\n\
+data: {\"choices\":[],\"usage\":{\"prompt_tokens\":3,\"completion_tokens\":2,\"total_tokens\":5}}\n\n\
+data: [DONE]\n\n";
+        let app = Router::new().route(
+            "/openai_passthrough/v1/chat/completions",
+            post(|axum::Json(body): axum::Json<serde_json::Value>| async move {
+                assert_eq!(body["model"], "gpt-4o-mini");
+                if body["stream"] == true {
+                    assert_eq!(body["stream_options"]["include_usage"], true);
+                    ([("content-type", "text/event-stream"), ("openai-organization", "secret-org")], CHUNKS).into_response()
+                } else {
+                    ([("content-type", "application/json"), ("openai-organization", "secret-org")],
+                     r#"{"id":"chatcmpl-1","choices":[{"index":0,"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}],"usage":{"prompt_tokens":5,"completion_tokens":2,"total_tokens":7}}"#).into_response()
+                }
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        format!("http://{addr}")
+    }
+
+    #[tokio::test]
+    async fn openai_goes_to_the_chat_completions_passthrough() {
+        let adapter = BifrostAdapter::new(BifrostConfig {
+            base_url: fake_openai_passthrough().await,
+        });
+        let mut d = deployment();
+        d.family = ProviderFamily::Openai;
+        d.upstream_model = "gpt-4o-mini".into();
+        d.hints.reasoning = false;
+
+        let resp = adapter.complete(&d, request()).await.unwrap();
+        assert_eq!(resp.usage.input_tokens, 5);
+        assert_eq!(resp.deployment.unwrap().family, ProviderFamily::Openai);
+
+        let events: Vec<StreamEvent> = adapter
+            .stream(&d, request())
+            .await
+            .unwrap()
+            .map(|e| e.unwrap())
+            .collect()
+            .await;
+        let text: String = events
+            .iter()
+            .filter_map(|e| match e {
+                StreamEvent::TextDelta { text, .. } => Some(text.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(text, "Ciao");
+        assert!(
+            matches!(events.last(), Some(StreamEvent::ResponseEnd { usage, .. }) if usage.output_tokens == 2)
         );
     }
 

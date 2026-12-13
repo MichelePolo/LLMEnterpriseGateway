@@ -1314,6 +1314,7 @@ dependencies = [
  "axum",
  "futures",
  "lgw-adapter-common",
+ "lgw-adapter-openai-compatible",
  "lgw-canonical",
  "lgw-dialect-messages",
  "lgw-spi",

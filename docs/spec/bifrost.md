@@ -111,6 +111,12 @@ blocchi `redacted_thinking`.
 8. **Versione fissata.** Il docker compose usa una versione precisa. A ogni aggiornamento
    si ripete la verifica con lo script qui sotto prima di cambiare versione.
 
+**Stato dell'adattatore (2026-12-13).** Con traduzione dal modello canonico: Anthropic verso
+`/anthropic_passthrough/v1/messages` e OpenAI verso
+`/openai_passthrough/v1/chat/completions` (lo stesso codice di traduzione dell'adattatore
+`openai-compatible`). In inoltro fedele: Messages verso Anthropic e Responses verso OpenAI.
+Google e xAI non sono ancora collegati: il nodo risponde `unsupported_feature`.
+
 ## Ripetere la verifica
 
 Servono un Bifrost locale con le chiavi inserite dalla sua interfaccia

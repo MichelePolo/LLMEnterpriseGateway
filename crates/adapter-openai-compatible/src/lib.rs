@@ -3,7 +3,8 @@
 //! Local models do not go through Bifrost (ADR-0018): this adapter calls
 //! `{base_url}/v1/chat/completions` directly and translates with `lgw-dialect-chat`.
 //! What a server does not support (for example `n > 1` on Ollama) is declared in the
-//! deployment's capabilities and refused before the call.
+//! deployment's capabilities and refused before the call. The [`chat`] module is shared
+//! with the Bifrost adapter, which sends the same format to OpenAI.
 
 use std::time::Duration;
 
@@ -35,44 +36,6 @@ impl OpenAiCompatibleAdapter {
             .ok_or_else(|| lgw_spi::unsupported("openai-compatible deployment without base_url"))?;
         Ok(format!("{}{path}", base.trim_end_matches('/')))
     }
-
-    fn origin(d: &Deployment) -> ProviderOrigin {
-        ProviderOrigin {
-            family: ProviderFamily::OpenaiCompatible,
-            deployment: d.id.clone(),
-            model: Some(d.upstream_model.clone()),
-        }
-    }
-
-    fn target(d: &Deployment) -> Target {
-        Target {
-            reasoning: d.hints.reasoning,
-            supports_n: d.hints.supports_n,
-        }
-    }
-
-    async fn post(
-        &self,
-        d: &Deployment,
-        body: &serde_json::Value,
-    ) -> Result<reqwest::Response, CanonicalError> {
-        let rb = self
-            .clients
-            .get(d.timeouts.connect_ms)
-            .post(Self::url(d, "/v1/chat/completions")?)
-            .json(body);
-        send(
-            rb,
-            Duration::from_millis(d.timeouts.first_byte_ms),
-            ProviderFamily::OpenaiCompatible,
-        )
-        .await
-    }
-}
-
-fn with_warnings(mut warnings: Vec<Warning>, extra: Option<Vec<Warning>>) -> Option<Vec<Warning>> {
-    warnings.extend(extra.unwrap_or_default());
-    (!warnings.is_empty()).then_some(warnings)
 }
 
 #[async_trait]
@@ -91,25 +54,15 @@ impl ProviderAdapter for OpenAiCompatibleAdapter {
         d: &Deployment,
         request: CanonicalRequest,
     ) -> Result<CanonicalResponse, CanonicalError> {
-        let mut req = request;
-        req.stream = false;
-        let out = egress::build_request(&req, &d.upstream_model, Self::target(d))?;
-        let resp = self.post(d, &out.body).await?;
-        let body = json_body(
-            resp,
-            Duration::from_millis(d.timeouts.total_ms),
+        let url = Self::url(d, "/v1/chat/completions")?;
+        chat::complete(
+            &self.clients,
+            d,
+            request,
+            &url,
             ProviderFamily::OpenaiCompatible,
         )
-        .await?;
-        let mut parsed = egress::parse_response(
-            &body,
-            req.id.clone(),
-            req.model.clone(),
-            Self::origin(d),
-            &out.freeform_tools,
-        )?;
-        parsed.warnings = with_warnings(out.warnings, parsed.warnings);
-        Ok(parsed)
+        .await
     }
 
     async fn stream(
@@ -117,10 +70,104 @@ impl ProviderAdapter for OpenAiCompatibleAdapter {
         d: &Deployment,
         request: CanonicalRequest,
     ) -> Result<EventStream, CanonicalError> {
+        let url = Self::url(d, "/v1/chat/completions")?;
+        chat::stream(
+            &self.clients,
+            d,
+            request,
+            &url,
+            ProviderFamily::OpenaiCompatible,
+        )
+        .await
+    }
+
+    async fn health(&self, d: &Deployment) -> Health {
+        let Ok(url) = Self::url(d, "/v1/models") else {
+            return Health::Unhealthy;
+        };
+        let rb = self.clients.get(d.timeouts.connect_ms).get(url);
+        match send(rb, Duration::from_secs(5), ProviderFamily::OpenaiCompatible).await {
+            Ok(_) => Health::Healthy,
+            Err(_) => Health::Unhealthy,
+        }
+    }
+}
+
+/// One Chat Completions call, translated with `lgw-dialect-chat`. Shared with the Bifrost
+/// adapter, which sends the same format to `/openai_passthrough/v1/chat/completions`.
+pub mod chat {
+    use super::*;
+
+    fn origin(d: &Deployment, family: ProviderFamily) -> ProviderOrigin {
+        ProviderOrigin {
+            family,
+            deployment: d.id.clone(),
+            model: Some(d.upstream_model.clone()),
+        }
+    }
+
+    fn target(d: &Deployment) -> Target {
+        Target {
+            reasoning: d.hints.reasoning,
+            supports_n: d.hints.supports_n,
+        }
+    }
+
+    async fn post(
+        clients: &HttpClients,
+        d: &Deployment,
+        url: &str,
+        family: ProviderFamily,
+        body: &serde_json::Value,
+    ) -> Result<reqwest::Response, CanonicalError> {
+        let rb = clients.get(d.timeouts.connect_ms).post(url).json(body);
+        send(rb, Duration::from_millis(d.timeouts.first_byte_ms), family).await
+    }
+
+    fn with_warnings(
+        mut warnings: Vec<Warning>,
+        extra: Option<Vec<Warning>>,
+    ) -> Option<Vec<Warning>> {
+        warnings.extend(extra.unwrap_or_default());
+        (!warnings.is_empty()).then_some(warnings)
+    }
+
+    /// Non-streaming call to `url`; `family` labels errors and the response origin.
+    pub async fn complete(
+        clients: &HttpClients,
+        d: &Deployment,
+        request: CanonicalRequest,
+        url: &str,
+        family: ProviderFamily,
+    ) -> Result<CanonicalResponse, CanonicalError> {
+        let mut req = request;
+        req.stream = false;
+        let out = egress::build_request(&req, &d.upstream_model, target(d))?;
+        let resp = post(clients, d, url, family, &out.body).await?;
+        let body = json_body(resp, Duration::from_millis(d.timeouts.total_ms), family).await?;
+        let mut parsed = egress::parse_response(
+            &body,
+            req.id.clone(),
+            req.model.clone(),
+            origin(d, family),
+            &out.freeform_tools,
+        )?;
+        parsed.warnings = with_warnings(out.warnings, parsed.warnings);
+        Ok(parsed)
+    }
+
+    /// Streaming call to `url`; `family` labels errors and the response origin.
+    pub async fn stream(
+        clients: &HttpClients,
+        d: &Deployment,
+        request: CanonicalRequest,
+        url: &str,
+        family: ProviderFamily,
+    ) -> Result<EventStream, CanonicalError> {
         let mut req = request;
         req.stream = true;
-        let out = egress::build_request(&req, &d.upstream_model, Self::target(d))?;
-        let resp = self.post(d, &out.body).await?;
+        let out = egress::build_request(&req, &d.upstream_model, target(d))?;
+        let resp = post(clients, d, url, family, &out.body).await?;
         let multi = req
             .generation
             .as_ref()
@@ -129,7 +176,7 @@ impl ProviderAdapter for OpenAiCompatibleAdapter {
         let mut parser = StreamParser::new(
             req.id.clone(),
             req.model.clone(),
-            Self::origin(d),
+            origin(d, family),
             multi,
             out.freeform_tools,
         );
@@ -138,7 +185,7 @@ impl ProviderAdapter for OpenAiCompatibleAdapter {
             resp,
             Duration::from_millis(d.timeouts.stream_idle_ms),
             Duration::from_millis(d.timeouts.total_ms),
-            ProviderFamily::OpenaiCompatible,
+            family,
         );
         let mut done = false;
         let stream = events
@@ -192,17 +239,6 @@ impl ProviderAdapter for OpenAiCompatibleAdapter {
                 futures::stream::iter(batch)
             });
         Ok(Box::pin(stream))
-    }
-
-    async fn health(&self, d: &Deployment) -> Health {
-        let Ok(url) = Self::url(d, "/v1/models") else {
-            return Health::Unhealthy;
-        };
-        let rb = self.clients.get(d.timeouts.connect_ms).get(url);
-        match send(rb, Duration::from_secs(5), ProviderFamily::OpenaiCompatible).await {
-            Ok(_) => Health::Healthy,
-            Err(_) => Health::Unhealthy,
-        }
     }
 }
 
