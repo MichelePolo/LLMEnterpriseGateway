@@ -106,10 +106,11 @@ pub mod chat {
         }
     }
 
-    fn target(d: &Deployment) -> Target {
+    fn target(d: &Deployment, family: ProviderFamily) -> Target {
         Target {
             reasoning: d.hints.reasoning,
             supports_n: d.hints.supports_n,
+            max_completion_tokens: family == ProviderFamily::Openai,
         }
     }
 
@@ -142,7 +143,7 @@ pub mod chat {
     ) -> Result<CanonicalResponse, CanonicalError> {
         let mut req = request;
         req.stream = false;
-        let out = egress::build_request(&req, &d.upstream_model, target(d))?;
+        let out = egress::build_request(&req, &d.upstream_model, target(d, family))?;
         let resp = post(clients, d, url, family, &out.body).await?;
         let body = json_body(resp, Duration::from_millis(d.timeouts.total_ms), family).await?;
         let mut parsed = egress::parse_response(
@@ -166,7 +167,7 @@ pub mod chat {
     ) -> Result<EventStream, CanonicalError> {
         let mut req = request;
         req.stream = true;
-        let out = egress::build_request(&req, &d.upstream_model, target(d))?;
+        let out = egress::build_request(&req, &d.upstream_model, target(d, family))?;
         let resp = post(clients, d, url, family, &out.body).await?;
         let multi = req
             .generation

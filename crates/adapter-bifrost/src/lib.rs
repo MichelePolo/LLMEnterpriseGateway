@@ -471,6 +471,9 @@ data: [DONE]\n\n";
             "/openai_passthrough/v1/chat/completions",
             post(|axum::Json(body): axum::Json<serde_json::Value>| async move {
                 assert_eq!(body["model"], "gpt-4o-mini");
+                // OpenAI refuses `max_tokens` on reasoning models.
+                assert_eq!(body["max_completion_tokens"], 64);
+                assert!(body.get("max_tokens").is_none());
                 if body["stream"] == true {
                     assert_eq!(body["stream_options"]["include_usage"], true);
                     ([("content-type", "text/event-stream"), ("openai-organization", "secret-org")], CHUNKS).into_response()
@@ -495,6 +498,12 @@ data: [DONE]\n\n";
         d.family = ProviderFamily::Openai;
         d.upstream_model = "gpt-4o-mini".into();
         d.hints.reasoning = false;
+        let request = || {
+            let mut r = request();
+            r.generation =
+                Some(serde_json::from_value(serde_json::json!({"max_output_tokens": 64})).unwrap());
+            r
+        };
 
         let resp = adapter.complete(&d, request()).await.unwrap();
         assert_eq!(resp.usage.input_tokens, 5);
