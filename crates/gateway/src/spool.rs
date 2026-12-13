@@ -64,11 +64,21 @@ impl Spool {
     }
 
     fn release(&self, len: u64) {
-        let _ = self
-            .bytes
-            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |b| {
-                Some(b.saturating_sub(len))
-            });
+        // A compare-exchange loop instead of `fetch_update`, which newer toolchains
+        // deprecate in favour of `try_update`, so both old and new compilers accept it.
+        let mut current = self.bytes.load(Ordering::Relaxed);
+        loop {
+            let next = current.saturating_sub(len);
+            match self.bytes.compare_exchange_weak(
+                current,
+                next,
+                Ordering::Relaxed,
+                Ordering::Relaxed,
+            ) {
+                Ok(_) => break,
+                Err(actual) => current = actual,
+            }
+        }
     }
 
     fn write(&self, batch: &[CloudEvent]) -> Result<(), SinkError> {
