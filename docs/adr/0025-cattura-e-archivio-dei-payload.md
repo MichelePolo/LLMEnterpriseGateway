@@ -1,9 +1,9 @@
 # ADR-0025: Cattura dei payload sul nodo, redazione prima del disco, cifratura sul piano di controllo
 
-- **Stato:** Proposto
+- **Stato:** Accettato
 - **Data:** 2026-12-13
-- **Decisori:** Michele Polo (scelta 6A della fase 6.4; le scelte 1A, 2A e 3A della 6.4c
-  sono proposte in attesa di conferma)
+- **Decisori:** Michele Polo (scelta 6A della fase 6.4; scelte 1A, 2A e 3A della 6.4c,
+  confermate il 2026-12-13)
 
 ## Contesto
 
