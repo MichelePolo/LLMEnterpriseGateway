@@ -10,15 +10,15 @@ Le scelte di fondo sono negli ADR [0002](adr/0002-rust-e-react.md),
 | --- | --- |
 | `crates/canonical` | Tipi Rust del [modello canonico](spec/canonical-model.md) v0.1 e test di contratto sui casi in `spec/fixtures` |
 | `crates/spi` | I quattro trait di estensione: `ProviderAdapter`, `Filter`, `RoutingStrategy`, `EventSink` ([spec/spi.md](spec/spi.md)) |
-| `crates/config` | Parametri di avvio e snapshot: caricamento, validazione contro lo schema, indici, hash delle chiavi ([spec/configuration.md](spec/configuration.md)) |
+| `crates/config` | Parametri di avvio e snapshot: caricamento, validazione contro lo schema, indici, hash delle chiavi, firma Ed25519 ([spec/configuration.md](spec/configuration.md)) |
 | `crates/dialect-chat` | Chat Completions: dal client al canonico e ritorno (ingress) e dal canonico ai provider OpenAI-compatibili (egress) |
 | `crates/dialect-messages` | Anthropic Messages: dal client al canonico (ingress, per Claude Code) e dal canonico al provider (egress) |
 | `crates/dialect-responses` | OpenAI Responses: dal client al canonico (ingress, per Codex CLI) e lettura di usage ed esito della risposta del provider |
 | `crates/adapter-common` | Trasporto HTTP condiviso dagli adattatori: timeout, SSE, errori canonici |
 | `crates/adapter-bifrost` | `ProviderAdapter` verso il sidecar Bifrost, unico crate che conosce Bifrost (invariante 2) |
 | `crates/adapter-openai-compatible` | `ProviderAdapter` nativo verso Ollama, vLLM, LM Studio |
-| `crates/gateway` | Binario `gateway`: nodo del piano dati (componenti 2-8): autenticazione, routing con fallback, metering, tracce |
-| `crates/control-plane` | Binario `control-plane`: Admin API, configurazione, identità (componenti 9-15) |
+| `crates/gateway` | Binario `gateway`: nodo del piano dati (componenti 2-8): autenticazione, routing con fallback, metering, tracce, pull dello snapshot firmato |
+| `crates/control-plane` | Binario `control-plane`: Admin API su PostgreSQL (migrazioni in `migrations/`), compilazione e distribuzione dello snapshot (componenti 9-15) |
 | `console/` | Console React (componente 16) |
 | `deploy/dev/` | Docker compose delle dipendenze di sviluppo e parametri di esempio |
 | `spec/` | Contratti eseguibili: JSON Schema, OpenAPI, casi, script di verifica |
@@ -37,7 +37,7 @@ Python 3 con `jsonschema` e `pyyaml` per gli script dei contratti.
 docker compose -f deploy/dev/compose.yaml up -d      # PostgreSQL 16 e Bifrost
 set -a; . deploy/dev/gateway.env.example; set +a     # parametri di avvio di sviluppo
 cargo run -p lgw-control-plane                        # Admin API su 127.0.0.1:8081
-cargo run -p lgw-gateway                              # nodo su 127.0.0.1:8088
+cargo run -p lgw-gateway                              # nodo su 127.0.0.1:8088 (snapshot locale)
 cd console && npm install && npm run dev              # console su localhost:5173
 ```
 
@@ -81,6 +81,41 @@ raggiungibile solo dal suo nodo. Il server di sviluppo della console inoltra `/a
 | Bifrost | 8090 |
 | PostgreSQL | 5432 |
 | Valkey (profilo `multinode`) | 6379 |
+
+## Piano di controllo in locale
+
+Dalla fase 6.1 la configurazione può nascere tutta dall'Admin API, senza snapshot scritti a
+mano. Al primo avvio il `control-plane` applica le migrazioni, crea la chiave di firma e
+scrive nel log un token di setup monouso (`setup_token=lgw_setup_...`).
+
+```bash
+set -a; . deploy/dev/gateway.env.example; set +a
+cargo run -p lgw-control-plane 2>&1 | tee control-plane.log
+# in un altro terminale: copia il token di setup in un file, poi
+python3 deploy/dev/bootstrap_control_plane.py --setup-token-file setup-token.txt
+```
+
+Lo script completa il setup e crea, solo con l'Admin API, gli stessi modelli di
+`make_snapshot.py`. Scrive in `deploy/dev` (ignorati da git) il token di accesso
+dell'amministratore (`admin-token.local`), una chiave client (`control-plane-key.local`),
+il token del nodo e la chiave pubblica degli snapshot. Il nodo li usa così:
+
+```bash
+GATEWAY_CONTROL_PLANE_URL=http://127.0.0.1:8081 \
+GATEWAY_NODE_TOKEN="$(cat deploy/dev/node-token.local)" \
+GATEWAY_SNAPSHOT_PUBLIC_KEY="$(cat deploy/dev/snapshot-public-key.local)" \
+GATEWAY_SNAPSHOT_PATH=deploy/dev/node-snapshot.local.json cargo run -p lgw-gateway
+```
+
+Per ripartire da zero basta svuotare il database (`docker compose ... down -v` cancella
+anche le chiavi di Bifrost: meglio `DROP DATABASE` e `CREATE DATABASE` su PostgreSQL).
+
+Verificato il 2026-12-13 partendo da un database vuoto: un nodo senza copia locale è
+pronto 0,4 secondi dopo l'avvio e serve Claude e OpenAI con la chiave creata dall'API; una
+chiave revocata viene rifiutata dal nodo 44 ms dopo la risposta della revoca; con il piano
+di controllo spento il nodo continua a servire, anche dopo un riavvio, dalla copia su disco
+verificata; una copia manomessa viene ignorata; quando il piano di controllo torna, il nodo
+si riallinea da solo in pochi secondi.
 
 ## Prova del PoC
 
@@ -170,10 +205,17 @@ Le stesse che esegue la CI ([.github/workflows/ci.yml](../.github/workflows/ci.y
 ```bash
 cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
-cargo test --workspace
+LGW_TEST_DATABASE_URL=postgres://gateway:gateway-dev@127.0.0.1:5432/gateway \
+  cargo test --workspace                           # con i test su PostgreSQL vero
 python3 spec/tools/validate_documents.py          # snapshot ed eventi di consumo
 cd console && npm run lint && npm run typecheck && npm test && npm run build
 ```
+
+`crates/control-plane/tests/admin_api.rs` prova l'Admin API e la distribuzione su un
+PostgreSQL vero, creando un database nuovo per ogni test (lo saltano se
+`LGW_TEST_DATABASE_URL` manca; in CI c'è un servizio PostgreSQL). Le query sono SQLx a
+runtime, senza le macro che controllano il SQL alla compilazione: la build non ha bisogno
+di un database.
 
 `crates/canonical/tests/fixtures.rs` è il gemello Rust di `validate_canonical.py`: valida
 ogni caso contro lo JSON Schema, controlla che i tipi Rust lo rileggano e lo riscrivano

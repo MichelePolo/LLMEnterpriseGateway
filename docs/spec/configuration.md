@@ -23,7 +23,9 @@ schema dell'export della configurazione.
 | URL pubblico | `GATEWAY_PUBLIC_URL` | Serve per i redirect OIDC e i link |
 
 Nomi confermati dallo scheletro ([`crates/config`](../../crates/config/src/lib.rs)). Il
-`control-plane` legge anche `GATEWAY_ADMIN_LISTEN` (predefinito `0.0.0.0:8081`).
+`control-plane` legge anche `GATEWAY_ADMIN_LISTEN` (predefinito `0.0.0.0:8081`) e
+`GATEWAY_BIFROST_URL`, l'indirizzo del sidecar Bifrost scritto negli snapshot, uguale su
+ogni nodo (predefinito `http://127.0.0.1:8090`).
 
 Un nodo `gateway` non legge il database: gli servono solo `GATEWAY_CONTROL_PLANE_URL`, da
 cui scarica lo snapshot, `GATEWAY_LISTEN` (predefinito `0.0.0.0:8080`) e
@@ -32,6 +34,9 @@ cui scarica lo snapshot, `GATEWAY_LISTEN` (predefinito `0.0.0.0:8080`) e
 `GATEWAY_SNAPSHOT_PUBLIC_KEY`, la chiave pubblica con cui verifica la firma degli snapshot
 ([ADR-0020](../adr/0020-firma-snapshot-e-credenziale-dei-nodi.md)). Token e chiave si
 ottengono dall'Admin API (`/installation/nodes`, `/installation/snapshot-signing-key`).
+Con `GATEWAY_CONTROL_PLANE_URL` impostato, token e chiave sono obbligatori: il nodo non
+parte piuttosto che applicare snapshot non verificati. Senza URL il nodo serve il file di
+`GATEWAY_SNAPSHOT_PATH` così com'è, solo per lo sviluppo.
 
 ## Stato desiderato e versioni
 
@@ -71,10 +76,10 @@ deployment punta a un provider esistente della stessa organizzazione, ogni bersa
 deployment della stessa organizzazione): uno snapshot non
 valido viene rifiutato e il nodo resta non pronto.
 
-Finché la distribuzione non esiste, il nodo legge la sua copia su disco da
-`GATEWAY_SNAPSHOT_PATH`; in sviluppo la genera `deploy/dev/make_snapshot.py`
-([sviluppo](../development.md#prova-del-poc)). È la stessa copia locale che ADR-0014 prevede
-per ripartire senza piano di controllo: con la distribuzione cambierà solo chi la scrive.
+All'avvio il nodo legge la sua copia su disco da `GATEWAY_SNAPSHOT_PATH` e la firma in
+`<percorso>.sig`, e la riverifica: una copia senza firma valida viene ignorata. Poi chiede
+al piano di controllo lo snapshot corrente. Senza piano di controllo, in sviluppo, il file
+lo genera `deploy/dev/make_snapshot.py` ([sviluppo](../development.md#prova-del-poc)).
 
 ### Protocollo di distribuzione
 
@@ -95,8 +100,23 @@ Contratto: [spec/openapi/distribution.yaml](../../spec/openapi/distribution.yaml
    snapshot che ha e riprova con attesa crescente (fino a 30 secondi).
 
 Lo snapshot è uno per installazione e la sua `version` è un contatore dell'installazione.
-Il piano di controllo ne compila uno nuovo dopo ogni scrittura che cambia ciò che serve al
-piano dati, e lo conserva nel database insieme alla firma.
+Il piano di controllo ne compila uno nuovo dopo ogni scrittura che cambia la configurazione
+di un'organizzazione, e lo conserva nel database insieme alla firma (gli ultimi 20).
+
+Cosa entra nello snapshot compilato:
+
+- provider abilitati di organizzazioni attive la cui destinazione passa ancora le regole di
+  uscita attuali (le regole possono cambiare dopo il salvataggio del provider);
+- deployment abilitati di quei provider, con le capacità effettive;
+- modelli logici abilitati, con le sole destinazioni rimaste; un modello senza destinazioni
+  resta fuori;
+- chiavi attive o in rotazione, non scadute, di progetti attivi; i modelli ammessi passano
+  da id a nomi, e un modello sparito non ammette nulla (fail closed);
+- mai segreti: le credenziali dei provider restano cifrate nel database.
+
+Ogni elemento si controlla da solo contro lo schema dello snapshot: un elemento che non
+passa resta fuori con un avviso nel log, senza bloccare lo snapshot di tutti i tenant.
+Prima della pubblicazione lo snapshot intero passa gli stessi controlli del nodo.
 
 ## Primo avvio
 

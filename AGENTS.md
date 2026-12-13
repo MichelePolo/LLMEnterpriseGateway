@@ -13,10 +13,11 @@ osservabilità centralizzati. Tutto si configura da una dashboard web. Tra i cli
 classe ci sono le CLI di coding: Claude Code, Codex CLI e le CLI OpenAI-compatibili
 ([docs/clients.md](docs/clients.md)).
 
-**Fase attuale: fasi 5 e 5b chiuse, fase 6 (MVP) da dettagliare.** Il nodo `gateway` serve Chat Completions (anche in
-streaming) verso Ollama e Anthropic, e Messages e Responses con inoltro fedele verso
-Anthropic e OpenAI (Claude Code, Codex), con chiave, fallback, evento di consumo e traccia
-OpenTelemetry; il piano di controllo e la console sono ancora scheletri. Il lavoro
+**Fase attuale: fase 6 (MVP) in corso, 6.1 fatta (piano di controllo minimo).** Il nodo
+`gateway` serve Chat Completions, Messages e Responses (inoltro fedele per Claude Code e
+Codex) con fallback, metering e tracce, e prende la configurazione dal `control-plane` come
+snapshot firmato. Il piano di controllo ha l'Admin API su PostgreSQL con token di accesso
+personali; la console è ancora uno scheletro. Il lavoro
 procede dai contratti verso il codice (vedi [roadmap](docs/roadmap.md)). Non scrivere codice
 applicativo se il task non lo chiede esplicitamente. Struttura e regole del codice:
 [docs/development.md](docs/development.md).
@@ -91,7 +92,8 @@ Violare uno di questi punti richiede un nuovo ADR approvato, non una modifica al
 - Linter OpenAPI standard: `npx @redocly/cli@2 lint spec/openapi/*.yaml`
 
 - Rust: `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`,
-  `cargo test --workspace`
+  `cargo test --workspace` (i test su PostgreSQL girano solo con `LGW_TEST_DATABASE_URL`,
+  vedi [development.md](docs/development.md#verifiche))
 - Console (in `console/`): `npm run lint`, `npm run typecheck`, `npm test`, `npm run build`
 - Dipendenze di sviluppo: `docker compose -f deploy/dev/compose.yaml up -d`
 

@@ -42,6 +42,8 @@ esce dalla memoria; strumenti a testo libero evitati a monte con `supports_freef
 
 | Domanda | Blocca | Note |
 | --- | --- | --- |
+| Controllo delle regole di uscita a ogni connessione sul nodo (DNS rebinding): resolver che verifica gli indirizzi e si collega solo a quelli verificati, o indirizzi fissati nello snapshot? | Fase 6 | Nella 6.1 il controllo avviene al salvataggio del provider e alla compilazione dello snapshot |
+| Limite di età dello snapshot su un nodo che non riceve aggiornamenti: avvisare, o smettere di servire dopo un tempo? | Fase 6 | Va bilanciato con l'invariante 5 (il piano dati continua se il piano di controllo cade); oggi il nodo avvisa nel log a ogni pull fallito |
 | Come arrivano le credenziali dei provider remoti a Bifrost: configurazione del sidecar generata dal piano di controllo e distribuita con lo snapshot, o iniettata dal nodo per richiesta? | Fase 6 | Nella 6.1 le credenziali si salvano cifrate ma Bifrost usa ancora le chiavi inserite nella sua interfaccia |
 | Esiste un ruolo "super admin" sopra le organizzazioni? | Risolta | Sì, admin di installazione ([ADR-0009](adr/0009-admin-di-installazione.md)) |
 | I provider sono per organizzazione o condivisibili tra organizzazioni? | Risolta | Solo per organizzazione nel primo rilascio (scelta di Michele, 2026-12-12); la condivisione si potrà aggiungere a livello di installazione senza rompere l'API |

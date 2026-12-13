@@ -9,6 +9,7 @@ mod metering;
 mod pipeline;
 mod responses;
 mod runtime;
+mod sync;
 mod telemetry;
 
 use std::sync::{Arc, RwLock};
@@ -19,7 +20,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use lgw_canonical::{CanonicalError, ErrorCategory};
-use lgw_config::{ApiKey, GatewayBootstrap, LogicalModel, ProcessEnv, Snapshot};
+use lgw_config::{ApiKey, GatewayBootstrap, LogicalModel, ProcessEnv};
 use serde_json::{Value, json};
 use tower_http::trace::TraceLayer;
 
@@ -43,6 +44,11 @@ impl AppState {
             runtime: RwLock::new(runtime.map(Arc::new)),
             metering,
         }
+    }
+
+    /// Swaps the snapshot in use; requests in flight keep the one they started with.
+    pub fn replace(&self, runtime: Runtime) {
+        *self.runtime.write().expect("runtime lock poisoned") = Some(Arc::new(runtime));
     }
 
     /// The snapshot in use, if any. Cheap: a read lock and an `Arc` clone.
@@ -192,26 +198,6 @@ async fn not_implemented() -> Response {
     (StatusCode::NOT_IMPLEMENTED, Json(body)).into_response()
 }
 
-fn load_snapshot(boot: &GatewayBootstrap) -> Option<Runtime> {
-    let Some(path) = &boot.snapshot_path else {
-        tracing::warn!("GATEWAY_SNAPSHOT_PATH is not set: the node stays not ready");
-        return None;
-    };
-    let loaded = std::fs::read(path)
-        .map_err(|e| e.to_string())
-        .and_then(|raw| Snapshot::from_json(&raw).map_err(|e| e.to_string()));
-    match loaded {
-        Ok(s) => {
-            tracing::info!(path = %path.display(), version = s.version(), hash = %s.hash, counts = ?s.summary(), "snapshot loaded");
-            Some(Runtime::new(s))
-        }
-        Err(e) => {
-            tracing::error!(path = %path.display(), error = %e, "snapshot refused: the node stays not ready");
-            None
-        }
-    }
-}
-
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     let _telemetry = telemetry::init()?;
@@ -221,7 +207,15 @@ async fn main() -> anyhow::Result<()> {
         std::env::var("HOSTNAME").unwrap_or_else(|_| "local".into())
     );
     let metering = Metering::start(source, vec![Arc::new(StdoutSink)]);
-    let state = Arc::new(AppState::new(load_snapshot(&boot), metering));
+    let pull = sync::Source::from_bootstrap(&boot)?;
+    let initial = sync::load_disk(&boot, pull.as_ref().map(|s| &s.key));
+    let state = Arc::new(AppState::new(initial.map(Runtime::new), metering));
+    match pull {
+        Some(src) => {
+            tokio::spawn(sync::run(state.clone(), src));
+        }
+        None => tracing::warn!("no control plane configured: serving the local snapshot file only"),
+    }
     let listener = tokio::net::TcpListener::bind(boot.listen).await?;
     tracing::info!(addr = %boot.listen, spi = lgw_spi::SPI_VERSION, "gateway listening");
     axum::serve(listener, app(state))

@@ -60,6 +60,23 @@ riga prima dell'update e avvisa se qualcun altro l'ha cambiata nel frattempo.
 Rispetto alla prima bozza, versioni ed export stanno **sotto l'organizzazione**: con più
 tenant, un rollback deve toccare solo l'organizzazione che lo chiede.
 
+## Implementazione nella fase 6.1
+
+Il piano di controllo implementa per ora: setup, `/me` e token di accesso, impostazioni di
+installazione, nodi e chiave di firma, organizzazioni, progetti, chiavi (con rotazione e
+revoca), provider, deployment, modelli logici, versioni (elenco e dettaglio),
+propagazione e audit. Le altre operazioni del contratto rispondono `404` finché non
+arrivano nelle sotto-fasi successive ([roadmap](../roadmap.md)).
+
+Differenze temporanee rispetto al contratto completo, tutte destinate a sparire con la 6.3:
+
+- l'unica autenticazione sono i token di accesso personali; l'identity provider nel setup
+  risponde `422 identity_provider_unsupported`;
+- i ruoli sono solo di organizzazione (`org_admin`, `auditor`): un `org_admin` ha anche
+  tutti i ruoli di progetto;
+- chi crea un'organizzazione ne diventa il primo `org_admin`, perché membri e inviti non
+  esistono ancora; l'audit registra la nomina.
+
 ## Operazioni speciali
 
 - **Test di connessione** di un provider prima del salvataggio (`provider-tests`, non salva

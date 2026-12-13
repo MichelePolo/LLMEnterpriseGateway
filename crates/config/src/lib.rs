@@ -6,6 +6,7 @@ use std::net::SocketAddr;
 
 use serde::{Deserialize, Serialize};
 
+pub mod signing;
 mod snapshot;
 pub use snapshot::*;
 
@@ -115,13 +116,17 @@ impl ControlPlaneBootstrap {
 /// database: it only needs to reach the control plane for snapshots.
 #[derive(Debug, Clone)]
 pub struct GatewayBootstrap {
-    /// `GATEWAY_CONTROL_PLANE_URL`: where snapshots are pulled from (optional while
-    /// distribution is not implemented).
+    /// `GATEWAY_CONTROL_PLANE_URL`: where snapshots are pulled from. Without it the node
+    /// serves the local snapshot file as it is (development).
     pub control_plane_url: Option<String>,
+    /// `GATEWAY_NODE_TOKEN`: the node's credential towards the control plane (ADR-0020).
+    pub node_token: Option<Secret>,
+    /// `GATEWAY_SNAPSHOT_PUBLIC_KEY`: base64 Ed25519 key that verifies snapshots.
+    pub snapshot_public_key: Option<String>,
     /// `GATEWAY_LISTEN` (default `0.0.0.0:8080`).
     pub listen: SocketAddr,
-    /// `GATEWAY_SNAPSHOT_PATH`: the node's on-disk copy of the last snapshot (ADR-0014).
-    /// Until distribution exists it is also the only source of configuration.
+    /// `GATEWAY_SNAPSHOT_PATH`: the node's on-disk copy of the last snapshot (ADR-0014),
+    /// with its signature next to it in `<path>.sig`.
     pub snapshot_path: Option<std::path::PathBuf>,
 }
 
@@ -134,6 +139,8 @@ impl GatewayBootstrap {
         };
         Ok(Self {
             control_plane_url,
+            node_token: env.get("GATEWAY_NODE_TOKEN").map(Secret::new),
+            snapshot_public_key: env.get("GATEWAY_SNAPSHOT_PUBLIC_KEY"),
             listen: listen_addr(env, "GATEWAY_LISTEN", "0.0.0.0:8080")?,
             snapshot_path: env.get("GATEWAY_SNAPSHOT_PATH").map(Into::into),
         })

@@ -35,6 +35,20 @@ jobs:
   rust:
     name: Rust (fmt, clippy, test)
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: gateway
+          POSTGRES_PASSWORD: gateway-ci
+          POSTGRES_DB: gateway
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U gateway -d gateway"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      # Integration tests of the control plane create one database per test.
+      LGW_TEST_DATABASE_URL: postgres://gateway:gateway-ci@127.0.0.1:5432/gateway
     steps:
       - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@stable
