@@ -12,11 +12,13 @@ pub mod identity_providers;
 pub mod installation;
 pub mod keys;
 pub mod limits;
+pub mod logging;
 pub mod login;
 pub mod me;
 pub mod members;
 pub mod models;
 pub mod orgs;
+pub mod payloads;
 pub mod pricing;
 pub mod providers;
 pub mod setup;
@@ -184,6 +186,20 @@ pub fn router() -> Router<Arc<AppState>> {
             get(limits::effective_settings),
         )
         .route(&format!("{org}/settings-previews"), post(limits::preview))
+        .route(
+            &format!("{org}/logging-policy"),
+            get(logging::get_org).put(logging::put_org),
+        )
+        .route(
+            &format!("{project}/logging-policy"),
+            get(logging::get_project).put(logging::put_project),
+        )
+        .route(
+            &format!("{project}/keys/{{key_id}}/logging-policy"),
+            get(logging::get_key).put(logging::put_key),
+        )
+        .route(&format!("{org}/payloads"), get(payloads::list))
+        .route("/payloads/{request_id}", get(payloads::read))
         .route("/audit-events", get(config::audit_events))
         .route("/usage", get(usage::usage))
 }

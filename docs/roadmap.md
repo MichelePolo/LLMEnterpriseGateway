@@ -13,11 +13,11 @@ lavoro esplorativo dichiarato.
 | 4. Scheletro del repository | Workspace Cargo con un crate per componente, app React, docker compose con Bifrost sidecar, CI; verifica di Bifrost e sua mappatura | Build e test verdi in CI | Fatto (verifica di Bifrost in [spec/bifrost.md](spec/bifrost.md)) |
 | 5. Proof of concept verticale | Una chiave, Chat Completions in streaming via Bifrost verso Ollama e Anthropic, evento di consumo, traccia OpenTelemetry | Demo ripetibile con docker compose; misure di overhead | Fatto (Anthropic via passthrough di Bifrost e Ollama con l'adattatore nativo, come da [ADR-0018](adr/0018-bifrost-rotte-passthrough.md); [prova](development.md#prova-del-poc)) |
 | 5b. CLI di coding | Claude Code via Messages con inoltro fedele, Codex CLI via Responses, una CLI Chat Completions | Sessioni reali registrate funzionanti ([clients.md](clients.md#criteri-di-accettazione)) | Fatto (Codex e Aider verificati in sessioni reali; la prova reale di Claude Code è rinviata a quando ci sarà credito API pagato, scelta di Michele del 2026-12-13) |
-| 6. MVP | Tutte le funzioni del perimetro del primo rilascio ([vision.md](vision.md#perimetro)), in cinque sotto-fasi | Un criterio per sotto-fase (sotto) | In corso: 6.1 e 6.2 fatte; 6.3 fatta nel codice, da provare con Google; 6.4 in corso (6.4a e 6.4b fatte nel codice) |
+| 6. MVP | Tutte le funzioni del perimetro del primo rilascio ([vision.md](vision.md#perimetro)), in cinque sotto-fasi | Un criterio per sotto-fase (sotto) | In corso: 6.1 e 6.2 fatte; 6.3 fatta nel codice, da provare con Google; 6.4 in corso (6.4a, 6.4b e 6.4c fatte nel codice) |
 
 ## Prossimo passo consigliato
 
-**Prova della 6.3 con Google** e **fase 6.4, quote, budget e policy**, in quattro passi (6.4a e 6.4b fatte nel codice, poi 6.4c e d). Le sotto-fasi della fase 6, ognuna
+**Prova della 6.3 con Google** e **fase 6.4, quote, budget e policy**, in quattro passi (6.4a, 6.4b e 6.4c fatte nel codice, poi 6.4d). Le sotto-fasi della fase 6, ognuna
 con il suo criterio di uscita:
 
 1. **Piano di controllo minimo:** Admin API su PostgreSQL per organizzazioni, progetti,
@@ -164,11 +164,12 @@ Quattro passi, ognuno con la sua pull request e provabile da solo (scelte di Mic
    periodo ricalcolata dal ledger e scaricata dai nodi, così non si azzera a un riavvio;
    429 a budget esaurito (le richieste già in volo possono sforare); impostazioni effettive
    e anteprima dalla console ([ADR-0024](adr/0024-limiti-e-budget-sui-nodi.md)).
-3. **6.4c, politica di logging dei payload.** Livelli organizzazione, progetto e chiave che
+3. **6.4c, politica di logging dei payload (fatta nel codice).** Livelli organizzazione, progetto e chiave che
    possono solo restringere ([ADR-0005](adr/0005-logging-payload-configurabile.md));
    redazione con regole su email, telefoni, IBAN, carte e chiavi; payload in PostgreSQL
    cifrati con una chiave per organizzazione; lettura dalla console con il permesso di
-   lettore di payload, sempre nell'audit.
+   lettore di payload, sempre nell'audit. Il nodo cattura e redige, il piano di controllo
+   cifra e conserva ([ADR-0025](adr/0025-cattura-e-archivio-dei-payload.md)).
 4. **6.4d, policy Cedar.** Policy che possono solo restringere (un `permit` di base è
    implicito, le regole utili sono `forbid`), validate contro lo schema Cedar del gateway
    all'Admin API e valutate in memoria sul nodo
@@ -198,3 +199,10 @@ EUR) ne lascia passare 14 divise fra i due nodi e rifiuta la quindicesima, e res
 dopo il riavvio di un nodo, con e senza Valkey. Restano aperti, in
 [open-questions.md](open-questions.md): le soglie di avviso dei budget, che non producono
 ancora eventi, e lo sforamento della prima richiesta di una chiave su un nodo.
+
+6.4c verificata in locale con un nodo vero e un provider finto: con l'organizzazione in
+«completo», una richiesta con email, IBAN e chiave Anthropic arriva nell'archivio con le tre
+parti redatte, una in streaming con un numero di telefono pure; nel DB i payload sono
+cifrati, la lettura dalla console finisce nell'audit; una chiave portata a «solo metadati»
+non registra nulla; a piano di controllo spento i payload aspettano su disco (cartella 0700)
+e arrivano alla riaccensione.

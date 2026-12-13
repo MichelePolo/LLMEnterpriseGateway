@@ -88,7 +88,7 @@ pub async fn chat_completions(
     }
     let mut record = new_record(&runtime, &key, &request, Dialect::ChatCompletions);
     let (targets, fallback_on) = match admit(&runtime, &key, &request)
-        .and_then(|t| limit(&state, &runtime, &key, &mut record).map(|()| t))
+        .and_then(|t| limit(&state, &runtime, &key, &mut record, &body).map(|()| t))
     {
         Ok(t) => t,
         Err(e) => return ctx.fail(record, &e),
@@ -147,9 +147,12 @@ pub async fn chat_completions(
                     record.stop_reason = stop;
                     record.http_status = Some(200);
                     record.duration_ms = ctx.started.elapsed().as_millis() as u64;
-                    state.metering.record(&record);
-                    let mut out =
-                        axum::Json(ingress::render_response(&resp, unix_now())).into_response();
+                    let rendered = ingress::render_response(&resp, unix_now());
+                    if let Some(c) = record.capture.as_mut() {
+                        c.push_response(&serde_json::to_vec(&rendered).unwrap_or_default());
+                    }
+                    state.metering.record(&mut record);
+                    let mut out = axum::Json(rendered).into_response();
                     if let Ok(v) = HeaderValue::from_str(&request_id) {
                         out.headers_mut().insert(REQUEST_ID_HEADER, v);
                     }
@@ -245,6 +248,8 @@ fn stream_response(
                 },
                 None => return None,
             };
+            let bytes = sse_bytes(st.renderer.on_event(&ev));
+            st.meter.capture(&bytes);
             st.meter.observe(&ev);
             if matches!(
                 ev,
@@ -252,7 +257,6 @@ fn stream_response(
             ) {
                 st.done = true;
             }
-            let bytes = sse_bytes(st.renderer.on_event(&ev));
             if !bytes.is_empty() {
                 return Some((Ok::<_, std::convert::Infallible>(bytes), st));
             }

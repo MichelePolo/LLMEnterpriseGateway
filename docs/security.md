@@ -80,7 +80,10 @@ policy as code in Cedar, validate contro lo schema del gateway prima del salvata
 Regole in [ADR-0005](adr/0005-logging-payload-configurabile.md). In sintesi: default solo
 metadati, ereditarietà che può solo restringere, redazione PII e segreti attiva di
 default, cifratura per organizzazione con crypto-shredding, lettura come permesso separato
-e auditato.
+e auditato. La redazione avviene sul nodo prima che il payload tocchi il disco (email,
+telefoni con prefisso internazionale, IBAN e carte con controllo del checksum, segreti in
+formati noti); la chiave dati di ogni organizzazione sta solo nel piano di controllo,
+cifrata con la chiave master ([ADR-0025](adr/0025-cattura-e-archivio-dei-payload.md)).
 
 ## Audit
 

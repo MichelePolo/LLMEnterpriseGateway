@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: LLM Enterprise Gateway - Snapshot distribution
-  version: 0.3.0
+  version: 0.4.0
   summary: How data plane nodes fetch the configuration snapshot and hand back their events.
   description: |
     Internal contract between the `control-plane` and the `gateway` nodes (ADR-0014,
@@ -30,6 +30,11 @@ info:
       period according to the ledger. It adds what it has counted itself (and, with
       several nodes, what the counter store holds) after `cutoff`, so a budget does not
       start from zero after a restart.
+    - **Payloads back (6.4c, ADR-0025).** When the effective logging policy of a key
+      records a request, the node redacts it in memory (if the policy says so), writes it
+      to a second disk buffer, separate from the usage events, and sends it with
+      `POST /distribution/v1/payloads`. The control plane encrypts it with the key of the
+      organization before storing it; organization keys never leave the control plane.
   license:
     name: Apache-2.0
     identifier: Apache-2.0
@@ -48,6 +53,8 @@ tags:
     description: Usage events from data plane nodes to the ledger.
   - name: Spend
     description: Budget spend from the ledger to data plane nodes.
+  - name: Payloads
+    description: Recorded request and response payloads from data plane nodes to the payload store.
 paths:
   /distribution/v1/spend:
     get:
@@ -182,6 +189,70 @@ paths:
               schema: {$ref: '#/components/schemas/Problem'}
         '422':
           description: An event is not valid; `detail` says which one and why.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Problem'}
+        default:
+          description: Error.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Problem'}
+  /distribution/v1/payloads:
+    post:
+      operationId: postPayloads
+      tags: [Payloads]
+      summary: Hand a batch of recorded payloads to the control plane
+      description: |
+        CloudEvents 1.0 in batched JSON mode, each of type `lgw.payload.captured` and valid
+        against `spec/schemas/events/0.1/payload.schema.json`. The node has already applied
+        the sampling and the redaction of the policy. The control plane encrypts each
+        payload with the key of its organization (created on first use) and stores it until
+        `time` plus `retention_days`. Payloads of an organization, project or key that no
+        longer exists, or of a key outside its project, are dropped and counted in
+        `dropped`, never refused: they cannot become valid by retrying. The batch is stored
+        in one transaction; delivery is at least once and an `id` already stored is
+        ignored. An invalid event refuses the batch with `422`, and the node keeps it aside.
+      requestBody:
+        required: true
+        content:
+          application/cloudevents-batch+json:
+            schema:
+              type: array
+              minItems: 1
+              maxItems: 50
+              items:
+                type: object
+                description: A CloudEvent (structured JSON).
+      responses:
+        '200':
+          description: The whole batch is handled.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [accepted, duplicates, dropped]
+                properties:
+                  accepted:
+                    type: integer
+                    description: Payloads stored by this call.
+                  duplicates:
+                    type: integer
+                    description: Payloads already stored by an earlier call, ignored.
+                  dropped:
+                    type: integer
+                    description: Payloads whose tenant no longer exists, not stored.
+        '401':
+          description: Missing, unknown or revoked node token.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Problem'}
+        '413':
+          description: More than 50 payloads or more than 128 MiB.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Problem'}
+        '422':
+          description: A payload is not valid; `detail` says which one and why.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Problem'}

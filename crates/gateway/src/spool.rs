@@ -7,6 +7,10 @@
 //! control plane is down the segments wait on disk, up to [`MAX_BYTES`]; past that, new
 //! events are dropped and logged. A batch the control plane refuses as invalid is moved
 //! to `rejected/` for inspection instead of being retried forever.
+//!
+//! Recorded payloads (ADR-0025) use a second buffer of the same kind, in the `payloads/`
+//! directory below, readable only by the node's user, delivered to
+//! `POST /distribution/v1/payloads` in smaller batches.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -34,11 +38,42 @@ pub struct Spool {
     seq: AtomicU64,
     wake: Notify,
     max_bytes: u64,
+    /// Events per delivery.
+    max_events: usize,
+    /// What the buffer holds, for the logs.
+    what: &'static str,
 }
 
 impl Spool {
-    /// Opens (and creates) the directory and counts what is already waiting there.
+    /// Opens (and creates) the usage event buffer and counts what is already waiting there.
     pub fn open(dir: impl Into<PathBuf>, max_bytes: u64) -> std::io::Result<Arc<Self>> {
+        Self::open_for(dir, max_bytes, MAX_EVENTS, "usage events")
+    }
+
+    /// Opens (and creates) a buffer whose directory only the node's user can read, for
+    /// recorded payloads.
+    pub fn open_private(
+        dir: impl Into<PathBuf>,
+        max_bytes: u64,
+        max_events: usize,
+        what: &'static str,
+    ) -> std::io::Result<Arc<Self>> {
+        let dir = dir.into();
+        std::fs::create_dir_all(&dir)?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700))?;
+        }
+        Self::open_for(dir, max_bytes, max_events, what)
+    }
+
+    fn open_for(
+        dir: impl Into<PathBuf>,
+        max_bytes: u64,
+        max_events: usize,
+        what: &'static str,
+    ) -> std::io::Result<Arc<Self>> {
         let dir = dir.into();
         std::fs::create_dir_all(&dir)?;
         let mut bytes = 0;
@@ -51,6 +86,8 @@ impl Spool {
             seq: AtomicU64::new(0),
             wake: Notify::new(),
             max_bytes,
+            max_events,
+            what,
         }))
     }
 
@@ -95,7 +132,8 @@ impl Spool {
             return Err(SinkError {
                 retryable: false,
                 message: format!(
-                    "event buffer full ({} bytes in {}): is the control plane reachable?",
+                    "{} buffer full ({} bytes in {}): is the control plane reachable?",
+                    self.what,
                     self.pending_bytes(),
                     self.dir.display()
                 ),
@@ -162,8 +200,8 @@ struct Chunk {
     events: Vec<serde_json::Value>,
 }
 
-/// Reads the oldest segments, whole, up to [`MAX_EVENTS`] events. A file that does not
-/// parse is set aside.
+/// Reads the oldest segments, whole, up to the buffer's events per delivery. A file that
+/// does not parse is set aside.
 fn next_chunk(spool: &Spool) -> std::io::Result<Chunk> {
     let mut chunk = Chunk {
         files: Vec::new(),
@@ -179,17 +217,17 @@ fn next_chunk(spool: &Spool) -> std::io::Result<Chunk> {
         let events = match parsed {
             Ok(e) => e,
             Err(e) => {
-                tracing::error!(file = %path.display(), error = %e, "unreadable event segment set aside");
+                tracing::error!(file = %path.display(), error = %e, what = spool.what, "unreadable segment set aside");
                 set_aside(spool, &[(path, raw.len() as u64)]);
                 continue;
             }
         };
-        if !chunk.events.is_empty() && chunk.events.len() + events.len() > MAX_EVENTS {
+        if !chunk.events.is_empty() && chunk.events.len() + events.len() > spool.max_events {
             break;
         }
         chunk.files.push((path, raw.len() as u64));
         chunk.events.extend(events);
-        if chunk.events.len() >= MAX_EVENTS {
+        if chunk.events.len() >= spool.max_events {
             break;
         }
     }
@@ -270,7 +308,7 @@ pub async fn ship(spool: Arc<Spool>, to: Target) {
         let chunk = match tokio::task::spawn_blocking(move || next_chunk(&reader)).await {
             Ok(Ok(c)) => c,
             Ok(Err(e)) => {
-                tracing::error!(dir = %spool.dir.display(), error = %e, "cannot read the event buffer");
+                tracing::error!(dir = %spool.dir.display(), error = %e, what = spool.what, "cannot read the buffer");
                 tokio::time::sleep(Duration::from_secs(5)).await;
                 continue;
             }
@@ -286,16 +324,16 @@ pub async fn ship(spool: Arc<Spool>, to: Target) {
                 accepted,
                 duplicates,
             }) => {
-                tracing::debug!(accepted, duplicates, "usage events delivered");
+                tracing::debug!(accepted, duplicates, what = spool.what, "delivered");
                 forget(&spool, &chunk.files);
                 backoff = Duration::from_secs(1);
             }
             Ok(Sent::Rejected(why)) => {
-                tracing::error!(events = chunk.events.len(), reason = %why, dir = %spool.dir.join("rejected").display(), "control plane refused a batch of usage events: set aside");
+                tracing::error!(events = chunk.events.len(), reason = %why, what = spool.what, dir = %spool.dir.join("rejected").display(), "control plane refused a batch: set aside");
                 set_aside(&spool, &chunk.files);
             }
             Err(e) => {
-                tracing::warn!(error = %e, pending_bytes = spool.pending_bytes(), retry_in_s = backoff.as_secs(), "usage events not delivered: kept on disk");
+                tracing::warn!(error = %e, what = spool.what, pending_bytes = spool.pending_bytes(), retry_in_s = backoff.as_secs(), "not delivered: kept on disk");
                 tokio::time::sleep(backoff).await;
                 backoff = (backoff * 2).min(Duration::from_secs(30));
             }

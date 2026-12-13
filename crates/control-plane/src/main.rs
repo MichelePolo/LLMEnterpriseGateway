@@ -47,6 +47,9 @@ async fn main() -> anyhow::Result<()> {
     });
     tokio::spawn(compiler::run(state.clone(), publish));
     tokio::spawn(lgw_control_plane::ledger::run_retention(state.pool.clone()));
+    tokio::spawn(lgw_control_plane::payload_store::run_retention(
+        state.pool.clone(),
+    ));
 
     let listener = tokio::net::TcpListener::bind(boot.listen).await?;
     tracing::info!(addr = %boot.listen, public_url = %boot.public_url, "control-plane listening");

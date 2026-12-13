@@ -1,0 +1,34 @@
+{
+  "specversion": "1.0",
+  "id": "evt_0193c7a2b1f84c4e9d2a7b6c5d4e3f21",
+  "source": "/gateway/node-1",
+  "type": "lgw.payload.captured",
+  "time": "2026-12-13T18:01:02.345Z",
+  "datacontenttype": "application/json",
+  "dataschema": "https://github.com/MichelePolo/LLMEnterpriseGateway/spec/schemas/events/0.1/payload.schema.json",
+  "subject": "req_01JF3Z7Q4V8M",
+  "data": {
+    "request_id": "req_01JF3Z7Q4V8M",
+    "tenant": { "organization_id": "org_default01", "project_id": "prj_default01", "api_key_id": "key_example0001" },
+    "model": "local-chat",
+    "dialect": "chat_completions",
+    "stream": false,
+    "status": "success",
+    "http_status": 200,
+    "retention_days": 30,
+    "redacted": true,
+    "redactions": { "email": 1 },
+    "request": {
+      "encoding": "json",
+      "content": { "model": "local-chat", "messages": [{ "role": "user", "content": "Scrivi a [REDACTED:email] che domani non ci sono" }] },
+      "size_bytes": 112,
+      "truncated": false
+    },
+    "response": {
+      "encoding": "json",
+      "content": { "id": "chatcmpl-1", "object": "chat.completion", "model": "local-chat", "choices": [{ "index": 0, "message": { "role": "assistant", "content": "Fatto." }, "finish_reason": "stop" }] },
+      "size_bytes": 160,
+      "truncated": false
+    }
+  }
+}

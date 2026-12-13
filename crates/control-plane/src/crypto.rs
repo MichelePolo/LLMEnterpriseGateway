@@ -31,39 +31,84 @@ impl Vault {
 
     /// `nonce (12 bytes) || ciphertext`.
     pub fn seal(&self, context: &str, plain: &[u8]) -> Vec<u8> {
-        let nonce_bytes: [u8; 12] = random_bytes();
-        let nonce = Nonce::from(nonce_bytes);
-        let ct = self
-            .cipher
-            .encrypt(
-                &nonce,
-                Payload {
-                    msg: plain,
-                    aad: context.as_bytes(),
-                },
-            )
-            .expect("AES-GCM encryption does not fail on in-memory input");
-        let mut out = nonce_bytes.to_vec();
-        out.extend(ct);
-        out
+        seal_with(&self.cipher, context, plain)
     }
 
     pub fn open(&self, context: &str, sealed: &[u8]) -> Result<Vec<u8>, OpenError> {
-        if sealed.len() < 12 {
-            return Err(OpenError);
-        }
-        let (nonce, ct) = sealed.split_at(12);
-        let nonce: [u8; 12] = nonce.try_into().map_err(|_| OpenError)?;
-        self.cipher
-            .decrypt(
-                &Nonce::from(nonce),
-                Payload {
-                    msg: ct,
-                    aad: context.as_bytes(),
-                },
-            )
-            .map_err(|_| OpenError)
+        open_with(&self.cipher, context, sealed)
     }
+}
+
+/// A data key of one organization (AES-256-GCM), for payloads. It is stored sealed with
+/// the master key; destroying the sealed copy makes everything it encrypted unreadable.
+pub struct DataKey {
+    cipher: Aes256Gcm,
+}
+
+impl DataKey {
+    /// A new random key and its copy sealed for `context`.
+    pub fn generate(vault: &Vault, context: &str) -> (Self, Vec<u8>) {
+        let raw: [u8; 32] = random_bytes();
+        let sealed = vault.seal(context, &raw);
+        (Self::from_raw(raw), sealed)
+    }
+
+    /// The key from its sealed copy.
+    pub fn unseal(vault: &Vault, context: &str, sealed: &[u8]) -> Result<Self, OpenError> {
+        let raw: [u8; 32] = vault
+            .open(context, sealed)?
+            .try_into()
+            .map_err(|_| OpenError)?;
+        Ok(Self::from_raw(raw))
+    }
+
+    fn from_raw(raw: [u8; 32]) -> Self {
+        Self {
+            cipher: Aes256Gcm::new(&Key::<Aes256Gcm>::from(raw)),
+        }
+    }
+
+    /// `nonce (12 bytes) || ciphertext`, bound to `context`.
+    pub fn seal(&self, context: &str, plain: &[u8]) -> Vec<u8> {
+        seal_with(&self.cipher, context, plain)
+    }
+
+    pub fn open(&self, context: &str, sealed: &[u8]) -> Result<Vec<u8>, OpenError> {
+        open_with(&self.cipher, context, sealed)
+    }
+}
+
+fn seal_with(cipher: &Aes256Gcm, context: &str, plain: &[u8]) -> Vec<u8> {
+    let nonce_bytes: [u8; 12] = random_bytes();
+    let ct = cipher
+        .encrypt(
+            &Nonce::from(nonce_bytes),
+            Payload {
+                msg: plain,
+                aad: context.as_bytes(),
+            },
+        )
+        .expect("AES-GCM encryption does not fail on in-memory input");
+    let mut out = nonce_bytes.to_vec();
+    out.extend(ct);
+    out
+}
+
+fn open_with(cipher: &Aes256Gcm, context: &str, sealed: &[u8]) -> Result<Vec<u8>, OpenError> {
+    if sealed.len() < 12 {
+        return Err(OpenError);
+    }
+    let (nonce, ct) = sealed.split_at(12);
+    let nonce: [u8; 12] = nonce.try_into().map_err(|_| OpenError)?;
+    cipher
+        .decrypt(
+            &Nonce::from(nonce),
+            Payload {
+                msg: ct,
+                aad: context.as_bytes(),
+            },
+        )
+        .map_err(|_| OpenError)
 }
 
 pub fn random_bytes<const N: usize>() -> [u8; N] {
@@ -124,6 +169,17 @@ mod tests {
         assert!(vault.open("provider:prv_2", &sealed).is_err());
         let other = Vault::new(&Secret::new("another-master-key"));
         assert!(other.open("provider:prv_1", &sealed).is_err());
+    }
+
+    #[test]
+    fn data_keys_are_sealed_with_the_master_key() {
+        let vault = Vault::new(&Secret::new("test-master-key"));
+        let (key, sealed_key) = DataKey::generate(&vault, "datakey:org_1");
+        let ct = key.seal("payload:req_1", b"hello");
+        let again = DataKey::unseal(&vault, "datakey:org_1", &sealed_key).unwrap();
+        assert_eq!(again.open("payload:req_1", &ct).unwrap(), b"hello");
+        assert!(again.open("payload:req_2", &ct).is_err());
+        assert!(DataKey::unseal(&vault, "datakey:org_2", &sealed_key).is_err());
     }
 
     #[test]

@@ -4,6 +4,7 @@
 use std::time::Instant;
 
 use axum::response::Response;
+use bytes::Bytes;
 use lgw_canonical::{
     CanonicalError, CanonicalRequest, Dialect, ErrorCategory, StopReason, StreamEvent, Usage,
 };
@@ -11,6 +12,7 @@ use lgw_config::{ApiKey, FallbackOn};
 use tracing::{Span, field};
 
 use crate::AppState;
+use crate::capture::Capture;
 use crate::metering::{Attempt, Metering, Status, UsageRecord, estimated_usage};
 use crate::runtime::{Runtime, Target};
 
@@ -71,7 +73,7 @@ impl Ctx<'_> {
         record.error_category = Some(category_name(err.category));
         record.http_status = Some(resp.status().as_u16());
         record.duration_ms = self.started.elapsed().as_millis() as u64;
-        self.state.metering.record(&record);
+        self.state.metering.record(&mut record);
         resp
     }
 }
@@ -103,6 +105,7 @@ pub fn new_record(
         duration_ms: 0,
         price: None,
         admission: None,
+        capture: None,
     }
 }
 
@@ -138,16 +141,19 @@ pub fn admit(
 }
 
 /// Budgets and rate limits of the key's chain: refuses the request with 429 when a level
-/// has no room left, otherwise ties the admission to the record.
+/// has no room left, otherwise ties the admission to the record and starts the payload
+/// capture if the key's logging policy records this request.
 pub fn limit(
     state: &AppState,
     runtime: &Runtime,
     key: &ApiKey,
     record: &mut UsageRecord,
+    body: &Bytes,
 ) -> Result<(), CanonicalError> {
     record.admission = state
         .limiter
         .admit(&runtime.snapshot, key, crate::unix_now_i64())?;
+    record.capture = Capture::decide(key.logging.as_ref(), body);
     Ok(())
 }
 
@@ -275,7 +281,15 @@ impl StreamMeter {
         record.usage = Some(usage);
         record.http_status = Some(200);
         record.duration_ms = self.started.elapsed().as_millis() as u64;
-        self.metering.record(&record);
+        self.metering.record(&mut record);
+    }
+
+    /// Bytes sent to the client, for the payload capture. Call it before [`Self::observe`]
+    /// with the event that produced them, so the last bytes are kept too.
+    pub fn capture(&mut self, bytes: &[u8]) {
+        if let Some(c) = self.record.as_mut().and_then(|r| r.capture.as_mut()) {
+            c.push_response(bytes);
+        }
     }
 
     pub fn observe(&mut self, ev: &StreamEvent) {

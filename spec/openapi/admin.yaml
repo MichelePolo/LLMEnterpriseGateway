@@ -2060,6 +2060,37 @@ paths:
         default: {$ref: '#/components/responses/Problem'}
 
   # ----------------------------------------------------------------- payloads
+  /organizations/{org_id}/payloads:
+    parameters:
+      - $ref: '#/components/parameters/OrgId'
+    get:
+      operationId: listPayloads
+      tags: [Payloads]
+      summary: List the recorded payloads of an organization
+      description: |
+        Metadata only, newest first; the content is read one request at a time with
+        `GET /payloads/{request_id}`. Needs the payload reader permission on the
+        organization. Expired payloads are not listed.
+      x-required-role: payload_reader
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+        - name: project_id
+          in: query
+          schema: {$ref: '#/components/schemas/Id'}
+        - name: key_id
+          in: query
+          schema: {$ref: '#/components/schemas/Id'}
+        - $ref: '#/components/parameters/From'
+        - $ref: '#/components/parameters/To'
+      responses:
+        '200':
+          description: Recorded payloads, newest first.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PayloadPage'}
+        '4XX': {$ref: '#/components/responses/Problem'}
+        default: {$ref: '#/components/responses/Problem'}
   /payloads/{request_id}:
     get:
       operationId: getPayload
@@ -2067,8 +2098,11 @@ paths:
       summary: Read the recorded payload of a request
       description: |
         Needs the payload reader permission on the organization of the request. Every read,
-        successful or not, is recorded in the audit log. `404` when nothing was recorded
-        (metadata-only policy, not sampled, or retention expired).
+        successful or not, is recorded in the audit log (`payload.read`). `404` when nothing
+        was recorded (metadata-only policy, not sampled, or retention expired) or when the
+        caller is not a payload reader of that organization, so that the existence of other
+        tenants' requests does not leak. The content is decrypted with the organization key
+        only for this answer.
       x-required-role: payload_reader
       parameters:
         - name: request_id
@@ -3695,8 +3729,8 @@ components:
         What the data plane applies to a key. Every level of the chain counts on its own:
         a request needs room in the budgets and rate limits of the key, of its project and
         of its organization, so the lists hold the limits of all three levels, each with
-        its `source`. `logging` arrives with the payload logging policy (phase 6.4c).
-      required: [limits]
+        its `source`. `logging` is the payload logging policy resolved along the chain.
+      required: [limits, logging]
       properties:
         limits:
           type: object
@@ -3783,20 +3817,31 @@ components:
       type: object
       description: |
         Payload logging policy of one level (ADR-0005). An absent field inherits from the
-        parent. Each value set must be equal to or more restrictive than the parent.
-        Metadata is always recorded.
+        parent; an organization with no value uses the defaults (`metadata_only`, 5%, 30
+        days, redaction on). Each value set must be equal to or more restrictive than the
+        effective value of the parent (`422 policy_widens_parent`), and a parameter locked by
+        the organization cannot be set below it (`422 parameter_locked`). Metadata is
+        always recorded. A `PUT` with an empty object clears the level.
       properties:
         mode: {$ref: '#/components/schemas/LoggingMode'}
         sample_percent:
           type: number
           minimum: 0
           maximum: 100
+          description: |
+            Share of the requests recorded in `sampled` mode. For the comparison with the
+            parent, `full` counts as 100 and `metadata_only` as 0.
         retention_days:
           type: integer
-          minimum: 0
+          minimum: 1
+          maximum: 3650
         redaction:
           type: boolean
-          description: Redact personal data and secrets before writing.
+          description: |
+            Redact personal data and secrets on the node before the payload leaves it:
+            email addresses, phone numbers with an international prefix, IBANs (checksum
+            verified), card numbers (Luhn verified) and well-known secret formats (API keys,
+            bearer tokens, JWTs, private keys).
         locked:
           type: array
           description: Parameters the levels below cannot change. Organization level only.
@@ -4120,9 +4165,10 @@ components:
         cost: {$ref: '#/components/schemas/Money'}
 
     # --------------------------------------------------------------- payloads
-    Payload:
+    PayloadSummary:
       type: object
-      required: [request_id, organization_id, captured_at, schema_version, request]
+      description: Metadata of a recorded payload, without its content.
+      required: [request_id, organization_id, project_id, key_id, captured_at, expires_at, model, dialect, stream, status, redacted, size_bytes]
       properties:
         request_id:
           type: string
@@ -4131,16 +4177,64 @@ components:
         key_id: {$ref: '#/components/schemas/Id'}
         captured_at: {$ref: '#/components/schemas/Timestamp'}
         expires_at: {$ref: '#/components/schemas/Timestamp'}
-        schema_version:
+        model:
           type: string
-          description: Version of the canonical model the payload is stored in, for example `0.1.0`.
+          description: Logical model asked by the client.
+        dialect:
+          type: string
+          enum: [chat_completions, messages, responses]
+          description: Dialect of the client, which is also the format of request and response.
+        stream:
+          type: boolean
+        status:
+          type: string
+          enum: [success, error, client_aborted]
+        http_status:
+          type: integer
         redacted:
           type: boolean
-        request:
-          type: object
-          description: Canonical request (`spec/schemas/canonical/<version>/request.schema.json`).
-          additionalProperties: true
-        response:
-          type: [object, 'null']
-          description: Canonical response, null if the request failed before a response.
-          additionalProperties: true
+          description: True if the redaction rules ran before the payload left the node.
+        size_bytes:
+          type: integer
+          description: Original size of request and response together, before any cut.
+    PayloadPage:
+      type: object
+      required: [data, next_cursor]
+      properties:
+        data:
+          type: array
+          items: {$ref: '#/components/schemas/PayloadSummary'}
+        next_cursor:
+          type: [string, 'null']
+    PayloadBody:
+      type: object
+      description: |
+        A body as the client sent or received it, in its dialect. With `encoding: json`
+        `content` is the JSON; with `text` it is a string (a streamed response put back
+        together, or a body cut at 1 MiB that is no longer JSON).
+      required: [encoding, content, size_bytes, truncated]
+      properties:
+        encoding:
+          type: string
+          enum: [json, text]
+        content: {}
+        size_bytes:
+          type: integer
+          description: Original size in bytes, before the cut.
+        truncated:
+          type: boolean
+    Payload:
+      allOf:
+        - $ref: '#/components/schemas/PayloadSummary'
+        - type: object
+          required: [request]
+          properties:
+            redactions:
+              type: object
+              description: Replacements made by the redaction, per rule.
+              additionalProperties:
+                type: integer
+            request: {$ref: '#/components/schemas/PayloadBody'}
+            response:
+              description: Absent if the request failed before a response.
+              $ref: '#/components/schemas/PayloadBody'

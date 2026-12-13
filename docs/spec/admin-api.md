@@ -47,7 +47,7 @@ riga prima dell'update e avvisa se qualcun altro l'ha cambiata nel frattempo.
 | Listini prezzi | `/organizations/{org}/price-lists` | Admin di organizzazione; un listino non si modifica, se ne crea uno nuovo con data di validità successiva |
 | Limiti | `.../limits` su organizzazione, progetto, chiave | Admin del livello; `ETag` `"0"` finché il livello non ha mai avuto limiti, `PUT {}` li toglie ([ADR-0024](../adr/0024-limiti-e-budget-sui-nodi.md)) |
 | Politica di logging | `.../logging-policy` su organizzazione, progetto, chiave | Admin del livello |
-| Impostazioni effettive | `.../keys/{key}/effective-settings` | (sola lettura) Budget e rate limit di chiave, progetto e organizzazione, ognuno con il livello di origine; per ogni budget la spesa del periodo dal ledger. La politica di logging arriva con la 6.4c |
+| Impostazioni effettive | `.../keys/{key}/effective-settings` | (sola lettura) Budget e rate limit di chiave, progetto e organizzazione, ognuno con il livello di origine; per ogni budget la spesa del periodo dal ledger; la politica di logging risolta, con il livello che decide ogni parametro |
 | Anteprima | `/organizations/{org}/settings-previews` | Admin di progetto |
 | Policy di accesso | `/organizations/{org}/policies` | Admin di organizzazione |
 | Versioni, diff, rollback | `/organizations/{org}/config/versions` | Admin di organizzazione |
@@ -55,7 +55,7 @@ riga prima dell'update e avvisa se qualcun altro l'ha cambiata nel frattempo.
 | Export e import | `/organizations/{org}/config/export`, `/import` (anteprima di default) | Admin di organizzazione |
 | Audit | `/audit-events` (JSON o NDJSON per l'export) | Sola lettura: admin, auditor |
 | Consumi | `/usage` (JSON o CSV) | Sola lettura, sul proprio perimetro (organizzazione intera per admin e auditor, altrimenti i progetti del proprio ruolo); periodi in UTC con `from` arrotondato all'unità, al massimo 31 giorni a granularità oraria e 1100 giorni nelle altre (`422 range_too_large`) |
-| Payload | `/payloads/{request_id}` | Lettore di payload; ogni lettura è auditata |
+| Payload | `/organizations/{org}/payloads` (solo metadati), `/payloads/{request_id}` | Lettore di payload; ogni lettura di un contenuto è auditata, anche se rifiutata |
 
 Rispetto alla prima bozza, versioni ed export stanno **sotto l'organizzazione**: con più
 tenant, un rollback deve toccare solo l'organizzazione che lo chiede.
@@ -95,8 +95,8 @@ Note sull'implementazione:
   passa allo stato `expiring` e scade alla fine del periodo.
 - **Anteprima dell'impostazione effettiva**: dato un cambio proposto di limiti o logging,
   mostra le impostazioni effettive prima e dopo sul livello e su quelli sotto che hanno
-  limiti propri (al massimo 200), più gli errori che il salvataggio darebbe. Oggi copre i
-  limiti; la politica di logging arriva con la 6.4c.
+  limiti o una politica di logging propri (al massimo 200), più gli errori che il
+  salvataggio darebbe.
 - **Diff** tra due versioni e **rollback**, che crea una nuova versione senza riscrivere la
   storia. I segreti non fanno parte delle versioni, quindi il rollback non riporta indietro
   le credenziali.
