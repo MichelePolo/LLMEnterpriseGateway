@@ -32,6 +32,15 @@ export const KNOWN_CODES = [
   'key_revoked',
   'key_not_active',
   'setup_completed',
+  'csrf_header_missing',
+  'no_identity_provider',
+  'identity_provider_error',
+  'domain_not_allowed',
+  'domain_in_use',
+  'last_org_admin',
+  'last_identity_provider',
+  'already_member',
+  'invitation_pending',
   'internal_error',
 ] as const
 export type KnownCode = (typeof KNOWN_CODES)[number]

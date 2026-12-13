@@ -50,3 +50,30 @@ export const tokenStore = {
     return () => listeners.delete(listener)
   },
 }
+
+/**
+ * Whether the console is signed in with the session cookie of an OIDC login (ADR-0022).
+ * The cookie itself is HttpOnly and never visible here: this flag only tells the API
+ * client that a 401 without a bearer token means the session ended.
+ */
+let cookieSession = false
+const cookieListeners = new Set<() => void>()
+
+export const cookieSessionState = {
+  get(): boolean {
+    return cookieSession
+  },
+  set(active: boolean) {
+    cookieSession = active
+  },
+  /** The control plane refused the cookie: tell the session to read /me again. */
+  ended() {
+    if (!cookieSession) return
+    cookieSession = false
+    cookieListeners.forEach((l) => l())
+  },
+  subscribe(listener: () => void): () => void {
+    cookieListeners.add(listener)
+    return () => cookieListeners.delete(listener)
+  },
+}

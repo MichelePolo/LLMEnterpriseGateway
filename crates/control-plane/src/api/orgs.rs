@@ -12,7 +12,7 @@ use sqlx::Row;
 use sqlx::postgres::PgRow;
 
 use crate::audit::{self, Change, Event};
-use crate::auth::{OrgRole, Principal};
+use crate::auth::{OrgRole, Principal, ProjectRole};
 use crate::crypto::new_id;
 use crate::error::{ApiError, ApiResult};
 use crate::http::{
@@ -60,7 +60,7 @@ pub fn valid_slug(s: &str) -> bool {
 
 /// Canonical form only (docs/spec/admin-api.md): lowercase ASCII (IDNA A-labels), no
 /// trailing dot, at least two labels.
-fn canonical_domain(d: &str) -> bool {
+pub fn canonical_domain(d: &str) -> bool {
     !d.ends_with('.')
         && d.contains('.')
         && d.len() <= 253
@@ -177,13 +177,9 @@ pub async fn create_org(
         .bind(json!(input.allowed_email_domains))
         .fetch_one(&mut *tx)
         .await?;
-        // Until members and invitations exist (6.3), the creator is the first admin of
-        // the new organization, and the audit says so.
-        sqlx::query("INSERT INTO memberships (organization_id, user_id, role) VALUES ($1, $2, 'org_admin')")
-            .bind(&id)
-            .bind(&who.user_id)
-            .execute(&mut *tx)
-            .await?;
+        // The creator is the first administrator of the new organization, and the audit
+        // says so; they can invite others and then leave.
+        super::members::grant(&mut tx, &id, &who.user_id, &["org_admin".into()], &[]).await?;
         let reason = change_reason(&headers);
         let v = audit::config_change(
             &mut tx,
@@ -219,7 +215,7 @@ pub async fn get_org(
     Path(org_id): Path<String>,
 ) -> ApiResult<Response> {
     if !who.installation_admin {
-        who.require_org(&state, &org_id, OrgRole::Viewer).await?;
+        who.require_org(&state, &org_id, OrgRole::Member).await?;
     }
     let row = fetch_org(&state, &org_id).await?;
     Ok(resource(
@@ -338,15 +334,21 @@ pub async fn list_projects(
     Path(org_id): Path<String>,
     Query(p): Query<PageParams>,
 ) -> ApiResult<Json<Value>> {
-    who.require_org(&state, &org_id, OrgRole::Viewer).await?;
+    let access = who.require_org(&state, &org_id, OrgRole::Member).await?;
     let limit = p.limit()?;
+    // Everyone sees the projects they have a role on; organization administrators and
+    // auditors see them all.
+    let visible: Option<Vec<String>> = (!access.is_admin() && !access.is_auditor())
+        .then(|| access.projects.keys().cloned().collect());
     let rows = sqlx::query(
         "SELECT * FROM projects WHERE organization_id = $1 AND ($2::text IS NULL OR id > $2)
+           AND ($4::text[] IS NULL OR id = ANY($4))
          ORDER BY id LIMIT $3",
     )
     .bind(&org_id)
     .bind(p.after()?)
     .bind(limit + 1)
+    .bind(visible)
     .fetch_all(&state.pool)
     .await?;
     let ids = rows.iter().map(|r| r.get::<String, _>("id")).collect();
@@ -432,7 +434,8 @@ pub async fn get_project(
     who: Principal,
     Path((org_id, project_id)): Path<(String, String)>,
 ) -> ApiResult<Response> {
-    who.require_org(&state, &org_id, OrgRole::Viewer).await?;
+    who.require_project(&state, &org_id, &project_id, ProjectRole::Viewer)
+        .await?;
     let row = fetch_project(&state, &org_id, &project_id).await?;
     Ok(resource(
         StatusCode::OK,
@@ -450,7 +453,8 @@ pub async fn patch_project(
     Path((org_id, project_id)): Path<(String, String)>,
     Json(patch): Json<Value>,
 ) -> ApiResult<Response> {
-    who.require_org(&state, &org_id, OrgRole::Admin).await?;
+    who.require_project(&state, &org_id, &project_id, ProjectRole::Admin)
+        .await?;
     let mut tx = state.pool.begin().await?;
     let row =
         sqlx::query("SELECT * FROM projects WHERE id = $1 AND organization_id = $2 FOR UPDATE")
@@ -564,4 +568,105 @@ mod tests {
         assert!(!canonical_domain("example.it."));
         assert!(!canonical_domain("bücher.de"));
     }
+}
+
+// ------------------------------------------------------------ email domains
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct EmailDomainsInput {
+    allowed_email_domains: Vec<String>,
+}
+
+/// Replaces the domains of an organization. Reserved to the installation administrator:
+/// domains decide whom the organization's identity providers may log in.
+pub async fn set_email_domains(
+    State(state): State<Arc<AppState>>,
+    who: Principal,
+    headers: HeaderMap,
+    Path(org_id): Path<String>,
+    Json(body): Json<Value>,
+) -> ApiResult<Response> {
+    who.require_installation_admin()?;
+    let input: EmailDomainsInput = parse_body(body)?;
+    let mut seen = std::collections::HashSet::new();
+    for (i, d) in input.allowed_email_domains.iter().enumerate() {
+        let pointer = format!("/allowed_email_domains/{i}");
+        if !canonical_domain(d) {
+            return Err(ApiError::unprocessable(
+                "domain_not_canonical",
+                format!("{d} is not in canonical form"),
+            )
+            .field(pointer, "lowercase A-label without trailing dot"));
+        }
+        if !seen.insert(d.as_str()) {
+            return Err(ApiError::validation(&pointer, "duplicate domain"));
+        }
+    }
+    let mut tx = state.pool.begin().await?;
+    let row = sqlx::query("SELECT * FROM organizations WHERE id = $1 FOR UPDATE")
+        .bind(&org_id)
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or_else(ApiError::not_found)?;
+    check_if_match(&headers, row.try_get("revision")?)?;
+    for d in &input.allowed_email_domains {
+        let claimed: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM organizations WHERE id <> $1 AND allowed_email_domains ? $2)",
+        )
+        .bind(&org_id)
+        .bind(d)
+        .fetch_one(&mut *tx)
+        .await?;
+        if claimed {
+            return Err(ApiError::conflict(
+                "domain_claimed",
+                format!("{d} belongs to another organization"),
+            ));
+        }
+    }
+    let used: Vec<String> = sqlx::query_scalar(
+        "SELECT DISTINCT d FROM identity_providers, jsonb_array_elements_text(allowed_email_domains) AS d
+         WHERE organization_id = $1 ORDER BY d",
+    )
+    .bind(&org_id)
+    .fetch_all(&mut *tx)
+    .await?;
+    if let Some(d) = used
+        .iter()
+        .find(|d| !input.allowed_email_domains.contains(d))
+    {
+        return Err(ApiError::conflict(
+            "domain_in_use",
+            format!("{d} is used by an identity provider of the organization"),
+        ));
+    }
+    let updated = sqlx::query(
+        "UPDATE organizations SET allowed_email_domains = $2, revision = revision + 1, updated_at = now()
+         WHERE id = $1 RETURNING *",
+    )
+    .bind(&org_id)
+    .bind(json!(input.allowed_email_domains))
+    .fetch_one(&mut *tx)
+    .await?;
+    let reason = change_reason(&headers);
+    let v = audit::config_change(
+        &mut tx,
+        &who,
+        reason.as_deref(),
+        Change::Updated,
+        Event::new("organization.email_domains_updated", "organization")
+            .resource(&org_id)
+            .org(&org_id),
+    )
+    .await?;
+    tx.commit().await?;
+    state.config_changed();
+    Ok(resource(
+        StatusCode::OK,
+        updated.try_get("revision")?,
+        Some(v),
+        None,
+        org_json(&updated)?,
+    ))
 }

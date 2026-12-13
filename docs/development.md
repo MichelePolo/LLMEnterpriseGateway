@@ -19,6 +19,7 @@ Le scelte di fondo sono negli ADR [0002](adr/0002-rust-e-react.md),
 | `crates/adapter-openai-compatible` | `ProviderAdapter` nativo verso Ollama, vLLM, LM Studio |
 | `crates/gateway` | Binario `gateway`: nodo del piano dati (componenti 2-8): autenticazione, routing con fallback, metering, tracce, pull dello snapshot firmato |
 | `crates/control-plane` | Binario `control-plane`: Admin API su PostgreSQL (migrazioni in `migrations/`), compilazione e distribuzione dello snapshot (componenti 9-15) |
+| `crates/dev-oidc` | Binario `dev-oidc`: identity provider OIDC finto per sviluppo e test, solo su loopback ([uso](#login-oidc-in-locale)) |
 | `console/` | Console React (componente 16) |
 | `deploy/dev/` | Docker compose delle dipendenze di sviluppo e parametri di esempio |
 | `spec/` | Contratti eseguibili: JSON Schema, OpenAPI, casi, script di verifica |
@@ -116,6 +117,32 @@ chiave revocata viene rifiutata dal nodo 44 ms dopo la risposta della revoca; co
 di controllo spento il nodo continua a servire, anche dopo un riavvio, dalla copia su disco
 verificata; una copia manomessa viene ignorata; quando il piano di controllo torna, il nodo
 si riallinea da solo in pochi secondi.
+
+## Login OIDC in locale
+
+Per provare il login senza Google c'è `dev-oidc`, un identity provider finto che fa entrare
+senza password le email configurate. Ascolta solo su loopback e non va mai esposto.
+
+```bash
+DEV_OIDC_USERS=admin@example.com,dev@example.com cargo run -p lgw-dev-oidc
+# emittente http://127.0.0.1:9000, client lgw-dev, segreto lgw-dev-secret
+```
+
+Poi, nella console (`npm run dev`, URL pubblico `http://localhost:5173` come in
+`gateway.env.example`):
+
+1. in **Installazione** aggiungi `127.0.0.1/32` alle destinazioni interne consentite:
+   l'emittente passa dalle stesse regole di uscita dei provider;
+2. in **Organizzazioni** assegna il dominio `example.com` all'organizzazione;
+3. in **Utenti e accessi** aggiungi un identity provider di tipo «OpenID Connect generico»
+   con emittente `http://127.0.0.1:9000`, client `lgw-dev` e segreto `lgw-dev-secret`;
+4. esci e premi «Accedi con …» nella pagina di accesso: `dev-oidc` mostra le persone
+   configurate, scegli `admin@example.com` e torni alla console con la sessione aperta.
+
+L'emittente in `http` è ammesso solo su `localhost`, `127.0.0.1` e `[::1]`. Con Google
+l'URL di reindirizzamento da registrare è quello mostrato nella scheda del provider,
+`{GATEWAY_PUBLIC_URL}/admin/v1/auth/callback`. I test d'integrazione
+(`crates/control-plane/tests/identity.rs`) avviano `dev-oidc` dentro il processo di test.
 
 ## Prova del PoC
 

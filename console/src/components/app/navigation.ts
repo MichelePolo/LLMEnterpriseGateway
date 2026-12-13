@@ -8,6 +8,7 @@ import {
   Server,
   Settings,
   ShieldCheck,
+  Users,
   type LucideIcon,
 } from 'lucide-react'
 
@@ -15,6 +16,7 @@ import {
 export type NavKey =
   | 'overview'
   | 'organizations'
+  | 'access'
   | 'keys'
   | 'providers'
   | 'models'
@@ -23,12 +25,18 @@ export type NavKey =
   | 'audit'
   | 'settings'
 
+/**
+ * Who sees an item, mirroring the `x-required-role` of the pages' main reads:
+ * `installation` (installation administrator), `orgAdmin`, `auditor` (organization
+ * administrator or auditor), `reader` (also anyone with a project role).
+ */
+export type NavRequirement = 'installation' | 'orgAdmin' | 'auditor' | 'reader'
+
 export interface NavItem {
   key: NavKey
   path: string
   icon: LucideIcon
-  /** Shown only to the installation administrator. */
-  installationOnly?: boolean
+  requires?: NavRequirement
 }
 
 export const NAV_SECTIONS: { key: 'gateway' | 'governance'; items: NavItem[] }[] = [
@@ -36,19 +44,20 @@ export const NAV_SECTIONS: { key: 'gateway' | 'governance'; items: NavItem[] }[]
     key: 'gateway',
     items: [
       { key: 'overview', path: '/', icon: LayoutDashboard },
-      { key: 'providers', path: '/providers', icon: Server },
-      { key: 'models', path: '/models', icon: Boxes },
-      { key: 'keys', path: '/keys', icon: KeyRound },
-      { key: 'usage', path: '/usage', icon: ChartColumn },
+      { key: 'providers', path: '/providers', icon: Server, requires: 'orgAdmin' },
+      { key: 'models', path: '/models', icon: Boxes, requires: 'reader' },
+      { key: 'keys', path: '/keys', icon: KeyRound, requires: 'reader' },
+      { key: 'usage', path: '/usage', icon: ChartColumn, requires: 'reader' },
     ],
   },
   {
     key: 'governance',
     items: [
       { key: 'organizations', path: '/organizations', icon: Building2 },
-      { key: 'policies', path: '/policies', icon: ShieldCheck },
-      { key: 'audit', path: '/audit', icon: ScrollText },
-      { key: 'settings', path: '/settings', icon: Settings, installationOnly: true },
+      { key: 'access', path: '/access', icon: Users, requires: 'orgAdmin' },
+      { key: 'policies', path: '/policies', icon: ShieldCheck, requires: 'orgAdmin' },
+      { key: 'audit', path: '/audit', icon: ScrollText, requires: 'auditor' },
+      { key: 'settings', path: '/settings', icon: Settings, requires: 'installation' },
     ],
   },
 ]

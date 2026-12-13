@@ -10,6 +10,7 @@
     },
     "overview": "Overview",
     "organizations": "Organizations",
+    "access": "People and access",
     "keys": "API keys",
     "providers": "Providers",
     "models": "Models",
@@ -105,7 +106,14 @@
     "disableTitle": "Disable {{name}}?",
     "disableDescription": "The organization's keys stop working with the next snapshot.",
     "enableTitle": "Enable {{name}}?",
-    "enableDescription": "The organization's active keys work again with the next snapshot."
+    "enableDescription": "The organization's active keys work again with the next snapshot.",
+    "domains": {
+      "title": "Email domains of {{name}}",
+      "description": "They decide whom the organization's identity providers may let in. A domain belongs to one organization only.",
+      "hint": "Comma separated, lowercase. A personal Gmail account needs gmail.com: only invited people get in anyway.",
+      "editFor": "Edit the domains of {{name}}",
+      "saved": "Domains updated"
+    }
   },
   "projects": {
     "title": "Projects",
@@ -477,18 +485,37 @@
       "revokeAll": "Revoke every token",
       "revokeAllTitle": "Revoke all your tokens?",
       "revokeAllDescription": "All your tokens stop working at once, including the one of this session: you will be signed out."
-    }
+    },
+    "signedInWith": "Signed in with",
+    "viaSession": "Identity provider, session valid until {{until}} at most",
+    "viaToken": "Personal access token, expires on {{until}}"
   },
   "login": {
     "title": "Sign in to the console",
-    "description": "Paste one of your personal access tokens.",
+    "description": "Sign in with your organization account.",
+    "providers": "Identity providers",
+    "noProviders": "No identity provider is configured: sign in with an access token, then add one from “Users and access”.",
+    "continueWith": "Sign in with {{name}}",
+    "or": "or",
+    "useToken": "Sign in with an access token",
     "token": "Access token",
-    "tokenHint": "It starts with lgw_adm_. The first-run setup issues the first one.",
+    "tokenHint": "Starts with lgw_adm_. The first one comes from the initial setup.",
     "formatHint": "An access token starts with lgw_adm_.",
     "remember": "Remember on this device",
     "rememberHint": "Otherwise the token stays in this tab only and is lost when it closes.",
-    "submit": "Sign in",
-    "oidcLater": "Sign-in with Google arrives with phase 6.3."
+    "submit": "Sign in with the token",
+    "error": {
+      "login_expired": "The sign-in attempt expired or was opened in another browser. Try again.",
+      "login_failed": "Sign-in failed. Try again.",
+      "identity_provider_denied": "The identity provider did not authorize the sign-in.",
+      "identity_provider_error": "The identity provider did not answer or answered unexpectedly.",
+      "invalid_id_token": "The identity provider's answer is not valid.",
+      "email_not_verified": "The identity provider does not confirm the email as verified.",
+      "domain_not_allowed": "Your email domain is not allowed by this identity provider.",
+      "identity_conflict": "This email is already linked to another account. Sign in with that one, or ask an administrator.",
+      "not_a_member": "You are not a member of the organization. Ask an administrator for an invitation.",
+      "organization_disabled": "The organization is disabled."
+    }
   },
   "setup": {
     "title": "First-run setup",
@@ -511,7 +538,7 @@
       "displayName": "Display name",
       "organization": "Organization name",
       "organizationHint": "If you work for a single team you can keep default: the hierarchy stays hidden.",
-      "oidcLater": "Google sign-in will be configured with phase 6.3. Until then you sign in with personal access tokens.",
+      "oidcLater": "After setup you can add Google or another identity provider under People and access. Until then you sign in with personal access tokens.",
       "submit": "Complete setup"
     },
     "done": {
@@ -539,7 +566,7 @@
     "body": "body",
     "code": {
       "network_error": "The control plane does not answer. Check that it is running.",
-      "unauthorized": "Missing, expired or revoked token.",
+      "unauthorized": "Missing, expired or revoked session or token.",
       "forbidden": "Your role does not allow this operation.",
       "not_found": "The resource does not exist or is not visible to you.",
       "validation_failed": "Some fields are not valid.",
@@ -563,6 +590,15 @@
       "key_revoked": "The key is already revoked.",
       "key_not_active": "The key is not active.",
       "setup_completed": "The first-run setup has already been completed.",
+      "csrf_header_missing": "Request refused by CSRF protection. Reload the page.",
+      "no_identity_provider": "No identity provider accepts this email. Check the address or sign in with a token.",
+      "identity_provider_error": "The identity provider does not answer.",
+      "domain_not_allowed": "The domain is not among the organization's.",
+      "domain_in_use": "An identity provider uses the domain: remove it there first.",
+      "last_org_admin": "The organization would be left without administrators.",
+      "last_identity_provider": "Administrators sign in only with this identity provider: add another one first.",
+      "already_member": "The person is already a member.",
+      "invitation_pending": "A pending invitation for this email already exists.",
       "internal_error": "Unexpected error. Try again shortly."
     }
   },
@@ -586,6 +622,119 @@
     "access_token": "access token",
     "node": "node",
     "installation": "installation",
-    "user": "user"
+    "user": "user",
+    "identity_provider": "identity provider",
+    "invitation": "invitation",
+    "session": "session"
+  },
+  "access": {
+    "description": "Who can sign in to the organization's console and with which roles: identity providers, members and invitations.",
+    "forbidden": "Only organization administrators manage people and access.",
+    "field": {
+      "person": "Person",
+      "email": "Email",
+      "roles": "Roles",
+      "lastLogin": "Last sign-in",
+      "status": "Status",
+      "expires": "Expires",
+      "orgRoles": "Organization roles",
+      "projectRoles": "Project roles"
+    },
+    "role": {
+      "org_admin": "Organization admin",
+      "auditor": "Auditor",
+      "project_admin": "Project admin",
+      "project_member": "Member",
+      "project_viewer": "Viewer",
+      "none": "No role"
+    },
+    "roleHint": {
+      "org_admin": "Everything in the organization: providers, models, keys, people, identity providers.",
+      "auditor": "Reads audit and configuration, changes nothing."
+    },
+    "members": {
+      "title": "Members",
+      "description": "People who can sign in. The first sign-in through the identity provider links the person to their account.",
+      "you": "you",
+      "editRoles": "Edit roles",
+      "editTitle": "Roles of {{name}}",
+      "saved": "Roles updated",
+      "remove": "Remove from organization",
+      "removeTitle": "Remove {{name}}?",
+      "removeDescription": "They lose every role in the organization and their console sessions end at once. Their access tokens remain but no longer reach the organization.",
+      "removed": "Member removed"
+    },
+    "invitations": {
+      "title": "Invitations",
+      "description": "An invitation is accepted at the first sign-in through the identity provider, with a verified email equal to the invited one.",
+      "add": "Invite",
+      "formDescription": "The person signs in through the organization's identity provider and gets these roles.",
+      "emailHint": "Must be in one of the organization's domains.",
+      "expiresInDays": "Valid for (days)",
+      "send": "Create invitation",
+      "created": "Invitation created",
+      "empty": "No invitations",
+      "cancel": "Cancel invitation",
+      "cancelFor": "Cancel the invitation of {{email}}",
+      "cancelTitle": "Cancel the invitation of {{email}}?",
+      "cancelDescription": "The person can no longer accept it; you can create a new one.",
+      "cancelled": "Invitation cancelled",
+      "status": {
+        "pending": "Pending",
+        "accepted": "Accepted",
+        "expired": "Expired",
+        "cancelled": "Cancelled"
+      }
+    },
+    "idp": {
+      "title": "Identity provider",
+      "description": "How people sign in to the console: Google or any OpenID Connect provider (Entra, Keycloak, Okta...).",
+      "add": "Add identity provider",
+      "editTitle": "Edit {{name}}",
+      "formDescription": "The client secret is stored encrypted and never shown again. Only verified emails in the listed domains can sign in.",
+      "callback": "Redirect URL to register at the provider",
+      "callbackHint": "On Google: Credentials › OAuth client › Authorized redirect URIs. It must match the gateway public URL.",
+      "empty": "No identity provider",
+      "emptyHint": "Until you add one, people sign in with access tokens only.",
+      "saved": "Identity provider saved",
+      "deleted": "Identity provider deleted",
+      "toggle": "Enable or disable {{name}}",
+      "enable": "Enable",
+      "disable": "Disable",
+      "enableTitle": "Enable {{name}}?",
+      "disableTitle": "Disable {{name}}?",
+      "enableDescription": "People of its domains can sign in with this provider again.",
+      "disableDescription": "Nobody can sign in with this provider and the sessions it opened end at once.",
+      "deleteTitle": "Delete {{name}}?",
+      "deleteDescription": "Sessions opened with this provider end at once. If administrators sign in only through it, the deletion is refused.",
+      "issuerHint": "OpenID issuer URL: it must serve /.well-known/openid-configuration. It cannot change after creation.",
+      "secretHint": "The secret of the OAuth client created at the provider.",
+      "secretKeep": "Leave empty to keep the current one (…{{last}}).",
+      "domainsHint": "Among the organization's: {{domains}}. Empty means all of them.",
+      "noOrgDomains": "The organization has no domains: ask the installation administrator to assign them (Organizations › Domains).",
+      "mappingsHint": "Someone who is not a member yet and has no invitation enters with these roles if the token carries the value (e.g. claim groups, or hd for the Google Workspace domain).",
+      "kind": {
+        "google": "Google",
+        "oidc": "Generic OpenID Connect"
+      },
+      "field": {
+        "kind": "Kind",
+        "name": "Display name",
+        "issuer": "Issuer",
+        "clientId": "Client ID",
+        "clientSecret": "Client secret",
+        "domains": "Allowed domains",
+        "scopes": "Scope",
+        "mappings": "Group mappings",
+        "enabled": "Enabled"
+      },
+      "mapping": {
+        "claim": "Claim",
+        "value": "Value",
+        "role": "Role",
+        "add": "Add mapping",
+        "remove": "Remove mapping"
+      }
+    }
   }
 }

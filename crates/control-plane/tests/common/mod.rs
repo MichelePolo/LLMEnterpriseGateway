@@ -1,0 +1,147 @@
+//! Shared harness of the database tests: a fresh database per test, the control plane
+//! app and helpers to call it. Tests run only when `LGW_TEST_DATABASE_URL` points at a
+//! server where the user may create databases (CI and `deploy/dev/compose.yaml`).
+#![allow(dead_code)]
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use axum::Router;
+use axum::body::Body;
+use axum::http::{Request, StatusCode};
+use http_body_util::BodyExt;
+use lgw_config::{Secret, Snapshot};
+use lgw_control_plane::crypto::Vault;
+use lgw_control_plane::{AppState, MIGRATOR, app, compiler};
+use serde_json::Value;
+use sqlx::postgres::PgPoolOptions;
+use tokio::sync::{Notify, watch};
+use tower::ServiceExt;
+
+pub struct Harness {
+    pub app: Router,
+    pub state: Arc<AppState>,
+    pub setup_token: String,
+}
+
+pub async fn harness() -> Option<Harness> {
+    let Ok(url) = std::env::var("LGW_TEST_DATABASE_URL") else {
+        eprintln!("LGW_TEST_DATABASE_URL not set: skipping database test");
+        return None;
+    };
+    let admin = PgPoolOptions::new()
+        .max_connections(1)
+        .connect(&url)
+        .await
+        .unwrap();
+    let db = format!("lgw_test_{}", uuid::Uuid::new_v4().simple());
+    // The name is generated here from a UUID: no input reaches this statement.
+    sqlx::query(sqlx::AssertSqlSafe(format!("CREATE DATABASE {db}")))
+        .execute(&admin)
+        .await
+        .unwrap();
+    let base = url.rsplit_once('/').unwrap().0;
+    let pool = PgPoolOptions::new()
+        .max_connections(8)
+        .connect(&format!("{base}/{db}"))
+        .await
+        .unwrap();
+    MIGRATOR.run(&pool).await.unwrap();
+    let vault = Vault::new(&Secret::new("integration-test-master-key-000000"));
+    let setup_token = compiler::ensure_installation(&pool, &vault)
+        .await
+        .unwrap()
+        .unwrap();
+    let (publish, published) = watch::channel(None);
+    let state = Arc::new(AppState {
+        pool,
+        vault,
+        compile: Arc::new(Notify::new()),
+        published,
+        bifrost_url: "http://127.0.0.1:8090".into(),
+        public_url: "http://localhost:5173".into(),
+        oidc: Default::default(),
+    });
+    tokio::spawn(compiler::run(state.clone(), publish));
+    Some(Harness {
+        app: app(state.clone()),
+        state,
+        setup_token,
+    })
+}
+
+pub struct Res {
+    pub status: StatusCode,
+    pub headers: axum::http::HeaderMap,
+    pub body: Value,
+    pub raw: bytes::Bytes,
+}
+
+impl Harness {
+    pub async fn call(
+        &self,
+        method: &str,
+        path: &str,
+        token: &str,
+        headers: &[(&str, &str)],
+        body: Option<Value>,
+    ) -> Res {
+        let mut req = Request::builder().method(method).uri(path);
+        if !token.is_empty() {
+            req = req.header("authorization", format!("Bearer {token}"));
+        }
+        for (k, v) in headers {
+            req = req.header(*k, *v);
+        }
+        let req = match body {
+            Some(b) => req
+                .header("content-type", "application/json")
+                .body(Body::from(b.to_string())),
+            None => req.body(Body::empty()),
+        }
+        .unwrap();
+        let res = self.app.clone().oneshot(req).await.unwrap();
+        let status = res.status();
+        let headers = res.headers().clone();
+        let raw = res.into_body().collect().await.unwrap().to_bytes();
+        let body = serde_json::from_slice(&raw).unwrap_or(Value::Null);
+        Res {
+            status,
+            headers,
+            body,
+            raw,
+        }
+    }
+
+    pub async fn etag(&self, path: &str, token: &str) -> String {
+        let r = self.call("GET", path, token, &[], None).await;
+        assert_eq!(r.status, 200, "{path}: {}", r.body);
+        r.headers["etag"].to_str().unwrap().to_string()
+    }
+
+    /// Waits until every committed change is in the published snapshot.
+    pub async fn settled(&self) -> Snapshot {
+        for _ in 0..100 {
+            let (pending, stored): (bool, i64) = sqlx::query_as(
+                "SELECT EXISTS (SELECT 1 FROM config_versions WHERE snapshot_version IS NULL), snapshot_version FROM installation",
+            )
+            .fetch_one(&self.state.pool)
+            .await
+            .unwrap();
+            if !pending && stored > 0 && self.version() == stored {
+                let p = self.state.published.borrow().clone().unwrap();
+                return Snapshot::from_json(&p.body).unwrap();
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        panic!("snapshot did not settle");
+    }
+
+    pub fn version(&self) -> i64 {
+        self.state
+            .published
+            .borrow()
+            .as_ref()
+            .map_or(0, |p| p.version)
+    }
+}

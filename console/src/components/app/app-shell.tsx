@@ -5,7 +5,8 @@ import { NavLink, Outlet, useLocation } from 'react-router'
 
 import { useMe } from '@/auth/session'
 import { LanguageSwitcher } from '@/components/app/language-switcher'
-import { NAV_SECTIONS } from '@/components/app/navigation'
+import { NAV_SECTIONS, type NavRequirement } from '@/components/app/navigation'
+import { useOrganization } from '@/auth/organization'
 import { OrganizationSwitcher } from '@/components/app/organization-switcher'
 import { ThemeToggle } from '@/components/app/theme-toggle'
 import { UserMenu } from '@/components/app/user-menu'
@@ -30,6 +31,13 @@ export function AppShell() {
   const { t } = useTranslation()
   const { pathname } = useLocation()
   const me = useMe()
+  const org = useOrganization()
+  const allowed = (r?: NavRequirement) =>
+    r === undefined ||
+    (r === 'installation' && me.installation_admin) ||
+    (r === 'orgAdmin' && org.isOrgAdmin) ||
+    (r === 'auditor' && org.isAuditor) ||
+    (r === 'reader' && org.isReader)
   return (
     <SidebarProvider>
       <a
@@ -56,7 +64,7 @@ export function AppShell() {
               <SidebarGroupLabel>{t(`nav.section.${section.key}`)}</SidebarGroupLabel>
               <SidebarMenu>
                 {section.items
-                  .filter((item) => !item.installationOnly || me.installation_admin)
+                  .filter((item) => allowed(item.requires))
                   .map((item) => {
                   const active =
                     item.path === '/' ? pathname === '/' : pathname.startsWith(item.path)

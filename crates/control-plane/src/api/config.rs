@@ -10,7 +10,7 @@ use sqlx::Row;
 use sqlx::postgres::PgRow;
 use time::OffsetDateTime;
 
-use crate::auth::{OrgRole, Principal};
+use crate::auth::{Credential, OrgRole, Principal};
 use crate::error::{ApiError, ApiResult};
 use crate::http::{PageParams, page, parse_ts, ts, ts_opt};
 use crate::state::AppState;
@@ -88,7 +88,7 @@ pub async fn propagation(
     Path(org_id): Path<String>,
     Query(q): Query<PropagationQuery>,
 ) -> ApiResult<Json<Value>> {
-    who.require_org(&state, &org_id, OrgRole::Viewer).await?;
+    who.require_org(&state, &org_id, OrgRole::Reader).await?;
     let version = match q.version {
         Some(v) => v,
         None => {
@@ -187,7 +187,7 @@ pub async fn audit_events(
     Query(q): Query<AuditQuery>,
 ) -> ApiResult<Json<Value>> {
     if let Some(org) = &q.organization_id {
-        who.require_org(&state, org, OrgRole::Viewer).await?;
+        who.require_org(&state, org, OrgRole::Auditor).await?;
     }
     let limit = q.page.limit()?;
     let from = q
@@ -199,7 +199,8 @@ pub async fn audit_events(
     let rows = sqlx::query(
         "SELECT * FROM audit_events e WHERE
            (($1::text IS NOT NULL AND e.organization_id = $1) OR ($1::text IS NULL AND (
-              e.organization_id IN (SELECT organization_id FROM memberships WHERE user_id = $2 AND role IN ('org_admin', 'auditor'))
+              e.organization_id IN (SELECT organization_id FROM memberships WHERE user_id = $2 AND role IN ('org_admin', 'auditor')
+                                    AND ($12::text IS NULL OR organization_id = $12))
               OR ($3 AND e.organization_id IS NULL))))
            AND ($4::text IS NULL OR e.project_id = $4)
            AND ($5::text IS NULL OR e.actor->>'id' = $5)
@@ -221,6 +222,12 @@ pub async fn audit_events(
     .bind(to)
     .bind(q.page.after()?)
     .bind(limit + 1)
+    .bind(match &who.credential {
+        Credential::Session {
+            organization_id, ..
+        } => Some(organization_id.as_str()),
+        Credential::AccessToken { .. } => None,
+    })
     .fetch_all(&state.pool)
     .await?;
     let ids = rows.iter().map(|r| r.get::<String, _>("id")).collect();

@@ -5,7 +5,7 @@
 use serde_json::{Value, json};
 use sqlx::PgConnection;
 
-use crate::auth::Principal;
+use crate::auth::{Principal, RequestMeta};
 use crate::crypto::new_id;
 use crate::error::ApiResult;
 
@@ -56,6 +56,11 @@ impl<'a> Event<'a> {
         self.reason = reason;
         self
     }
+
+    pub fn outcome(mut self, outcome: &'a str) -> Self {
+        self.outcome = outcome;
+        self
+    }
 }
 
 pub async fn write(conn: &mut PgConnection, who: &Principal, e: Event<'_>) -> ApiResult<()> {
@@ -69,7 +74,16 @@ pub async fn write_as(
     who: Option<&Principal>,
     e: Event<'_>,
 ) -> ApiResult<()> {
-    let meta = who.map(|p| &p.meta);
+    write_with_meta(conn, actor, who.map(|p| &p.meta), e).await
+}
+
+/// Like [`write_as`] with the request facts but no authenticated user (failed logins).
+pub async fn write_with_meta(
+    conn: &mut PgConnection,
+    actor: &Value,
+    meta: Option<&RequestMeta>,
+    e: Event<'_>,
+) -> ApiResult<()> {
     sqlx::query(
         "INSERT INTO audit_events (id, organization_id, project_id, actor, action, resource_type,
             resource_id, outcome, source_ip, user_agent, request_id, config_version_before,

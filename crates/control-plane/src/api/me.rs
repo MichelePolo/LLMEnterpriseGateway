@@ -13,7 +13,7 @@ use sqlx::{PgConnection, Row};
 use time::{Duration, OffsetDateTime};
 
 use crate::audit::{self, Event};
-use crate::auth::Principal;
+use crate::auth::{Credential, Principal};
 use crate::crypto::{NewToken, new_id, new_token};
 use crate::error::{ApiError, ApiResult};
 use crate::http::{PageParams, no_content, page, parse_body, resource, ts, ts_opt};
@@ -28,9 +28,9 @@ pub async fn me(State(state): State<Arc<AppState>>, who: Principal) -> ApiResult
         .fetch_one(&state.pool)
         .await?;
     let rows = sqlx::query(
-        "SELECT o.id, o.name, array_agg(m.role ORDER BY m.role) AS roles
-         FROM memberships m JOIN organizations o ON o.id = m.organization_id
-         WHERE m.user_id = $1 GROUP BY o.id, o.name ORDER BY o.id",
+        "SELECT o.id, o.name FROM organization_members m
+         JOIN organizations o ON o.id = m.organization_id
+         WHERE m.user_id = $1 ORDER BY o.id",
     )
     .bind(&who.user_id)
     .fetch_all(&state.pool)
@@ -38,35 +38,66 @@ pub async fn me(State(state): State<Arc<AppState>>, who: Principal) -> ApiResult
     let mut orgs = Vec::new();
     for r in rows {
         let org_id: String = r.try_get("id")?;
-        let roles: Vec<String> = r.try_get("roles")?;
-        let admin = roles.iter().any(|r| r == "org_admin");
-        let projects = sqlx::query("SELECT id, name FROM projects WHERE organization_id = $1 AND status = 'active' ORDER BY id")
-            .bind(&org_id)
-            .fetch_all(&state.pool)
-            .await?
-            .into_iter()
-            .map(|p| {
-                Ok(json!({
-                    "project_id": p.try_get::<String, _>("id")?,
-                    "name": p.try_get::<String, _>("name")?,
-                    "role": if admin { "project_admin" } else { "project_viewer" },
-                }))
-            })
-            .collect::<Result<Vec<_>, sqlx::Error>>()?;
+        // A session sees only the organization of its identity provider.
+        let Some(access) = who.org_access(&state, &org_id).await? else {
+            continue;
+        };
+        let projects = sqlx::query(
+            "SELECT id, name FROM projects WHERE organization_id = $1 AND status = 'active' ORDER BY id",
+        )
+        .bind(&org_id)
+        .fetch_all(&state.pool)
+        .await?
+        .into_iter()
+        .filter_map(|p| {
+            let id: String = p.get("id");
+            let role = access.project_role(&id)?;
+            Some(json!({
+                "project_id": id,
+                "name": p.get::<String, _>("name"),
+                "role": role.as_str(),
+            }))
+        })
+        .collect::<Vec<_>>();
         orgs.push(json!({
             "organization_id": org_id,
             "name": r.try_get::<String, _>("name")?,
-            "roles": roles,
-            "payload_reader": false,
+            "roles": access.roles,
+            "payload_reader": access.payload_reader,
             "projects": projects,
         }));
     }
+    let authentication = match &who.credential {
+        Credential::AccessToken { id, expires_at } => json!({
+            "type": "access_token",
+            "credential_id": id,
+            "expires_at": ts(*expires_at),
+            "organization_id": null,
+        }),
+        Credential::Session {
+            id,
+            organization_id,
+        } => {
+            let expires_at: OffsetDateTime =
+                sqlx::query_scalar("SELECT expires_at FROM sessions WHERE id = $1")
+                    .bind(id)
+                    .fetch_one(&state.pool)
+                    .await?;
+            json!({
+                "type": "session",
+                "credential_id": id,
+                "expires_at": ts(expires_at),
+                "organization_id": organization_id,
+            })
+        }
+    };
     Ok(Json(json!({
         "id": who.user_id,
         "email": who.email,
         "display_name": display_name,
         "installation_admin": who.installation_admin,
         "organizations": orgs,
+        "authentication": authentication,
     })))
 }
 
@@ -175,8 +206,14 @@ pub async fn create_token(
             ));
         }
         // ADR-0019: a token made with another token never outlives it.
-        let expires_at =
-            (OffsetDateTime::now_utc() + Duration::days(days)).min(who.token_expires_at);
+        // With a console session the limit is the maximum lifetime alone.
+        let mut expires_at = OffsetDateTime::now_utc() + Duration::days(days);
+        if let Credential::AccessToken {
+            expires_at: parent, ..
+        } = &who.credential
+        {
+            expires_at = expires_at.min(*parent);
+        }
         let t = new_token(ACCESS_TOKEN_KIND);
         let mut tx = state.pool.begin().await?;
         let row =

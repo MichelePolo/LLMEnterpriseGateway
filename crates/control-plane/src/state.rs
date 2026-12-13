@@ -28,11 +28,32 @@ pub struct AppState {
     pub published: watch::Receiver<Option<Arc<Published>>>,
     /// Address of the Bifrost sidecar written into snapshots (same on every node).
     pub bifrost_url: String,
+    /// Public URL of the installation (bootstrap parameter): base of the OIDC callback.
+    pub public_url: String,
+    /// OpenID provider metadata and keys, by issuer.
+    pub oidc: crate::oidc::Cache,
 }
 
 impl AppState {
     /// Asks the compiler for a new snapshot. Cheap; repeated calls coalesce.
     pub fn config_changed(&self) {
         self.compile.notify_one();
+    }
+
+    /// Callback URL to register at every identity provider.
+    pub fn redirect_uri(&self) -> String {
+        format!(
+            "{}/admin/v1/auth/callback",
+            self.public_url.trim_end_matches('/')
+        )
+    }
+
+    /// Whether cookies can carry `Secure`: https, or a loopback host, which browsers treat
+    /// as a secure context.
+    pub fn secure_cookies(&self) -> bool {
+        url::Url::parse(&self.public_url).is_ok_and(|u| {
+            u.scheme() == "https"
+                || matches!(u.host_str(), Some("localhost" | "127.0.0.1" | "[::1]"))
+        })
     }
 }

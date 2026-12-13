@@ -16,7 +16,7 @@ import { describedBy } from '@/lib/field'
 import { MERGE_PATCH } from '@/lib/merge-patch'
 import { useSaveFeedback } from '@/lib/save-feedback'
 
-function FormDialog({
+export function FormDialog({
   open,
   onOpenChange,
   title,
@@ -296,6 +296,81 @@ function ProjectForm({ orgId, project, onDone }: { orgId: string; project?: Proj
         </Button>
         <Button type="submit" disabled={mutation.isPending}>
           {project ? t('common.save') : t('common.create')}
+        </Button>
+      </DialogFooter>
+    </form>
+  )
+}
+
+/** Email domains of an organization (installation administrator only). */
+export function EmailDomainsDialog({
+  organization,
+  open,
+  onOpenChange,
+}: {
+  organization: Organization
+  open: boolean
+  onOpenChange: (o: boolean) => void
+}) {
+  const { t } = useTranslation()
+  return (
+    <FormDialog
+      open={open}
+      onOpenChange={onOpenChange}
+      title={t('org.domains.title', { name: organization.name })}
+      description={t('org.domains.description')}
+    >
+      <EmailDomainsForm organization={organization} onDone={() => onOpenChange(false)} />
+    </FormDialog>
+  )
+}
+
+function EmailDomainsForm({ organization, onDone }: { organization: Organization; onDone: () => void }) {
+  const { t } = useTranslation()
+  const queryClient = useQueryClient()
+  const saved = useSaveFeedback()
+  const [domains, setDomains] = useState((organization.allowed_email_domains ?? []).join(', '))
+  const mutation = useMutation({
+    mutationFn: async () => {
+      const path = { org_id: organization.id }
+      const cur = await call(adminApi.GET('/organizations/{org_id}', { params: { path } }))
+      return call(
+        adminApi.PUT('/organizations/{org_id}/email-domains', {
+          params: { path, header: { 'If-Match': etagOf(cur.response) } },
+          body: {
+            allowed_email_domains: domains
+              .split(/[\s,]+/)
+              .map((d) => d.trim().toLowerCase())
+              .filter(Boolean),
+          },
+        }),
+      )
+    },
+    onSuccess: ({ response }) => {
+      void queryClient.invalidateQueries({ queryKey: keys.organizations })
+      void queryClient.invalidateQueries({ queryKey: keys.organization(organization.id) })
+      saved(organization.id, response, t('org.domains.saved'))
+      onDone()
+    },
+  })
+  return (
+    <form
+      className="grid gap-4"
+      onSubmit={(e) => {
+        e.preventDefault()
+        mutation.mutate()
+      }}
+    >
+      <Field id="od-domains" label={t('org.field.domains')} hint={t('org.domains.hint')}>
+        <Input {...describedBy('od-domains')} value={domains} placeholder="example.com, gmail.com" onChange={(e) => setDomains(e.target.value)} />
+      </Field>
+      <ProblemAlert error={mutation.error} />
+      <DialogFooter>
+        <Button type="button" variant="outline" onClick={onDone}>
+          {t('common.cancel')}
+        </Button>
+        <Button type="submit" disabled={mutation.isPending}>
+          {t('common.save')}
         </Button>
       </DialogFooter>
     </form>

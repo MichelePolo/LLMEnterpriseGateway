@@ -10,6 +10,7 @@
     },
     "overview": "Panoramica",
     "organizations": "Organizzazioni",
+    "access": "Utenti e accessi",
     "keys": "Chiavi API",
     "providers": "Provider",
     "models": "Modelli",
@@ -105,7 +106,14 @@
     "disableTitle": "Disattivare {{name}}?",
     "disableDescription": "Le chiavi dell'organizzazione smettono di funzionare con il prossimo snapshot.",
     "enableTitle": "Riattivare {{name}}?",
-    "enableDescription": "Le chiavi attive dell'organizzazione tornano a funzionare con il prossimo snapshot."
+    "enableDescription": "Le chiavi attive dell'organizzazione tornano a funzionare con il prossimo snapshot.",
+    "domains": {
+      "title": "Domini email di {{name}}",
+      "description": "Decidono chi possono far entrare gli identity provider dell'organizzazione. Un dominio appartiene a una sola organizzazione.",
+      "hint": "Separati da virgola, in minuscolo. Con un account Gmail personale serve gmail.com: entra comunque solo chi è invitato.",
+      "editFor": "Modifica i domini di {{name}}",
+      "saved": "Domini aggiornati"
+    }
   },
   "projects": {
     "title": "Progetti",
@@ -477,18 +485,37 @@
       "revokeAll": "Revoca tutti i token",
       "revokeAllTitle": "Revocare tutti i tuoi token?",
       "revokeAllDescription": "Tutti i tuoi token smettono di funzionare subito, compreso quello di questa sessione: uscirai dalla console."
-    }
+    },
+    "signedInWith": "Accesso",
+    "viaSession": "Identity provider, sessione valida fino a {{until}} al massimo",
+    "viaToken": "Token di accesso personale, scade il {{until}}"
   },
   "login": {
     "title": "Accedi alla console",
-    "description": "Incolla un tuo token di accesso personale.",
+    "description": "Entra con l'account della tua organizzazione.",
+    "providers": "Identity provider",
+    "noProviders": "Nessun identity provider configurato: entra con un token di accesso, poi aggiungine uno da «Utenti e accessi».",
+    "continueWith": "Accedi con {{name}}",
+    "or": "oppure",
+    "useToken": "Accedi con un token di accesso",
     "token": "Token di accesso",
     "tokenHint": "Inizia con lgw_adm_. Il primo lo rilascia il setup iniziale.",
     "formatHint": "Un token di accesso inizia con lgw_adm_.",
     "remember": "Ricorda su questo dispositivo",
     "rememberHint": "Altrimenti il token resta solo in questa scheda e si perde alla chiusura.",
-    "submit": "Accedi",
-    "oidcLater": "L'accesso con Google arriverà con la fase 6.3."
+    "submit": "Accedi con il token",
+    "error": {
+      "login_expired": "Il tentativo di accesso è scaduto o è stato aperto in un altro browser. Riprova.",
+      "login_failed": "Accesso non riuscito. Riprova.",
+      "identity_provider_denied": "L'identity provider non ha autorizzato l'accesso.",
+      "identity_provider_error": "L'identity provider non risponde o ha dato una risposta inattesa.",
+      "invalid_id_token": "La risposta dell'identity provider non è valida.",
+      "email_not_verified": "L'identity provider non conferma che l'email sia verificata.",
+      "domain_not_allowed": "Il dominio della tua email non è ammesso da questo identity provider.",
+      "identity_conflict": "Questa email è già collegata a un altro account. Entra con quello, o chiedi a un amministratore.",
+      "not_a_member": "Non sei membro dell'organizzazione. Chiedi un invito a un amministratore.",
+      "organization_disabled": "L'organizzazione è disattivata."
+    }
   },
   "setup": {
     "title": "Configurazione iniziale",
@@ -511,7 +538,7 @@
       "displayName": "Nome visualizzato",
       "organization": "Nome dell'organizzazione",
       "organizationHint": "Se lavori per un solo team puoi lasciare default: la gerarchia resta nascosta.",
-      "oidcLater": "Il login con Google si configurerà con la fase 6.3. Fino ad allora si entra con i token di accesso personali.",
+      "oidcLater": "Dopo il setup puoi aggiungere Google o un altro identity provider in Utenti e accessi. Fino ad allora si entra con i token di accesso personali.",
       "submit": "Completa la configurazione"
     },
     "done": {
@@ -539,7 +566,7 @@
     "body": "corpo",
     "code": {
       "network_error": "Il piano di controllo non risponde. Controlla che sia in esecuzione.",
-      "unauthorized": "Token mancante, scaduto o revocato.",
+      "unauthorized": "Sessione o token mancante, scaduto o revocato.",
       "forbidden": "Il tuo ruolo non consente questa operazione.",
       "not_found": "La risorsa non esiste o non ti è visibile.",
       "validation_failed": "Alcuni campi non sono validi.",
@@ -563,6 +590,15 @@
       "key_revoked": "La chiave è già revocata.",
       "key_not_active": "La chiave non è attiva.",
       "setup_completed": "La configurazione iniziale è già stata completata.",
+      "csrf_header_missing": "Richiesta rifiutata per protezione CSRF. Ricarica la pagina.",
+      "no_identity_provider": "Nessun identity provider accetta questa email. Controlla l'indirizzo o accedi con un token.",
+      "identity_provider_error": "L'identity provider non risponde.",
+      "domain_not_allowed": "Il dominio non è tra quelli dell'organizzazione.",
+      "domain_in_use": "Il dominio è usato da un identity provider: toglilo prima da lì.",
+      "last_org_admin": "L'organizzazione resterebbe senza amministratori.",
+      "last_identity_provider": "Gli admin entrano solo con questo identity provider: aggiungine un altro prima.",
+      "already_member": "La persona è già membro.",
+      "invitation_pending": "C'è già un invito in attesa per questa email.",
       "internal_error": "Errore inatteso. Riprova tra poco."
     }
   },
@@ -586,6 +622,119 @@
     "access_token": "token di accesso",
     "node": "nodo",
     "installation": "installazione",
-    "user": "utente"
+    "user": "utente",
+    "identity_provider": "identity provider",
+    "invitation": "invito",
+    "session": "sessione"
+  },
+  "access": {
+    "description": "Chi entra nella console dell'organizzazione e con quali ruoli: identity provider, membri e inviti.",
+    "forbidden": "Solo gli admin dell'organizzazione gestiscono utenti e accessi.",
+    "field": {
+      "person": "Persona",
+      "email": "Email",
+      "roles": "Ruoli",
+      "lastLogin": "Ultimo accesso",
+      "status": "Stato",
+      "expires": "Scade",
+      "orgRoles": "Ruoli nell'organizzazione",
+      "projectRoles": "Ruoli nei progetti"
+    },
+    "role": {
+      "org_admin": "Admin dell'organizzazione",
+      "auditor": "Auditor",
+      "project_admin": "Admin di progetto",
+      "project_member": "Membro",
+      "project_viewer": "Sola lettura",
+      "none": "Nessun ruolo"
+    },
+    "roleHint": {
+      "org_admin": "Tutto nell'organizzazione: provider, modelli, chiavi, utenti, identity provider.",
+      "auditor": "Legge audit e configurazione, senza modificare nulla."
+    },
+    "members": {
+      "title": "Membri",
+      "description": "Persone che possono entrare. Il primo accesso con l'identity provider collega la persona al suo account.",
+      "you": "tu",
+      "editRoles": "Modifica ruoli",
+      "editTitle": "Ruoli di {{name}}",
+      "saved": "Ruoli aggiornati",
+      "remove": "Rimuovi dall'organizzazione",
+      "removeTitle": "Rimuovere {{name}}?",
+      "removeDescription": "Perde ogni ruolo nell'organizzazione e le sue sessioni nella console finiscono subito. I suoi token di accesso restano, ma non vedono più l'organizzazione.",
+      "removed": "Membro rimosso"
+    },
+    "invitations": {
+      "title": "Inviti",
+      "description": "Un invito si accetta al primo accesso con l'identity provider, con un'email verificata uguale a quella invitata.",
+      "add": "Invita",
+      "formDescription": "La persona entra con l'identity provider dell'organizzazione e riceve questi ruoli.",
+      "emailHint": "Deve essere in uno dei domini dell'organizzazione.",
+      "expiresInDays": "Validità (giorni)",
+      "send": "Crea invito",
+      "created": "Invito creato",
+      "empty": "Nessun invito",
+      "cancel": "Annulla invito",
+      "cancelFor": "Annulla l'invito di {{email}}",
+      "cancelTitle": "Annullare l'invito di {{email}}?",
+      "cancelDescription": "La persona non potrà più accettarlo; puoi crearne uno nuovo.",
+      "cancelled": "Invito annullato",
+      "status": {
+        "pending": "In attesa",
+        "accepted": "Accettato",
+        "expired": "Scaduto",
+        "cancelled": "Annullato"
+      }
+    },
+    "idp": {
+      "title": "Identity provider",
+      "description": "Con chi si entra nella console: Google o qualunque provider OpenID Connect (Entra, Keycloak, Okta...).",
+      "add": "Aggiungi identity provider",
+      "editTitle": "Modifica {{name}}",
+      "formDescription": "Il segreto del client si salva cifrato e non si rilegge. Possono entrare solo email verificate nei domini indicati.",
+      "callback": "URL di reindirizzamento da registrare presso il provider",
+      "callbackHint": "Su Google: Credenziali › Client OAuth › URI di reindirizzamento autorizzati. Deve coincidere con l'URL pubblico del gateway.",
+      "empty": "Nessun identity provider",
+      "emptyHint": "Finché non ne aggiungi uno si entra solo con i token di accesso.",
+      "saved": "Identity provider salvato",
+      "deleted": "Identity provider eliminato",
+      "toggle": "Attiva o disattiva {{name}}",
+      "enable": "Attiva",
+      "disable": "Disattiva",
+      "enableTitle": "Attivare {{name}}?",
+      "disableTitle": "Disattivare {{name}}?",
+      "enableDescription": "Le persone dei suoi domini potranno di nuovo entrare con questo provider.",
+      "disableDescription": "Nessuno potrà entrare con questo provider e le sessioni aperte con lui finiscono subito.",
+      "deleteTitle": "Eliminare {{name}}?",
+      "deleteDescription": "Le sessioni aperte con questo provider finiscono subito. Se gli admin entrano solo da qui, l'eliminazione è rifiutata.",
+      "issuerHint": "URL dell'emittente OpenID: deve esporre /.well-known/openid-configuration. Non si può cambiare dopo la creazione.",
+      "secretHint": "Il segreto del client OAuth creato presso il provider.",
+      "secretKeep": "Lascia vuoto per tenere quello attuale (…{{last}}).",
+      "domainsHint": "Tra quelli dell'organizzazione: {{domains}}. Vuoto significa tutti.",
+      "noOrgDomains": "L'organizzazione non ha domini: chiedi all'admin di installazione di assegnarli (Organizzazioni › Domini).",
+      "mappingsHint": "Chi non è ancora membro e non ha inviti entra con questi ruoli se il token porta il valore indicato (es. claim groups, oppure hd per il dominio Google Workspace).",
+      "kind": {
+        "google": "Google",
+        "oidc": "OpenID Connect generico"
+      },
+      "field": {
+        "kind": "Tipo",
+        "name": "Nome mostrato",
+        "issuer": "Emittente (issuer)",
+        "clientId": "Client ID",
+        "clientSecret": "Client secret",
+        "domains": "Domini ammessi",
+        "scopes": "Scope",
+        "mappings": "Mappature di gruppo",
+        "enabled": "Attivo"
+      },
+      "mapping": {
+        "claim": "Claim",
+        "value": "Valore",
+        "role": "Ruolo",
+        "add": "Aggiungi mappatura",
+        "remove": "Rimuovi mappatura"
+      }
+    }
   }
 }

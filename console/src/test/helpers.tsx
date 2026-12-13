@@ -11,20 +11,25 @@ import { AppRoutes } from '@/App'
 
 type Handler = (req: Request, body: unknown) => { status?: number; body?: unknown; headers?: Record<string, string> }
 
+/** Answers every test gets unless it sets its own: no identity provider on the login page. */
+const DEFAULT_ROUTES: Record<string, Handler> = {
+  'GET /auth/identity-providers': () => ({ body: { data: [] } }),
+}
+
 /**
  * A fake Admin API: routes are "METHOD /path" (path after /admin/v1). Every call is
  * recorded with its Authorization header, so tests can check which token was used.
  */
 export function mockAdminApi(routes: Record<string, Handler>) {
-  const calls: { method: string; path: string; auth: string | null; body: unknown }[] = []
+  const calls: { method: string; path: string; auth: string | null; csrf: string | null; body: unknown }[] = []
   const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const req = input instanceof Request ? input : new Request(input, init)
     const url = new URL(req.url)
     const path = url.pathname.replace(/^\/admin\/v1/, '')
     const text = req.method === 'GET' || req.method === 'DELETE' ? '' : await req.text()
     const body = text ? JSON.parse(text) : undefined
-    calls.push({ method: req.method, path, auth: req.headers.get('Authorization'), body })
-    const handler = routes[`${req.method} ${path}`]
+    calls.push({ method: req.method, path, auth: req.headers.get('Authorization'), csrf: req.headers.get('x-gateway-csrf'), body })
+    const handler = routes[`${req.method} ${path}`] ?? DEFAULT_ROUTES[`${req.method} ${path}`]
     if (!handler) {
       return new Response(JSON.stringify({ type: 'about:blank', title: 'Not Found', status: 404, code: 'not_found' }), {
         status: 404,
@@ -70,6 +75,12 @@ export const ME = {
   email: 'admin@example.com',
   display_name: 'Admin',
   installation_admin: true,
+  authentication: {
+    type: 'access_token',
+    credential_id: 'tok_0000000001',
+    expires_at: '2027-03-13T08:00:00Z',
+    organization_id: null,
+  },
   organizations: [
     {
       organization_id: 'org_0000000001',
@@ -79,4 +90,21 @@ export const ME = {
       projects: [{ project_id: 'prj_0000000001', name: 'default', role: 'project_admin' }],
     },
   ],
+}
+
+/** The same user signed in through OIDC: the console holds no token, only the cookie. */
+export const ME_SESSION = {
+  ...ME,
+  authentication: {
+    type: 'session',
+    credential_id: 'ses_0000000001',
+    expires_at: '2026-12-13T20:00:00Z',
+    organization_id: 'org_0000000001',
+  },
+}
+
+/** Answers /me only to the given bearer token: requests with the cookie get 401. */
+export function meFor(token: string, body: unknown = ME) {
+  return (req: Request) =>
+    req.headers.get('Authorization') === `Bearer ${token}` ? { body } : problem(401, 'unauthorized')
 }

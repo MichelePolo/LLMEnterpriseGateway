@@ -3,7 +3,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { tokenStore } from '@/auth/token-store'
 
-import { ME, mockAdminApi, problem, renderApp } from './helpers'
+import { browser } from '@/pages/login-page'
+
+import { ME, ME_SESSION, meFor, mockAdminApi, problem, renderApp } from './helpers'
 
 const ACCESS = 'lgw_adm_secretsecretsecret1234'
 
@@ -56,7 +58,7 @@ describe('first-run setup', () => {
           },
         }
       },
-      'GET /me': () => ({ body: ME }),
+      'GET /me': meFor(ACCESS),
       ...ORG_READS,
     })
 
@@ -82,7 +84,8 @@ describe('first-run setup', () => {
     expect(tokenStore.get()).toBe(ACCESS)
     // Not remembered on the device unless asked.
     expect(localStorage.getItem('lgw-access-token')).toBeNull()
-    expect(calls.filter((c) => c.path === '/me').every((c) => c.auth === `Bearer ${ACCESS}`)).toBe(true)
+    // Once the token is kept, /me is read with it.
+    expect(calls.filter((c) => c.path === '/me').at(-1)?.auth).toBe(`Bearer ${ACCESS}`)
   })
 
   it('goes back to the token step when the control plane refuses it', async () => {
@@ -95,7 +98,7 @@ describe('first-run setup', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Avanti' }))
     fireEvent.change(screen.getByLabelText("Email dell'amministratore"), { target: { value: 'a@example.com' } })
     fireEvent.click(screen.getByRole('button', { name: 'Completa la configurazione' }))
-    expect(await screen.findByText('Token mancante, scaduto o revocato.')).toBeTruthy()
+    expect(await screen.findByText('Sessione o token mancante, scaduto o revocato.')).toBeTruthy()
     expect(screen.getByLabelText('Token di setup')).toBeTruthy()
   })
 })
@@ -109,15 +112,17 @@ describe('sign-in', () => {
       ...ORG_READS,
     })
     await renderApp('/models')
+    // No identity provider yet: the token form is open from the start.
+    expect(await screen.findByText(/Nessun identity provider configurato/)).toBeTruthy()
     const input = await screen.findByLabelText('Token di accesso')
     fireEvent.change(input, { target: { value: 'lgw_adm_wrong' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Accedi' }))
-    expect(await screen.findByText('Token mancante, scaduto o revocato.')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Accedi con il token' }))
+    expect(await screen.findByText('Sessione o token mancante, scaduto o revocato.')).toBeTruthy()
     expect(tokenStore.get()).toBeNull()
 
     fireEvent.change(input, { target: { value: ACCESS } })
     fireEvent.click(screen.getByRole('checkbox', { name: 'Ricorda su questo dispositivo' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Accedi' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Accedi con il token' }))
     // Back to the page that was asked for.
     expect(await screen.findByRole('heading', { name: 'Modelli' })).toBeTruthy()
     expect(localStorage.getItem('lgw-access-token')).toBe(ACCESS)
@@ -138,6 +143,63 @@ describe('sign-in', () => {
     fireEvent.click(screen.getByRole('link', { name: 'Chiavi API' }))
     expect(await screen.findByLabelText('Token di accesso')).toBeTruthy()
     expect(tokenStore.get()).toBeNull()
+  })
+
+  it('offers one button per identity provider and sends the browser to the chosen one', async () => {
+    const go = vi.spyOn(browser, 'go').mockImplementation(() => {})
+    const { calls } = mockAdminApi({
+      'GET /setup': () => ({ body: { required: false } }),
+      'GET /me': () => problem(401, 'unauthorized'),
+      'GET /auth/identity-providers': () => ({
+        body: {
+          data: [
+            { id: 'idp_1', display_name: 'Google', kind: 'google', organization_name: 'Acme' },
+            { id: 'idp_2', display_name: 'Microsoft', kind: 'oidc', organization_name: 'Globex' },
+          ],
+        },
+      }),
+      'POST /auth/login': () => ({
+        body: { authorization_url: 'https://accounts.google.com/o/oauth2/v2/auth?x=1', identity_providers: [] },
+      }),
+    })
+    await renderApp('/keys')
+    // Providers of two organizations: each button names its organization too.
+    expect(await screen.findByRole('button', { name: /Accedi con Microsoft\s*Globex/ })).toBeTruthy()
+    // The token form stays folded while there are providers.
+    expect(screen.queryByLabelText('Token di accesso')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: /Accedi con Google\s*Acme/ }))
+    await waitFor(() => expect(go).toHaveBeenCalledWith('https://accounts.google.com/o/oauth2/v2/auth?x=1'))
+    const post = calls.find((c) => c.path === '/auth/login')
+    expect(post?.body).toEqual({ identity_provider_id: 'idp_1', return_to: '/keys' })
+    expect(post?.csrf).toBe('1')
+  })
+
+  it('explains a refused OIDC login', async () => {
+    mockAdminApi({ 'GET /setup': () => ({ body: { required: false } }), 'GET /me': () => problem(401, 'unauthorized') })
+    await renderApp('/login?error=not_a_member')
+    expect(await screen.findByText("Non sei membro dell'organizzazione. Chiedi un invito a un amministratore.")).toBeTruthy()
+  })
+
+  it('uses the session cookie of an OIDC login and ends it at logout', async () => {
+    let loggedOut = false
+    const { calls } = mockAdminApi({
+      'GET /setup': () => ({ body: { required: false } }),
+      'GET /me': (req) => (!loggedOut && !req.headers.get('Authorization') ? { body: ME_SESSION } : problem(401, 'unauthorized')),
+      'POST /auth/logout': () => {
+        loggedOut = true
+        return { status: 204 }
+      },
+      ...ORG_READS,
+    })
+    await renderApp('/')
+    expect(await screen.findByRole('heading', { name: 'Panoramica' })).toBeTruthy()
+    expect(tokenStore.get()).toBeNull()
+    fireEvent.pointerDown(screen.getByRole('button', { name: 'Utente' }), { button: 0, ctrlKey: false })
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Esci' }))
+    expect(await screen.findByLabelText('Token di accesso')).toBeTruthy()
+    const logout = calls.find((c) => c.path === '/auth/logout')
+    expect(logout?.auth).toBeNull()
+    expect(logout?.csrf).toBe('1')
   })
 })
 
@@ -206,5 +268,101 @@ describe('keys', () => {
     const post = calls.find((c) => c.method === 'POST')
     expect(post?.body).toEqual({ name: 'claude-code', expires_at: null, allowed_models: [] })
     await waitFor(() => expect(screen.getByText('lgw_ab12…wxyz')).toBeTruthy())
+  })
+})
+
+describe('users and access', () => {
+  const ACCESS_READS = {
+    'GET /organizations/org_0000000001/members': () => ({
+      body: {
+        data: [
+          {
+            user_id: 'usr_0000000001',
+            organization_id: 'org_0000000001',
+            email: 'admin@example.com',
+            display_name: 'Admin',
+            roles: ['org_admin'],
+            payload_reader: false,
+            projects: [],
+            created_at: '2026-12-13T08:00:00Z',
+            updated_at: '2026-12-13T08:00:00Z',
+          },
+        ],
+        next_cursor: null,
+      },
+    }),
+    'GET /organizations/org_0000000001/invitations': () => ({ body: { data: [], next_cursor: null } }),
+    'GET /organizations/org_0000000001/projects': () => ({ body: { data: [], next_cursor: null } }),
+    'GET /organizations/org_0000000001': () => ({
+      body: {
+        id: 'org_0000000001',
+        name: 'default',
+        allowed_email_domains: ['example.com'],
+        settings: { members_can_create_keys: true },
+        created_at: '2026-12-13T08:00:00Z',
+        updated_at: '2026-12-13T08:00:00Z',
+      },
+    }),
+  }
+
+  it('adds a Google identity provider limited to the domains of the organization', async () => {
+    tokenStore.set(ACCESS, false)
+    let created = false
+    const { calls } = mockAdminApi({
+      'GET /setup': () => ({ body: { required: false } }),
+      'GET /me': () => ({ body: ME }),
+      ...ORG_READS,
+      ...ACCESS_READS,
+      'GET /organizations/org_0000000001/identity-providers': () => ({ body: { data: [], next_cursor: null } }),
+      'POST /organizations/org_0000000001/identity-providers': (_req, body) => {
+        created = true
+        return {
+          status: 201,
+          headers: { ETag: '"1"', 'X-Config-Version': '2' },
+          body: { id: 'idp_0000000001', ...(body as object) },
+        }
+      },
+    })
+    await renderApp('/access')
+    expect(await screen.findByText('Nessun identity provider')).toBeTruthy()
+    expect(await screen.findByText('admin@example.com')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Aggiungi identity provider' }))
+    fireEvent.change(await screen.findByLabelText('Client ID'), { target: { value: 'abc.apps.googleusercontent.com' } })
+    fireEvent.change(screen.getByLabelText('Client secret'), { target: { value: 'not-a-real-secret' } })
+    expect(screen.queryByLabelText('Emittente (issuer)')).toBeNull()
+    await screen.findByText(/Tra quelli dell'organizzazione: example\.com/)
+    fireEvent.click(screen.getByRole('button', { name: 'Crea' }))
+    await waitFor(() => expect(created).toBe(true))
+    const post = calls.find((c) => c.method === 'POST' && c.path.endsWith('/identity-providers'))
+    expect(post?.body).toMatchObject({
+      kind: 'google',
+      display_name: 'Google',
+      client_id: 'abc.apps.googleusercontent.com',
+      client_secret: 'not-a-real-secret',
+      allowed_email_domains: ['example.com'],
+      scopes: ['openid', 'email', 'profile'],
+      group_role_mappings: [],
+    })
+    expect(post?.body).not.toHaveProperty('issuer')
+  })
+
+  it('shows an auditor only the pages of the role', async () => {
+    const auditor = {
+      ...ME_SESSION,
+      installation_admin: false,
+      organizations: [{ ...ME.organizations[0], roles: ['auditor'], projects: [] }],
+    }
+    mockAdminApi({
+      'GET /setup': () => ({ body: { required: false } }),
+      'GET /me': () => ({ body: auditor }),
+      ...ORG_READS,
+    })
+    await renderApp('/access')
+    expect(await screen.findByText("Solo gli admin dell'organizzazione gestiscono utenti e accessi.")).toBeTruthy()
+    expect(screen.getByRole('link', { name: 'Audit' })).toBeTruthy()
+    expect(screen.getByRole('link', { name: 'Chiavi API' })).toBeTruthy()
+    expect(screen.queryByRole('link', { name: 'Utenti e accessi' })).toBeNull()
+    expect(screen.queryByRole('link', { name: 'Provider' })).toBeNull()
+    expect(screen.queryByRole('link', { name: 'Installazione' })).toBeNull()
   })
 })

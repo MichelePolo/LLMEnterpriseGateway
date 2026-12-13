@@ -18,6 +18,7 @@ pub mod egress;
 pub mod error;
 pub mod http;
 pub mod idempotency;
+pub mod oidc;
 pub mod state;
 
 pub use state::AppState;

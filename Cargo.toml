@@ -12,6 +12,7 @@ members = [
     "crates/dialect-responses",
     "crates/gateway",
     "crates/control-plane",
+    "crates/dev-oidc",
 ]
 
 [workspace.package]
@@ -31,6 +32,7 @@ lgw-adapter-openai-compatible = { path = "crates/adapter-openai-compatible" }
 lgw-dialect-chat = { path = "crates/dialect-chat" }
 lgw-dialect-messages = { path = "crates/dialect-messages" }
 lgw-dialect-responses = { path = "crates/dialect-responses" }
+lgw-dev-oidc = { path = "crates/dev-oidc" }
 
 anyhow = "1"
 async-trait = "0.1"
@@ -64,9 +66,16 @@ hkdf = "0.13"
 rand = "0.10"
 base64 = "0.23"
 url = "2"
+openidconnect = { version = "4.1", default-features = false }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
 
 [workspace.lints.clippy]
 all = { level = "warn", priority = -1 }
+
+# RSA key generation of the development OpenID provider is slow without optimizations.
+[profile.dev.package.num-bigint-dig]
+opt-level = 3
+[profile.dev.package.rsa]
+opt-level = 3

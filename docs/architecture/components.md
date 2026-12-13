@@ -23,7 +23,7 @@ interfacce separate, così domani si staccano senza riscrivere. In Rust il confi
 | # | Componente | Responsabilità | Contratto verso l'esterno |
 | --- | --- | --- | --- |
 | 9 | Policy Decision Point | Decide se un soggetto può usare un modello con certi parametri. RBAC più ABAC, regole come codice versionato | Linguaggio di policy dichiarativo, API di valutazione |
-| 10 | Identity Broker | Login umani via qualunque IdP OIDC (Google per primo); mappa gruppi in ruoli; emette token del gateway | OIDC, OAuth 2.1, SCIM in futuro |
+| 10 | Identity Broker | Login umani via qualunque IdP OIDC (Google per primo); mappa gruppi in ruoli; apre la sessione della console (cookie) | OIDC, OAuth 2.1, SCIM in futuro |
 | 11 | Credential Service | Emissione, hashing, rotazione e revoca delle chiavi; in futuro OAuth client credentials | Admin API, token firmati |
 | 12 | Secret Vault Port | Custodisce le chiavi dei vendor; il piano dati le riceve cifrate e a tempo | Interfaccia astratta verso secret manager |
 

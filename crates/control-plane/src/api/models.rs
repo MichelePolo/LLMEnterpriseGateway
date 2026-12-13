@@ -249,7 +249,7 @@ pub async fn list(
     Path(org_id): Path<String>,
     Query(p): Query<PageParams>,
 ) -> ApiResult<Json<Value>> {
-    who.require_org(&state, &org_id, OrgRole::Viewer).await?;
+    who.require_org(&state, &org_id, OrgRole::Reader).await?;
     let limit = p.limit()?;
     let mut conn = state.pool.acquire().await?;
     let rows = sqlx::query(
@@ -342,7 +342,7 @@ pub async fn get(
     who: Principal,
     Path((org_id, model_id)): Path<(String, String)>,
 ) -> ApiResult<Response> {
-    who.require_org(&state, &org_id, OrgRole::Viewer).await?;
+    who.require_org(&state, &org_id, OrgRole::Reader).await?;
     let mut conn = state.pool.acquire().await?;
     let row = fetch(&mut conn, &org_id, &model_id, false).await?;
     let body = model_json(&mut conn, &row).await?;
