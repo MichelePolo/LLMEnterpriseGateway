@@ -84,6 +84,34 @@ fn safe_return_to(r: Option<&str>) -> String {
     }
 }
 
+/// The identity providers of the login page: one button each (ADR-0022). Public, like
+/// the page itself; it lists only enabled providers of active organizations.
+pub async fn providers(State(state): State<Arc<AppState>>) -> ApiResult<Response> {
+    let rows = sqlx::query(
+        "SELECT i.id, i.display_name, i.kind, o.name AS organization_name
+         FROM identity_providers i JOIN organizations o ON o.id = i.organization_id
+         WHERE i.enabled AND o.status = 'active'
+         ORDER BY o.name, i.display_name, i.id",
+    )
+    .fetch_all(&state.pool)
+    .await?;
+    let data: Vec<Value> = rows
+        .iter()
+        .map(|r| {
+            json!({
+                "id": r.get::<String, _>("id"),
+                "display_name": r.get::<String, _>("display_name"),
+                "kind": r.get::<String, _>("kind"),
+                "organization_name": r.get::<String, _>("organization_name"),
+            })
+        })
+        .collect();
+    let mut res = Json(json!({ "data": data })).into_response();
+    res.headers_mut()
+        .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    Ok(res)
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct LoginInput {

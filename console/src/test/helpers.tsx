@@ -11,6 +11,11 @@ import { AppRoutes } from '@/App'
 
 type Handler = (req: Request, body: unknown) => { status?: number; body?: unknown; headers?: Record<string, string> }
 
+/** Answers every test gets unless it sets its own: no identity provider on the login page. */
+const DEFAULT_ROUTES: Record<string, Handler> = {
+  'GET /auth/identity-providers': () => ({ body: { data: [] } }),
+}
+
 /**
  * A fake Admin API: routes are "METHOD /path" (path after /admin/v1). Every call is
  * recorded with its Authorization header, so tests can check which token was used.
@@ -24,7 +29,7 @@ export function mockAdminApi(routes: Record<string, Handler>) {
     const text = req.method === 'GET' || req.method === 'DELETE' ? '' : await req.text()
     const body = text ? JSON.parse(text) : undefined
     calls.push({ method: req.method, path, auth: req.headers.get('Authorization'), csrf: req.headers.get('x-gateway-csrf'), body })
-    const handler = routes[`${req.method} ${path}`]
+    const handler = routes[`${req.method} ${path}`] ?? DEFAULT_ROUTES[`${req.method} ${path}`]
     if (!handler) {
       return new Response(JSON.stringify({ type: 'about:blank', title: 'Not Found', status: 404, code: 'not_found' }), {
         status: 404,

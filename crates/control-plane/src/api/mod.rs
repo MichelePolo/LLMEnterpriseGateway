@@ -25,6 +25,7 @@ pub fn router() -> Router<Arc<AppState>> {
     let provider = "/organizations/{org_id}/providers/{provider_id}";
     Router::new()
         .route("/setup", get(setup::status).post(setup::complete))
+        .route("/auth/identity-providers", get(login::providers))
         .route("/auth/login", post(login::start))
         .route("/auth/callback", get(login::callback))
         .route("/auth/logout", post(login::logout))

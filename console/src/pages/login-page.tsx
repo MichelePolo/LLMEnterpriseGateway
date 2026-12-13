@@ -1,4 +1,4 @@
-import { useMutation } from '@tanstack/react-query'
+import { useMutation, useQuery } from '@tanstack/react-query'
 import { CircleAlert, KeyRound, LogIn } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -20,7 +20,7 @@ import { useSession } from '@/auth/session'
 import { useSetupStatus } from '@/auth/setup-status'
 import { describedBy } from '@/lib/field'
 
-type LoginProvider = Schemas['LoginStart']['identity_providers'][number]
+type LoginProvider = Schemas['LoginProvider']
 
 /** Codes the control plane puts in `/login?error=` after a failed OIDC login. */
 const LOGIN_ERRORS = [
@@ -45,8 +45,8 @@ export const browser = {
 }
 
 /**
- * Sign in: email first, then the identity provider of the organization that owns the
- * domain (ADR-0022). The personal access token stays as an alternative (ADR-0021).
+ * Sign in: one button per identity provider (ADR-0022). The personal access token stays
+ * as an alternative, open from the start while no provider is configured (ADR-0021).
  */
 export function LoginPage() {
   const { t } = useTranslation()
@@ -54,14 +54,19 @@ export function LoginPage() {
   const [params] = useSearchParams()
   const setup = useSetupStatus()
   const { signedIn, loading } = useSession()
+  const providers = useQuery({
+    queryKey: ['login-providers'],
+    queryFn: async () => (await call(adminApi.GET('/auth/identity-providers'))).data.data,
+  })
 
-  if (setup.isPending || loading) return <FullPageState />
+  if (setup.isPending || loading || providers.isPending) return <FullPageState />
   if (setup.data?.required) return <Navigate to="/setup" replace />
   const from = (location.state as { from?: string } | null)?.from ?? '/'
   if (signedIn) return <Navigate to={from} replace />
 
   const code = params.get('error')
   const known = LOGIN_ERRORS.find((c) => c === code)
+  const list = providers.data ?? []
   return (
     <PublicLayout>
       <Card>
@@ -76,85 +81,71 @@ export function LoginPage() {
               <AlertTitle>{known ? t(`login.error.${known}`) : t('login.error.login_failed')}</AlertTitle>
             </Alert>
           )}
-          <EmailLogin from={from} />
-          <div className="flex items-center gap-3">
-            <Separator className="flex-1" />
-            <span className="text-muted-foreground text-xs">{t('login.or')}</span>
-            <Separator className="flex-1" />
-          </div>
-          <TokenLogin from={from} />
+          {list.length > 0 ? (
+            <>
+              <ProviderLogin from={from} providers={list} />
+              <div className="flex items-center gap-3">
+                <Separator className="flex-1" />
+                <span className="text-muted-foreground text-xs">{t('login.or')}</span>
+                <Separator className="flex-1" />
+              </div>
+              <TokenLogin from={from} />
+            </>
+          ) : (
+            <>
+              <ProblemAlert error={providers.error} />
+              {!providers.error && <p className="text-muted-foreground text-sm">{t('login.noProviders')}</p>}
+              <TokenLogin from={from} startOpen />
+            </>
+          )}
         </CardContent>
       </Card>
     </PublicLayout>
   )
 }
 
-function EmailLogin({ from }: { from: string }) {
+function ProviderLogin({ from, providers }: { from: string; providers: LoginProvider[] }) {
   const { t } = useTranslation()
-  const [email, setEmail] = useState('')
-  const [choices, setChoices] = useState<LoginProvider[]>([])
+  const severalOrganizations = new Set(providers.map((p) => p.organization_name)).size > 1
   const start = useMutation({
-    mutationFn: async (identityProviderId?: string) =>
+    mutationFn: async (identityProviderId: string) =>
       (
         await call(
-          adminApi.POST('/auth/login', {
-            body: {
-              email: email.trim(),
-              return_to: from,
-              ...(identityProviderId && { identity_provider_id: identityProviderId }),
-            },
-          }),
+          adminApi.POST('/auth/login', { body: { identity_provider_id: identityProviderId, return_to: from } }),
         )
       ).data,
     onSuccess: (data) => {
       if (data.authorization_url) browser.go(data.authorization_url)
-      else setChoices(data.identity_providers)
     },
   })
-  const submit = (e: FormEvent) => {
-    e.preventDefault()
-    setChoices([])
-    start.mutate(undefined)
-  }
   return (
-    <form className="grid gap-4" onSubmit={submit}>
-      <Field id="email" label={t('login.email')} hint={t('login.emailHint')}>
-        <Input
-          {...describedBy('email')}
-          type="email"
-          autoComplete="username"
-          required
-          value={email}
-          onChange={(e) => setEmail(e.target.value)}
-          placeholder={t('login.emailPlaceholder')}
-        />
-      </Field>
-      <ProblemAlert error={start.error} />
-      {choices.length > 0 ? (
-        <div className="grid gap-2" role="group" aria-label={t('login.chooseProvider')}>
-          <p className="text-muted-foreground text-sm">{t('login.chooseProvider')}</p>
-          {choices.map((p) => (
-            <Button key={p.id} type="button" variant="outline" disabled={start.isPending} onClick={() => start.mutate(p.id)}>
-              <LogIn aria-hidden />
-              {t('login.continueWith', { name: p.display_name })}
-            </Button>
-          ))}
-        </div>
-      ) : (
-        <Button type="submit" disabled={start.isPending || !email.trim()}>
+    <div className="grid gap-2" role="group" aria-label={t('login.providers')}>
+      {providers.map((p) => (
+        <Button
+          key={p.id}
+          type="button"
+          variant="outline"
+          className="h-auto min-h-10 justify-center py-2"
+          disabled={start.isPending}
+          onClick={() => start.mutate(p.id)}
+        >
           <LogIn aria-hidden />
-          {t('login.continue')}
+          <span className="grid text-left">
+            <span>{t('login.continueWith', { name: p.display_name })}</span>
+            {severalOrganizations && <span className="text-muted-foreground text-xs font-normal">{p.organization_name}</span>}
+          </span>
         </Button>
-      )}
-    </form>
+      ))}
+      <ProblemAlert error={start.error} />
+    </div>
   )
 }
 
-function TokenLogin({ from }: { from: string }) {
+function TokenLogin({ from, startOpen = false }: { from: string; startOpen?: boolean }) {
   const { t } = useTranslation()
   const navigate = useNavigate()
   const { login } = useSession()
-  const [open, setOpen] = useState(false)
+  const [open, setOpen] = useState(startOpen)
   const [value, setValue] = useState('')
   const [remember, setRemember] = useState(false)
   const [error, setError] = useState<unknown>(null)

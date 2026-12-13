@@ -1,6 +1,6 @@
 # ADR-0022: Login OIDC e sessione della console
 
-- **Stato:** Proposto
+- **Stato:** Accettato
 - **Data:** 2026-12-13
 - **Decisori:** Michele Polo
 
@@ -18,8 +18,9 @@ rimandava il ridisegno della sessione proprio a questo momento.
 
 ## Decisione
 
-**Sessione in un cookie opaco del piano di controllo, pagina di accesso con l'email per
-prima.** Proposte A e A del 2026-12-13, in attesa di conferma di Michele.
+**Sessione in un cookie opaco del piano di controllo, pagina di accesso con un pulsante per
+ogni identity provider.** Scelte 1A e 2B di Michele del 2026-12-13: il pulsante
+disambigua quando si aggiungeranno altri provider, per esempio Microsoft accanto a Google.
 
 - **Flusso:** authorization code con PKCE (S256), `state` e `nonce`, tramite la libreria
   `openidconnect`. Il piano di controllo è un client confidenziale (con `client_secret`,
@@ -27,10 +28,13 @@ prima.** Proposte A e A del 2026-12-13, in attesa di conferma di Michele.
   per firma (chiavi JWKS del provider, ricaricate una volta se la firma non torna),
   emittente, audience, scadenza e nonce. Discovery e chiamate al provider seguono le
   regole di uscita dell'installazione e non seguono redirect.
-- **Pagina di accesso:** la persona scrive l'email; il piano di controllo trova
-  l'organizzazione che possiede il dominio e i suoi identity provider abilitati per quel
-  dominio. Con uno solo manda subito al provider (con `login_hint`), con più di uno li
-  propone. La pagina non elenca le organizzazioni né i loro provider.
+- **Pagina di accesso:** un pulsante «Accedi con …» per ogni identity provider abilitato
+  di un'organizzazione attiva, letto senza sessione da `GET /auth/identity-providers`
+  (nome, tipo, nome dell'organizzazione; mai client id, emittente o domini). Il nome
+  dell'organizzazione compare sotto il pulsante solo quando i provider sono di più
+  organizzazioni. Senza nessun provider la pagina apre subito l'accesso con il token.
+  `POST /auth/login` accetta anche un'email, con scoperta del dominio e `login_hint`, per
+  i client che la preferiscono; la console non la usa.
 - **Chi entra:** l'identità è la coppia (`iss`, `sub`). Servono email verificata e dominio
   ammesso sia dal provider sia dall'organizzazione. L'email serve solo a collegare
   l'identità a un utente che non ha mai fatto login OIDC (il primo admin, le persone create
@@ -59,7 +63,7 @@ prima.** Proposte A e A del 2026-12-13, in attesa di conferma di Michele.
 | --- | --- |
 | JWT breve del gateway in memoria più refresh token in cookie | Un JWT serve quando più servizi lo verificano da soli; qui lo legge solo il piano di controllo. La revoca arriva in ritardo e il refresh richiede comunque un cookie |
 | Token personale da 8 ore in `sessionStorage` dopo il login | Riuso massimo di ADR-0021, ma il token resta leggibile da JavaScript (XSS) e si mescola con i token creati a mano |
-| Un pulsante per ogni identity provider | Un clic in meno, ma con più organizzazioni elenca i provider di tutte |
+| Prima l'email, poi il provider del suo dominio | Non rivela quali organizzazioni e provider esistono, ma con più provider per lo stesso dominio (Google e Microsoft) serve comunque una scelta, e il pulsante è più chiaro. Il costo accettato è che la pagina mostra i nomi dei provider e delle organizzazioni |
 | Implementare a mano discovery e verifica dei JWT | Meno dipendenze, ma è codice di sicurezza dove gli errori sono sottili; `openidconnect` copre PKCE, nonce e controlli dei claim |
 
 ## Conseguenze

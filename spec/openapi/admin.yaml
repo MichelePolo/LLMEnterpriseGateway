@@ -202,15 +202,45 @@ paths:
         default: {$ref: '#/components/responses/Problem'}
 
   # ------------------------------------------------------------- auth (OIDC)
+  /auth/identity-providers:
+    get:
+      operationId: listLoginProviders
+      tags: [Session]
+      summary: Identity providers of the login page
+      description: |
+        The enabled identity providers of active organizations, for the login page: one
+        button each (ADR-0022). Public, like the page: it shows names and kinds, never
+        client ids, issuers or domains.
+      security: []
+      x-required-role: none
+      responses:
+        '200':
+          description: The providers, ordered by organization and name.
+          headers:
+            Cache-Control:
+              description: Always `no-store`.
+              schema: {type: string}
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items: {$ref: '#/components/schemas/LoginProvider'}
+        '4XX': {$ref: '#/components/responses/Problem'}
+        default: {$ref: '#/components/responses/Problem'}
   /auth/login:
     post:
       operationId: startLogin
       tags: [Session]
       summary: Start an OIDC login
       description: |
-        Email first: the control plane finds the organization that owns the email domain
-        and its enabled identity providers for that domain. With exactly one (or with
-        `identity_provider_id`), the answer carries `authorization_url`, where the
+        The console starts a login with `identity_provider_id`, from the button the person
+        pressed. A client may also start from an email: the control plane finds the
+        organization that owns the email domain and its enabled identity providers for that
+        domain. With exactly one (or with `identity_provider_id`), the answer carries `authorization_url`, where the
         browser must go, and sets the short cookie `lgw_login` that binds the login to
         this browser (ten minutes). With several, `authorization_url` is null and the
         person chooses one of `identity_providers`, then calls again with its id.
@@ -2528,6 +2558,19 @@ components:
           description: Console path to open after the login; anything that is not a local path becomes `/`.
           default: /
       additionalProperties: false
+    LoginProvider:
+      type: object
+      required: [id, display_name, kind, organization_name]
+      properties:
+        id: {$ref: '#/components/schemas/Id'}
+        display_name:
+          type: string
+        kind:
+          type: string
+          enum: [google, oidc]
+        organization_name:
+          type: string
+          description: Shown only when providers of several organizations are listed.
     LoginStart:
       type: object
       required: [authorization_url, identity_providers]

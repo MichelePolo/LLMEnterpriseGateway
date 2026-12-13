@@ -250,6 +250,47 @@ async fn oidc_login_opens_a_scoped_session() {
     .await;
     let (token, org, project, idp_id) = prepared(&h, &idp).await;
 
+    // The login page lists the enabled providers, one button each, without a session.
+    let r = raw(
+        &h,
+        "GET",
+        "/admin/v1/auth/identity-providers",
+        &[],
+        &[],
+        None,
+    )
+    .await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    assert_eq!(r.body["data"][0]["id"], idp_id);
+    assert_eq!(r.body["data"][0]["organization_name"], "default");
+    assert!(r.body["data"][0].get("client_id").is_none());
+    // A button starts the login without an email: the provider asks who you are.
+    let r = raw(
+        &h,
+        "POST",
+        "/admin/v1/auth/login",
+        &[],
+        &[],
+        Some(json!({"identity_provider_id": idp_id})),
+    )
+    .await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    let url = r.body["authorization_url"].as_str().unwrap();
+    assert!(!url.contains("login_hint"), "{url}");
+    let login_cookie = set_cookie(&r, "lgw_login").unwrap();
+    let page = reqwest::get(url).await.unwrap().text().await.unwrap();
+    let approve = page
+        .split("href=\"")
+        .nth(1)
+        .and_then(|rest| rest.split('"').next())
+        .unwrap()
+        .replace("&amp;", "&");
+    let origin = url::Url::parse(url).unwrap();
+    let callback = callback_location(origin.join(&approve).unwrap().as_str()).await;
+    let by_button = finish(&h, &callback, &[&login_cookie]).await.unwrap();
+    let me = raw(&h, "GET", "/admin/v1/me", &[&by_button], &[], None).await;
+    assert_eq!(me.body["email"], "admin@example.com");
+
     // The first administrator was created by email: the first OIDC login links the
     // identity (issuer, sub) to them.
     let admin = login(

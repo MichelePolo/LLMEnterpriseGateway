@@ -112,7 +112,8 @@ describe('sign-in', () => {
       ...ORG_READS,
     })
     await renderApp('/models')
-    fireEvent.click(await screen.findByRole('button', { name: 'Accedi con un token di accesso' }))
+    // No identity provider yet: the token form is open from the start.
+    expect(await screen.findByText(/Nessun identity provider configurato/)).toBeTruthy()
     const input = await screen.findByLabelText('Token di accesso')
     fireEvent.change(input, { target: { value: 'lgw_adm_wrong' } })
     fireEvent.click(screen.getByRole('button', { name: 'Accedi con il token' }))
@@ -140,38 +141,37 @@ describe('sign-in', () => {
     expect(await screen.findByRole('heading', { name: 'Panoramica' })).toBeTruthy()
     revoked = true
     fireEvent.click(screen.getByRole('link', { name: 'Chiavi API' }))
-    expect(await screen.findByLabelText('Email')).toBeTruthy()
+    expect(await screen.findByLabelText('Token di accesso')).toBeTruthy()
     expect(tokenStore.get()).toBeNull()
   })
 
-  it('starts the OIDC login from the email and sends the browser to the provider', async () => {
+  it('offers one button per identity provider and sends the browser to the chosen one', async () => {
     const go = vi.spyOn(browser, 'go').mockImplementation(() => {})
     const { calls } = mockAdminApi({
       'GET /setup': () => ({ body: { required: false } }),
       'GET /me': () => problem(401, 'unauthorized'),
-      'POST /auth/login': (_req, body) =>
-        (body as { identity_provider_id?: string }).identity_provider_id
-          ? { body: { authorization_url: 'https://accounts.google.com/o/oauth2/v2/auth?x=1', identity_providers: [] } }
-          : {
-              body: {
-                authorization_url: null,
-                identity_providers: [
-                  { id: 'idp_1', display_name: 'Google', kind: 'google' },
-                  { id: 'idp_2', display_name: 'Keycloak', kind: 'oidc' },
-                ],
-              },
-            },
+      'GET /auth/identity-providers': () => ({
+        body: {
+          data: [
+            { id: 'idp_1', display_name: 'Google', kind: 'google', organization_name: 'Acme' },
+            { id: 'idp_2', display_name: 'Microsoft', kind: 'oidc', organization_name: 'Globex' },
+          ],
+        },
+      }),
+      'POST /auth/login': () => ({
+        body: { authorization_url: 'https://accounts.google.com/o/oauth2/v2/auth?x=1', identity_providers: [] },
+      }),
     })
     await renderApp('/keys')
-    fireEvent.change(await screen.findByLabelText('Email'), { target: { value: 'dev@example.com' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Continua' }))
-    // Two providers for the domain: the person chooses.
-    fireEvent.click(await screen.findByRole('button', { name: 'Continua con Google' }))
+    // Providers of two organizations: each button names its organization too.
+    expect(await screen.findByRole('button', { name: /Accedi con Microsoft\s*Globex/ })).toBeTruthy()
+    // The token form stays folded while there are providers.
+    expect(screen.queryByLabelText('Token di accesso')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: /Accedi con Google\s*Acme/ }))
     await waitFor(() => expect(go).toHaveBeenCalledWith('https://accounts.google.com/o/oauth2/v2/auth?x=1'))
-    const posts = calls.filter((c) => c.path === '/auth/login')
-    expect(posts[0]?.body).toEqual({ email: 'dev@example.com', return_to: '/keys' })
-    expect(posts[1]?.body).toEqual({ email: 'dev@example.com', return_to: '/keys', identity_provider_id: 'idp_1' })
-    expect(posts.every((c) => c.csrf === '1')).toBe(true)
+    const post = calls.find((c) => c.path === '/auth/login')
+    expect(post?.body).toEqual({ identity_provider_id: 'idp_1', return_to: '/keys' })
+    expect(post?.csrf).toBe('1')
   })
 
   it('explains a refused OIDC login', async () => {
@@ -196,7 +196,7 @@ describe('sign-in', () => {
     expect(tokenStore.get()).toBeNull()
     fireEvent.pointerDown(screen.getByRole('button', { name: 'Utente' }), { button: 0, ctrlKey: false })
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Esci' }))
-    expect(await screen.findByLabelText('Email')).toBeTruthy()
+    expect(await screen.findByLabelText('Token di accesso')).toBeTruthy()
     const logout = calls.find((c) => c.path === '/auth/logout')
     expect(logout?.auth).toBeNull()
     expect(logout?.csrf).toBe('1')

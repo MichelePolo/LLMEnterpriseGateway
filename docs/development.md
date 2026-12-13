@@ -136,8 +136,8 @@ Poi, nella console (`npm run dev`, URL pubblico `http://localhost:5173` come in
 2. in **Organizzazioni** assegna il dominio `example.com` all'organizzazione;
 3. in **Utenti e accessi** aggiungi un identity provider di tipo «OpenID Connect generico»
    con emittente `http://127.0.0.1:9000`, client `lgw-dev` e segreto `lgw-dev-secret`;
-4. esci, inserisci `admin@example.com` nella pagina di accesso: `dev-oidc` ti rimanda
-   subito alla console con la sessione aperta.
+4. esci e premi «Accedi con …» nella pagina di accesso: `dev-oidc` mostra le persone
+   configurate, scegli `admin@example.com` e torni alla console con la sessione aperta.
 
 L'emittente in `http` è ammesso solo su `localhost`, `127.0.0.1` e `[::1]`. Con Google
 l'URL di reindirizzamento da registrare è quello mostrato nella scheda del provider,

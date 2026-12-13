@@ -49,8 +49,8 @@ un identity provider; la console lo fa aggiungere dopo, dalla pagina «Utenti e 
 
 ## Accesso
 
-La pagina di accesso chiede l'email: se il suo dominio ha un solo identity provider si va
-subito al login, se ne ha più d'uno si sceglie
+La pagina di accesso mostra un pulsante «Accedi con …» per ogni identity provider attivo,
+con il nome dell'organizzazione quando sono di più organizzazioni
 ([ADR-0022](adr/0022-login-oidc-e-sessione-della-console.md)). Dopo il login la console usa
 il cookie di sessione e non tiene nessun token. Sotto, ripiegato, resta l'accesso con un
 token di accesso personale: per default resta solo nella scheda, su richiesta anche sul

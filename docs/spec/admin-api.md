@@ -63,7 +63,8 @@ tenant, un rollback deve toccare solo l'organizzazione che lo chiede.
 ## Implementazione (fasi 6.1 e 6.3)
 
 Il piano di controllo implementa per ora: setup (anche con identity provider), login OIDC
-(`/auth/login`, `/auth/callback`, `/auth/logout`), `/me` e token di accesso, impostazioni
+(`/auth/identity-providers` pubblico per i pulsanti della pagina di accesso, `/auth/login`,
+`/auth/callback`, `/auth/logout`), `/me` e token di accesso, impostazioni
 di installazione, nodi e chiave di firma, organizzazioni e loro domini email, membri,
 inviti, identity provider, progetti, chiavi (con rotazione e revoca), provider,
 deployment, modelli logici, versioni (elenco e dettaglio), propagazione e audit. Le altre
