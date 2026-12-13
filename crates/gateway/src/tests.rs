@@ -111,7 +111,7 @@ async fn fake_bifrost() -> String {
 }
 
 async fn node(ollama_url: &str) -> (Arc<AppState>, Arc<MemorySink>) {
-    let raw = include_str!("../../../spec/fixtures/snapshot/0.2/example.json")
+    let raw = include_str!("../../../spec/fixtures/snapshot/0.3/example.json")
         .replace(
             "sha256:0000000000000000000000000000000000000000000000000000000000000000",
             &lgw_config::hash_api_key(KEY),

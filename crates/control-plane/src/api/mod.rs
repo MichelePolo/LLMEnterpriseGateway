@@ -1,4 +1,4 @@
-//! Routes of the Admin API (`/admin/v1`): the subset implemented through phase 6.3.
+//! Routes of the Admin API (`/admin/v1`): the subset implemented through phase 6.4.
 
 use std::sync::Arc;
 
@@ -16,8 +16,10 @@ pub mod me;
 pub mod members;
 pub mod models;
 pub mod orgs;
+pub mod pricing;
 pub mod providers;
 pub mod setup;
+pub mod usage;
 
 pub fn router() -> Router<Arc<AppState>> {
     let org = "/organizations/{org_id}";
@@ -156,5 +158,14 @@ pub fn router() -> Router<Arc<AppState>> {
             &format!("{org}/config/propagation"),
             get(config::propagation),
         )
+        .route(
+            &format!("{org}/price-lists"),
+            get(pricing::list).post(pricing::create),
+        )
+        .route(
+            &format!("{org}/price-lists/{{price_list_id}}"),
+            get(pricing::get),
+        )
         .route("/audit-events", get(config::audit_events))
+        .route("/usage", get(usage::usage))
 }

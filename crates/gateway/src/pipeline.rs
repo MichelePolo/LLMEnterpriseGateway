@@ -101,6 +101,7 @@ pub fn new_record(
         attempts: vec![],
         time_to_first_token_ms: None,
         duration_ms: 0,
+        price: None,
     }
 }
 
@@ -146,6 +147,7 @@ pub fn record_success(record: &mut UsageRecord, t: &Target) {
         t.provider_family.as_str().into(),
         t.deployment.upstream_model.clone(),
     ));
+    record.price = t.price.clone();
 }
 
 /// Notes a failed attempt.

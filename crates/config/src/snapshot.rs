@@ -1,4 +1,4 @@
-//! Configuration snapshot of the data plane (schema `spec/schemas/snapshot/0.2`).
+//! Configuration snapshot of the data plane (schema `spec/schemas/snapshot/0.3`).
 //!
 //! A node keeps one [`Snapshot`] in memory and serves every request from it, without
 //! touching a database (invariant 4). Loading validates the document against the JSON
@@ -12,10 +12,10 @@ use sha2::{Digest, Sha256};
 /// JSON Schema of the snapshot, compiled into the binary so that a node never accepts a
 /// document the control plane could not have produced.
 pub const SNAPSHOT_SCHEMA: &str =
-    include_str!("../../../spec/schemas/snapshot/0.2/snapshot.schema.json");
+    include_str!("../../../spec/schemas/snapshot/0.3/snapshot.schema.json");
 
 /// Supported `schema_version`.
-pub const SNAPSHOT_SCHEMA_VERSION: &str = "0.2.0";
+pub const SNAPSHOT_SCHEMA_VERSION: &str = "0.3.0";
 
 /// Why a snapshot was refused.
 #[derive(Debug, thiserror::Error)]
@@ -201,6 +201,158 @@ pub struct ApiKey {
     pub status: KeyStatus,
     pub expires_at: Option<String>,
     pub allowed_models: Option<Vec<String>>,
+    /// Effective payload logging policy; absent means metadata only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub logging: Option<LoggingPolicy>,
+}
+
+/// Payload logging mode, from the most open to the most restrictive.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LoggingMode {
+    Full,
+    Sampled,
+    MetadataOnly,
+}
+
+/// Effective payload logging policy of a key (ADR-0005).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LoggingPolicy {
+    pub mode: LoggingMode,
+    pub sample_percent: f64,
+    pub retention_days: u32,
+    pub redaction: bool,
+}
+
+/// Price of a deployment from a price list. Amounts are decimal strings per million
+/// tokens (or per request).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Price {
+    pub deployment_id: String,
+    pub organization_id: String,
+    pub price_list_id: String,
+    pub currency: String,
+    pub effective_from: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub input_per_mtok: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cached_input_per_mtok: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cache_write_per_mtok: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub output_per_mtok: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub per_request: Option<String>,
+}
+
+/// Token counts a price applies to (canonical usage: input fields do not overlap).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Billable {
+    pub input_tokens: u64,
+    pub cache_read_tokens: u64,
+    pub cache_write_tokens: u64,
+    pub output_tokens: u64,
+}
+
+impl Price {
+    /// Cost of one request in 10^-10 currency units. Cache reads and writes without
+    /// their own price are charged at the input price; a missing price is zero.
+    pub fn cost(&self, u: Billable) -> crate::money::Amount {
+        use crate::money::{parse, per_mtok};
+        let p = |v: &Option<String>| v.as_deref().and_then(parse);
+        let input = p(&self.input_per_mtok).unwrap_or(0);
+        per_mtok(u.input_tokens, input)
+            + per_mtok(
+                u.cache_read_tokens,
+                p(&self.cached_input_per_mtok).unwrap_or(input),
+            )
+            + per_mtok(
+                u.cache_write_tokens,
+                p(&self.cache_write_per_mtok).unwrap_or(input),
+            )
+            + per_mtok(u.output_tokens, p(&self.output_per_mtok).unwrap_or(0))
+            + p(&self.per_request).unwrap_or(0)
+    }
+}
+
+/// Level of a limit set.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LimitLevel {
+    Organization,
+    Project,
+    Key,
+}
+
+/// Budget period (calendar, UTC).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BudgetPeriod {
+    Day,
+    Week,
+    Month,
+}
+
+/// What happens when a budget is spent.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OnExhausted {
+    #[default]
+    Block,
+    AlertOnly,
+}
+
+/// Spending cap of one level.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Budget {
+    pub amount: String,
+    pub currency: String,
+    pub period: BudgetPeriod,
+    #[serde(default)]
+    pub on_exhausted: OnExhausted,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub alert_thresholds: Vec<u8>,
+}
+
+/// Quantity a rate limit counts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RateMetric {
+    Requests,
+    InputTokens,
+    OutputTokens,
+    TotalTokens,
+    ConcurrentRequests,
+}
+
+/// A rate limit of one level.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RateLimit {
+    pub metric: RateMetric,
+    pub limit: u64,
+    pub window_seconds: u64,
+}
+
+/// Limits set on one level of the chain organization, project, key.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LimitSet {
+    pub level: LimitLevel,
+    pub id: String,
+    pub organization_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub budget: Option<Budget>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub rate_limits: Vec<RateLimit>,
+}
+
+/// An enabled Cedar access policy of an organization (ADR-0015).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Policy {
+    pub id: String,
+    pub organization_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    pub source: String,
 }
 
 impl ApiKey {
@@ -255,6 +407,12 @@ pub struct SnapshotDocument {
     pub deployments: Vec<Deployment>,
     pub models: Vec<LogicalModel>,
     pub keys: Vec<ApiKey>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub prices: Vec<Price>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub limits: Vec<LimitSet>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub policies: Vec<Policy>,
 }
 
 /// A validated snapshot with the indexes the hot path needs.
@@ -267,6 +425,9 @@ pub struct Snapshot {
     deployments: HashMap<String, usize>,
     models: HashMap<String, usize>,
     keys_by_hash: HashMap<String, usize>,
+    /// Indexes into `prices` per deployment, oldest `effective_from` first.
+    prices: HashMap<String, Vec<(time::OffsetDateTime, usize)>>,
+    limits: HashMap<(LimitLevel, String), usize>,
 }
 
 /// Hash format of client keys in the snapshot.
@@ -372,6 +533,38 @@ impl Snapshot {
                 }
             }
         }
+        let mut prices: HashMap<String, Vec<(time::OffsetDateTime, usize)>> = HashMap::new();
+        for (i, p) in document.prices.iter().enumerate() {
+            let same_org = deployments
+                .get(&p.deployment_id)
+                .is_some_and(|&d| document.deployments[d].organization_id == p.organization_id);
+            let from = time::OffsetDateTime::parse(
+                &p.effective_from,
+                &time::format_description::well_known::Rfc3339,
+            );
+            match (same_org, from) {
+                (true, Ok(from)) => prices
+                    .entry(p.deployment_id.clone())
+                    .or_default()
+                    .push((from, i)),
+                _ => {
+                    return Err(SnapshotError::Reference(format!(
+                        "price of `{}` from `{}`: unknown or foreign deployment, or bad effective_from",
+                        p.deployment_id, p.price_list_id
+                    )));
+                }
+            }
+        }
+        prices.values_mut().for_each(|v| v.sort_by_key(|(t, _)| *t));
+        let mut limits = HashMap::new();
+        for (i, l) in document.limits.iter().enumerate() {
+            if limits.insert((l.level, l.id.clone()), i).is_some() {
+                return Err(SnapshotError::Reference(format!(
+                    "two limit sets for {:?} `{}`",
+                    l.level, l.id
+                )));
+            }
+        }
         Ok(Self {
             document,
             hash,
@@ -379,6 +572,8 @@ impl Snapshot {
             deployments,
             models,
             keys_by_hash,
+            prices,
+            limits,
         })
     }
 
@@ -426,6 +621,22 @@ impl Snapshot {
             .collect()
     }
 
+    /// Price of a deployment in force at `at`: the entry with the latest
+    /// `effective_from` not after it.
+    pub fn price_at(&self, deployment_id: &str, at: time::OffsetDateTime) -> Option<&Price> {
+        let entries = self.prices.get(deployment_id)?;
+        let n = entries.partition_point(|(from, _)| *from <= at);
+        n.checked_sub(1)
+            .map(|i| &self.document.prices[entries[i].1])
+    }
+
+    /// Limits set on one level, if any.
+    pub fn limits(&self, level: LimitLevel, id: &str) -> Option<&LimitSet> {
+        self.limits
+            .get(&(level, id.to_string()))
+            .map(|&i| &self.document.limits[i])
+    }
+
     /// Count of entities per kind, for logs.
     pub fn summary(&self) -> BTreeMap<&'static str, usize> {
         BTreeMap::from([
@@ -433,6 +644,9 @@ impl Snapshot {
             ("deployments", self.document.deployments.len()),
             ("models", self.document.models.len()),
             ("keys", self.document.keys.len()),
+            ("prices", self.document.prices.len()),
+            ("limits", self.document.limits.len()),
+            ("policies", self.document.policies.len()),
         ])
     }
 }
@@ -441,7 +655,7 @@ impl Snapshot {
 mod tests {
     use super::*;
 
-    const EXAMPLE: &str = include_str!("../../../spec/fixtures/snapshot/0.2/example.json");
+    const EXAMPLE: &str = include_str!("../../../spec/fixtures/snapshot/0.3/example.json");
 
     fn with_key(key: &str) -> Vec<u8> {
         EXAMPLE
@@ -469,6 +683,49 @@ mod tests {
             "dep_ollamanimble"
         );
         assert!(snap.hash.starts_with("sha256:"));
+    }
+
+    #[test]
+    fn prices_follow_effective_from() {
+        let mut doc: serde_json::Value = serde_json::from_slice(&with_key("k")).unwrap();
+        let mut later = doc["prices"][0].clone();
+        later["price_list_id"] = "prl_2027list".into();
+        later["effective_from"] = "2027-01-01T00:00:00Z".into();
+        later["input_per_mtok"] = "2".into();
+        doc["prices"].as_array_mut().unwrap().push(later);
+        let snap = Snapshot::from_json(&serde_json::to_vec(&doc).unwrap()).unwrap();
+        let at = |s: &str| {
+            time::OffsetDateTime::parse(s, &time::format_description::well_known::Rfc3339).unwrap()
+        };
+        assert!(
+            snap.price_at("dep_claudehaiku", at("2026-11-30T23:59:59Z"))
+                .is_none()
+        );
+        let dec = snap
+            .price_at("dep_claudehaiku", at("2026-12-15T00:00:00Z"))
+            .unwrap();
+        assert_eq!(dec.price_list_id, "prl_2026q4list");
+        let jan = snap
+            .price_at("dep_claudehaiku", at("2027-01-01T00:00:00Z"))
+            .unwrap();
+        assert_eq!(jan.price_list_id, "prl_2027list");
+        // 1000 input, 2000 cache reads, 0 writes, 500 output at 1 / 0.1 / 1.25 / 5
+        let cost = dec.cost(Billable {
+            input_tokens: 1000,
+            cache_read_tokens: 2000,
+            cache_write_tokens: 0,
+            output_tokens: 500,
+        });
+        assert_eq!(crate::money::format(cost), "0.0037");
+        assert_eq!(
+            snap.limits(LimitLevel::Key, "key_example0001")
+                .unwrap()
+                .rate_limits
+                .len(),
+            2
+        );
+        doc["prices"][0]["deployment_id"] = "dep_missing".into();
+        assert!(Snapshot::from_json(&serde_json::to_vec(&doc).unwrap()).is_err());
     }
 
     #[test]

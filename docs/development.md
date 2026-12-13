@@ -108,6 +108,10 @@ GATEWAY_SNAPSHOT_PUBLIC_KEY="$(cat deploy/dev/snapshot-public-key.local)" \
 GATEWAY_SNAPSHOT_PATH=deploy/dev/node-snapshot.local.json cargo run -p lgw-gateway
 ```
 
+Il nodo tiene gli eventi di consumo in attesa del piano di controllo in `deploy/dev/events/`
+(accanto alla copia dello snapshot, ignorata da git) e li invia da solo; i consumi compaiono
+nella pagina Consumi della console pochi secondi dopo le richieste.
+
 Per ripartire da zero basta svuotare il database (`docker compose ... down -v` cancella
 anche le chiavi di Bifrost: meglio `DROP DATABASE` e `CREATE DATABASE` su PostgreSQL).
 

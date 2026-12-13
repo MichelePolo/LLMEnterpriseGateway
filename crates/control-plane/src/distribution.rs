@@ -28,6 +28,18 @@ fn bearer(headers: &HeaderMap) -> Option<&str> {
         .map(str::trim)
 }
 
+/// The id of the node whose `lgw_node_...` token is in `Authorization`.
+pub async fn authenticate_node(state: &AppState, headers: &HeaderMap) -> ApiResult<String> {
+    let token = bearer(headers)
+        .filter(|t| t.starts_with(crate::api::installation::NODE_TOKEN_PREFIX))
+        .ok_or_else(ApiError::unauthorized)?;
+    sqlx::query_scalar("SELECT id FROM nodes WHERE token_hash = $1 AND revoked_at IS NULL")
+        .bind(hash_token(token))
+        .fetch_optional(&state.pool)
+        .await?
+        .ok_or_else(ApiError::unauthorized)
+}
+
 fn snapshot_response(p: &Published) -> Response {
     let mut res = (StatusCode::OK, p.body.clone()).into_response();
     let h = res.headers_mut();
@@ -58,15 +70,7 @@ pub async fn snapshot(
     headers: HeaderMap,
     Query(q): Query<WaitQuery>,
 ) -> ApiResult<Response> {
-    let token = bearer(&headers)
-        .filter(|t| t.starts_with(crate::api::installation::NODE_TOKEN_PREFIX))
-        .ok_or_else(ApiError::unauthorized)?;
-    let node_id: String =
-        sqlx::query_scalar("SELECT id FROM nodes WHERE token_hash = $1 AND revoked_at IS NULL")
-            .bind(hash_token(token))
-            .fetch_optional(&state.pool)
-            .await?
-            .ok_or_else(ApiError::unauthorized)?;
+    let node_id = authenticate_node(&state, &headers).await?;
     let applied: Option<i64> = headers
         .get(APPLIED_VERSION_HEADER)
         .and_then(|v| v.to_str().ok())

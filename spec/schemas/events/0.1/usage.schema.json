@@ -3,7 +3,7 @@
   "$id": "https://github.com/MichelePolo/LLMEnterpriseGateway/spec/schemas/events/0.1/usage.schema.json",
   "title": "Evento di consumo v0.1 (CloudEvents 1.0, formato JSON strutturato)",
   "description": "Emesso dal metering alla fine di ogni richiesta di inferenza, riuscita o no. Specifica: docs/observability.md#eventi-di-consumo.",
-  "$comment": "schema_version 0.1.0. Il costo arriva con i listini.",
+  "$comment": "schema_version 0.1.1. La 0.1.1 aggiunge il costo facoltativo (cost), calcolato dal nodo con il listino in vigore.",
   "type": "object",
   "required": ["specversion", "id", "source", "type", "time", "datacontenttype", "dataschema", "subject", "data"],
   "properties": {
@@ -62,6 +62,17 @@
             "output_tokens": { "type": "integer", "minimum": 0 },
             "reasoning_tokens": { "type": "integer", "minimum": 0 },
             "source": { "type": "string", "enum": ["provider", "estimated"] }
+          }
+        },
+        "cost": {
+          "description": "Costo calcolato dal metering del nodo con il listino in vigore per il deployment all'istante della richiesta; assente se il deployment non ha prezzo o non c'è usage.",
+          "type": "object",
+          "required": ["amount", "currency", "price_list_id"],
+          "additionalProperties": false,
+          "properties": {
+            "amount": { "type": "string", "pattern": "^[0-9]+(\\.[0-9]{1,10})?$" },
+            "currency": { "type": "string", "pattern": "^[A-Z]{3}$" },
+            "price_list_id": { "type": "string" }
           }
         },
         "outcome": {

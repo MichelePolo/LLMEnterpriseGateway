@@ -76,7 +76,8 @@
       "domains": "Domini email",
       "active": "Attiva",
       "membersCanCreateKeys": "I membri possono creare chiavi",
-      "discloseDeployment": "Rivela il deployment nelle risposte"
+      "discloseDeployment": "Rivela il deployment nelle risposte",
+      "currency": "Valuta"
     },
     "status": {
       "active": "Attiva",
@@ -93,7 +94,8 @@
       "title": "Modifica organizzazione",
       "description": "Nome e impostazioni dell'organizzazione.",
       "membersKeysHint": "Se spento, solo gli amministratori di progetto creano e ruotano le chiavi.",
-      "discloseHint": "Aggiunge l'header x-gateway-deployment alle risposte di inferenza."
+      "discloseHint": "Aggiunge l'header x-gateway-deployment alle risposte di inferenza.",
+      "currencyHint": "Codice ISO 4217 (EUR, USD...) di listini, budget e costi. Non si cambia più dopo il primo listino."
     },
     "all": {
       "title": "Tutte le organizzazioni",
@@ -599,7 +601,10 @@
       "last_identity_provider": "Gli admin entrano solo con questo identity provider: aggiungine un altro prima.",
       "already_member": "La persona è già membro.",
       "invitation_pending": "C'è già un invito in attesa per questa email.",
-      "internal_error": "Errore inatteso. Riprova tra poco."
+      "internal_error": "Errore inatteso. Riprova tra poco.",
+      "currency_in_use": "La valuta è già usata da un listino o da un budget: non si può cambiare.",
+      "currency_mismatch": "Ogni voce del listino deve usare la valuta dell'organizzazione.",
+      "range_too_large": "Intervallo troppo ampio per questa granularità."
     }
   },
   "placeholder": {
@@ -736,5 +741,93 @@
         "remove": "Rimuovi mappatura"
       }
     }
+  },
+  "pricing": {
+    "title": "Listini prezzi",
+    "description": "Prezzi per milione di token in {{currency}}, usati per calcolare i costi. Un listino non si modifica: per cambiare un prezzo se ne crea uno nuovo con una data di validità successiva.",
+    "add": "Nuovo listino",
+    "copyFrom": "Nuovo listino partendo da {{name}}",
+    "created": "Listino creato",
+    "empty": {
+      "title": "Nessun listino",
+      "description": "Senza listino i consumi si registrano lo stesso, con costo zero."
+    },
+    "field": {
+      "name": "Nome",
+      "effectiveFrom": "Valido dal",
+      "entries": "Voci",
+      "deployment": "Deployment"
+    },
+    "state": {
+      "current": "In vigore",
+      "future": "Futuro",
+      "superseded": "Superato"
+    },
+    "price": {
+      "input_per_mtok": "Input",
+      "cached_input_per_mtok": "Input in cache",
+      "cache_write_per_mtok": "Scrittura cache",
+      "output_per_mtok": "Output",
+      "per_request": "Per richiesta"
+    },
+    "form": {
+      "title": "Nuovo listino",
+      "description": "Prezzi in {{currency}}. Lascia vuoti i deployment il cui prezzo non cambia: resta valido quello del listino precedente.",
+      "copyName": "{{name}} (copia)",
+      "effectiveHint": "Dall'istante indicato i nodi usano questi prezzi, senza bisogno di un nuovo salvataggio.",
+      "hint": "Prezzi per milione di token, «Per richiesta» per chiamata. Senza prezzo della cache vale quello dell'input; l'output comprende il ragionamento.",
+      "submit": "Crea listino"
+    }
+  },
+  "usage": {
+    "description": "Richieste, token e costi registrati dal metering dei nodi, per organizzazione, progetto, chiave e modello.",
+    "csv": "Esporta CSV",
+    "period": "Periodo",
+    "periods": {
+      "24h": "Ultime 24 ore",
+      "7d": "Ultimi 7 giorni",
+      "30d": "Ultimi 30 giorni",
+      "month": "Mese in corso",
+      "12m": "Ultimi 12 mesi"
+    },
+    "project": "Progetto",
+    "allProjects": "Tutti i progetti",
+    "myProjects": "I miei progetti",
+    "model": "Modello",
+    "allModels": "Tutti i modelli",
+    "groupBy": "Raggruppa per",
+    "dimensions": {
+      "none": "Nessun raggruppamento",
+      "project": "Progetto",
+      "model": "Modello",
+      "key": "Chiave",
+      "provider": "Provider"
+    },
+    "metric": "Misura",
+    "metrics": {
+      "cost": "Costo",
+      "tokens": "Token",
+      "requests": "Richieste"
+    },
+    "stat": {
+      "cost": "Costo",
+      "requests": "Richieste",
+      "tokens": "Token",
+      "errors": "Errori"
+    },
+    "tokensSplit": "{{input}} in ingresso, {{output}} in uscita",
+    "errorRate": "{{rate}}% delle richieste",
+    "estimated": "In parte stimato (stream interrotti)",
+    "chartTitle": "{{metric}} nel tempo",
+    "input": "Token in ingresso",
+    "output": "Token in uscita",
+    "other": "Altri",
+    "all": "Totale",
+    "none": "(nessuno)",
+    "empty": {
+      "title": "Nessun consumo nel periodo",
+      "description": "I nodi inviano i consumi al piano di controllo pochi secondi dopo ogni richiesta."
+    },
+    "utcNote": "Giorni e mesi sono in UTC, come nel ledger."
   }
 }

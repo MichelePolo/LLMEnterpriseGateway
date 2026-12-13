@@ -18,6 +18,7 @@ import { useAction } from '@/lib/use-action'
 import { NoOrganization } from '@/pages/no-organization'
 
 import { ModelFormDialog } from './model-form'
+import { PriceListsSection } from './price-lists'
 
 export function ModelsPage() {
   const { current } = useOrganization()
@@ -157,6 +158,7 @@ function Models({ orgId }: { orgId: string }) {
           )
         }
       </QueryState>
+      {isOrgAdmin && <PriceListsSection orgId={orgId} />}
       <ModelFormDialog orgId={orgId} model={editing} open={formOpen} onOpenChange={setFormOpen} />
       <ConfirmDialog
         open={deleting !== null}

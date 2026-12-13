@@ -144,6 +144,7 @@ function EditOrganizationForm({ organization, onDone }: { organization: Organiza
   const [name, setName] = useState(organization.name)
   const [membersKeys, setMembersKeys] = useState(organization.settings.members_can_create_keys ?? true)
   const [disclose, setDisclose] = useState(organization.settings.disclose_deployment_header ?? false)
+  const [currency, setCurrency] = useState(organization.settings.currency ?? 'USD')
   const mutation = useMutation({
     mutationFn: async () => {
       const path = { org_id: organization.id }
@@ -152,7 +153,10 @@ function EditOrganizationForm({ organization, onDone }: { organization: Organiza
         adminApi.PATCH('/organizations/{org_id}', {
           params: { path, header: { 'If-Match': etagOf(cur.response) } },
           headers: MERGE_PATCH,
-          body: { name: name.trim(), settings: { members_can_create_keys: membersKeys, disclose_deployment_header: disclose } },
+          body: {
+            name: name.trim(),
+            settings: { members_can_create_keys: membersKeys, disclose_deployment_header: disclose, currency: currency.trim().toUpperCase() },
+          },
         }),
       )
     },
@@ -175,6 +179,17 @@ function EditOrganizationForm({ organization, onDone }: { organization: Organiza
     >
       <Field id="oe-name" label={t('org.field.name')} error={err?.field('/name')}>
         <Input {...describedBy('oe-name', err?.field('/name'))} required maxLength={200} value={name} onChange={(e) => setName(e.target.value)} />
+      </Field>
+      <Field id="oe-currency" label={t('org.field.currency')} hint={t('org.edit.currencyHint')} error={err?.field('/settings/currency')}>
+        <Input
+          {...describedBy('oe-currency', err?.field('/settings/currency'))}
+          required
+          className="w-28 font-mono uppercase"
+          maxLength={3}
+          pattern="[A-Za-z]{3}"
+          value={currency}
+          onChange={(e) => setCurrency(e.target.value)}
+        />
       </Field>
       <div className="flex items-start gap-2">
         <Switch id="oe-keys" checked={membersKeys} onCheckedChange={setMembersKeys} />

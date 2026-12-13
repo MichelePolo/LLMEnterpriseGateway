@@ -41,17 +41,39 @@ stesso dell'intestazione `x-gateway-request-id` e dell'attributo `lgw.request.id
 | Esito | successo o categoria di errore, fallback eseguiti |
 | Tempi | latenza al primo token, durata totale |
 
-Il costo non è ancora nello schema 0.1: arriva con i listini. Se il client chiude lo stream
+Il costo (`cost`, dalla 0.1.1) lo calcola il nodo con la voce di listino in vigore per il
+deployment quando la richiesta è stata ammessa: token di input, letti e scritti in cache e di
+output per i rispettivi prezzi al milione, più l'eventuale prezzo per richiesta. Senza prezzo
+della cache vale quello dell'input; senza listino il campo manca e il ledger registra costo
+zero nella valuta dell'organizzazione ([ADR-0023](adr/0023-costi-listini-e-valuta.md)).
+Se il client chiude lo stream
 prima della fine, l'evento si registra comunque con esito `client_aborted` e consumo stimato
 (circa quattro caratteri per token, `source = estimated`).
 
-Nel PoC il nodo scrive gli eventi come righe JSON su stdout (i log vanno su stderr), tramite
-un `EventSink` alimentato da una coda in memoria che non blocca mai la richiesta. Il buffer
-su disco e la consegna HTTP di [ADR-0013](adr/0013-eventi-senza-broker.md) arrivano dopo.
+Il metering mette gli eventi in una coda in memoria che non blocca mai la richiesta; un
+compito in background li consegna agli `EventSink`. Con un piano di controllo configurato il
+sink è il buffer su disco di [ADR-0013](adr/0013-eventi-senza-broker.md): ogni lotto diventa
+un file in `GATEWAY_SPOOL_DIR` (scritto a parte e rinominato), e un altro compito invia i file
+più vecchi a `POST /distribution/v1/events`, fino a 1000 eventi per chiamata, e li cancella
+alla conferma. A piano di controllo spento i file aspettano su disco, fino a 1 GiB; oltre, i
+nuovi eventi si scartano con un errore nei log. Un lotto rifiutato come non valido finisce in
+`rejected/` invece di essere ritentato per sempre. Senza piano di controllo, in sviluppo, gli
+eventi vanno come righe JSON su stdout.
 
 ## Usage ledger
 
-Registro append-only alimentato dagli eventi, su database colonnare. Base per:
+Registro append-only alimentato dagli eventi, in PostgreSQL dietro un'interfaccia
+([ADR-0012](adr/0012-ledger-consumi-postgresql.md)):
+
+- `usage_events`, una riga per richiesta, partizionata per mese UTC; le partizioni si creano
+  alla prima scrittura del mese e si eliminano dopo 13 mesi.
+- `usage_event_ids` scarta i doppioni della consegna almeno una volta (35 giorni).
+- `usage_hourly` e `usage_daily`, aggregati aggiornati nella stessa transazione degli eventi:
+  `GET /usage` e la pagina Consumi leggono solo questi. Gli orari si tengono 13 mesi, i
+  giornalieri senza scadenza.
+- L'ingestione aggiorna anche `last_used_at` delle chiavi.
+
+Base per:
 
 - Cruscotti della dashboard per organizzazione, progetto, chiave, modello.
 - Chargeback ed esportazioni.

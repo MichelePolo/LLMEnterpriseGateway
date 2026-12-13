@@ -2779,6 +2779,13 @@ components:
           type: boolean
           default: false
           description: Send `x-gateway-deployment` on inference responses.
+        currency:
+          type: string
+          pattern: '^[A-Z]{3}$'
+          default: USD
+          description: |
+            ISO 4217 currency of the organization's price lists, budgets and usage costs.
+            It cannot change once a price list or a budget uses it (`409 currency_in_use`).
       additionalProperties: false
     Organization:
       allOf:
@@ -4060,7 +4067,7 @@ components:
           items: {$ref: '#/components/schemas/UsageBucket'}
     UsageBucket:
       type: object
-      required: [start, end, group, requests, input_tokens, cached_input_tokens, output_tokens, reasoning_tokens, cost]
+      required: [start, end, group, requests, errors, input_tokens, cached_input_tokens, cache_write_tokens, output_tokens, reasoning_tokens, estimated, cost]
       properties:
         start: {$ref: '#/components/schemas/Timestamp'}
         end: {$ref: '#/components/schemas/Timestamp'}
@@ -4075,13 +4082,16 @@ components:
           type: integer
         input_tokens:
           type: integer
-          description: Normalized as in the canonical usage (cached tokens included).
+          description: Input neither read from nor written to the cache, as in the canonical usage.
         cached_input_tokens:
           type: integer
+          description: Input read from the cache.
         cache_write_tokens:
           type: integer
+          description: Input written to the cache.
         output_tokens:
           type: integer
+          description: Output, reasoning included.
         reasoning_tokens:
           type: integer
         estimated:

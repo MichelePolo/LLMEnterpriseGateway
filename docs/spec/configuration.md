@@ -1,8 +1,8 @@
 # Specifica: configurazione, snapshot e primo avvio
 
 **Stato: snapshot v0.2 e protocollo di distribuzione definiti**
-([JSON Schema](../../spec/schemas/snapshot/0.2/snapshot.schema.json),
-[esempio](../../spec/fixtures/snapshot/0.2/example.json),
+([JSON Schema](../../spec/schemas/snapshot/0.3/snapshot.schema.json),
+[esempio](../../spec/fixtures/snapshot/0.3/example.json),
 [contratto della distribuzione](../../spec/openapi/distribution.yaml)). Da specificare:
 schema dell'export della configurazione.
 
@@ -36,7 +36,10 @@ cui scarica lo snapshot, `GATEWAY_LISTEN` (predefinito `0.0.0.0:8080`) e
 ottengono dall'Admin API (`/installation/nodes`, `/installation/snapshot-signing-key`).
 Con `GATEWAY_CONTROL_PLANE_URL` impostato, token e chiave sono obbligatori: il nodo non
 parte piuttosto che applicare snapshot non verificati. Senza URL il nodo serve il file di
-`GATEWAY_SNAPSHOT_PATH` così com'è, solo per lo sviluppo.
+`GATEWAY_SNAPSHOT_PATH` così com'è, solo per lo sviluppo. `GATEWAY_SPOOL_DIR` è la
+cartella del buffer su disco degli eventi di consumo in attesa del piano di controllo
+([ADR-0013](../adr/0013-eventi-senza-broker.md)); se manca è `events/` accanto alla copia
+dello snapshot, altrimenti `./lgw-events`.
 
 ## Stato desiderato e versioni
 
@@ -70,6 +73,24 @@ nodo cerca il modello con l'organizzazione della chiave, e uno snapshot in cui u
 punta a un deployment di un'altra organizzazione, o un deployment a un provider di
 un'altra organizzazione, viene rifiutato. Senza questo campo due organizzazioni con un
 modello `claude-fast` si sarebbero contese lo stesso nome.
+
+La versione 0.3 (fase 6.4) aggiunge, tutti facoltativi:
+
+- `prices`: per ogni deployment la voce di listino in vigore alla compilazione e tutte
+  quelle future, con `effective_from`. Il nodo usa la voce più recente non successiva
+  all'istante della richiesta, così un listino futuro entra in vigore senza un nuovo
+  snapshot ([ADR-0023](../adr/0023-costi-listini-e-valuta.md)).
+- `limits`: budget e rate limit impostati su organizzazione, progetto e chiave. Il nodo
+  applica quelli di ogni livello della catena della chiave.
+- `keys[].logging`: la politica di logging dei payload effettiva della chiave, già
+  risolta lungo la catena ([ADR-0005](../adr/0005-logging-payload-configurabile.md)).
+- `policies`: le policy Cedar abilitate, già validate dal piano di controllo
+  ([ADR-0015](../adr/0015-cedar-motore-di-policy.md)).
+
+Un nodo 0.3 tratta l'assenza come nessun prezzo (costo non calcolato), nessun limite,
+solo metadati e nessuna policy. Nella 6.4a il piano di controllo compila solo `prices`;
+gli altri campi arrivano con le sotto-fasi 6.4b, c e d. Uno snapshot con un prezzo di un
+deployment sconosciuto o di un'altra organizzazione viene rifiutato.
 
 Il nodo valida lo snapshot contro lo schema e controlla i riferimenti interni (ogni
 deployment punta a un provider esistente della stessa organizzazione, ogni bersaglio a un
