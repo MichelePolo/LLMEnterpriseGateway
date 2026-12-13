@@ -19,11 +19,13 @@ export default defineConfig({
     rolldownOptions: {
       // Third-party code changes rarely: a separate chunk stays cached across releases.
       // The chart libraries (Recharts and its d3 parts) serve only the usage page: their
-      // own chunk loads with it, not at start.
+      // own chunk loads with it, not at start; CodeMirror likewise serves only the policy
+      // editor.
       output: {
         codeSplitting: {
           groups: [
             { name: 'charts', test: /node_modules[\\/](recharts|d3-|victory-vendor|decimal\.js-light|internmap|es-toolkit|immer|reselect|redux|@reduxjs|react-redux|eventemitter3|tiny-invariant)/, priority: 1, includeDependenciesRecursively: false },
+            { name: 'editor', test: /node_modules[\\/](@codemirror|@lezer|crelt|style-mod|w3c-keyname|@marijn)/, priority: 1, includeDependenciesRecursively: false },
             { name: 'vendor', test: /node_modules/ },
           ],
         },

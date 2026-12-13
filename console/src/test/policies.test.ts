@@ -1,14 +1,20 @@
+import { Text } from '@codemirror/state'
 import { describe, expect, it } from 'vitest'
 
-import { lineOffset } from '@/pages/policies/policy-editor'
+import { rangeOf } from '@/components/app/cedar-editor'
 
-describe('lineOffset', () => {
-  const text = 'forbid (principal, action, resource)\n  when { resource.lokal };\n'
-  it('finds the start of a line, 1-based', () => {
-    expect(lineOffset(text, 1)).toBe(0)
-    expect(text.slice(lineOffset(text, 2))).toMatch(/^ {2}when/)
+describe('rangeOf', () => {
+  const doc = Text.of(['forbid (principal, action, resource)', '  when { resource.lokal };'])
+  it('underlines the word at the reported position', () => {
+    const r = rangeOf(doc, { message: 'x', line: 2, column: 10 })
+    expect(doc.sliceString(r.from, r.to)).toBe('resource.lokal')
   })
-  it('stops at the end of the text', () => {
-    expect(lineOffset('one line', 5)).toBe('one line'.length)
+  it('falls back to the first line without a position', () => {
+    const r = rangeOf(doc, { message: 'x' })
+    expect(doc.sliceString(r.from, r.to)).toBe('forbid (principal, action, resource)')
+  })
+  it('clamps positions past the end to the last line', () => {
+    const r = rangeOf(doc, { message: 'x', line: 9, column: 99 })
+    expect(doc.sliceString(r.from, r.to)).toBe('  when { resource.lokal };')
   })
 })

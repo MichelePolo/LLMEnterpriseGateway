@@ -1,9 +1,9 @@
 # ADR-0026: Policy Cedar solo restrittive, valutate su ogni destinazione della rotta
 
-- **Stato:** Proposto
+- **Stato:** Accettato
 - **Data:** 2026-12-13
-- **Decisori:** Michele Polo (scelta «Cedar solo restrittivo» della fase 6.4; le scelte 1B,
-  2A, 3A e 4A della 6.4d sono proposte in attesa di conferma)
+- **Decisori:** Michele Polo (scelta «Cedar solo restrittivo» della fase 6.4; scelte 1B, 2A,
+  3A e 4B della 6.4d)
 
 ## Contesto
 
@@ -38,7 +38,9 @@ policy che possono solo restringere.
    le compila una volta per snapshot e rifiuta uno snapshot che non riesce a compilare.
 6. **Solo inferenza.** Le operazioni di amministrazione restano governate dai ruoli; lo
    schema potrà aggiungere azioni in una versione successiva.
-7. **Editor e prova.** `POST .../policies/validate` restituisce le diagnosi senza errori
+7. **Editor e prova.** La console usa un editor CodeMirror con evidenziazione di Cedar,
+   colori della palette semantica e gli errori sottolineati sulla riga; CodeMirror sta in
+   un chunk a parte, caricato solo con la pagina Policy. `POST .../policies/validate` restituisce le diagnosi senza errori
    HTTP (la console lo chiama mentre si scrive); `POST .../policies/evaluate` simula una
    richiesta con le policy salvate e una bozza al posto di una di esse, destinazione per
    destinazione, senza chiamare provider.
@@ -50,6 +52,7 @@ policy che possono solo restringere.
 | Valutare il modello logico intero | Una rotta mista verrebbe chiusa per il solo fallback remoto |
 | Permit e forbid liberi | Una policy potrebbe allargare quello che ruoli e chiavi negano; più difficile da ragionare |
 | Evento di rifiuto separato dall'evento di consumo | Un secondo flusso da consegnare e deduplicare per lo stesso fatto |
+| Area di testo semplice al posto di CodeMirror | Più leggera, ma senza evidenziazione né errori sulla riga (scelta 4B di Michele) |
 | Policy anche sulle operazioni di amministrazione subito | Raddoppia schema e prove senza un caso d'uso chiesto per l'MVP |
 
 ## Conseguenze

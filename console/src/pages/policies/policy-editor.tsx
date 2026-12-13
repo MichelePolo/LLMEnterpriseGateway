@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next'
 
 import { ApiError, adminApi, call, etagOf, idempotencyKey, type Schemas } from '@/api/client'
 import { useApiKeys, useModels, useProjects } from '@/api/queries'
+import { CedarEditor, type CedarEditorHandle } from '@/components/app/cedar-editor'
 import { Field } from '@/components/app/field'
 import { ProblemAlert } from '@/components/app/problem-alert'
 import { StatusBadge } from '@/components/app/status-badge'
@@ -15,7 +16,6 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { NativeSelect } from '@/components/ui/native-select'
 import { Switch } from '@/components/ui/switch'
-import { Textarea } from '@/components/ui/textarea'
 import { describedBy } from '@/lib/field'
 import { MERGE_PATCH } from '@/lib/merge-patch'
 import { useProblemMessage } from '@/lib/problems'
@@ -46,18 +46,6 @@ const TEMPLATES = {
     '// Al massimo 8192 token in uscita per richiesta\nforbid (principal, action, resource)\n  when { context has max_output_tokens && context.max_output_tokens > 8192 };',
 } as const
 type Template = keyof typeof TEMPLATES
-
-/** Offset of the start of a 1-based line in a text. */
-// oxlint-disable-next-line react/only-export-components
-export function lineOffset(text: string, line: number): number {
-  let offset = 0
-  for (let l = 1; l < line; l++) {
-    const next = text.indexOf('\n', offset)
-    if (next < 0) return text.length
-    offset = next + 1
-  }
-  return offset
-}
 
 /** Editor of an access policy: source with live validation, ready-made rules and a test panel. */
 export function PolicyEditorDialog({
@@ -93,7 +81,7 @@ function PolicyForm({ orgId, policy, names, onDone }: { orgId: string; policy?: 
   const queryClient = useQueryClient()
   const saved = useSaveFeedback()
   const idem = useRef(idempotencyKey())
-  const sourceRef = useRef<HTMLTextAreaElement>(null)
+  const editor = useRef<CedarEditorHandle>(null)
   const projects = useProjects(orgId)
   const [name, setName] = useState(policy?.name ?? '')
   const [description, setDescription] = useState(policy?.description ?? '')
@@ -128,11 +116,7 @@ function PolicyForm({ orgId, policy, names, onDone }: { orgId: string; policy?: 
     setSource((s) => (s.trim() === '' ? text : `${s.trimEnd()}\n\n${text}`))
   }
   const goTo = (d: Diagnostic) => {
-    const el = sourceRef.current
-    if (!el || !d.line) return
-    const at = lineOffset(source, d.line) + Math.max(0, (d.column ?? 1) - 1)
-    el.focus()
-    el.setSelectionRange(at, at)
+    if (d.line) editor.current?.focusAt(d.line, d.column ?? 1)
   }
 
   const mutation = useMutation({
@@ -181,7 +165,9 @@ function PolicyForm({ orgId, policy, names, onDone }: { orgId: string; policy?: 
       <div className="grid gap-4 lg:grid-cols-[3fr_2fr]">
         <div className="grid content-start gap-2">
           <div className="flex flex-wrap items-end justify-between gap-2">
-            <Label htmlFor="policy-source">{t('policies.field.source')}</Label>
+            <span id="policy-source-label" className="text-sm leading-none font-medium">
+              {t('policies.field.source')}
+            </span>
             <div className="w-full sm:w-64">
               <NativeSelect aria-label={t('policies.templates.label')} value="" onChange={(e) => e.target.value && insert(e.target.value as Template)}>
                 <option value="">{t('policies.templates.label')}</option>
@@ -193,17 +179,14 @@ function PolicyForm({ orgId, policy, names, onDone }: { orgId: string; policy?: 
               </NativeSelect>
             </div>
           </div>
-          <Textarea
-            ref={sourceRef}
-            id="policy-source"
-            aria-describedby="policy-source-status"
-            aria-invalid={diagnostics.length > 0 ? true : undefined}
-            className="min-h-64 font-mono text-xs leading-5"
-            spellCheck={false}
+          <CedarEditor
+            ref={editor}
             value={source}
-            onChange={(e) => setSource(e.target.value)}
+            onChange={setSource}
+            diagnostics={diagnostics}
+            labelledBy="policy-source-label"
+            describedBy="policy-source-status"
             placeholder={'forbid (principal, action, resource)\n  when { … };'}
-            required
           />
           <div id="policy-source-status" aria-live="polite" className="grid gap-1 text-xs">
             {source.trim() === '' ? (
