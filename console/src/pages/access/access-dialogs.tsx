@@ -17,7 +17,7 @@ import { MERGE_PATCH } from '@/lib/merge-patch'
 import { useSaveFeedback } from '@/lib/save-feedback'
 import { FormDialog } from '@/pages/organizations/organization-dialogs'
 
-import { OrgRolesEditor, ProjectRolesEditor, type OrgRoleName, type ProjectGrant } from './role-editors'
+import { OrgRolesEditor, PayloadReaderEditor, ProjectRolesEditor, type OrgRoleName, type ProjectGrant } from './role-editors'
 
 const splitList = (s: string) =>
   s
@@ -70,6 +70,7 @@ function MemberForm({ orgId, member, onDone }: { orgId: string; member: Membersh
   const projects = useProjects(orgId)
   const [roles, setRoles] = useState<OrgRoleName[]>(member.roles.filter((r): r is OrgRoleName => r === 'org_admin' || r === 'auditor'))
   const [grants, setGrants] = useState<ProjectGrant[]>(member.projects as ProjectGrant[])
+  const [payloadReader, setPayloadReader] = useState(member.payload_reader)
   const mutation = useMutation({
     mutationFn: async () => {
       const path = { org_id: orgId, user_id: member.user_id }
@@ -78,7 +79,7 @@ function MemberForm({ orgId, member, onDone }: { orgId: string; member: Membersh
         adminApi.PATCH('/organizations/{org_id}/members/{user_id}', {
           params: { path, header: { 'If-Match': etagOf(cur.response) } },
           headers: MERGE_PATCH,
-          body: { roles, projects: grants },
+          body: { roles, projects: grants, payload_reader: payloadReader },
         }),
       )
     },
@@ -98,6 +99,7 @@ function MemberForm({ orgId, member, onDone }: { orgId: string; member: Membersh
       }}
     >
       <OrgRolesEditor idPrefix="m-role" value={roles} onChange={setRoles} />
+      <PayloadReaderEditor id="m-payload-reader" value={payloadReader} onChange={setPayloadReader} />
       <ProjectRolesEditor idPrefix="m" projects={projects.data ?? []} value={grants} onChange={setGrants} />
       <ProblemAlert error={mutation.error} />
       <Footer onCancel={onDone} busy={mutation.isPending} submit={t('common.save')} />

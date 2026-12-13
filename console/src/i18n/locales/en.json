@@ -648,7 +648,8 @@
       "status": "Status",
       "expires": "Expires",
       "orgRoles": "Organization roles",
-      "projectRoles": "Project roles"
+      "projectRoles": "Project roles",
+      "extraPermissions": "Additional permissions"
     },
     "role": {
       "org_admin": "Organization admin",
@@ -661,6 +662,10 @@
     "roleHint": {
       "org_admin": "Everything in the organization: providers, models, keys, people, identity providers.",
       "auditor": "Reads audit and configuration, changes nothing."
+    },
+    "payloadReader": {
+      "label": "Payload reader",
+      "hint": "Reads the payloads recorded by logging policies. Every read and every change of this permission is audited."
     },
     "members": {
       "title": "Members",

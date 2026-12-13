@@ -259,6 +259,12 @@ async fn logging_policy_and_payload_store() {
     let member = format!("{base}/members/{admin}");
     let r = put_patch(&h, &member, &token, json!({"payload_reader": true})).await;
     assert_eq!(r, 200);
+    // Granting it has its own audit action; setting it again to the same value does not.
+    let r = put_patch(&h, &member, &token, json!({"payload_reader": true})).await;
+    assert_eq!(r, 200);
+    let granted = audit_events(&h, &token, &org, "member.payload_reader_granted").await;
+    assert_eq!(granted.len(), 1, "{granted:?}");
+    assert_eq!(granted[0]["resource"]["id"], admin.as_str());
     let r = h
         .call(
             "GET",
@@ -328,6 +334,30 @@ async fn logging_policy_and_payload_store() {
         .call("GET", "/admin/v1/payloads/req_p2", &token, &[], None)
         .await;
     assert_eq!(r.status, 404);
+
+    // Revoking it closes the payloads again and is audited on its own too.
+    let r = put_patch(&h, &member, &token, json!({"payload_reader": false})).await;
+    assert_eq!(r, 200);
+    let revoked = audit_events(&h, &token, &org, "member.payload_reader_revoked").await;
+    assert_eq!(revoked.len(), 1, "{revoked:?}");
+    let r = h
+        .call("GET", &format!("{base}/payloads"), &token, &[], None)
+        .await;
+    assert_eq!(r.status, 403, "{}", r.body);
+}
+
+async fn audit_events(h: &common::Harness, token: &str, org: &str, action: &str) -> Vec<Value> {
+    let r = h
+        .call(
+            "GET",
+            &format!("/admin/v1/audit-events?organization_id={org}&action={action}"),
+            token,
+            &[],
+            None,
+        )
+        .await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    r.body["data"].as_array().unwrap().clone()
 }
 
 async fn put_patch(h: &common::Harness, path: &str, token: &str, body: Value) -> u16 {

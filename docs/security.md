@@ -42,7 +42,7 @@ funzione aggiunta.
 | Viewer di progetto | Progetto | Solo lettura di configurazione e consumi |
 | Auditor | Organizzazione | Solo lettura di audit log ed esportazioni, e di tutti i progetti come viewer; nessuna modifica |
 | Lettore | Organizzazione | Solo lettura di modelli, propagazione e progetti visibili; il ruolo minimo di un membro |
-| Lettore di payload | Permesso aggiuntivo | Leggere i payload registrati; ogni lettura è auditata |
+| Lettore di payload | Permesso aggiuntivo | Leggere i payload registrati; ogni lettura è auditata. Non viene con nessun ruolo: lo assegna un admin di organizzazione, anche a se stesso perché spesso è l'unico, e assegnazione e revoca finiscono nell'audit come `member.payload_reader_granted` e `member.payload_reader_revoked` |
 
 Sopra i ruoli, il PDP valuta regole ABAC (team, ambiente, costo, orario) scritte come
 policy as code in Cedar, validate contro lo schema del gateway prima del salvataggio

@@ -648,7 +648,8 @@
       "status": "Stato",
       "expires": "Scade",
       "orgRoles": "Ruoli nell'organizzazione",
-      "projectRoles": "Ruoli nei progetti"
+      "projectRoles": "Ruoli nei progetti",
+      "extraPermissions": "Permessi aggiuntivi"
     },
     "role": {
       "org_admin": "Admin dell'organizzazione",
@@ -661,6 +662,10 @@
     "roleHint": {
       "org_admin": "Tutto nell'organizzazione: provider, modelli, chiavi, utenti, identity provider.",
       "auditor": "Legge audit e configurazione, senza modificare nulla."
+    },
+    "payloadReader": {
+      "label": "Lettore di payload",
+      "hint": "Legge i payload registrati dalle politiche di logging. Ogni lettura e ogni cambio di questo permesso finiscono nell'audit."
     },
     "members": {
       "title": "Membri",
