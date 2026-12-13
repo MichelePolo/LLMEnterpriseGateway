@@ -42,6 +42,8 @@ async fn main() -> anyhow::Result<()> {
         bifrost_url: ProcessEnv
             .get("GATEWAY_BIFROST_URL")
             .unwrap_or_else(|| "http://127.0.0.1:8090".into()),
+        public_url: boot.public_url.clone(),
+        oidc: Default::default(),
     });
     tokio::spawn(compiler::run(state.clone(), publish));
 

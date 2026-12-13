@@ -1,4 +1,4 @@
-//! Routes of the Admin API (`/admin/v1`), the subset of phase 6.1.
+//! Routes of the Admin API (`/admin/v1`): the subset implemented through phase 6.3.
 
 use std::sync::Arc;
 
@@ -8,9 +8,12 @@ use axum::routing::{get, post};
 use crate::state::AppState;
 
 pub mod config;
+pub mod identity_providers;
 pub mod installation;
 pub mod keys;
+pub mod login;
 pub mod me;
+pub mod members;
 pub mod models;
 pub mod orgs;
 pub mod providers;
@@ -22,6 +25,9 @@ pub fn router() -> Router<Arc<AppState>> {
     let provider = "/organizations/{org_id}/providers/{provider_id}";
     Router::new()
         .route("/setup", get(setup::status).post(setup::complete))
+        .route("/auth/login", post(login::start))
+        .route("/auth/callback", get(login::callback))
+        .route("/auth/logout", post(login::logout))
         .route("/me", get(me::me))
         .route(
             "/me/access-tokens",
@@ -54,6 +60,35 @@ pub fn router() -> Router<Arc<AppState>> {
             get(orgs::list_orgs).post(orgs::create_org),
         )
         .route(org, get(orgs::get_org).patch(orgs::patch_org))
+        .route(
+            &format!("{org}/email-domains"),
+            axum::routing::put(orgs::set_email_domains),
+        )
+        .route(&format!("{org}/members"), get(members::list))
+        .route(
+            &format!("{org}/members/{{user_id}}"),
+            get(members::get)
+                .patch(members::patch)
+                .delete(members::remove),
+        )
+        .route(
+            &format!("{org}/invitations"),
+            get(members::list_invitations).post(members::create_invitation),
+        )
+        .route(
+            &format!("{org}/invitations/{{invitation_id}}"),
+            axum::routing::delete(members::cancel_invitation),
+        )
+        .route(
+            &format!("{org}/identity-providers"),
+            get(identity_providers::list).post(identity_providers::create),
+        )
+        .route(
+            &format!("{org}/identity-providers/{{idp_id}}"),
+            get(identity_providers::get)
+                .patch(identity_providers::patch)
+                .delete(identity_providers::delete),
+        )
         .route(
             &format!("{org}/projects"),
             get(orgs::list_projects).post(orgs::create_project),

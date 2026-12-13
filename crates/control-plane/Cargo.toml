@@ -38,8 +38,11 @@ bytes.workspace = true
 url.workspace = true
 jsonschema.workspace = true
 futures.workspace = true
+openidconnect.workspace = true
+reqwest.workspace = true
 
 [dev-dependencies]
+lgw-dev-oidc.workspace = true
 tower.workspace = true
 http-body-util = "0.1"
 

@@ -13,7 +13,7 @@ use sqlx::{PgConnection, Row};
 use time::{Duration, OffsetDateTime};
 
 use crate::audit::{self, Change, Event};
-use crate::auth::{OrgRole, Principal};
+use crate::auth::{Principal, ProjectRole};
 use crate::crypto::{NewToken, new_id, new_token};
 use crate::error::{ApiError, ApiResult};
 use crate::http::{
@@ -98,6 +98,34 @@ async fn active_project(state: &AppState, org_id: &str, project_id: &str) -> Api
     Ok(())
 }
 
+/// Keys are written by project members, unless the organization reserves it to project
+/// administrators (`members_can_create_keys: false`).
+async fn require_key_writer(
+    state: &AppState,
+    who: &Principal,
+    org_id: &str,
+    project_id: &str,
+) -> ApiResult<()> {
+    let access = who
+        .require_project(state, org_id, project_id, ProjectRole::Member)
+        .await?;
+    if access.project_role(project_id) == Some(ProjectRole::Admin) {
+        return Ok(());
+    }
+    let members_can: bool = sqlx::query_scalar(
+        "SELECT COALESCE((settings->>'members_can_create_keys')::boolean, true)
+         FROM organizations WHERE id = $1",
+    )
+    .bind(org_id)
+    .fetch_one(&state.pool)
+    .await?;
+    if members_can {
+        Ok(())
+    } else {
+        Err(ApiError::forbidden())
+    }
+}
+
 #[derive(Deserialize)]
 pub struct KeyFilter {
     #[serde(flatten)]
@@ -111,7 +139,8 @@ pub async fn list(
     Path((org_id, project_id)): Path<(String, String)>,
     Query(f): Query<KeyFilter>,
 ) -> ApiResult<Json<Value>> {
-    who.require_org(&state, &org_id, OrgRole::Viewer).await?;
+    who.require_project(&state, &org_id, &project_id, ProjectRole::Viewer)
+        .await?;
     fetch_project(&state, &org_id, &project_id).await?;
     let limit = f.page.limit()?;
     let rows = sqlx::query(
@@ -185,7 +214,7 @@ pub async fn create(
     Path((org_id, project_id)): Path<(String, String)>,
     Json(body): Json<Value>,
 ) -> ApiResult<Response> {
-    who.require_org(&state, &org_id, OrgRole::Admin).await?;
+    require_key_writer(&state, &who, &org_id, &project_id).await?;
     active_project(&state, &org_id, &project_id).await?;
     let fingerprint = format!("POST /organizations/{org_id}/projects/{project_id}/keys {body}");
     idempotency::run(&state, &who, &headers, &fingerprint, || async {
@@ -260,7 +289,8 @@ pub async fn get(
     who: Principal,
     Path((org_id, project_id, key_id)): Path<(String, String, String)>,
 ) -> ApiResult<Response> {
-    who.require_org(&state, &org_id, OrgRole::Viewer).await?;
+    who.require_project(&state, &org_id, &project_id, ProjectRole::Viewer)
+        .await?;
     let row = sqlx::query(
         "SELECT * FROM api_keys WHERE id = $1 AND organization_id = $2 AND project_id = $3",
     )
@@ -286,7 +316,7 @@ pub async fn patch(
     Path((org_id, project_id, key_id)): Path<(String, String, String)>,
     Json(patch): Json<Value>,
 ) -> ApiResult<Response> {
-    who.require_org(&state, &org_id, OrgRole::Admin).await?;
+    require_key_writer(&state, &who, &org_id, &project_id).await?;
     let mut tx = state.pool.begin().await?;
     let row = lock_key(&mut tx, &org_id, &project_id, &key_id).await?;
     check_if_match(&headers, row.try_get("revision")?)?;
@@ -363,7 +393,7 @@ pub async fn rotate(
     Path((org_id, project_id, key_id)): Path<(String, String, String)>,
     body: Option<Json<Value>>,
 ) -> ApiResult<Response> {
-    who.require_org(&state, &org_id, OrgRole::Admin).await?;
+    require_key_writer(&state, &who, &org_id, &project_id).await?;
     let input: RotateInput = match body {
         Some(Json(b)) => parse_body(b)?,
         None => RotateInput::default(),
@@ -447,7 +477,7 @@ pub async fn revoke(
     headers: HeaderMap,
     Path((org_id, project_id, key_id)): Path<(String, String, String)>,
 ) -> ApiResult<Response> {
-    who.require_org(&state, &org_id, OrgRole::Admin).await?;
+    require_key_writer(&state, &who, &org_id, &project_id).await?;
     let mut tx = state.pool.begin().await?;
     let row = lock_key(&mut tx, &org_id, &project_id, &key_id).await?;
     check_if_match(&headers, row.try_get("revision")?)?;

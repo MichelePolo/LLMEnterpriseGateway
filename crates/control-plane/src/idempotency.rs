@@ -46,7 +46,7 @@ where
         "DELETE FROM idempotency_keys WHERE token_id = $1 AND key = $2
          AND created_at < now() - interval '24 hours'",
     )
-    .bind(&who.token_id)
+    .bind(who.credential_id())
     .bind(key)
     .execute(&state.pool)
     .await?;
@@ -54,20 +54,20 @@ where
         "INSERT INTO idempotency_keys (token_id, key, request_hash) VALUES ($1, $2, $3)
          ON CONFLICT DO NOTHING",
     )
-    .bind(&who.token_id)
+    .bind(who.credential_id())
     .bind(key)
     .bind(&request_hash)
     .execute(&state.pool)
     .await?
     .rows_affected()
         == 1;
-    let context = format!("idempotency:{}:{key}", who.token_id);
+    let context = format!("idempotency:{}:{key}", who.credential_id());
     if !inserted {
         let row = sqlx::query(
             "SELECT request_hash, status, response_enc FROM idempotency_keys
              WHERE token_id = $1 AND key = $2",
         )
-        .bind(&who.token_id)
+        .bind(who.credential_id())
         .bind(key)
         .fetch_one(&state.pool)
         .await?;
@@ -102,7 +102,7 @@ where
     if status.is_server_error() {
         // Let the client retry a failure that was not its fault.
         sqlx::query("DELETE FROM idempotency_keys WHERE token_id = $1 AND key = $2")
-            .bind(&who.token_id)
+            .bind(who.credential_id())
             .bind(key)
             .execute(&state.pool)
             .await?;
@@ -136,7 +136,7 @@ where
     sqlx::query(
         "UPDATE idempotency_keys SET status = $3, response_enc = $4 WHERE token_id = $1 AND key = $2",
     )
-    .bind(&who.token_id)
+    .bind(who.credential_id())
     .bind(key)
     .bind(i32::from(status.as_u16()))
     .bind(state.vault.seal(&context, stored.to_string().as_bytes()))

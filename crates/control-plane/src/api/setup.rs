@@ -85,12 +85,6 @@ pub async fn complete(
         .token
         .filter(|t| t.starts_with(SETUP_TOKEN_PREFIX))
         .ok_or_else(ApiError::unauthorized)?;
-    if req.identity_provider.is_some() {
-        return Err(ApiError::unprocessable(
-            "identity_provider_unsupported",
-            "OIDC login arrives in phase 6.3: omit identity_provider and use the access token.",
-        ));
-    }
     let email = req.administrator.email.trim().to_lowercase();
     if !valid_email(&email) {
         return Err(ApiError::validation(
@@ -98,6 +92,28 @@ pub async fn complete(
             "not an email address",
         ));
     }
+    // With an identity provider, its domains become the default organization's, and the
+    // administrator must be able to log in through it.
+    let idp_domains: Option<Vec<String>> = match &req.identity_provider {
+        Some(idp) => {
+            let domains: Vec<String> = idp
+                .get("allowed_email_domains")
+                .cloned()
+                .and_then(|v| serde_json::from_value(v).ok())
+                .unwrap_or_default();
+            if !domains
+                .iter()
+                .any(|d| d == super::members::email_domain(&email))
+            {
+                return Err(ApiError::validation(
+                    "/administrator/email",
+                    "must be in identity_provider.allowed_email_domains",
+                ));
+            }
+            Some(domains)
+        }
+        None => None,
+    };
     let org_name = req.organization_name.unwrap_or_else(|| "default".into());
     if org_name.trim().is_empty() || org_name.len() > 200 {
         return Err(ApiError::validation(
@@ -143,13 +159,29 @@ pub async fn complete(
     .bind(org_name.trim())
     .execute(&mut *tx)
     .await?;
-    sqlx::query(
-        "INSERT INTO memberships (organization_id, user_id, role) VALUES ($1, $2, 'org_admin')",
-    )
-    .bind(&org_id)
-    .bind(&user_id)
-    .execute(&mut *tx)
-    .await?;
+    super::members::grant(&mut tx, &org_id, &user_id, &["org_admin".into()], &[]).await?;
+    let mut idp_id = None;
+    if let (Some(idp), Some(domains)) = (req.identity_provider, idp_domains) {
+        for (i, d) in domains.iter().enumerate() {
+            if !super::orgs::canonical_domain(d) {
+                return Err(ApiError::unprocessable(
+                    "domain_not_canonical",
+                    format!("{d} is not in canonical form"),
+                )
+                .field(
+                    format!("/identity_provider/allowed_email_domains/{i}"),
+                    "lowercase A-label without trailing dot",
+                ));
+            }
+        }
+        sqlx::query("UPDATE organizations SET allowed_email_domains = $2 WHERE id = $1")
+            .bind(&org_id)
+            .bind(json!(domains))
+            .execute(&mut *tx)
+            .await?;
+        let row = super::identity_providers::insert(&state, &mut tx, &org_id, idp).await?;
+        idp_id = Some(row.try_get::<String, _>("id")?);
+    }
     sqlx::query("INSERT INTO projects (id, organization_id, name, slug, is_default) VALUES ($1, $2, 'default', 'default', true)")
         .bind(&project_id)
         .bind(&org_id)
@@ -162,10 +194,18 @@ pub async fn complete(
         .await?;
 
     let actor = json!({"type": "setup", "id": null, "email": null});
-    for (rtype, rid, action) in [
+    let mut created = vec![
         ("organization", org_id.as_str(), "organization.created"),
         ("project", project_id.as_str(), "project.created"),
-    ] {
+    ];
+    if let Some(id) = &idp_id {
+        created.push((
+            "identity_provider",
+            id.as_str(),
+            "identity_provider.created",
+        ));
+    }
+    for (rtype, rid, action) in created {
         audit::config_change_as(
             &mut tx,
             &actor,
@@ -199,8 +239,8 @@ pub async fn complete(
             "project_id": project_id,
             "administrator_id": user_id,
             "access_token": token_json,
-            "identity_provider_id": null,
-            "login_url": null,
+            "identity_provider_id": idp_id,
+            "login_url": idp_id.as_ref().map(|_| format!("{}/login", state.public_url.trim_end_matches('/'))),
         }),
     ))
 }
