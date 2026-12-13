@@ -18,8 +18,8 @@ use tracing::Instrument;
 
 use crate::metering::Status;
 use crate::pipeline::{
-    Ctx, StreamMeter, admit, invalid, limit, new_record, no_snapshot, provider_span,
-    record_failure, record_success, simple, span_error, span_success,
+    Ctx, StreamMeter, admit, disclose_deployment, invalid, limit, new_record, no_snapshot,
+    provider_span, record_failure, record_success, simple, span_error, span_success,
 };
 use crate::runtime::should_fall_back;
 use crate::{AppState, REQUEST_ID_HEADER, authenticate, unix_now};
@@ -115,13 +115,15 @@ pub async fn chat_completions(
                         ctx.started,
                         input_chars,
                     );
-                    return stream_response(
+                    let mut out = stream_response(
                         &request_id,
                         events,
                         meter,
                         &request.model,
                         options.include_usage,
                     );
+                    disclose_deployment(&runtime, &key, t, &mut out);
+                    return out;
                 }
                 Err(e) => e,
             }
@@ -156,6 +158,7 @@ pub async fn chat_completions(
                     if let Ok(v) = HeaderValue::from_str(&request_id) {
                         out.headers_mut().insert(REQUEST_ID_HEADER, v);
                     }
+                    disclose_deployment(&runtime, &key, t, &mut out);
                     return out;
                 }
                 Err(e) => e,
