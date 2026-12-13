@@ -29,7 +29,7 @@ Implementate: `bifrost`, solo sulle rotte passthrough
 ([ADR-0018](../adr/0018-bifrost-rotte-passthrough.md)): Anthropic per completamento e inoltro
 fedele di Messages, OpenAI per l'inoltro fedele di Responses; `openai-compatible` nativo per
 Ollama, vLLM e LM Studio. Previste: completamento canonico verso OpenAI, `anthropic`
-nativo, `litellm` (eventuale). Il nucleo passa all'adattatore un `Deployment` già risolto dallo
+nativo, `litellm` (eventuale, condizioni nell'[ADR-0027](../adr/0027-litellm-secondo-adattatore.md)). Il nucleo passa all'adattatore un `Deployment` già risolto dallo
 snapshot (famiglia, modello del provider, URL, timeout, capacità utili alla traduzione).
 
 ## `Filter`
