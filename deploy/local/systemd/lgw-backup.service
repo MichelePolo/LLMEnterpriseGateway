@@ -1,0 +1,7 @@
+# Daily dump of the daily-use database (docs/daily-use.md). Installed by lgw-local.
+[Unit]
+Description=LLM Enterprise Gateway - backup del database (uso quotidiano)
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/share/lgw/lgw-local backup

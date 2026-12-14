@@ -1,0 +1,345 @@
+#!/usr/bin/env bash
+# lgw-local: the daily-use LLM Enterprise Gateway on this PC (docs/daily-use.md).
+#
+# It runs a build of a committed ref (main by default), built in its own git worktree, with
+# its own database, Bifrost, ports and secrets: development in the repository, on any
+# branch, never touches it. Nothing here is read from the working copy at run time.
+#
+#   lgw-local install --email you@example.com   first installation
+#   lgw-local promote [--ref REF]                build REF and switch to it (backup first)
+#   lgw-local rollback                           back to the previous build
+#   lgw-local backup | restore FILE              database dumps
+#   lgw-local status | logs [gateway|control-plane] | start | stop | restart
+set -euo pipefail
+
+CONF=${LGW_CONFIG_DIR:-$HOME/.config/lgw}
+DATA=${LGW_DATA_DIR:-$HOME/.local/share/lgw}
+CACHE=${LGW_CACHE_DIR:-$HOME/.cache/lgw}
+UNITS=$HOME/.config/systemd/user
+BIN_LINKS=$HOME/.local/bin
+
+DB_PORT=5434
+BIFROST_PORT=9090
+CONSOLE_PORT=9173
+ADMIN_PORT=9081
+GATEWAY_PORT=9088
+SERVICES=(lgw-control-plane lgw-gateway)
+
+say() { printf '\033[1m==> %s\033[0m\n' "$*"; }
+die() { printf 'errore: %s\n' "$*" >&2; exit 1; }
+
+compose() {
+    docker compose -p lgw-local --env-file "$CONF/compose.env" -f "$DATA/deploy/compose.yaml" "$@"
+}
+
+psql_db() { compose exec -T postgres psql -v ON_ERROR_STOP=1 -U gateway "$@"; }
+
+random() { python3 -c "import secrets; print(secrets.token_urlsafe($1))"; }
+
+# Writes stdin to a file readable only by the user, without a window where it is not.
+secret_write() { (umask 077 && cat >"$1"); }
+
+wait_http() { # url seconds
+    local i
+    for ((i = 0; i < $2 * 2; i++)); do
+        curl -fsS -o /dev/null "$1" 2>/dev/null && return 0
+        sleep 0.5
+    done
+    return 1
+}
+
+repo_dir() {
+    if [[ -n ${LGW_REPO:-} ]]; then echo "$LGW_REPO"
+    elif [[ -f $CONF/repo ]]; then cat "$CONF/repo"
+    else git -C "$(dirname "$(readlink -f "$0")")" rev-parse --show-toplevel 2>/dev/null \
+        || die "repository non trovato: imposta LGW_REPO"
+    fi
+}
+
+# ---------------------------------------------------------------------------- secrets
+init_config() {
+    mkdir -p "$CONF/keys" && chmod 700 "$CONF" "$CONF/keys"
+    [[ -f $CONF/repo ]] || repo_dir >"$CONF/repo"
+    if [[ ! -f $CONF/compose.env ]]; then
+        local db_password
+        db_password=$(random 24)
+        secret_write "$CONF/compose.env" <<EOF
+LGW_DB_PASSWORD=$db_password
+LGW_DB_PORT=$DB_PORT
+LGW_BIFROST_SETUP_TOKEN=$(random 24)
+LGW_BIFROST_PORT=$BIFROST_PORT
+LGW_CONSOLE_PORT=$CONSOLE_PORT
+LGW_ADMIN_PORT=$ADMIN_PORT
+LGW_WWW_DIR=$DATA/www
+EOF
+        # The master key seals every secret in the database: a dump is useless without it.
+        secret_write "$CONF/control-plane.env" <<EOF
+GATEWAY_DATABASE_URL=postgres://gateway:$db_password@127.0.0.1:$DB_PORT/gateway
+GATEWAY_MASTER_KEY=$(random 48)
+GATEWAY_PUBLIC_URL=http://localhost:$CONSOLE_PORT
+GATEWAY_ADMIN_LISTEN=127.0.0.1:$ADMIN_PORT
+GATEWAY_BIFROST_URL=http://127.0.0.1:$BIFROST_PORT
+RUST_LOG=info
+EOF
+        say "segreti generati in $CONF"
+    fi
+}
+
+write_gateway_env() {
+    secret_write "$CONF/gateway.env" <<EOF
+GATEWAY_LISTEN=127.0.0.1:$GATEWAY_PORT
+GATEWAY_CONTROL_PLANE_URL=http://127.0.0.1:$ADMIN_PORT
+GATEWAY_NODE_TOKEN=$(cat "$CONF/node-token")
+GATEWAY_SNAPSHOT_PUBLIC_KEY=$(cat "$CONF/snapshot-public-key")
+GATEWAY_SNAPSHOT_PATH=$DATA/node/snapshot.json
+GATEWAY_SPOOL_DIR=$DATA/node/events
+RUST_LOG=info
+EOF
+}
+
+write_client_configs() {
+    mkdir -p -m 700 "$CONF/claude-code" "$CONF/codex"
+    [[ -f $CONF/codex/config.toml ]] || cat >"$CONF/codex/config.toml" <<EOF
+model = "${LGW_CODEX_MODEL:-gpt-5.4-nano}"
+model_provider = "lgw"
+
+[model_providers.lgw]
+name = "LLM Enterprise Gateway"
+base_url = "http://127.0.0.1:$GATEWAY_PORT/v1"
+env_key = "LGW_API_KEY"
+wire_api = "responses"
+EOF
+}
+
+# ---------------------------------------------------------------------------- build
+build() { # ref
+    local repo src=$CACHE/src
+    repo=$(repo_dir)
+    mkdir -p "$CACHE"
+    if [[ ! -e $src/.git ]]; then
+        git -C "$repo" worktree add --detach "$src" "$1" >/dev/null
+    else
+        git -C "$src" checkout --quiet --detach --force "$1"
+    fi
+    say "build di $1 ($(git -C "$src" log -1 --format='%h %s'))"
+    (cd "$src" && CARGO_TARGET_DIR=$CACHE/target cargo build --release --locked \
+        -p lgw-control-plane -p lgw-gateway)
+    local lock
+    lock=$(sha256sum "$src/console/package-lock.json" | cut -d' ' -f1)
+    if [[ ! -d $src/console/node_modules || $(cat "$CACHE/console-lock" 2>/dev/null) != "$lock" ]]; then
+        (cd "$src/console" && npm ci --no-audit --no-fund)
+        echo "$lock" >"$CACHE/console-lock"
+    fi
+    (cd "$src/console" && npm run build)
+}
+
+# Copies the build into $DATA, keeping the previous one for `rollback`. Renames are
+# atomic: a running process keeps the binary it started with until it restarts.
+stage() {
+    local src=$CACHE/src
+    mkdir -p "$DATA/bin/prev" "$DATA/www" "$DATA/deploy" "$DATA/clients" "$DATA/node" "$DATA/backups"
+    chmod 700 "$DATA" "$DATA/node" "$DATA/backups"
+    local b
+    for b in control-plane gateway; do
+        [[ -f $DATA/bin/$b ]] && cp -p "$DATA/bin/$b" "$DATA/bin/prev/$b"
+        cp "$CACHE/target/release/$b" "$DATA/bin/$b.new" && mv "$DATA/bin/$b.new" "$DATA/bin/$b"
+    done
+    rm -rf "$DATA/www/console.new" "$DATA/www/console.prev"
+    cp -r "$src/console/dist" "$DATA/www/console.new"
+    [[ -d $DATA/www/console ]] && mv "$DATA/www/console" "$DATA/www/console.prev"
+    mv "$DATA/www/console.new" "$DATA/www/console"
+    [[ -f $DATA/VERSION ]] && cp "$DATA/VERSION" "$DATA/bin/prev/VERSION"
+    # cp, not mv: Compose bind-mounts the Caddyfile and must keep seeing the same file.
+    cp "$src/deploy/local/compose.yaml" "$src/deploy/local/Caddyfile" "$src/deploy/local/configure.py" "$DATA/deploy/"
+    cp "$src/deploy/local/lgw-local" "$DATA/lgw-local.new" && mv "$DATA/lgw-local.new" "$DATA/lgw-local"
+    cp "$src"/deploy/local/bin/* "$DATA/clients/"
+    chmod +x "$DATA/lgw-local" "$DATA"/clients/*
+    mkdir -p "$UNITS"
+    cp "$src"/deploy/local/systemd/* "$UNITS/"
+    systemctl --user daemon-reload
+    git -C "$src" log -1 --format="%H %cs %s" >"$DATA/VERSION"
+}
+
+link_commands() {
+    mkdir -p "$BIN_LINKS"
+    ln -sfn "$DATA/lgw-local" "$BIN_LINKS/lgw-local"
+    local c
+    for c in "$DATA"/clients/*; do ln -sfn "$c" "$BIN_LINKS/$(basename "$c")"; done
+}
+
+restart_services() {
+    compose up -d --wait
+    compose restart console >/dev/null
+    systemctl --user restart "${SERVICES[@]}"
+    wait_http "http://127.0.0.1:$ADMIN_PORT/healthz" 60 || die "il piano di controllo non risponde: lgw-local logs control-plane"
+    wait_http "http://127.0.0.1:$GATEWAY_PORT/readyz" 60 || die "il nodo non è pronto: lgw-local logs gateway"
+}
+
+# ---------------------------------------------------------------------------- commands
+cmd_install() {
+    local email="" ref=main budget=50 google_id="" google_secret=""
+    while (($#)); do
+        case $1 in
+            --email) email=$2; shift 2 ;;
+            --ref) ref=$2; shift 2 ;;
+            --monthly-budget) budget=$2; shift 2 ;;
+            --google-client-id) google_id=$2; shift 2 ;;
+            --google-client-secret-file) google_secret=$2; shift 2 ;;
+            *) die "opzione sconosciuta: $1" ;;
+        esac
+    done
+    [[ -n $email ]] || die "serve --email (la stessa dell'account Google)"
+    local t
+    for t in docker cargo npm python3 curl git systemctl; do
+        command -v "$t" >/dev/null || die "manca $t"
+    done
+    [[ -f $CONF/gateway.env ]] && die "già installato: per aggiornare usa lgw-local promote"
+
+    init_config
+    build "$ref"
+    stage
+    say "avvio di PostgreSQL, Bifrost e console"
+    compose up -d --wait
+
+    say "avvio del piano di controllo"
+    local since
+    since=$(date '+%Y-%m-%d %H:%M:%S')
+    systemctl --user enable --now lgw-control-plane >/dev/null
+    wait_http "http://127.0.0.1:$ADMIN_PORT/healthz" 120 || die "il piano di controllo non risponde: lgw-local logs control-plane"
+    if ! curl -fsS "http://127.0.0.1:$ADMIN_PORT/admin/v1/setup" | grep -q '"required":true'; then
+        die "setup già completato ma configurazione incompleta: lgw-local reset, poi di nuovo install"
+    fi
+    SETUP_TOKEN_FILE=$(mktemp "$CONF/setup-token.XXXXXX")
+    trap 'rm -f "$SETUP_TOKEN_FILE"' EXIT
+    journalctl --user -u lgw-control-plane --since "$since" -o cat \
+        | sed 's/\x1b\[[0-9;]*m//g' | grep -o 'lgw_setup_[A-Za-z0-9_-]*' | tail -1 >"$SETUP_TOKEN_FILE"
+    [[ -s $SETUP_TOKEN_FILE ]] || die "token di setup non trovato nel log del piano di controllo"
+
+    local extra=()
+    [[ -n $google_id ]] && extra+=(--google-client-id "$google_id" --google-client-secret-file "$google_secret")
+    python3 "$DATA/deploy/configure.py" --control-plane "http://127.0.0.1:$ADMIN_PORT" \
+        --setup-token-file "$SETUP_TOKEN_FILE" --email "$email" --out "$CONF" \
+        --monthly-budget "$budget" "${extra[@]}"
+    rm -f "$SETUP_TOKEN_FILE"
+
+    write_gateway_env
+    write_client_configs
+    link_commands
+    say "avvio del nodo e del backup quotidiano"
+    systemctl --user enable --now lgw-gateway lgw-backup.timer >/dev/null
+    wait_http "http://127.0.0.1:$GATEWAY_PORT/readyz" 60 || die "il nodo non è pronto: lgw-local logs gateway"
+    cmd_status
+    cat <<EOF
+
+Installato. Restano due passi a mano (docs/daily-use.md):
+  1. chiavi dei provider in Bifrost: http://localhost:$BIFROST_PORT
+     (token di setup: LGW_BIFROST_SETUP_TOKEN in $CONF/compose.env)
+  2. login Google: URL di reindirizzamento http://localhost:$CONSOLE_PORT/admin/v1/auth/callback
+Console: http://localhost:$CONSOLE_PORT (token personale in $CONF/admin-token)
+EOF
+}
+
+cmd_promote() {
+    local ref=main
+    while (($#)); do
+        case $1 in
+            --ref) ref=$2; shift 2 ;;
+            *) die "opzione sconosciuta: $1" ;;
+        esac
+    done
+    [[ -f $CONF/gateway.env ]] || die "non installato: lgw-local install"
+    build "$ref"
+    # Migrations run when the new control plane starts and cannot be undone by a rollback.
+    cmd_backup
+    stage
+    link_commands
+    restart_services
+    say "in esercizio: $(cat "$DATA/VERSION")"
+}
+
+cmd_rollback() {
+    [[ -f $DATA/bin/prev/gateway ]] || die "nessuna build precedente"
+    local b
+    for b in control-plane gateway; do
+        cp "$DATA/bin/prev/$b" "$DATA/bin/$b.new" && mv "$DATA/bin/$b.new" "$DATA/bin/$b"
+    done
+    if [[ -d $DATA/www/console.prev ]]; then
+        rm -rf "$DATA/www/console.new"
+        mv "$DATA/www/console" "$DATA/www/console.new"
+        mv "$DATA/www/console.prev" "$DATA/www/console"
+        mv "$DATA/www/console.new" "$DATA/www/console.prev"
+    fi
+    [[ -f $DATA/bin/prev/VERSION ]] && cp "$DATA/bin/prev/VERSION" "$DATA/VERSION"
+    restart_services || die "la build precedente non parte: se la nuova ha migrato il database, ripristina il backup fatto prima del promote (lgw-local restore)"
+    say "tornato a: $(cat "$DATA/VERSION")"
+}
+
+cmd_backup() {
+    mkdir -p -m 700 "$DATA/backups"
+    local file
+    file=$DATA/backups/gateway-$(date +%Y%m%d-%H%M%S).dump
+    # Created unreadable by others from the start: a dump holds keys, users and usage.
+    (umask 077 && compose exec -T postgres pg_dump -U gateway -Fc gateway >"$file.partial")
+    mv "$file.partial" "$file"
+    # Keep the newest 14 dumps.
+    find "$DATA/backups" -name 'gateway-*.dump' -printf '%T@ %p\n' | sort -rn | tail -n +15 \
+        | cut -d' ' -f2- | xargs -r rm -f
+    say "backup: $file"
+}
+
+cmd_restore() {
+    local file=${1:-}
+    [[ -f $file ]] || die "uso: lgw-local restore <file .dump in $DATA/backups>"
+    read -r -p "Sostituisco il database attuale con $(basename "$file")? [s/N] " ok
+    [[ $ok == [sS] ]] || exit 1
+    systemctl --user stop "${SERVICES[@]}"
+    psql_db -d postgres -c 'DROP DATABASE gateway WITH (FORCE)' -c 'CREATE DATABASE gateway'
+    compose exec -T postgres pg_restore -U gateway -d gateway --no-owner <"$file"
+    systemctl --user start "${SERVICES[@]}"
+    say "ripristinato $file"
+}
+
+# Only for a first installation that failed half way: empties the database and forgets
+# the tokens it had issued. Bifrost (with the vendor keys) and the backups stay.
+cmd_reset() {
+    read -r -p "Svuoto il database del gateway quotidiano e cancello i token emessi? [s/N] " ok
+    [[ $ok == [sS] ]] || exit 1
+    systemctl --user disable --now "${SERVICES[@]}" lgw-backup.timer 2>/dev/null || true
+    psql_db -d postgres -c 'DROP DATABASE IF EXISTS gateway WITH (FORCE)' -c 'CREATE DATABASE gateway'
+    rm -rf "$CONF/gateway.env" "$CONF/admin-token" "$CONF/node-token" "$CONF/snapshot-public-key" \
+        "$CONF/keys" "$DATA/node"
+    say "database svuotato: ora lgw-local install --email ..."
+}
+
+cmd_status() {
+    echo "versione: $(cat "$DATA/VERSION" 2>/dev/null || echo '-')"
+    local s
+    for s in "${SERVICES[@]}" lgw-backup.timer; do
+        printf '%-20s %s\n' "$s" "$(systemctl --user is-active "$s" 2>/dev/null || true)"
+    done
+    compose ps --format '{{.Service}}\t{{.State}}' 2>/dev/null | sed 's/^/container /' || true
+    printf 'nodo %-16s %s\n' ":$GATEWAY_PORT" \
+        "$(curl -fsS -o /dev/null -w '%{http_code}' "http://127.0.0.1:$GATEWAY_PORT/readyz" 2>/dev/null || echo giù)"
+    printf 'console %-13s %s\n' ":$CONSOLE_PORT" \
+        "$(curl -fsS -o /dev/null -w '%{http_code}' "http://127.0.0.1:$CONSOLE_PORT/" 2>/dev/null || echo giù)"
+}
+
+cmd_logs() {
+    local which=${1:-gateway}
+    journalctl --user -u "lgw-$which" -f -o cat
+}
+
+case ${1:-} in
+    install) shift; cmd_install "$@" ;;
+    promote) shift; cmd_promote "$@" ;;
+    rollback) cmd_rollback ;;
+    backup) cmd_backup ;;
+    restore) shift; cmd_restore "$@" ;;
+    reset) cmd_reset ;;
+    status) cmd_status ;;
+    logs) shift; cmd_logs "$@" ;;
+    start) compose up -d --wait && systemctl --user start "${SERVICES[@]}" ;;
+    stop) systemctl --user stop "${SERVICES[@]}" && compose stop ;;
+    restart) restart_services ;;
+    *) sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
+esac

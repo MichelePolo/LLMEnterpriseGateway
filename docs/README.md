@@ -46,6 +46,7 @@ interroghi solo `DBA_TABLES` o `DBA_INDEXES` a seconda di cosa cerchi.
 | [security.md](security.md) | Identità, RBAC, chiavi, segreti, payload, audit, minacce |
 | [observability.md](observability.md) | Tracce, metriche, eventi di consumo, ledger |
 | [development.md](development.md) | Struttura del codice, avvio in locale, verifiche, regole della console |
+| [daily-use.md](daily-use.md) | Ambiente quotidiano sul PC: gateway sempre acceso per Claude Code, Codex e Aider, separato dallo sviluppo |
 
 ## Livello 3: decisioni
 

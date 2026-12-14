@@ -1,0 +1,19 @@
+# Control plane of the daily-use gateway (docs/daily-use.md). Installed by lgw-local.
+[Unit]
+Description=LLM Enterprise Gateway - control plane (uso quotidiano)
+After=network-online.target
+
+[Service]
+EnvironmentFile=%h/.config/lgw/control-plane.env
+ExecStart=%h/.local/share/lgw/bin/control-plane
+# Both binaries shut down gracefully on SIGINT only.
+Environment=NO_COLOR=1
+KillSignal=SIGINT
+TimeoutStopSec=20
+# PostgreSQL starts with Docker and may not be ready yet: retry instead of giving up.
+Restart=always
+RestartSec=5
+StartLimitIntervalSec=0
+
+[Install]
+WantedBy=default.target

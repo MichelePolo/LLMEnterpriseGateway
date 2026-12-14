@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# Aider (Chat Completions) through the daily-use gateway (docs/daily-use.md). BROWSER
+# keeps it from opening the release notes on its first start.
+set -euo pipefail
+CONF=${LGW_CONFIG_DIR:-$HOME/.config/lgw}
+unset ANTHROPIC_API_KEY
+export BROWSER=/bin/true
+export OPENAI_API_BASE=${LGW_URL:-http://127.0.0.1:9088}/v1
+OPENAI_API_KEY=$(cat "$CONF/keys/aider")
+export OPENAI_API_KEY
+exec aider --model "openai/${LGW_AIDER_MODEL:-claude-sonnet-5-5}" --no-show-model-warnings "$@"

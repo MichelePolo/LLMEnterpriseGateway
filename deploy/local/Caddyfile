@@ -1,0 +1,16 @@
+# Console of the daily-use gateway (deploy/local/compose.yaml).
+{
+	admin off
+	auto_https off
+}
+
+http://{$LGW_CONSOLE_LISTEN} {
+	handle /admin/* {
+		reverse_proxy {$LGW_ADMIN_UPSTREAM}
+	}
+	handle {
+		root * /srv/console
+		try_files {path} /index.html
+		file_server
+	}
+}

@@ -1,0 +1,58 @@
+# Daily-use gateway on this PC (docs/daily-use.md), separate from the development stack:
+# its own Compose project, volumes and ports, so `down -v` or a schema change in
+# deploy/dev never touches it. The values come from ~/.config/lgw/compose.env, written by
+# `deploy/local/lgw-local install`:
+#
+#   docker compose -p lgw-local --env-file ~/.config/lgw/compose.env \
+#     -f deploy/local/compose.yaml up -d
+#
+# The control plane and the node run as systemd user services, not here.
+name: lgw-local
+
+services:
+  postgres:
+    restart: unless-stopped
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: gateway
+      POSTGRES_PASSWORD: ${LGW_DB_PASSWORD:?run lgw-local install first}
+      POSTGRES_DB: gateway
+    ports:
+      - "127.0.0.1:${LGW_DB_PORT:-5434}:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U gateway -d gateway"]
+      interval: 5s
+      retries: 12
+
+  # Vendor keys live here, entered from its interface on http://localhost:9090.
+  bifrost:
+    restart: unless-stopped
+    image: maximhq/bifrost:v2.9.1
+    environment:
+      APP_PORT: "8080"
+      BIFROST_SETUP_TOKEN: ${LGW_BIFROST_SETUP_TOKEN:?run lgw-local install first}
+    ports:
+      - "127.0.0.1:${LGW_BIFROST_PORT:-9090}:8080"
+    volumes:
+      - bifrost-data:/app/data
+
+  # The built console, plus /admin forwarded to the control plane: the same origin the
+  # Vite dev server gives, so the OIDC callback and the session cookie work unchanged.
+  console:
+    restart: unless-stopped
+    image: caddy:2-alpine
+    network_mode: host
+    environment:
+      LGW_CONSOLE_LISTEN: 127.0.0.1:${LGW_CONSOLE_PORT:-9173}
+      LGW_ADMIN_UPSTREAM: 127.0.0.1:${LGW_ADMIN_PORT:-9081}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      # The parent directory, not the console itself: lgw-local swaps the console
+      # directory on promote and a bind mount would keep pointing at the old one.
+      - ${LGW_WWW_DIR:?run lgw-local install first}:/srv:ro
+
+volumes:
+  postgres-data:
+  bifrost-data:
