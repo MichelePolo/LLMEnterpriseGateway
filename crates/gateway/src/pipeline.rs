@@ -188,9 +188,11 @@ pub fn limit(
     record: &mut UsageRecord,
     body: &Bytes,
 ) -> Result<(), CanonicalError> {
-    record.admission = state
-        .limiter
-        .admit(&runtime.snapshot, key, crate::unix_now_i64())?;
+    record.admission = Some(
+        state
+            .limiter
+            .admit(&runtime.snapshot, key, crate::unix_now_i64())?,
+    );
     record.capture = Capture::decide(key.logging.as_ref(), body);
     Ok(())
 }

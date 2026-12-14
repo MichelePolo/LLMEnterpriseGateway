@@ -13,13 +13,13 @@ lavoro esplorativo dichiarato.
 | 4. Scheletro del repository | Workspace Cargo con un crate per componente, app React, docker compose con Bifrost sidecar, CI; verifica di Bifrost e sua mappatura | Build e test verdi in CI | Fatto (verifica di Bifrost in [spec/bifrost.md](spec/bifrost.md)) |
 | 5. Proof of concept verticale | Una chiave, Chat Completions in streaming via Bifrost verso Ollama e Anthropic, evento di consumo, traccia OpenTelemetry | Demo ripetibile con docker compose; misure di overhead | Fatto (Anthropic via passthrough di Bifrost e Ollama con l'adattatore nativo, come da [ADR-0018](adr/0018-bifrost-rotte-passthrough.md); [prova](development.md#prova-del-poc)) |
 | 5b. CLI di coding | Claude Code via Messages con inoltro fedele, Codex CLI via Responses, una CLI Chat Completions | Sessioni reali registrate funzionanti ([clients.md](clients.md#criteri-di-accettazione)) | Fatto (Codex e Aider verificati in sessioni reali; la prova reale di Claude Code è rinviata a quando ci sarà credito API pagato, scelta di Michele del 2026-12-13) |
-| 6. MVP | Tutte le funzioni del perimetro del primo rilascio ([vision.md](vision.md#perimetro)), in cinque sotto-fasi | Un criterio per sotto-fase (sotto) | In corso: 6.1, 6.2 e 6.3 fatte (6.3 provata con Google); 6.4 fatta nel codice (6.4a-d), prova sul PC in settimana; 6.5 da fare |
+| 6. MVP | Tutte le funzioni del perimetro del primo rilascio ([vision.md](vision.md#perimetro)), in cinque sotto-fasi | Un criterio per sotto-fase (sotto) | In corso: 6.1, 6.2, 6.3 e 6.4 fatte (6.3 provata con Google, 6.4 provata sul PC il 2026-12-14); 6.5 da fare |
 
 ## Prossimo passo consigliato
 
-**Prova della fase 6.4 sul PC**, in settimana (quote, budget e policy, i quattro passi
-fatti nel codice), poi **fase 6.5**. Le sotto-fasi della fase 6, ognuna con il suo criterio
-di uscita:
+**Fase 6.5** (traduzione tra dialetti, provider xAI e Google, `/v1/embeddings`), dopo la
+prova della 6.4 sul PC del 2026-12-14. Le sotto-fasi della fase 6, ognuna con il suo
+criterio di uscita:
 
 1. **Piano di controllo minimo:** Admin API su PostgreSQL per organizzazioni, progetti,
    chiavi, provider, deployment e modelli logici; generazione dello snapshot e
@@ -153,12 +153,12 @@ nell'organizzazione default, `identity.linked` e `login.succeeded` nell'audit, n
 rifiuto. Inviti, ruolo auditor e domini respinti sono verificati con l'identity provider
 finto, non con un secondo account Google.
 
-### Fase 6.4: quote, budget e policy (in corso)
+### Fase 6.4: quote, budget e policy (fatta)
 
 Quattro passi, ognuno con la sua pull request e provabile da solo (scelte di Michele del
 2026-12-13):
 
-1. **6.4a, consumi e listini (fatta nel codice).** Valuta dell'organizzazione e listini
+1. **6.4a, consumi e listini (fatta).** Valuta dell'organizzazione e listini
    prezzi ([ADR-0023](adr/0023-costi-listini-e-valuta.md)); costo calcolato dal nodo
    nell'evento di consumo; buffer su disco degli eventi e consegna a lotti a
    `POST /distribution/v1/events` ([ADR-0013](adr/0013-eventi-senza-broker.md)); ledger
@@ -166,19 +166,19 @@ Quattro passi, ognuno con la sua pull request e provabile da solo (scelte di Mic
    ([ADR-0012](adr/0012-ledger-consumi-postgresql.md)); `GET /usage` con JSON e CSV
    limitato al perimetro di chi chiede; pagina Consumi e listini nella console; «ultimo
    uso» delle chiavi dal ledger. Snapshot 0.3 con tutti i campi della 6.4 già nel contratto.
-2. **6.4b, limiti e budget a cascata (fatta nel codice).** Budget e rate limit su organizzazione, progetto e
+2. **6.4b, limiti e budget a cascata (fatta).** Budget e rate limit su organizzazione, progetto e
    chiave, con il figlio che non supera il padre; contatori in memoria sul nodo, condivisi
    con Valkey se c'è ([ADR-0011](adr/0011-store-contatori-protocollo-redis.md)); spesa del
    periodo ricalcolata dal ledger e scaricata dai nodi, così non si azzera a un riavvio;
    429 a budget esaurito (le richieste già in volo possono sforare); impostazioni effettive
    e anteprima dalla console ([ADR-0024](adr/0024-limiti-e-budget-sui-nodi.md)).
-3. **6.4c, politica di logging dei payload (fatta nel codice).** Livelli organizzazione, progetto e chiave che
+3. **6.4c, politica di logging dei payload (fatta).** Livelli organizzazione, progetto e chiave che
    possono solo restringere ([ADR-0005](adr/0005-logging-payload-configurabile.md));
    redazione con regole su email, telefoni, IBAN, carte e chiavi; payload in PostgreSQL
    cifrati con una chiave per organizzazione; lettura dalla console con il permesso di
    lettore di payload, sempre nell'audit. Il nodo cattura e redige, il piano di controllo
    cifra e conserva ([ADR-0025](adr/0025-cattura-e-archivio-dei-payload.md)).
-4. **6.4d, policy Cedar (fatta nel codice).** Policy che possono solo restringere (un `permit` di base è
+4. **6.4d, policy Cedar (fatta).** Policy che possono solo restringere (un `permit` di base è
    implicito, le regole utili sono `forbid`), validate contro lo schema Cedar del gateway
    all'Admin API e valutate in memoria sul nodo
    ([ADR-0015](adr/0015-cedar-motore-di-policy.md)); editor e prova nella console. Ogni
@@ -222,3 +222,13 @@ locali» sul progetto, un modello remoto riceve 403 sia da Chat Completions sia 
 con l'id della policy nel messaggio; un modello con destinazione locale e fallback remoto
 risponde dalla locale; ogni rifiuto compare nell'audit come `inference.denied` con la
 chiave come attore; la prova della console mostra le destinazioni consentite e vietate.
+
+**Prova sul PC (2026-12-14):** tutto il criterio di uscita verificato con provider veri
+(Ollama, e Anthropic e OpenAI via Bifrost), due nodi e Valkey, guidando l'Admin API come fa
+la console: costi esatti col listino (con i token in cache di Ollama pagati al prezzo
+d'ingresso), rate limit sull'insieme dei nodi, budget che resta esaurito dopo un riavvio
+con e senza Valkey, payload redatti e cifrati, lettore e policy con il loro audit, header
+`x-gateway-deployment` anche dopo un fallback, ricompilazione di uno snapshot 0.3. Trovato e
+corretto un difetto: un budget appena creato ignorava la spesa dell'ultimo minuto, che il
+ledger non copre ancora e che i nodi registravano solo per i livelli con un budget. Ora ogni
+livello della catena registra la propria spesa per dieci minuti anche senza budget.
