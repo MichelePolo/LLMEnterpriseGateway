@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# Codex CLI through the daily-use gateway (docs/daily-use.md), with its own CODEX_HOME:
+# with the usual one Codex would use the ChatGPT login.
+set -euo pipefail
+CONF=${LGW_CONFIG_DIR:-$HOME/.config/lgw}
+unset OPENAI_API_KEY
+export CODEX_HOME=$CONF/codex
+LGW_API_KEY=$(cat "$CONF/keys/codex")
+export LGW_API_KEY
+exec codex "$@"

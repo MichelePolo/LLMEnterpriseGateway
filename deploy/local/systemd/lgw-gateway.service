@@ -1,0 +1,19 @@
+# Node of the daily-use gateway (docs/daily-use.md). Installed by lgw-local. It does not
+# need the control plane to start: it serves its verified copy of the last snapshot.
+[Unit]
+Description=LLM Enterprise Gateway - nodo (uso quotidiano)
+After=network-online.target lgw-control-plane.service
+Wants=lgw-control-plane.service
+
+[Service]
+EnvironmentFile=%h/.config/lgw/gateway.env
+ExecStart=%h/.local/share/lgw/bin/gateway
+Environment=NO_COLOR=1
+KillSignal=SIGINT
+TimeoutStopSec=20
+Restart=always
+RestartSec=3
+StartLimitIntervalSec=0
+
+[Install]
+WantedBy=default.target

@@ -1,0 +1,10 @@
+[Unit]
+Description=Backup quotidiano del database del gateway (uso quotidiano)
+
+[Timer]
+OnCalendar=daily
+Persistent=true
+RandomizedDelaySec=15min
+
+[Install]
+WantedBy=timers.target
