@@ -1,0 +1,125 @@
+# Ambiente quotidiano sul PC
+
+Un gateway sempre acceso sul PC dello sviluppatore, da usare nel lavoro di tutti i giorni
+con Claude Code, Codex e Aider: la prova più seria del prodotto è usarlo davvero
+(dogfooding). Non è un'installazione di produzione: tutto ascolta solo su `127.0.0.1`.
+
+Requisito principale: **lo sviluppo non deve romperlo.** Per questo l'ambiente quotidiano
+non condivide nulla con quello di sviluppo ([development.md](development.md)):
+
+| | Sviluppo (`deploy/dev`) | Quotidiano (`deploy/local`) |
+| --- | --- | --- |
+| Codice | la copia di lavoro, qualunque branch | una build di un commit (`main` di norma), in un worktree suo |
+| Avvio | `cargo run`, `npm run dev` | servizi systemd utente, ripartono da soli |
+| PostgreSQL | 5432, progetto Compose `lgw-dev` | 5434, progetto `lgw-local`, volume suo |
+| Bifrost e chiavi dei provider | 8090 | 9090, volume suo |
+| Piano di controllo | 8081 | 9081 |
+| Nodo | 8088 | 9088 |
+| Console | 5173 (Vite) | 9173 (build servita da Caddy) |
+| Segreti | `deploy/dev/*.local` | `~/.config/lgw`, solo per l'utente |
+
+Analogia Oracle: è come avere un'istanza di esercizio accanto a quella di sviluppo. Lo
+sviluppo può fare `DROP USER ... CASCADE` quante volte vuole; in esercizio arriva solo una
+release, con un backup prima di ogni aggiornamento.
+
+## Cosa contiene
+
+- **Modelli logici** con il nome del modello del provider, perché Claude Code e Codex
+  scelgono i parametri dal nome ([clients.md](clients.md)): `claude-opus-5-5`,
+  `claude-sonnet-5-5`, `claude-haiku-5-5`, `gpt-5.4-nano`, più `local-chat` (Ollama, con
+  Claude Haiku come ripiego se Ollama non risponde).
+- **Listino in USD** dei modelli Claude, con i prezzi del 2026-12-14 (input, input in
+  cache, scrittura in cache a 5 minuti, output). La valuta è quella della fattura di
+  Anthropic, così i consumi della console si confrontano con la Console di Anthropic.
+  Due limiti noti: Claude Haiku 5.5 costa cinque volte tanto sopra i 100K token di prompt
+  e il listino ha un solo prezzo per deployment, quindi i prompt lunghi su Haiku sono
+  sottostimati; `gpt-5.4-nano` non ha prezzo e non conta nel budget finché non lo
+  aggiungi dalla console (Listini).
+- **Budget mensile** dell'organizzazione (50 USD di default, bloccante, avvisi al 50, 80
+  e 100%), modificabile dalla console (Limiti).
+- **Una chiave per client** (`claude-code`, `codex`, `aider`): nella pagina Consumi si vede
+  quanto spende ciascuno.
+- **Logging dei payload**: il default, solo metadati.
+- **Backup** giornaliero del database (`lgw-backup.timer`), ultimi 14 dump.
+
+## Installazione
+
+Prerequisiti: quelli dello sviluppo (Rust, Node.js, Docker, Python 3) e una sessione
+systemd utente. Dalla copia di lavoro del repository:
+
+```bash
+deploy/local/lgw-local install --email <la tua email Google>
+```
+
+Lo script genera i segreti in `~/.config/lgw` (permessi 600), compila `main` in un
+worktree separato (`~/.cache/lgw/src`), copia binari e console in `~/.local/share/lgw`,
+avvia PostgreSQL, Bifrost e la console con Compose e piano di controllo e nodo come servizi
+systemd utente. Poi completa il setup con l'Admin API (`deploy/local/configure.py`)
+leggendo il token monouso dal log del piano di controllo. Alla fine mette in
+`~/.local/bin` i comandi `lgw-local`, `claude-gw`, `codex-gw` e `aider-gw`.
+
+Opzioni: `--ref` (un altro commit o branch), `--monthly-budget`, `--google-client-id` e
+`--google-client-secret-file` (login Google già all'installazione). Il modello Ollama di
+`local-chat` è `gemma4-coding:12b`; si cambia dalla console (Provider, deployment).
+
+### Due passi a mano
+
+1. **Chiavi dei provider.** Su http://localhost:9090 (Bifrost; il token di setup è
+   `LGW_BIFROST_SETUP_TOKEN` in `~/.config/lgw/compose.env`) inserisci in *Model
+   Providers* la chiave API di Anthropic e, se usi Codex, quella di OpenAI, e spegni
+   l'obbligo di chiavi virtuali come in [development.md](development.md#bifrost-in-locale).
+   Le chiavi restano nel volume di Bifrost, mai nel gateway.
+2. **Login con Google.** In Google Cloud, nel client OAuth, aggiungi l'URL di
+   reindirizzamento `http://localhost:9173/admin/v1/auth/callback`. Poi nella console,
+   in **Utenti e accessi**, aggiungi un identity provider Google con client ID e segreto
+   e il dominio della tua email (l'organizzazione lo possiede già). Entra solo chi è già
+   utente o invitato: un'altra persona con un'email dello stesso dominio riceve
+   `not_a_member`.
+
+Il login con token personale funziona subito: il token è in `~/.config/lgw/admin-token`.
+La console è su http://localhost:9173. Se il servizio utente deve partire anche senza
+login grafico, serve `loginctl enable-linger` (di solito con i permessi di
+amministratore).
+
+## Uso
+
+```bash
+claude-gw            # Claude Code, configurazione in ~/.config/lgw/claude-code
+codex-gw             # Codex, CODEX_HOME in ~/.config/lgw/codex
+aider-gw             # Aider su Chat Completions (LGW_AIDER_MODEL, default claude-sonnet-5-5)
+```
+
+I wrapper usano una configurazione separata da quella abituale: con la propria, Claude
+Code manderebbe il token del login claude.ai al posto della chiave del gateway, e Codex
+il login ChatGPT. Il token di un abbonamento (Pro, Max) non deve mai passare dal gateway:
+i termini d'uso lo vietano. `claude-gw` fissa i nomi dei modelli Opus, Sonnet e Haiku
+(`ANTHROPIC_DEFAULT_*_MODEL`) sui modelli logici del gateway.
+
+## Aggiornare, tornare indietro, ripristinare
+
+```bash
+lgw-local promote             # compila main, backup, sostituisce, riavvia
+lgw-local promote --ref <sha> # un commit preciso
+lgw-local rollback            # la build precedente
+lgw-local backup              # dump in ~/.local/share/lgw/backups
+lgw-local restore <file>      # sostituisce il database con un dump
+lgw-local status | logs gateway | logs control-plane | start | stop | restart
+```
+
+`promote` prende `main` così com'è in locale, non scarica da GitHub: dopo un merge va
+prima allineato `main`. Le migrazioni del database girano all'avvio del nuovo piano di
+controllo e non si annullano: se dopo un `rollback` la build precedente non parte, si
+ripristina il backup che `promote` ha fatto prima di sostituire i binari.
+
+Un dump da solo non basta: i segreti nel database sono cifrati con
+`GATEWAY_MASTER_KEY`, che sta in `~/.config/lgw/control-plane.env`. Senza quella chiave
+un ripristino recupera i dati ma non i segreti (per esempio quello del client Google).
+
+`lgw-local reset` serve solo se la prima installazione si è fermata a metà: svuota il
+database e cancella i token emessi, lasciando Bifrost con le sue chiavi.
+
+Verificato il 2026-12-14 da zero sul PC: installazione in meno di due minuti su questo PC, quasi tutti di
+build; servizi attivi, nodo pronto su 9088, console su 9173 con login a token personale
+attraverso Caddy, `local-chat` risponde e i consumi arrivano al ledger (costo 0 USD),
+backup con permessi 600. Claude e OpenAI rispondono solo dopo aver inserito le chiavi in
+Bifrost: prima il nodo inoltra l'errore di Bifrost (`failed to get config for provider`).

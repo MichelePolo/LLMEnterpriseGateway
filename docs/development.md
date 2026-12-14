@@ -43,6 +43,9 @@ cargo run -p lgw-gateway                              # nodo su 127.0.0.1:8088 (
 cd console && npm install && npm run dev              # console su localhost:5173
 ```
 
+Per usare il gateway nel lavoro di tutti i giorni c'è un ambiente separato, che lo sviluppo
+non tocca: [daily-use.md](daily-use.md).
+
 I container di sviluppo hanno `restart: unless-stopped`: ripartono da soli dopo un riavvio
 di Docker o della macchina, finché non li si ferma con `docker compose stop` o `down`.
 

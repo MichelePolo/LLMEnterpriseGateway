@@ -78,7 +78,7 @@ def main():
     ap.add_argument("--email", required=True, help="administrator, the same email as the Google account")
     ap.add_argument("--out", default=str(pathlib.Path.home() / ".config/lgw"))
     ap.add_argument("--ollama-url", default="http://127.0.0.1:11434")
-    ap.add_argument("--ollama-model", default="nimble:latest")
+    ap.add_argument("--ollama-model", default="gemma4-coding:12b")
     ap.add_argument("--openai-model", default="gpt-5.4-nano")
     ap.add_argument("--monthly-budget", default="50", help="USD per calendar month, blocking")
     ap.add_argument("--google-client-id")

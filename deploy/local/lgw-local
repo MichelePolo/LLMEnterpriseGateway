@@ -98,7 +98,7 @@ EOF
 }
 
 write_client_configs() {
-    mkdir -p "$CONF/claude-code" "$CONF/codex"
+    mkdir -p -m 700 "$CONF/claude-code" "$CONF/codex"
     [[ -f $CONF/codex/config.toml ]] || cat >"$CONF/codex/config.toml" <<EOF
 model = "${LGW_CODEX_MODEL:-gpt-5.4-nano}"
 model_provider = "lgw"
@@ -138,6 +138,7 @@ build() { # ref
 stage() {
     local src=$CACHE/src
     mkdir -p "$DATA/bin/prev" "$DATA/www" "$DATA/deploy" "$DATA/clients" "$DATA/node" "$DATA/backups"
+    chmod 700 "$DATA" "$DATA/node" "$DATA/backups"
     local b
     for b in control-plane gateway; do
         [[ -f $DATA/bin/$b ]] && cp -p "$DATA/bin/$b" "$DATA/bin/prev/$b"
@@ -274,12 +275,12 @@ cmd_rollback() {
 }
 
 cmd_backup() {
-    mkdir -p "$DATA/backups"
+    mkdir -p -m 700 "$DATA/backups"
     local file
     file=$DATA/backups/gateway-$(date +%Y%m%d-%H%M%S).dump
-    compose exec -T postgres pg_dump -U gateway -Fc gateway >"$file.partial"
+    # Created unreadable by others from the start: a dump holds keys, users and usage.
+    (umask 077 && compose exec -T postgres pg_dump -U gateway -Fc gateway >"$file.partial")
     mv "$file.partial" "$file"
-    chmod 600 "$file"
     # Keep the newest 14 dumps.
     find "$DATA/backups" -name 'gateway-*.dump' -printf '%T@ %p\n' | sort -rn | tail -n +15 \
         | cut -d' ' -f2- | xargs -r rm -f
