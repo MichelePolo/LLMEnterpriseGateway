@@ -10,6 +10,9 @@
 //!   plane computes up to its `cutoff`) to what was spent after the cutoff: the node's own
 //!   10-second buckets or, with a store, the buckets of every node. A request is refused
 //!   with 429 once the spend reaches the budget; requests already admitted may overrun it.
+//!   Every level records its spend, with or without a budget: a level without one keeps
+//!   it for [`UNBUDGETED_KEEP`] seconds, so that a budget created now also counts what
+//!   was spent after the `cutoff` of the ledger, before the budget existed.
 
 use std::collections::{BTreeMap, HashMap};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -33,6 +36,13 @@ const BUCKET: i64 = 10;
 const MERGE_AFTER: i64 = 600;
 const STORE_SPEND_TTL_10S: u64 = 2 * 86_400;
 const STORE_SPEND_TTL_HOUR: u64 = 35 * 86_400;
+/// How long a level without a budget keeps what this node spent: well past the minute the
+/// ledger lags behind (`cutoff`) and a few baseline downloads, so that a budget created
+/// now finds the spend that the ledger does not cover yet.
+const UNBUDGETED_KEEP: i64 = 600;
+/// Expiry in the store of the spend of a level without a budget: it only matters until
+/// the ledger covers it, after the end of its hour.
+const STORE_SPEND_TTL_UNBUDGETED: u64 = 2 * 3600;
 /// How long a rate limit stays watched after its last request on this node.
 const WATCH_FOR: i64 = 600;
 
@@ -195,6 +205,11 @@ impl Spend {
             .sum()
     }
 
+    /// Nothing left to count or to push.
+    fn is_idle(&self) -> bool {
+        self.buckets.is_empty() && self.pending.is_empty() && self.in_flight.is_empty()
+    }
+
     /// Drops what the baseline covers and merges old buckets by hour.
     fn compact(&mut self, drop_before: i64, now: i64) {
         self.buckets
@@ -268,8 +283,8 @@ pub struct Admission {
     limiter: Arc<Limiter>,
     concurrent: Vec<Scope>,
     token_windows: Vec<(Scope, RateMetric, u64)>,
-    /// Scopes with a budget and its currency.
-    budgets: Vec<(Scope, String)>,
+    /// Every level of the key's chain, with the currency of its budget if it has one.
+    spend: Vec<(Scope, Option<String>)>,
     observed: AtomicBool,
 }
 
@@ -277,7 +292,7 @@ impl std::fmt::Debug for Admission {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Admission")
             .field("concurrent", &self.concurrent)
-            .field("budgets", &self.budgets)
+            .field("spend", &self.spend)
             .finish_non_exhaustive()
     }
 }
@@ -310,8 +325,10 @@ impl Admission {
         }
         if let Some((amount, currency)) = cost.filter(|(a, _)| *a > 0) {
             let bucket = floor(now, BUCKET);
-            for (scope, budget_currency) in &self.budgets {
-                if budget_currency != currency {
+            for (scope, budget_currency) in &self.spend {
+                // A budget counts its own currency only. A level without a budget records
+                // any: an organization prices and budgets in one currency (ADR-0023).
+                if budget_currency.as_deref().is_some_and(|c| c != currency) {
                     continue;
                 }
                 let s = inner.spend.entry(scope.clone()).or_default();
@@ -319,6 +336,11 @@ impl Admission {
                 e.1 += amount;
                 if has_store {
                     *s.pending.entry(bucket).or_default() += amount;
+                }
+                if budget_currency.is_none() {
+                    // Bounded even when no baseline arrives to compact it.
+                    s.buckets
+                        .retain(|start, (width, _)| *start + *width > now - UNBUDGETED_KEEP);
                 }
             }
         }
@@ -366,36 +388,39 @@ impl Limiter {
         Self::default()
     }
 
-    /// Checks the limits of every level of the key's chain and takes a request slot. `None`
-    /// when no level has limits: nothing to follow.
+    /// Checks the limits of every level of the key's chain and takes a request slot. The
+    /// admission also records the spend of every level, even one without limits: a budget
+    /// created later counts it (see [`UNBUDGETED_KEEP`]).
     pub fn admit(
         self: &Arc<Self>,
         snapshot: &Snapshot,
         key: &ApiKey,
         now: i64,
-    ) -> Result<Option<Arc<Admission>>, CanonicalError> {
+    ) -> Result<Arc<Admission>, CanonicalError> {
+        let mut admission = Admission {
+            limiter: self.clone(),
+            concurrent: Vec::new(),
+            token_windows: Vec::new(),
+            spend: chain(key).into_iter().map(|scope| (scope, None)).collect(),
+            observed: AtomicBool::new(false),
+        };
         let sets: Vec<_> = chain(key)
             .into_iter()
             .filter_map(|scope| snapshot.limits(scope.0, &scope.1).map(|l| (scope, l)))
             .collect();
         if sets.is_empty() {
-            return Ok(None);
+            return Ok(Arc::new(admission));
         }
         let store_ok = self.store_ok.load(Ordering::Relaxed);
         let has_store = self.has_store.load(Ordering::Relaxed);
         let mut inner = self.inner.lock().expect("limiter lock poisoned");
-        let mut admission = Admission {
-            limiter: self.clone(),
-            concurrent: Vec::new(),
-            token_windows: Vec::new(),
-            budgets: Vec::new(),
-            observed: AtomicBool::new(false),
-        };
         // Check everything first, then count: a refused request takes nothing.
         for (scope, set) in &sets {
             if let Some(b) = &set.budget {
                 inner.budgets.insert(scope.clone(), b.period);
-                admission.budgets.push((scope.clone(), b.currency.clone()));
+                if let Some(e) = admission.spend.iter_mut().find(|(s, _)| s == scope) {
+                    e.1 = Some(b.currency.clone());
+                }
                 let amount = money::parse(&b.amount).unwrap_or(0);
                 let spent = inner.spent(scope, b.period, now, store_ok);
                 if spent >= amount {
@@ -484,7 +509,7 @@ impl Limiter {
                 }
             }
         }
-        Ok(Some(Arc::new(admission)))
+        Ok(Arc::new(admission))
     }
 
     /// Replaces the spend baseline with a newer one from the control plane.
@@ -518,9 +543,17 @@ impl Limiter {
                 .min(BudgetPeriod::Month.start(at(now)))
                 .unix_timestamp(),
         };
-        for s in inner.spend.values_mut() {
-            s.compact(drop_before, now);
+        let keep_from = now - UNBUDGETED_KEEP;
+        let Inner { spend, budgets, .. } = inner;
+        for (scope, s) in spend.iter_mut() {
+            let before = if budgets.contains_key(scope) {
+                drop_before
+            } else {
+                drop_before.max(keep_from)
+            };
+            s.compact(before, now);
         }
+        spend.retain(|scope, s| budgets.contains_key(scope) || !s.is_idle());
         // Windows older than the previous one cannot matter any more.
         inner.windows.retain(|k, w| {
             let width = i64::try_from(k.window).unwrap_or(i64::MAX).max(1);
@@ -600,18 +633,20 @@ impl Limiter {
                 ));
                 win_keys.push(k.clone());
             }
-            for (scope, s) in inner.spend.iter_mut() {
+            let Inner { spend, budgets, .. } = &mut *inner;
+            for (scope, s) in spend.iter_mut() {
+                let (ttl_10s, ttl_hour) = if budgets.contains_key(scope) {
+                    (STORE_SPEND_TTL_10S, STORE_SPEND_TTL_HOUR)
+                } else {
+                    (STORE_SPEND_TTL_UNBUDGETED, STORE_SPEND_TTL_UNBUDGETED)
+                };
                 let pending = std::mem::take(&mut s.pending);
                 for (b, amount) in pending {
                     *s.in_flight.entry(b).or_default() += amount;
                     let a = i64::try_from(amount).unwrap_or(i64::MAX);
                     let prefix = format!("lgw:spend:{}:{}", level_name(scope.0), scope.1);
-                    adds.push((format!("{prefix}:s:{b}"), a, STORE_SPEND_TTL_10S));
-                    adds.push((
-                        format!("{prefix}:h:{}", floor(b, 3600)),
-                        a,
-                        STORE_SPEND_TTL_HOUR,
-                    ));
+                    adds.push((format!("{prefix}:s:{b}"), a, ttl_10s));
+                    adds.push((format!("{prefix}:h:{}", floor(b, 3600)), a, ttl_hour));
                 }
             }
             let budgets: Vec<(Scope, BudgetPeriod)> =
@@ -799,7 +834,7 @@ mod tests {
         }]));
         let k = key(&snap);
         let l = Arc::new(Limiter::new());
-        assert!(l.admit(&snap, &k, NOW).unwrap().is_some());
+        assert!(l.admit(&snap, &k, NOW).is_ok());
         assert!(l.admit(&snap, &k, NOW + 1).is_ok());
         let e = l.admit(&snap, &k, NOW + 2).unwrap_err();
         assert_eq!(e.category, ErrorCategory::RateLimited);
@@ -830,7 +865,7 @@ mod tests {
         }]));
         let k = key(&snap);
         let l = Arc::new(Limiter::new());
-        let a = l.admit(&snap, &k, NOW).unwrap().unwrap();
+        let a = l.admit(&snap, &k, NOW).unwrap();
         a.observe(Some(&usage(700, 400)), None, NOW + 1);
         a.observe(Some(&usage(700, 400)), None, NOW + 1); // counted once
         let e = l.admit(&snap, &k, NOW + 2).unwrap_err();
@@ -859,15 +894,15 @@ mod tests {
             },
             NOW,
         );
-        let a = l.admit(&snap, &k, NOW).unwrap().unwrap();
+        let a = l.admit(&snap, &k, NOW).unwrap();
         a.observe(None, Some((money::parse("1.5").unwrap(), "USD")), NOW);
         assert!(l.admit(&snap, &k, NOW).is_ok());
-        let b = l.admit(&snap, &k, NOW).unwrap().unwrap();
+        let b = l.admit(&snap, &k, NOW).unwrap();
         // Spend in another currency never counts.
         b.observe(None, Some((money::parse("5").unwrap(), "EUR")), NOW);
         assert!(l.admit(&snap, &k, NOW).is_ok());
         b.observe(None, None, NOW);
-        let c = l.admit(&snap, &k, NOW).unwrap().unwrap();
+        let c = l.admit(&snap, &k, NOW).unwrap();
         c.observe(None, Some((money::parse("0.5").unwrap(), "USD")), NOW + 5);
         let e = l.admit(&snap, &k, NOW + 6).unwrap_err();
         assert_eq!(e.category, ErrorCategory::QuotaExceeded);
@@ -905,7 +940,7 @@ mod tests {
         for _ in 0..2 {
             n1.admit(&snap, &k, NOW).unwrap();
         }
-        let a = n2.admit(&snap, &k, NOW).unwrap().unwrap();
+        let a = n2.admit(&snap, &k, NOW).unwrap();
         a.observe(None, Some((money::parse("1").unwrap(), "USD")), NOW);
         n1.sync(&store, NOW).await;
         n2.sync(&store, NOW).await;
@@ -937,5 +972,115 @@ mod tests {
         s.compact(0, NOW + 100 * BUCKET + MERGE_AFTER + 3600);
         assert!(s.buckets.len() <= 2, "{:?}", s.buckets.len());
         assert_eq!(s.local_since(0), 100);
+    }
+    fn baseline(
+        cutoff: &str,
+        level: LimitLevel,
+        id: &str,
+        period: BudgetPeriod,
+        start: &str,
+        amount: &str,
+    ) -> SpendDoc {
+        SpendDoc {
+            cutoff: cutoff.into(),
+            entries: vec![SpendEntry {
+                level,
+                id: id.into(),
+                period,
+                period_start: start.into(),
+                amount: amount.into(),
+            }],
+        }
+    }
+
+    #[test]
+    fn a_new_budget_counts_the_spend_from_before_it_existed() {
+        // The key spends 1.5 USD while no level has limits...
+        let free = snapshot(serde_json::json!([]));
+        let k = key(&free);
+        let l = Arc::new(Limiter::new());
+        let a = l.admit(&free, &k, NOW).unwrap();
+        a.observe(None, Some((money::parse("1.5").unwrap(), "USD")), NOW);
+        // ...then the project gets a 2 USD budget. The ledger knows 1 USD up to a minute
+        // ago: the 1.5 USD after its cutoff are only on this node.
+        let budgeted = snapshot(serde_json::json!([{
+            "level": "project", "id": "prj_default01", "organization_id": "org_default01",
+            "budget": {"amount": "2", "currency": "USD", "period": "month"}
+        }]));
+        l.apply_baseline(
+            &baseline(
+                "2026-12-13T15:19:00Z",
+                LimitLevel::Project,
+                "prj_default01",
+                BudgetPeriod::Month,
+                "2026-12-01T00:00:00Z",
+                "1",
+            ),
+            NOW + 20,
+        );
+        let e = l.admit(&budgeted, &k, NOW + 20).unwrap_err();
+        assert_eq!(e.category, ErrorCategory::QuotaExceeded, "{}", e.message);
+    }
+
+    #[tokio::test]
+    async fn a_new_budget_counts_what_other_nodes_spent_before_it_existed() {
+        let free = snapshot(serde_json::json!([]));
+        let k = key(&free);
+        let store = Memory::default();
+        let (n1, n2) = (Arc::new(Limiter::new()), Arc::new(Limiter::new()));
+        n1.use_store();
+        n2.use_store();
+        // Node 2 spends 1.5 USD with no budget anywhere and pushes it to the store.
+        n2.admit(&free, &k, NOW).unwrap().observe(
+            None,
+            Some((money::parse("1.5").unwrap(), "USD")),
+            NOW,
+        );
+        n2.sync(&store, NOW).await;
+        // A 2 USD daily budget appears; node 1 has spent nothing itself.
+        let budgeted = snapshot(serde_json::json!([{
+            "level": "project", "id": "prj_default01", "organization_id": "org_default01",
+            "budget": {"amount": "2", "currency": "USD", "period": "day"}
+        }]));
+        n1.watch_budgets(&budgeted);
+        n1.apply_baseline(
+            &baseline(
+                "2026-12-13T15:19:00Z",
+                LimitLevel::Project,
+                "prj_default01",
+                BudgetPeriod::Day,
+                "2026-12-13T00:00:00Z",
+                "1",
+            ),
+            NOW + 1,
+        );
+        n1.sync(&store, NOW + 1).await;
+        let e = n1.admit(&budgeted, &k, NOW + 2).unwrap_err();
+        assert_eq!(e.category, ErrorCategory::QuotaExceeded, "{}", e.message);
+    }
+
+    #[test]
+    fn spend_without_a_budget_is_forgotten_after_a_while() {
+        let free = snapshot(serde_json::json!([]));
+        let k = key(&free);
+        let l = Arc::new(Limiter::new());
+        l.admit(&free, &k, NOW).unwrap().observe(
+            None,
+            Some((money::parse("1").unwrap(), "USD")),
+            NOW,
+        );
+        assert_eq!(
+            l.inner.lock().unwrap().spend.len(),
+            3,
+            "key, project, organization"
+        );
+        l.apply_baseline(
+            &SpendDoc {
+                cutoff: "2026-12-13T15:20:00Z".into(),
+                entries: vec![],
+            },
+            NOW + UNBUDGETED_KEEP + BUCKET,
+        );
+        assert!(l.inner.lock().unwrap().spend.is_empty());
     }
 }
