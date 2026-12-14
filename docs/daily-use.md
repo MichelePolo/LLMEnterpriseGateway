@@ -118,7 +118,7 @@ un ripristino recupera i dati ma non i segreti (per esempio quello del client Go
 `lgw-local reset` serve solo se la prima installazione si è fermata a metà: svuota il
 database e cancella i token emessi, lasciando Bifrost con le sue chiavi.
 
-Verificato il 2026-12-14 da zero sul PC: installazione in meno di due minuti su questo PC, quasi tutti di
+Verificato il 2026-12-14 da zero sul PC: installazione in meno di due minuti, quasi tutti di
 build; servizi attivi, nodo pronto su 9088, console su 9173 con login a token personale
 attraverso Caddy, `local-chat` risponde e i consumi arrivano al ledger (costo 0 USD),
 backup con permessi 600. Claude e OpenAI rispondono solo dopo aver inserito le chiavi in
