@@ -122,20 +122,23 @@ blocchi `redacted_thinking`.
     Percorso, nomi dei fornitori e forma della risposta stanno in
     `lgw-adapter-bifrost::catalog`. Bifrost elenca anche i prezzi: non si leggono, perché i
     costi vengono dai nostri listini (invariante 2).
-11. **Verso OpenAI, ragionamento o strumenti.** Su `/v1/chat/completions` OpenAI rifiuta
-    `reasoning_effort` insieme agli strumenti funzione sui suoi modelli di ragionamento
-    (400, «use /v1/responses or set reasoning_effort to 'none'»), e Claude Code chiede il
-    ragionamento a ogni turno. Quando una richiesta tradotta verso OpenAI ha strumenti,
-    l'adattatore toglie il ragionamento con un avviso `parameter_dropped` sul campo
-    `reasoning`; senza strumenti lo inoltra. Il modello lavora quindi senza ragionamento.
-    Per conservarlo l'adattatore dovrà chiamare OpenAI su `/v1/responses`: è nel piano
-    della 6.5c ([roadmap](../roadmap.md#fase-65-traduzione-nuove-famiglie-embeddings-da-fare);
-    scelta di Michele del 2026-12-15).
+11. **Verso OpenAI, ragionamento e strumenti su Responses.** Su `/v1/chat/completions`
+    OpenAI rifiuta `reasoning_effort` insieme agli strumenti funzione sui suoi modelli di
+    ragionamento (400, «use /v1/responses or set reasoning_effort to 'none'»), e Claude
+    Code chiede il ragionamento a ogni turno. Quando una richiesta tradotta verso OpenAI ha
+    ragionamento e strumenti, l'adattatore la traduce in Responses e la manda a
+    `/openai_passthrough/v1/responses`, senza stato
+    ([regole](canonical-mappings.md#responses-verso-openai); scelta di Michele del
+    2026-12-15); senza strumenti o senza ragionamento resta su Chat Completions. Fa
+    eccezione `n > 1`, che solo Chat Completions conosce: lì il ragionamento si toglie con
+    un avviso `parameter_dropped` sul campo `reasoning`.
 
-**Stato dell'adattatore (2026-12-13).** Con traduzione dal modello canonico: Anthropic verso
+**Stato dell'adattatore (2026-12-15).** Con traduzione dal modello canonico: Anthropic verso
 `/anthropic_passthrough/v1/messages` e OpenAI verso
 `/openai_passthrough/v1/chat/completions` (lo stesso codice di traduzione dell'adattatore
-`openai-compatible`). In inoltro fedele: Messages verso Anthropic e Responses verso OpenAI.
+`openai-compatible`), o verso `/openai_passthrough/v1/responses` quando la richiesta ha
+ragionamento e strumenti (regola 11). In inoltro fedele: Messages verso Anthropic e
+Responses verso OpenAI.
 Google e xAI non sono ancora collegati: il nodo risponde `unsupported_feature`.
 
 ## Ripetere la verifica

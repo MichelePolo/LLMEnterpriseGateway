@@ -13,7 +13,7 @@ lavoro esplorativo dichiarato.
 | 4. Scheletro del repository | Workspace Cargo con un crate per componente, app React, docker compose con Bifrost sidecar, CI; verifica di Bifrost e sua mappatura | Build e test verdi in CI | Fatto (verifica di Bifrost in [spec/bifrost.md](spec/bifrost.md)) |
 | 5. Proof of concept verticale | Una chiave, Chat Completions in streaming via Bifrost verso Ollama e Anthropic, evento di consumo, traccia OpenTelemetry | Demo ripetibile con docker compose; misure di overhead | Fatto (Anthropic via passthrough di Bifrost e Ollama con l'adattatore nativo, come da [ADR-0018](adr/0018-bifrost-rotte-passthrough.md); [prova](development.md#prova-del-poc)) |
 | 5b. CLI di coding | Claude Code via Messages con inoltro fedele, Codex CLI via Responses, una CLI Chat Completions | Sessioni reali registrate funzionanti ([clients.md](clients.md#criteri-di-accettazione)) | Fatto (Codex e Aider verificati in sessioni reali; la prova reale di Claude Code è rinviata a quando ci sarà credito API pagato, scelta di Michele del 2026-12-13) |
-| 6. MVP | Tutte le funzioni del perimetro del primo rilascio ([vision.md](vision.md#perimetro)), in cinque sotto-fasi | Un criterio per sotto-fase (sotto) | In corso: 6.1, 6.2, 6.3 e 6.4 fatte (6.3 provata con Google, 6.4 provata sul PC il 2026-12-14); 6.5 in corso (6.5a fatta, 6.5b provata sul PC con gemma, 6.5c-1 provata con Codex) |
+| 6. MVP | Tutte le funzioni del perimetro del primo rilascio ([vision.md](vision.md#perimetro)), in cinque sotto-fasi | Un criterio per sotto-fase (sotto) | In corso: 6.1, 6.2, 6.3 e 6.4 fatte (6.3 provata con Google, 6.4 provata sul PC il 2026-12-14); 6.5 in corso (6.5a fatta, 6.5b provata sul PC con gemma, 6.5c provata sul PC con Codex e Claude Code) |
 
 ## Prossimo passo consigliato
 
@@ -292,8 +292,7 @@ Michele del 2026-12-15). Il primo nasce dall'uso quotidiano del gateway sul PC
 **Fuori:** funzioni con stato di Responses, audio, immagini e rerank
 ([inference-api.md](spec/inference-api.md#endpoint-del-primo-rilascio)); dialetti di
 Antigravity e Gemini CLI; creazione in blocco dei deployment scoperti; stato di salute dei
-provider; strumenti con i modelli di ragionamento OpenAI da Chat Completions
-([open-questions.md](open-questions.md#dashboard)).
+provider ([open-questions.md](open-questions.md#dashboard)).
 
 **Criterio di uscita:** dal PC, con provider veri:
 
@@ -352,4 +351,19 @@ orari e giornalieri lo contano. L'Admin API lo espone come `translated_requests`
 bucket e nel CSV. La console lo mostra sotto il totale delle richieste e in una colonna
 della tabella. Un tentativo tradotto che fallisce prima del fallback non segna l'evento:
 conta chi ha risposto. Il piano di controllo va aggiornato prima dei nodi, perché il ledger
-rifiuta i campi che non conosce ([observability.md](observability.md)).
+rifiuta i campi che non conosce ([observability.md](observability.md)). Provata sul PC
+dopo la promozione: una richiesta Responses tradotta verso gemma risulta tradotta nel
+ledger, nell'aggregato giornaliero e in `/usage`.
+
+6.5c-3 chiude il ripiego della regola 11: una richiesta tradotta verso OpenAI con
+ragionamento e strumenti va su `/v1/responses` invece di perdere il ragionamento. La
+traduzione dal canonico a Responses, e indietro per risposta e stream, sta in
+`lgw-dialect-responses::egress` ed è controllata sui casi del contratto letti al contrario
+([regole](spec/canonical-mappings.md#responses-verso-openai)). Provata sul PC prima della
+pull request con Claude Code su `gpt-5.4-nano`, da un nodo del branch: lettura e correzione
+di un file in tre turni, con token di ragionamento a ogni chiamata di strumento e cache
+dei prompt di OpenAI dal primo turno. La prima prova ha trovato un caso non previsto:
+Claude Code differisce alcuni strumenti (`defer_loading`), che OpenAI accetta solo insieme
+alla sua ricerca degli strumenti, e tre richieste sono state rifiutate prima che Claude
+Code rinunciasse a differirli. Ora quegli strumenti si caricano subito, con un avviso, e la
+seconda prova è passata senza rifiuti.

@@ -115,6 +115,12 @@ pub mod chat {
         }
     }
 
+    /// True when Chat Completions would lose the reasoning of `req` to rule 11 on this
+    /// deployment (docs/spec/bifrost.md): the Bifrost adapter then uses Responses.
+    pub fn drops_reasoning(d: &Deployment, req: &CanonicalRequest, family: ProviderFamily) -> bool {
+        egress::drops_reasoning_for_tools(req, target(d, family))
+    }
+
     async fn post(
         clients: &HttpClients,
         d: &Deployment,

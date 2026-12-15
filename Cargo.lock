@@ -1932,6 +1932,7 @@ dependencies = [
  "lgw-adapter-openai-compatible",
  "lgw-canonical",
  "lgw-dialect-messages",
+ "lgw-dialect-responses",
  "lgw-spi",
  "reqwest",
  "serde_json",

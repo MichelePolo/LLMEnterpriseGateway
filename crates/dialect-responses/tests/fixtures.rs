@@ -252,3 +252,87 @@ fn truncation_and_errors_end_the_stream() {
     // The item that was still streaming is not part of the failed response.
     assert_eq!(last["response"]["output"], json!([]));
 }
+
+// ------------------------------------------------------------- towards OpenAI's Responses
+
+use lgw_dialect_responses::egress::{StreamParser, Target, build_request, parse_response};
+
+/// The deployment of the canonical cases.
+fn case_origin(name: &str, file: &str) -> ProviderOrigin {
+    serde_json::from_value(json_of(name, file)["deployment"].clone()).unwrap()
+}
+
+#[test]
+fn canonical_requests_go_out_as_the_contract_requests() {
+    for (name, canonical) in [
+        ("01-text-simple", "canonical.request.responses.json"),
+        ("04-parallel-tool-calls", "canonical.request.responses.json"),
+        ("05-freeform-apply-patch", "canonical.request.json"),
+        ("08-structured-output", "canonical.request.responses.json"),
+    ] {
+        let req: CanonicalRequest = serde_json::from_str(&case(name, canonical)).unwrap();
+        let out = build_request(&req, &req.model, Target { reasoning: true })
+            .unwrap_or_else(|e| panic!("{name}: {e}"));
+        assert!(out.warnings.is_empty(), "{name}: {:?}", out.warnings);
+        let mut want = json_of(name, "responses.request.json");
+        // Encrypted reasoning is never asked for: the client of a translated response
+        // never sees it, so it could not send it back.
+        want.as_object_mut().unwrap().remove("include");
+        // `strict` is always explicit: Responses takes a missing one as true.
+        for t in want
+            .get_mut("tools")
+            .and_then(Value::as_array_mut)
+            .into_iter()
+            .flatten()
+        {
+            if t["type"] == "function" && t.get("strict").is_none() {
+                t["strict"] = json!(false);
+            }
+        }
+        assert_eq!(out.body, want, "{name}");
+    }
+}
+
+#[test]
+fn responses_become_canonical() {
+    let mut want = json_of("01-text-simple", "canonical.response.json");
+    let body = json_of("01-text-simple", "responses.response.json");
+    let got = parse_response(
+        &body,
+        want["id"].as_str().unwrap().into(),
+        want["model"].as_str().unwrap().into(),
+        case_origin("01-text-simple", "canonical.response.json"),
+    )
+    .unwrap();
+    // The provider's id is OpenAI's, not the one of the case (written for Anthropic).
+    want["provider_response_id"] = json!("resp_01");
+    assert_eq!(serde_json::to_value(got).unwrap(), want);
+}
+
+#[test]
+fn streams_become_canonical() {
+    let want: Vec<StreamEvent> = serde_json::from_str::<Vec<StreamEvent>>(&case(
+        "02-text-streaming",
+        "canonical.stream.json",
+    ))
+    .unwrap()
+    .into_iter()
+    // Keepalives are the gateway's, not the provider's.
+    .filter(|e| *e != StreamEvent::Keepalive)
+    .collect();
+    let StreamEvent::ResponseStart {
+        id,
+        model,
+        deployment: Some(origin),
+    } = &want[0]
+    else {
+        panic!("the case starts with response_start")
+    };
+    let mut parser = StreamParser::new(id.clone(), model.clone(), origin.clone());
+    let mut got: Vec<StreamEvent> = sse(&case("02-text-streaming", "responses.stream.sse"))
+        .iter()
+        .flat_map(|(_, data)| parser.on_event(data))
+        .collect();
+    got.extend(parser.finish());
+    assert_eq!(got, want);
+}

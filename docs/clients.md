@@ -59,13 +59,16 @@ usi `modelOverrides` nelle impostazioni distribuite. Verificato: con il nome `cl
 Claude Code manda thinking adattivo, `output_config.effort` e messaggi con ruolo `system`,
 che Claude Haiku 4.5 rifiuta; con un modello logico chiamato `claude-haiku-4-5` funziona.
 
-**Stato dell'implementazione (fasi 5b e 6.5b).** `/v1/messages` e
+**Stato dell'implementazione (fasi 5b, 6.5b e 6.5c).** `/v1/messages` e
 `/v1/messages/count_tokens` inoltrano in modo fedele verso i deployment Anthropic (rotta
 passthrough di Bifrost): il corpo cambia solo nel campo `model`, lo stream arriva al client
 byte per byte e una copia viene letta a lato per l'evento di consumo. Verso le altre
 famiglie (Ollama, OpenAI) la richiesta passa dal modello canonico e la risposta torna in
 forma Messages ([regole](spec/canonical-mappings.md#messages-servito-da-unaltra-famiglia)):
-il ragionamento di quei modelli non si mostra, e il conteggio dei token è una stima.
+il ragionamento di quei modelli non si mostra, e il conteggio dei token è una stima. Verso
+OpenAI, con ragionamento e strumenti insieme (il caso normale di Claude Code), la richiesta
+va su Responses e il modello ragiona anche mentre usa gli strumenti
+([regola 11](spec/bifrost.md#regole-per-ladattatore-bifrost)).
 Differenze ancora aperte rispetto ai requisiti sopra:
 
 - il corpo degli errori del provider non è inoltrato alla lettera: il gateway conserva
