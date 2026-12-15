@@ -140,9 +140,21 @@ fn last_four(secret: &str) -> String {
     chars[chars.len().saturating_sub(4)..].iter().collect()
 }
 
-fn provider_json(r: &PgRow) -> ApiResult<Value> {
+/// How nodes reach a provider: self-hosted families directly, the others through the
+/// Bifrost sidecar, which holds the vendor endpoint and key (ADR-0018).
+fn traffic(family: &str, base_url: &str, bifrost_url: &str) -> Value {
+    if self_hosted(family) {
+        json!({"via": "direct", "address": base_url})
+    } else {
+        json!({"via": "bifrost", "address": bifrost_url})
+    }
+}
+
+fn provider_json(r: &PgRow, bifrost_url: &str) -> ApiResult<Value> {
     let family: String = r.try_get("family")?;
-    let base_url: Option<String> = r.try_get("base_url")?;
+    let base_url: String = r
+        .try_get::<Option<String>, _>("base_url")?
+        .unwrap_or_else(|| vendor_url(&family).to_string());
     let configured = r.try_get::<Option<Vec<u8>>, _>("credential_enc")?.is_some();
     Ok(json!({
         "id": r.try_get::<String, _>("id")?,
@@ -150,7 +162,9 @@ fn provider_json(r: &PgRow) -> ApiResult<Value> {
         "updated_at": ts(r.try_get("updated_at")?),
         "organization_id": r.try_get::<String, _>("organization_id")?,
         "name": r.try_get::<String, _>("name")?,
-        "base_url": base_url.unwrap_or_else(|| vendor_url(&family).to_string()),
+        "traffic": traffic(&family, &base_url, bifrost_url),
+        "capability_defaults": family_defaults(&family),
+        "base_url": base_url,
         "family": family,
         "credential": {
             "configured": configured,
@@ -222,7 +236,10 @@ pub async fn list(
     .fetch_all(&state.pool)
     .await?;
     let ids = rows.iter().map(|r| r.get::<String, _>("id")).collect();
-    let items = rows.iter().map(provider_json).collect::<ApiResult<_>>()?;
+    let items = rows
+        .iter()
+        .map(|r| provider_json(r, &state.bifrost_url))
+        .collect::<ApiResult<_>>()?;
     Ok(Json(page(items, ids, limit)))
 }
 
@@ -281,7 +298,7 @@ pub async fn create(
             1,
             Some(v),
             Some(format!("/admin/v1/organizations/{org_id}/providers/{id}")),
-            provider_json(&row)?,
+            provider_json(&row, &state.bifrost_url)?,
         ))
     })
     .await
@@ -319,7 +336,7 @@ pub async fn get(
         row.try_get("revision")?,
         None,
         None,
-        provider_json(&row)?,
+        provider_json(&row, &state.bifrost_url)?,
     ))
 }
 
@@ -440,8 +457,45 @@ pub async fn patch(
         updated.try_get("revision")?,
         Some(v),
         None,
-        provider_json(&updated)?,
+        provider_json(&updated, &state.bifrost_url)?,
     ))
+}
+
+/// `POST .../providers/{id}/test`: lists the models a provider offers with what the
+/// server declares about them ([`crate::provider_test`]): a self-hosted server directly,
+/// a vendor family through Bifrost. Always 200, failures included.
+pub async fn test(
+    State(state): State<Arc<AppState>>,
+    who: Principal,
+    Path((org_id, provider_id)): Path<(String, String)>,
+) -> ApiResult<Json<Value>> {
+    who.require_org(&state, &org_id, OrgRole::Admin).await?;
+    // The row is read on a pooled connection that goes back before the outbound calls.
+    let row = {
+        let mut conn = state.pool.acquire().await?;
+        fetch_provider(&mut conn, &org_id, &provider_id, false).await?
+    };
+    let family: String = row.try_get("family")?;
+    let base_url: Option<String> = row.try_get("base_url")?;
+    let via = if self_hosted(&family) {
+        crate::provider_test::Via::Direct {
+            base_url: base_url.as_deref().ok_or_else(ApiError::internal)?,
+        }
+    } else {
+        crate::provider_test::Via::Bifrost {
+            address: &state.bifrost_url,
+        }
+    };
+    let timeouts: Timeouts =
+        serde_json::from_value(row.try_get("timeouts")?).map_err(|_| ApiError::internal())?;
+    let settings = load_settings(&state).await?;
+    let target = crate::provider_test::Target {
+        org_id: &org_id,
+        family: &family,
+        via,
+        connect_ms: timeouts.connect_ms,
+    };
+    Ok(Json(crate::provider_test::run(&settings, target).await))
 }
 
 /// Names of the models whose route targets any of `deployment_ids`.
@@ -553,12 +607,53 @@ pub struct Capabilities {
     pub max_output_tokens: Option<u32>,
 }
 
+/// Values a deployment of `family` takes for the capabilities it does not set
+/// (docs/spec/inference-api.md#valori-di-partenza-delle-capacità). Self-hosted families
+/// only get what the server does whatever the model; the rest comes from the provider test.
+pub fn family_defaults(family: &str) -> Capabilities {
+    let vendor = matches!(family, "anthropic" | "openai" | "xai" | "google");
+    let on = |yes: bool| Some(yes);
+    Capabilities {
+        chat: on(true),
+        embeddings: on(false),
+        tools: on(vendor),
+        parallel_tool_calls: on(vendor),
+        vision: on(vendor),
+        documents: on(matches!(family, "anthropic" | "openai" | "google")),
+        reasoning: on(vendor),
+        opaque_reasoning: on(vendor),
+        prompt_caching: on(family == "anthropic"),
+        structured_output: on(vendor || matches!(family, "ollama" | "vllm" | "lmstudio")),
+        logprobs: on(matches!(family, "openai" | "vllm")),
+        supports_n: on(matches!(family, "openai" | "vllm")),
+        supports_freeform_tools: on(family == "openai"),
+        hosted_tools: None,
+        context_window: None,
+        max_output_tokens: None,
+    }
+}
+
 impl Capabilities {
-    /// Effective capabilities: family defaults (in 6.1 only `chat`) merged with overrides.
-    pub fn effective(&self) -> Capabilities {
+    /// Effective capabilities: the overrides, and the family defaults where none is set.
+    pub fn effective(&self, family: &str) -> Capabilities {
+        let d = family_defaults(family);
         Capabilities {
-            chat: Some(self.chat.unwrap_or(true)),
-            ..self.clone()
+            chat: self.chat.or(d.chat),
+            embeddings: self.embeddings.or(d.embeddings),
+            tools: self.tools.or(d.tools),
+            parallel_tool_calls: self.parallel_tool_calls.or(d.parallel_tool_calls),
+            vision: self.vision.or(d.vision),
+            documents: self.documents.or(d.documents),
+            reasoning: self.reasoning.or(d.reasoning),
+            opaque_reasoning: self.opaque_reasoning.or(d.opaque_reasoning),
+            prompt_caching: self.prompt_caching.or(d.prompt_caching),
+            structured_output: self.structured_output.or(d.structured_output),
+            logprobs: self.logprobs.or(d.logprobs),
+            supports_n: self.supports_n.or(d.supports_n),
+            supports_freeform_tools: self.supports_freeform_tools.or(d.supports_freeform_tools),
+            hosted_tools: self.hosted_tools.clone().or(d.hosted_tools),
+            context_window: self.context_window.or(d.context_window),
+            max_output_tokens: self.max_output_tokens.or(d.max_output_tokens),
         }
     }
 
@@ -597,9 +692,18 @@ impl DeploymentInput {
     }
 }
 
+/// Every query feeding [`deployment_json`] also selects the provider `family` (a macro, so
+/// that the SQL stays a static string).
+macro_rules! family_of_row {
+    () => {
+        "(SELECT family FROM providers WHERE providers.id = deployments.provider_id) AS family"
+    };
+}
+
 fn deployment_json(r: &PgRow) -> ApiResult<Value> {
     let overrides: Capabilities = serde_json::from_value(r.try_get("capability_overrides")?)
         .map_err(|_| ApiError::internal())?;
+    let family: String = r.try_get("family")?;
     Ok(json!({
         "id": r.try_get::<String, _>("id")?,
         "created_at": ts(r.try_get("created_at")?),
@@ -608,7 +712,7 @@ fn deployment_json(r: &PgRow) -> ApiResult<Value> {
         "provider_id": r.try_get::<String, _>("provider_id")?,
         "name": r.try_get::<String, _>("name")?,
         "upstream_model": r.try_get::<String, _>("upstream_model")?,
-        "capabilities": overrides.effective(),
+        "capabilities": overrides.effective(&family),
         "capability_overrides": overrides,
         "enabled": r.try_get::<bool, _>("enabled")?,
     }))
@@ -622,10 +726,12 @@ pub async fn list_deployments(
 ) -> ApiResult<Json<Value>> {
     who.require_org(&state, &org_id, OrgRole::Admin).await?;
     let limit = p.limit()?;
-    let rows = sqlx::query(
-        "SELECT * FROM deployments WHERE organization_id = $1 AND provider_id = $2
-           AND ($3::text IS NULL OR id > $3) ORDER BY id LIMIT $4",
-    )
+    let rows = sqlx::query(concat!(
+        "SELECT *, ",
+        family_of_row!(),
+        " FROM deployments WHERE organization_id = $1 AND provider_id = $2
+               AND ($3::text IS NULL OR id > $3) ORDER BY id LIMIT $4"
+    ))
     .bind(&org_id)
     .bind(&provider_id)
     .bind(p.after()?)
@@ -653,10 +759,11 @@ pub async fn create_deployment(
         let mut tx = state.pool.begin().await?;
         fetch_provider(&mut tx, &org_id, &provider_id, true).await?;
         let id = new_id("dep");
-        let row = sqlx::query(
+        let row = sqlx::query(concat!(
             "INSERT INTO deployments (id, organization_id, provider_id, name, upstream_model, capability_overrides, enabled)
-             VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING *",
-        )
+             VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING *, ",
+            family_of_row!()
+        ))
         .bind(&id)
         .bind(&org_id)
         .bind(&provider_id)
@@ -696,9 +803,17 @@ async fn fetch_deployment(
     lock: bool,
 ) -> ApiResult<PgRow> {
     let sql = if lock {
-        "SELECT * FROM deployments WHERE id = $1 AND organization_id = $2 AND provider_id = $3 FOR UPDATE"
+        concat!(
+            "SELECT *, ",
+            family_of_row!(),
+            " FROM deployments WHERE id = $1 AND organization_id = $2 AND provider_id = $3 FOR UPDATE"
+        )
     } else {
-        "SELECT * FROM deployments WHERE id = $1 AND organization_id = $2 AND provider_id = $3"
+        concat!(
+            "SELECT *, ",
+            family_of_row!(),
+            " FROM deployments WHERE id = $1 AND organization_id = $2 AND provider_id = $3"
+        )
     };
     sqlx::query(sql)
         .bind(id)
@@ -747,10 +862,11 @@ pub async fn patch_deployment(
     merge_patch(&mut target, &patch);
     let input: DeploymentInput = parse_body(target)?;
     input.validate()?;
-    let updated = sqlx::query(
+    let updated = sqlx::query(concat!(
         "UPDATE deployments SET name = $2, upstream_model = $3, capability_overrides = $4, enabled = $5,
-            revision = revision + 1, updated_at = now() WHERE id = $1 RETURNING *",
-    )
+            revision = revision + 1, updated_at = now() WHERE id = $1 RETURNING *, ",
+        family_of_row!()
+    ))
     .bind(&deployment_id)
     .bind(input.name.trim())
     .bind(input.upstream_model.trim())
@@ -815,4 +931,92 @@ pub async fn delete_deployment(
     tx.commit().await?;
     state.config_changed();
     Ok(no_content(Some(v)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The table of docs/spec/inference-api.md#valori-di-partenza-delle-capacità and
+    /// [`family_defaults`] say the same thing.
+    #[test]
+    fn family_defaults_follow_the_specification() {
+        let spec = include_str!("../../../../docs/spec/inference-api.md");
+        let section = spec
+            .split("### Valori di partenza delle capacità")
+            .nth(1)
+            .expect("section in the specification");
+        let mut rows = section
+            .lines()
+            .skip_while(|l| !l.starts_with("| Capacità"))
+            .take_while(|l| l.starts_with('|'));
+        let header: Vec<&str> = rows.next().unwrap().split('|').map(str::trim).collect();
+        let column = |name: &str| header.iter().position(|h| *h == name).unwrap();
+        let families = [
+            ("Anthropic", "anthropic"),
+            ("OpenAI", "openai"),
+            ("xAI", "xai"),
+            ("Google", "google"),
+            ("OpenAI-compatibile", "openai_compatible"),
+            ("Ollama", "ollama"),
+            ("vLLM", "vllm"),
+            ("LM Studio", "lmstudio"),
+        ];
+        let mut checked = 0;
+        for row in rows.skip(1) {
+            let cells: Vec<&str> = row.split('|').map(str::trim).collect();
+            // `tools`, `parallel_tool_calls` -> both fields; the note in brackets is dropped.
+            let fields: Vec<&str> = cells[1]
+                .split(',')
+                .map(|f| f.split('(').next().unwrap().trim().trim_matches('`'))
+                .collect();
+            for (title, family) in families {
+                let want = match cells[column(title)] {
+                    "sì" => true,
+                    "no" => false,
+                    other => panic!("unexpected cell {other:?}"),
+                };
+                let got = serde_json::to_value(family_defaults(family)).unwrap();
+                for f in &fields {
+                    assert_eq!(got[f], json!(want), "{f} for {family}");
+                    checked += 1;
+                }
+            }
+        }
+        // Every boolean capability of the contract, for every family.
+        assert_eq!(checked, 13 * families.len());
+    }
+
+    #[test]
+    fn overrides_win_over_family_defaults() {
+        let overrides = Capabilities {
+            tools: Some(false),
+            context_window: Some(65_536),
+            ..Default::default()
+        };
+        let openai = overrides.effective("openai");
+        assert_eq!(openai.tools, Some(false));
+        assert_eq!(openai.supports_n, Some(true));
+        assert_eq!(openai.context_window, Some(65_536));
+        let ollama = Capabilities::default().effective("ollama");
+        assert_eq!(ollama.chat, Some(true));
+        assert_eq!(ollama.tools, Some(false));
+        assert_eq!(ollama.structured_output, Some(true));
+    }
+
+    #[test]
+    fn traffic_says_where_requests_go() {
+        assert_eq!(
+            traffic(
+                "anthropic",
+                "https://api.anthropic.com",
+                "http://127.0.0.1:9090"
+            ),
+            json!({"via": "bifrost", "address": "http://127.0.0.1:9090"})
+        );
+        assert_eq!(
+            traffic("ollama", "http://127.0.0.1:11434", "http://127.0.0.1:9090"),
+            json!({"via": "direct", "address": "http://127.0.0.1:11434"})
+        );
+    }
 }

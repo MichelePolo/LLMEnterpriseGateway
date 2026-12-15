@@ -409,3 +409,167 @@ describe('users and access', () => {
     expect(screen.queryByRole('link', { name: 'Installazione' })).toBeNull()
   })
 })
+
+describe('providers', () => {
+  const PROVIDER = {
+    id: 'prv_0000000001',
+    created_at: '2026-12-15T08:00:00Z',
+    updated_at: '2026-12-15T08:00:00Z',
+    organization_id: 'org_0000000001',
+    name: 'Ollama',
+    family: 'ollama',
+    base_url: 'http://127.0.0.1:11434',
+    credential: { configured: false },
+    timeouts: { connect_ms: 2000, first_byte_ms: 120000, stream_idle_ms: 300000, total_ms: 900000 },
+    enabled: true,
+    health: { status: 'unknown' },
+    traffic: { via: 'direct', address: 'http://127.0.0.1:11434' },
+    capability_defaults: { chat: true, tools: false, structured_output: true },
+  }
+
+  it('reads the models of an Ollama server as the form opens and fills it', async () => {
+    tokenStore.set(ACCESS, false)
+    const { calls } = mockAdminApi({
+      'GET /setup': () => ({ body: { required: false } }),
+      'GET /me': () => ({ body: ME }),
+      ...ORG_READS,
+      'GET /organizations/org_0000000001/providers/prv_0000000001': () => ({ body: PROVIDER, headers: { etag: '"1"' } }),
+      'GET /organizations/org_0000000001/providers/prv_0000000001/deployments': () => ({
+        body: { data: [], next_cursor: null },
+      }),
+      'POST /organizations/org_0000000001/providers/prv_0000000001/test': () => ({
+        body: {
+          ok: true,
+          latency_ms: 4,
+          models: ['qwen4:64k', 'minimax-m3:cloud'],
+          catalog: [
+            {
+              id: 'qwen4:64k',
+              capabilities: { chat: true, tools: true, vision: true, reasoning: true, embeddings: false, context_window: 65536 },
+              parameter_size: '56.4B',
+              quantization: 'Q4_K_M',
+            },
+            {
+              id: 'minimax-m3:cloud',
+              capabilities: { chat: true, tools: true },
+              remote_host: 'https://ollama.com:443',
+            },
+          ],
+        },
+      }),
+      'POST /organizations/org_0000000001/providers/prv_0000000001/deployments': (_req, body) => ({
+        status: 201,
+        body: { id: 'dep_0000000001', ...(body as object) },
+        headers: { 'x-gateway-config-version': '8' },
+      }),
+    })
+    await renderApp('/providers/prv_0000000001')
+    await screen.findByText('http://127.0.0.1:11434')
+    fireEvent.click(screen.getAllByRole('button', { name: 'Aggiungi deployment' })[0])
+
+    // "Default" says what the family gives.
+    const tools = (await screen.findByLabelText('Strumenti')) as HTMLSelectElement
+    expect(tools.selectedOptions[0].textContent).toBe('Predefinito (No)')
+
+    // The list arrives without asking; the button reads it again.
+    const choice = await screen.findByLabelText('Modelli trovati: 2')
+    const tests = () => calls.filter((c) => c.method === 'POST' && c.path.endsWith('/test')).length
+    expect(tests()).toBe(1)
+    fireEvent.click(screen.getByRole('button', { name: 'Ricarica i modelli' }))
+    await waitFor(() => expect(tests()).toBe(2))
+    expect(screen.getByRole('option', { name: 'minimax-m3:cloud · remoto' })).toBeTruthy()
+
+    // A cloud model is flagged: its requests leave the server.
+    fireEvent.change(choice, { target: { value: 'minimax-m3:cloud' } })
+    expect(await screen.findByText(/le richieste proseguono verso https:\/\/ollama.com:443/)).toBeTruthy()
+
+    fireEvent.change(choice, { target: { value: 'qwen4:64k' } })
+    expect((screen.getByLabelText('Nome') as HTMLInputElement).value).toBe('qwen4:64k')
+    expect(tools.value).toBe('yes')
+    expect(screen.queryByText(/le richieste proseguono/)).toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Crea' }))
+    await waitFor(() => expect(calls.some((c) => c.method === 'POST' && c.path.endsWith('/deployments'))).toBe(true))
+    const post = calls.find((c) => c.method === 'POST' && c.path.endsWith('/deployments'))
+    expect(post?.body).toEqual({
+      name: 'qwen4:64k',
+      upstream_model: 'qwen4:64k',
+      enabled: true,
+      capabilities: { chat: true, tools: true, vision: true, reasoning: true, embeddings: false, context_window: 65536 },
+    })
+  })
+})
+
+describe('providers through Bifrost', () => {
+  it('lists the vendor models from Bifrost without wiping the capabilities set by hand', async () => {
+    tokenStore.set(ACCESS, false)
+    const provider = {
+      id: 'prv_0000000002',
+      created_at: '2026-12-15T08:00:00Z',
+      updated_at: '2026-12-15T08:00:00Z',
+      organization_id: 'org_0000000001',
+      name: 'Anthropic',
+      family: 'anthropic',
+      base_url: 'https://api.anthropic.com',
+      credential: { configured: false },
+      timeouts: { connect_ms: 5000, first_byte_ms: 60000, stream_idle_ms: 300000, total_ms: 900000 },
+      enabled: true,
+      health: { status: 'unknown' },
+      traffic: { via: 'bifrost', address: 'http://127.0.0.1:9090' },
+      capability_defaults: { chat: true, tools: true, prompt_caching: true },
+    }
+    const deployment = {
+      id: 'dep_0000000002',
+      created_at: '2026-12-15T08:00:00Z',
+      updated_at: '2026-12-15T08:00:00Z',
+      organization_id: 'org_0000000001',
+      provider_id: 'prv_0000000002',
+      name: 'haiku',
+      upstream_model: 'claude-haiku-4-5',
+      capabilities: { chat: true, tools: true, reasoning: true },
+      capability_overrides: { reasoning: true, max_output_tokens: 64000 },
+      enabled: true,
+    }
+    const { calls } = mockAdminApi({
+      'GET /setup': () => ({ body: { required: false } }),
+      'GET /me': () => ({ body: ME }),
+      ...ORG_READS,
+      'GET /organizations/org_0000000001/providers/prv_0000000002': () => ({ body: provider, headers: { etag: '"1"' } }),
+      'GET /organizations/org_0000000001/providers/prv_0000000002/deployments': () => ({
+        body: { data: [deployment], next_cursor: null },
+      }),
+      'GET /organizations/org_0000000001/providers/prv_0000000002/deployments/dep_0000000002': () => ({
+        body: deployment,
+        headers: { etag: '"3"' },
+      }),
+      'POST /organizations/org_0000000001/providers/prv_0000000002/test': () => ({
+        body: {
+          ok: true,
+          models: ['claude-haiku-5-5'],
+          catalog: [{ id: 'claude-haiku-5-5', capabilities: { context_window: 1000000, max_output_tokens: 128000 } }],
+        },
+      }),
+      'PATCH /organizations/org_0000000001/providers/prv_0000000002/deployments/dep_0000000002': (_req, body) => ({
+        body: { ...deployment, ...(body as object) },
+        headers: { etag: '"4"', 'x-gateway-config-version': '9' },
+      }),
+    })
+    await renderApp('/providers/prv_0000000002')
+    expect(await screen.findByText('via Bifrost')).toBeTruthy()
+    fireEvent.pointerDown(await screen.findByRole('button', { name: 'Azioni per haiku' }), { button: 0, ctrlKey: false })
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Modifica' }))
+
+    const choice = await screen.findByLabelText('Modelli trovati: 1')
+    fireEvent.change(choice, { target: { value: 'claude-haiku-5-5' } })
+    expect((screen.getByLabelText('Ragionamento') as HTMLSelectElement).value).toBe('yes')
+    fireEvent.click(screen.getByRole('button', { name: 'Salva' }))
+    await waitFor(() => expect(calls.some((c) => c.method === 'PATCH')).toBe(true))
+    const patch = calls.find((c) => c.method === 'PATCH')
+    expect(patch?.body).toEqual({
+      name: 'haiku',
+      upstream_model: 'claude-haiku-5-5',
+      enabled: true,
+      capabilities: { reasoning: true, context_window: 1000000, max_output_tokens: 128000 },
+    })
+  })
+})

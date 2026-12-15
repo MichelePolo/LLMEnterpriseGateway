@@ -156,6 +156,37 @@ Note:
 - Gli endpoint OpenAI-compatibili di Google ignorano in silenzio i parametri che non
   conoscono: per questo l'adattatore Google parla l'API nativa, non quella compatibile.
 
+### Valori di partenza delle capacità
+
+Ciò che un deployment prende per le capacità lasciate su «Predefinito». L'Admin API li
+mostra nel provider (`capability_defaults`) e il compilatore dello snapshot li applica;
+cambiarli qui cambia, allo snapshot successivo, anche i deployment esistenti che non hanno
+un valore proprio.
+
+Regola: **sì** dove la matrice sopra dice **N** per la famiglia; **no** per **T**, **✗** e
+**?**. Per le famiglie ospitate in casa valgono solo le funzioni del server, non quelle che
+dipendono dal modello caricato (strumenti, immagini, ragionamento): quelle le compila la
+[prova di connessione](admin-api.md#operazioni-speciali) quando si sceglie il modello.
+
+| Capacità | Anthropic | OpenAI | xAI | Google | OpenAI-compatibile | Ollama | vLLM | LM Studio |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `chat` | sì | sì | sì | sì | sì | sì | sì | sì |
+| `tools`, `parallel_tool_calls` | sì | sì | sì | sì | no | no | no | no |
+| `vision` | sì | sì | sì | sì | no | no | no | no |
+| `documents` | sì | sì | no | sì | no | no | no | no |
+| `reasoning`, `opaque_reasoning` | sì | sì | sì | sì | no | no | no | no |
+| `prompt_caching` (marcatori espliciti) | sì | no | no | no | no | no | no | no |
+| `structured_output` | sì | sì | sì | sì | no | sì | sì | sì |
+| `logprobs` | no | sì | no | no | no | no | sì | no |
+| `supports_n` | no | sì | no | no | no | no | sì | no |
+| `supports_freeform_tools` | no | sì | no | no | no | no | no | no |
+| `embeddings` | no | no | no | no | no | no | no | no |
+
+`hosted_tools`, `context_window` e `max_output_tokens` non hanno un valore di partenza:
+dipendono dal modello. Un deployment di embedding dichiara `embeddings: sì` e di solito
+`chat: no`. I valori di xAI e Google vengono dalla documentazione e si confermano con la
+verifica di Bifrost della fase 6.5d.
+
 ### Per dialetto di ingresso
 
 Alcune funzioni si possono esprimere solo in certi dialetti: un client non può chiedere ciò

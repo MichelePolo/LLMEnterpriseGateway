@@ -1179,6 +1179,13 @@ paths:
       operationId: testProvider
       tags: [Providers]
       summary: Test the connection of a saved provider
+      description: |
+        Lists the models the provider offers, from the control plane. A self-hosted
+        provider is called at its `base_url` (`/api/tags` and `/api/show` for Ollama,
+        `/v1/models` for the others), with the egress rules checked again and the resolved
+        addresses pinned. A vendor family is listed by Bifrost (`GATEWAY_BIFROST_URL`),
+        which holds its key. In both cases: no redirects, a size limit, and only the parsed
+        fields come back.
       x-required-role: org_admin
       responses:
         '200':
@@ -3390,7 +3397,7 @@ components:
       allOf:
         - $ref: '#/components/schemas/ResourceMeta'
         - type: object
-          required: [organization_id, name, family, base_url, credential, timeouts, enabled, health]
+          required: [organization_id, name, family, base_url, credential, timeouts, enabled, health, traffic, capability_defaults]
           properties:
             organization_id: {$ref: '#/components/schemas/Id'}
             name:
@@ -3399,7 +3406,24 @@ components:
             base_url:
               type: string
               format: uri
-            credential: {$ref: '#/components/schemas/SecretStatus'}
+              description: |
+                The stored destination, or the vendor URL when none is stored. For families
+                served through Bifrost nodes do not use it: see `traffic`.
+            credential:
+              allOf:
+                - $ref: '#/components/schemas/SecretStatus'
+              description: |
+                For families served through Bifrost the credential is stored but nodes do not
+                use it yet: Bifrost adds the key entered in its own interface
+                (docs/open-questions.md).
+            traffic: {$ref: '#/components/schemas/ProviderTraffic'}
+            capability_defaults:
+              allOf:
+                - $ref: '#/components/schemas/Capabilities'
+              readOnly: true
+              description: |
+                Values that deployments of this family take for the capabilities they do not
+                set (docs/spec/inference-api.md#valori-di-partenza-delle-capacità).
             extra_headers:
               type: object
               additionalProperties:
@@ -3408,6 +3432,23 @@ components:
             enabled:
               type: boolean
             health: {$ref: '#/components/schemas/ProviderHealth'}
+    ProviderTraffic:
+      type: object
+      readOnly: true
+      description: How nodes reach the provider.
+      required: [via, address]
+      properties:
+        via:
+          type: string
+          enum: [direct, bifrost]
+          description: |
+            `direct`: the node calls `base_url` (self-hosted families). `bifrost`: the node
+            calls the Bifrost sidecar, which holds the vendor endpoint and key (ADR-0018);
+            `base_url`, `credential` and `extra_headers` are not used.
+        address:
+          type: string
+          format: uri
+          description: The address nodes call, `base_url` or the Bifrost sidecar.
     ProviderHealth:
       type: object
       readOnly: true
@@ -3435,6 +3476,14 @@ components:
           description: Models the provider lists, when it has a listing endpoint. Helps to create deployments.
           items:
             type: string
+        catalog:
+          type: array
+          description: |
+            The same models with what the server says about them, to prefill a deployment:
+            capabilities and context window from Ollama, context window and maximum output
+            from Bifrost, only the name (and the context window of vLLM) from the other
+            OpenAI-compatible servers.
+          items: {$ref: '#/components/schemas/UpstreamModel'}
         error:
           type: object
           properties:
@@ -3443,6 +3492,32 @@ components:
               enum: [unreachable, dns_error, tls_error, unauthorized, not_found, timeout, egress_denied, unexpected_response]
             message:
               type: string
+    UpstreamModel:
+      type: object
+      required: [id, capabilities]
+      properties:
+        id:
+          type: string
+          description: The name to use as `upstream_model`.
+        capabilities:
+          allOf:
+            - $ref: '#/components/schemas/Capabilities'
+          description: Only what the server declares; absent fields are unknown.
+        remote_host:
+          type: string
+          description: |
+            Set when the server forwards this model to another service (for example the
+            cloud models of Ollama): requests leave the server even if the provider is
+            self-hosted.
+        parameter_size:
+          type: string
+          examples: [56.4B]
+        quantization:
+          type: string
+          examples: [Q4_K_M]
+        deprecated:
+          type: boolean
+          description: The vendor marks the model as deprecated (Bifrost listings).
     ProviderPage:
       type: object
       required: [data, next_cursor]
@@ -3458,7 +3533,8 @@ components:
       type: object
       description: |
         What the deployment supports. Values not sent take the default of the provider
-        family (see `docs/spec/canonical-model.md`).
+        family, which the provider shows in `capability_defaults`
+        (docs/spec/inference-api.md#valori-di-partenza-delle-capacità).
       properties:
         chat:
           type: boolean

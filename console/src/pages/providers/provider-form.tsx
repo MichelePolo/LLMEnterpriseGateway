@@ -70,7 +70,9 @@ function ProviderForm({ orgId, provider, onDone }: { orgId: string; provider?: P
   const selfHosted = SELF_HOSTED.includes(family)
   // An empty URL on a vendor family means "keep the vendor default".
   const urlChanged = provider !== undefined && baseUrl.trim() !== '' && baseUrl.trim() !== provider.base_url
-  const needsCredential = provider === undefined ? !selfHosted : urlChanged && provider.credential.configured
+  // Vendor keys live in Bifrost (ADR-0018), so no family needs one here at creation; a moved
+  // destination still needs the credential again, which is never sent to another address.
+  const needsCredential = provider !== undefined && urlChanged && provider.credential.configured
 
   const mutation = useMutation({
     mutationFn: async () => {

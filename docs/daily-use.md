@@ -60,7 +60,11 @@ leggendo il token monouso dal log del piano di controllo. Alla fine mette in
 
 Opzioni: `--ref` (un altro commit o branch), `--monthly-budget`, `--google-client-id` e
 `--google-client-secret-file` (login Google già all'installazione). Il modello Ollama di
-`local-chat` è `gemma4-coding:12b`; si cambia dalla console (Provider, deployment).
+`local-chat` è `gemma4-coding:12b`; si cambia dalla console (Provider, deployment). Per
+aggiungere un modello: Provider › Ollama (o Anthropic, OpenAI) › «Aggiungi deployment»; il
+modulo carica da solo l'elenco dei modelli, dal server o da Bifrost, e sceglierne uno compila
+nome, capacità e finestra di contesto. I modelli `:cloud` di Ollama sono segnalati: girano
+su ollama.com, non sul PC.
 
 ### Due passi a mano
 

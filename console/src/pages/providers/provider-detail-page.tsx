@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { ArrowLeft, Boxes, MoreHorizontal, Pencil, Plus, Trash2 } from 'lucide-react'
+import { ArrowLeft, Boxes, Info, MoreHorizontal, Pencil, Plus, Trash2 } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useParams } from 'react-router'
@@ -12,6 +12,7 @@ import { EmptyState } from '@/components/app/empty-state'
 import { PageHeader } from '@/components/app/page-header'
 import { QueryState } from '@/components/app/query-state'
 import { StatusBadge } from '@/components/app/status-badge'
+import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
@@ -22,6 +23,7 @@ import { useAction } from '@/lib/use-action'
 import { NoOrganization } from '@/pages/no-organization'
 
 import { DeploymentFormDialog } from './deployment-form'
+import { TrafficCell } from './traffic-cell'
 import { ProviderFormDialog } from './provider-form'
 
 export function ProviderDetailPage() {
@@ -99,8 +101,10 @@ function ProviderDetail({ orgId, providerId }: { orgId: string; providerId: stri
             <Card size="sm">
               <CardContent>
                 <dl className="grid gap-x-6 gap-y-2 text-sm sm:grid-cols-[auto_1fr]">
-                  <dt className="text-muted-foreground">{t('providers.field.baseUrl')}</dt>
-                  <dd className="font-mono text-xs break-all">{p.base_url}</dd>
+                  <dt className="text-muted-foreground">{t('providers.field.traffic')}</dt>
+                  <dd>
+                    <TrafficCell traffic={p.traffic} />
+                  </dd>
                   <dt className="text-muted-foreground">{t('providers.field.credential')}</dt>
                   <dd className="font-mono text-xs">
                     {p.credential.configured ? `••••${p.credential.last_four ?? ''}` : t('providers.noCredential')}
@@ -116,6 +120,12 @@ function ProviderDetail({ orgId, providerId }: { orgId: string; providerId: stri
                 </dl>
               </CardContent>
             </Card>
+            {p.traffic.via === 'bifrost' && (
+              <Alert variant="info">
+                <Info aria-hidden />
+                <AlertDescription>{t('providers.bifrostNote')}</AlertDescription>
+              </Alert>
+            )}
             <ProviderFormDialog orgId={orgId} provider={p} open={editProvider} onOpenChange={setEditProvider} />
           </>
         )}
@@ -205,7 +215,11 @@ function ProviderDetail({ orgId, providerId }: { orgId: string; providerId: stri
       <DeploymentFormDialog
         orgId={orgId}
         providerId={providerId}
-        family={provider.data?.family}
+        provider={{
+          family: provider.data?.family,
+          defaults: provider.data?.capability_defaults,
+          via: provider.data?.traffic.via,
+        }}
         deployment={editing}
         open={formOpen}
         onOpenChange={setFormOpen}

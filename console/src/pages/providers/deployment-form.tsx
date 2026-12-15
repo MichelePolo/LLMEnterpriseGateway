@@ -1,4 +1,5 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { CloudAlert, ListRestart } from 'lucide-react'
 import { useRef, useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -6,6 +7,7 @@ import { ApiError, adminApi, call, etagOf, idempotencyKey, type Schemas } from '
 import { keys, type Deployment } from '@/api/queries'
 import { Field } from '@/components/app/field'
 import { ProblemAlert } from '@/components/app/problem-alert'
+import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
@@ -19,6 +21,8 @@ import { MODEL_PLACEHOLDER, type ProviderFamily } from '@/lib/providers'
 import { useSaveFeedback } from '@/lib/save-feedback'
 
 type Capabilities = Schemas['Capabilities']
+type UpstreamModel = Schemas['UpstreamModel']
+type TestErrorCode = NonNullable<NonNullable<Schemas['ProviderTestResult']['error']>['code']>
 
 type BoolCap = (typeof BOOLEAN_CAPABILITIES)[number]
 type Tri = 'default' | 'yes' | 'no'
@@ -27,17 +31,26 @@ function toTri(v: boolean | undefined): Tri {
   return v === undefined ? 'default' : v ? 'yes' : 'no'
 }
 
+/** What the deployment form knows about its provider. */
+export type ProviderContext = {
+  family?: ProviderFamily
+  /** Values of the family for capabilities left on "default". */
+  defaults?: Capabilities
+  /** How nodes reach it: the models come from the server itself or from Bifrost. */
+  via?: Schemas['ProviderTraffic']['via']
+}
+
 export function DeploymentFormDialog({
   orgId,
   providerId,
-  family,
+  provider,
   deployment,
   open,
   onOpenChange,
 }: {
   orgId: string
   providerId: string
-  family?: ProviderFamily
+  provider: ProviderContext
   deployment?: Deployment
   open: boolean
   onOpenChange: (open: boolean) => void
@@ -51,7 +64,7 @@ export function DeploymentFormDialog({
           <DialogDescription>{t('deployments.form.description')}</DialogDescription>
         </DialogHeader>
         {open && (
-          <DeploymentForm orgId={orgId} providerId={providerId} family={family} deployment={deployment} onDone={() => onOpenChange(false)} />
+          <DeploymentForm orgId={orgId} providerId={providerId} provider={provider} deployment={deployment} onDone={() => onOpenChange(false)} />
         )}
       </DialogContent>
     </Dialog>
@@ -61,16 +74,17 @@ export function DeploymentFormDialog({
 function DeploymentForm({
   orgId,
   providerId,
-  family,
+  provider,
   deployment,
   onDone,
 }: {
   orgId: string
   providerId: string
-  family?: ProviderFamily
+  provider: ProviderContext
   deployment?: Deployment
   onDone: () => void
 }) {
+  const { family, defaults } = provider
   const { t } = useTranslation()
   const queryClient = useQueryClient()
   const saved = useSaveFeedback()
@@ -84,6 +98,31 @@ function DeploymentForm({
   )
   const [contextWindow, setContextWindow] = useState(overrides.context_window?.toString() ?? '')
   const [maxOutput, setMaxOutput] = useState(overrides.max_output_tokens?.toString() ?? '')
+  const [picked, setPicked] = useState<UpstreamModel | undefined>()
+
+  /**
+   * A model chosen from the list fills the form; the admin still confirms it. What the
+   * server declares replaces the form; what it does not declare goes back to the saved
+   * values (on edit) or to "default", so picking never wipes a choice made by hand.
+   */
+  const pick = (m: UpstreamModel) => {
+    setUpstream(m.id)
+    if (!name.trim() || name === picked?.id) setName(m.id)
+    setCaps(
+      Object.fromEntries(
+        BOOLEAN_CAPABILITIES.map((c) => [c, toTri(m.capabilities[c] ?? overrides[c])]),
+      ) as Record<BoolCap, Tri>,
+    )
+    setContextWindow((m.capabilities.context_window ?? overrides.context_window)?.toString() ?? '')
+    setMaxOutput((m.capabilities.max_output_tokens ?? overrides.max_output_tokens)?.toString() ?? '')
+    setPicked(m)
+  }
+  const defaultLabel = (c: BoolCap) => {
+    const v = defaults?.[c]
+    return v === undefined
+      ? t('deployments.form.capDefault')
+      : t('deployments.form.capDefaultValue', { value: v ? t('common.yes') : t('common.no') })
+  }
 
   /** Overrides to send; on edit, removed ones become null so the merge patch drops them. */
   const capabilityBody = (forPatch: boolean): Capabilities => {
@@ -139,6 +178,13 @@ function DeploymentForm({
   }
   return (
     <form className="grid gap-4" onSubmit={submit}>
+      {provider.via && <DiscoverModels orgId={orgId} providerId={providerId} via={provider.via} onPick={pick} />}
+      {picked?.remote_host && (
+        <Alert variant="warning">
+          <CloudAlert aria-hidden />
+          <AlertDescription>{t('deployments.discover.remote', { host: picked.remote_host })}</AlertDescription>
+        </Alert>
+      )}
       <div className="grid gap-4 sm:grid-cols-2">
         <Field id="d-name" label={t('deployments.field.name')} error={err?.field('/name')}>
           <Input {...describedBy('d-name', err?.field('/name'))} required maxLength={200} value={name} onChange={(e) => setName(e.target.value)} />
@@ -175,7 +221,7 @@ function DeploymentForm({
                 value={caps[c]}
                 onChange={(e) => setCaps((v) => ({ ...v, [c]: e.target.value as Tri }))}
               >
-                <option value="default">{t('deployments.form.capDefault')}</option>
+                <option value="default">{defaultLabel(c)}</option>
                 <option value="yes">{t('common.yes')}</option>
                 <option value="no">{t('common.no')}</option>
               </NativeSelect>
@@ -201,5 +247,100 @@ function DeploymentForm({
         </Button>
       </DialogFooter>
     </form>
+  )
+}
+
+/**
+ * The models the provider offers, read through the provider test as soon as the form
+ * opens (from the server itself, or from Bifrost for the vendor families); the button
+ * reads them again. Typing the name by hand always works.
+ */
+function DiscoverModels({
+  orgId,
+  providerId,
+  via,
+  onPick,
+}: {
+  orgId: string
+  providerId: string
+  via: Schemas['ProviderTraffic']['via']
+  onPick: (m: UpstreamModel) => void
+}) {
+  const { t } = useTranslation()
+  const [chosen, setChosen] = useState('')
+  const test = useQuery({
+    queryKey: keys.upstreamModels(orgId, providerId),
+    queryFn: async () =>
+      (
+        await call(
+          adminApi.POST('/organizations/{org_id}/providers/{provider_id}/test', {
+            params: { path: { org_id: orgId, provider_id: providerId } },
+          }),
+        )
+      ).data,
+    staleTime: 60_000,
+    retry: false,
+  })
+  const result = test.data
+  const catalog = result?.ok ? (result.catalog ?? []) : []
+  const label = (m: UpstreamModel) =>
+    [
+      m.id,
+      m.parameter_size,
+      m.quantization,
+      m.remote_host && t('deployments.discover.remoteTag'),
+      m.deprecated && t('deployments.discover.deprecatedTag'),
+    ]
+      .filter(Boolean)
+      .join(' · ')
+  // The same code means something else when Bifrost is in between.
+  const errorKey = (code: TestErrorCode) =>
+    via === 'bifrost' && (code === 'unreachable' || code === 'unauthorized') ? (`${code}_bifrost` as const) : code
+
+  return (
+    <div className="grid gap-2 rounded-lg border p-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-muted-foreground text-xs">
+          {test.isFetching
+            ? t('deployments.discover.loading')
+            : via === 'bifrost'
+              ? t('deployments.discover.hintBifrost')
+              : t('deployments.discover.hint')}
+        </p>
+        <Button type="button" variant="outline" size="sm" disabled={test.isFetching} onClick={() => void test.refetch()}>
+          <ListRestart aria-hidden />
+          {t('deployments.discover.reload')}
+        </Button>
+      </div>
+      <ProblemAlert error={test.error} />
+      {result && !result.ok && (
+        <Alert variant="destructive">
+          <AlertDescription>{t(`deployments.discover.error.${errorKey(result.error?.code ?? 'unexpected_response')}`)}</AlertDescription>
+        </Alert>
+      )}
+      {result?.ok && catalog.length === 0 && <p className="text-sm">{t('deployments.discover.empty')}</p>}
+      {catalog.length > 0 && (
+        <Field id="d-discovered" label={t('deployments.discover.choose', { count: catalog.length })}>
+          <NativeSelect
+            {...describedBy('d-discovered')}
+            value={chosen}
+            onChange={(e) => {
+              setChosen(e.target.value)
+              const m = catalog.find((c) => c.id === e.target.value)
+              if (m) onPick(m)
+            }}
+          >
+            <option value="" disabled>
+              {t('deployments.discover.placeholder')}
+            </option>
+            {catalog.map((m) => (
+              <option key={m.id} value={m.id}>
+                {label(m)}
+              </option>
+            ))}
+          </NativeSelect>
+        </Field>
+      )}
+    </div>
   )
 }

@@ -71,7 +71,9 @@ Il piano di controllo implementa per ora: setup (anche con identity provider), l
 `/auth/callback`, `/auth/logout`), `/me` e token di accesso, impostazioni
 di installazione, nodi e chiave di firma, organizzazioni e loro domini email, membri,
 inviti, identity provider, progetti, chiavi (con rotazione e revoca), provider,
-deployment, modelli logici, versioni (elenco e dettaglio), propagazione e audit. Le altre
+deployment, modelli logici, versioni (elenco e dettaglio), propagazione e audit, la prova
+di connessione dei provider ospitati in casa (6.5a; non ancora quella prima del
+salvataggio, `provider-tests`). Le altre
 operazioni del contratto rispondono `404` finché non arrivano nelle sotto-fasi successive
 ([roadmap](../roadmap.md)).
 
@@ -94,8 +96,16 @@ Note sull'implementazione:
 ## Operazioni speciali
 
 - **Test di connessione** di un provider prima del salvataggio (`provider-tests`, non salva
-  nulla) e dopo (`providers/{id}/test`). Il risultato elenca anche i modelli del provider,
-  utile per creare i deployment.
+  nulla) e dopo (`providers/{id}/test`). Il risultato elenca anche i modelli del provider e,
+  nel `catalog`, ciò che il server dichiara di ciascuno (per Ollama strumenti, immagini,
+  ragionamento, embeddings e finestra di contesto; per vLLM la finestra di contesto): la
+  console lo carica all'apertura del modulo del deployment per precompilarlo. La chiamata
+  parte dal piano di controllo: verso un server ospitato in casa con le regole di uscita
+  ricontrollate e gli indirizzi risolti fissati per la connessione (niente DNS rebinding);
+  per le famiglie dei fornitori verso Bifrost, che ha le chiavi e restituisce nomi,
+  finestra di contesto e output massimo ([regola 10](bifrost.md#regole-per-ladattatore-bifrost)).
+  Sempre senza redirect, con un limite alla dimensione della risposta e restituendo solo i
+  campi letti, mai il corpo.
 - **Rotazione** di una chiave con periodo di sovrapposizione (default 24 ore): la vecchia
   passa allo stato `expiring` e scade alla fine del periodo.
 - **Anteprima dell'impostazione effettiva**: dato un cambio proposto di limiti o logging,

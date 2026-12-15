@@ -3,7 +3,7 @@
 //! addresses need no entry; private and loopback ones need an entry of the installation
 //! allowlist; cloud metadata and link-local addresses are always refused.
 
-use std::net::IpAddr;
+use std::net::{IpAddr, SocketAddr};
 
 use serde::{Deserialize, Serialize};
 
@@ -207,43 +207,66 @@ pub fn decide(
     }
 }
 
-/// Resolves `base_url` and checks every address. Errors are `422 egress_denied` with a
-/// fixed message: never the remote content.
-pub async fn check(settings: &InstallationSettings, org_id: &str, base_url: &str) -> ApiResult<()> {
-    let denied = |why: String| ApiError::unprocessable("egress_denied", why);
-    let url = url::Url::parse(base_url)
-        .map_err(|_| ApiError::validation("/base_url", "not a valid URL"))?;
+/// Why a destination cannot be reached.
+#[derive(Debug)]
+pub enum Refusal {
+    /// The URL itself is not acceptable (scheme, credentials, no host).
+    Invalid(ApiError),
+    /// The host name does not resolve.
+    Unresolved(String),
+    /// An address is not allowed by the egress rules.
+    Denied(String),
+}
+
+/// Resolves `base_url` and checks every address. Returns the host and the checked
+/// addresses, so that a caller can pin them and connect where the check looked (a second
+/// resolution could return another address: DNS rebinding).
+pub async fn resolve(
+    settings: &InstallationSettings,
+    org_id: &str,
+    base_url: &str,
+) -> Result<(String, Vec<SocketAddr>), Refusal> {
+    let invalid = |why: &str| Refusal::Invalid(ApiError::validation("/base_url", why));
+    let url = url::Url::parse(base_url).map_err(|_| invalid("not a valid URL"))?;
     if !matches!(url.scheme(), "http" | "https")
         || !url.username().is_empty()
         || url.password().is_some()
     {
-        return Err(ApiError::validation(
-            "/base_url",
-            "http or https URL without credentials",
-        ));
+        return Err(invalid("http or https URL without credentials"));
     }
     let host = url
         .host_str()
-        .ok_or_else(|| ApiError::validation("/base_url", "URL without host"))?
+        .ok_or_else(|| invalid("URL without host"))?
         .trim_start_matches('[')
         .trim_end_matches(']')
         .to_string();
     let port = url.port_or_known_default().unwrap_or(443);
-    let addrs: Vec<IpAddr> = match host.parse::<IpAddr>() {
-        Ok(ip) => vec![ip],
+    let addrs: Vec<SocketAddr> = match host.parse::<IpAddr>() {
+        Ok(ip) => vec![SocketAddr::new(ip, port)],
         Err(_) => tokio::net::lookup_host((host.as_str(), port))
             .await
-            .map_err(|_| denied(format!("{host} does not resolve")))?
-            .map(|a| a.ip())
+            .map_err(|_| Refusal::Unresolved(format!("{host} does not resolve")))?
             .collect(),
     };
     if addrs.is_empty() {
-        return Err(denied(format!("{host} does not resolve")));
+        return Err(Refusal::Unresolved(format!("{host} does not resolve")));
     }
-    for ip in addrs {
-        decide(settings, org_id, &host, port, ip).map_err(denied)?;
+    for a in &addrs {
+        decide(settings, org_id, &host, port, a.ip()).map_err(Refusal::Denied)?;
     }
-    Ok(())
+    Ok((host, addrs))
+}
+
+/// Resolves `base_url` and checks every address. Errors are `422 egress_denied` with a
+/// fixed message: never the remote content.
+pub async fn check(settings: &InstallationSettings, org_id: &str, base_url: &str) -> ApiResult<()> {
+    match resolve(settings, org_id, base_url).await {
+        Ok(_) => Ok(()),
+        Err(Refusal::Invalid(e)) => Err(e),
+        Err(Refusal::Unresolved(why) | Refusal::Denied(why)) => {
+            Err(ApiError::unprocessable("egress_denied", why))
+        }
+    }
 }
 
 #[cfg(test)]

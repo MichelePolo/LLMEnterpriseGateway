@@ -30,6 +30,7 @@ export const keys = {
   projects: (org: string) => ['org', org, 'projects'] as const,
   providers: (org: string) => ['org', org, 'providers'] as const,
   deployments: (org: string, provider: string) => ['org', org, 'deployments', provider] as const,
+  upstreamModels: (org: string, provider: string) => ['org', org, 'upstream-models', provider] as const,
   models: (org: string) => ['org', org, 'models'] as const,
   apiKeys: (org: string, project: string) => ['org', org, 'keys', project] as const,
   members: (org: string) => ['org', org, 'members'] as const,
