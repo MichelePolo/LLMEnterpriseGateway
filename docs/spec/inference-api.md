@@ -32,7 +32,7 @@ singolo modello.
 | Metodo e percorso | Dialetto | Streaming | Note |
 | --- | --- | --- | --- |
 | `POST /v1/chat/completions` | OpenAI Chat Completions | SSE | |
-| `POST /v1/messages` | Anthropic Messages | SSE | Passaggio senza perdite verso modelli Claude; inoltro fedele per Claude Code |
+| `POST /v1/messages` | Anthropic Messages | SSE | Inoltro fedele verso i deployment Anthropic (Claude Code); traduzione verso le altre famiglie ([regole](canonical-mappings.md#messages-servito-da-unaltra-famiglia)) |
 | `POST /v1/messages/count_tokens` | Anthropic | No | Usato da Claude Code per il conteggio del contesto |
 | `POST /v1/responses` | OpenAI Responses | SSE | Solo senza stato (`store=false`); necessario per Codex CLI ([ADR-0008](../adr/0008-client-cli-coding-e-responses.md)) |
 | `GET /v1/models` | OpenAI e Anthropic | No | Elenca i modelli logici visibili alla chiave; un solo corpo valido per entrambi i dialetti (vedi sotto) |
@@ -65,8 +65,9 @@ avere un nome che li contenga. Paginazione non necessaria nel primo rilascio:
 
 ## Conteggio dei token
 
-`/v1/messages/count_tokens` verso Anthropic è inoltrato fedelmente. Verso altri provider il
-gateway restituisce una stima del tokenizer del metering e lo dichiara con l'header
+`/v1/messages/count_tokens` segue il primo deployment della rotta. Se è Anthropic la
+richiesta è inoltrata fedelmente; altrimenti il gateway restituisce una stima del metering
+(circa quattro caratteri per token, sul corpo della richiesta) e lo dichiara con l'header
 `x-gateway-token-count: estimated`.
 
 ## Il campo `model`

@@ -46,7 +46,7 @@ Fonte: [LLM gateway protocol](https://code.claude.com/docs/en/llm-gateway-protoc
 | Header | `anthropic-version` e `anthropic-beta` inoltrati invariati, senza filtrare i singoli valori; header `x-claude-code-*` da ignorare o usare per correlazione |
 | Corpo | `system` in forma di blocchi e contenuti mai convertiti in stringhe; `cache_control`, `thinking`, `redacted_thinking`, campi degli strumenti e `context_management` inoltrati intatti, coerenti con i loro header beta |
 | Errori | Corpo degli errori inoltrato senza modifiche; `retry-after` in secondi interi; `x-should-retry` e `anthropic-ratelimit-*` preservati |
-| Modelli consentiti | Solo modelli Claude: Anthropic non supporta Claude Code verso modelli di altri vendor tramite gateway |
+| Modelli consentiti | Anthropic supporta Claude Code solo verso modelli Claude. Il gateway traduce anche verso le altre famiglie (fase 6.5b), senza garanzie: dipende da quanto il modello sa usare gli strumenti di Claude Code |
 
 **Conseguenza architetturale.** Per questo client serve la modalità di *inoltro fedele*
 ([ADR-0008](adr/0008-client-cli-coding-e-responses.md)): autenticazione, policy, quote e
@@ -59,20 +59,21 @@ usi `modelOverrides` nelle impostazioni distribuite. Verificato: con il nome `cl
 Claude Code manda thinking adattivo, `output_config.effort` e messaggi con ruolo `system`,
 che Claude Haiku 4.5 rifiuta; con un modello logico chiamato `claude-haiku-4-5` funziona.
 
-**Stato dell'implementazione (fase 5b).** `/v1/messages` e `/v1/messages/count_tokens`
-inoltrano in modo fedele verso i deployment Anthropic (rotta passthrough di Bifrost): il
-corpo cambia solo nel campo `model`, lo stream arriva al client byte per byte e una copia
-viene letta a lato per l'evento di consumo. Differenze ancora aperte rispetto ai requisiti
-sopra:
+**Stato dell'implementazione (fasi 5b e 6.5b).** `/v1/messages` e
+`/v1/messages/count_tokens` inoltrano in modo fedele verso i deployment Anthropic (rotta
+passthrough di Bifrost): il corpo cambia solo nel campo `model`, lo stream arriva al client
+byte per byte e una copia viene letta a lato per l'evento di consumo. Verso le altre
+famiglie (Ollama, OpenAI) la richiesta passa dal modello canonico e la risposta torna in
+forma Messages ([regole](spec/canonical-mappings.md#messages-servito-da-unaltra-famiglia)):
+il ragionamento di quei modelli non si mostra, e il conteggio dei token è una stima.
+Differenze ancora aperte rispetto ai requisiti sopra:
 
 - il corpo degli errori del provider non è inoltrato alla lettera: il gateway conserva
   stato HTTP e `error.type` di Anthropic (per esempio 529 `overloaded_error`), aggiunge
   `retry-after` e `x-should-retry`, ma scrive un proprio messaggio; un 401/403 di Anthropic
   diventa 502, perché riguarda le credenziali del gateway e non la chiave del client;
 - gli header `anthropic-ratelimit-*` non arrivano al client
-  ([ADR-0018](adr/0018-bifrost-rotte-passthrough.md));
-- un modello logico senza deployment Anthropic risponde 400 `unsupported_feature`: la
-  traduzione da Messages verso altri provider non c'è ancora.
+  ([ADR-0018](adr/0018-bifrost-rotte-passthrough.md)).
 
 **Stato del provider e tenant.** In inoltro fedele il corpo del client parte con le
 credenziali del gateway, condivise da tutti i tenant del deployment. Per questo il gateway

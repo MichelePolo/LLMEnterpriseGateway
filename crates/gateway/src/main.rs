@@ -16,6 +16,7 @@ mod runtime;
 mod spool;
 mod sync;
 mod telemetry;
+mod translated;
 
 use std::sync::{Arc, RwLock};
 
