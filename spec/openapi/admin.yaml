@@ -3365,11 +3365,22 @@ components:
           description: Static headers sent to the provider (for example a tenant header of a proxy). Values are not secrets.
           additionalProperties:
             type: string
+        default_context_window:
+          $ref: '#/components/schemas/DefaultContextWindow'
         timeouts: {$ref: '#/components/schemas/Timeouts'}
         enabled:
           type: boolean
           default: true
       additionalProperties: false
+    DefaultContextWindow:
+      type: integer
+      minimum: 1
+      description: |
+        Self-hosted families only. The context the server gives a model whose own files do
+        not fix one (Ollama: `OLLAMA_CONTEXT_LENGTH`, or what it picks from the memory it
+        has). Deployments without their own `context_window` take it, never more than
+        their `max_context_window` (docs/spec/inference-api.md#finestra-di-contesto). The
+        provider test reports it when a loaded model shows it.
     ProviderPatch:
       type: object
       properties:
@@ -3389,6 +3400,11 @@ components:
           type: object
           additionalProperties:
             type: string
+        default_context_window:
+          oneOf:
+            - $ref: '#/components/schemas/DefaultContextWindow'
+            - type: 'null'
+          description: '`null` removes it: the context of deployments without their own value becomes unknown.'
         timeouts: {$ref: '#/components/schemas/Timeouts'}
         enabled:
           type: boolean
@@ -3397,7 +3413,7 @@ components:
       allOf:
         - $ref: '#/components/schemas/ResourceMeta'
         - type: object
-          required: [organization_id, name, family, base_url, credential, timeouts, enabled, health, traffic, capability_defaults]
+          required: [organization_id, name, family, base_url, credential, timeouts, enabled, health, traffic, capability_defaults, default_context_window]
           properties:
             organization_id: {$ref: '#/components/schemas/Id'}
             name:
@@ -3428,6 +3444,11 @@ components:
               type: object
               additionalProperties:
                 type: string
+            default_context_window:
+              oneOf:
+                - $ref: '#/components/schemas/DefaultContextWindow'
+                - type: 'null'
+              description: '`null`: unknown.'
             timeouts: {$ref: '#/components/schemas/Timeouts'}
             enabled:
               type: boolean
@@ -3480,10 +3501,26 @@ components:
           type: array
           description: |
             The same models with what the server says about them, to prefill a deployment:
-            capabilities and context window from Ollama, context window and maximum output
-            from Bifrost, only the name (and the context window of vLLM) from the other
-            OpenAI-compatible servers.
+            capabilities, the context fixed by the model file and the model's maximum from
+            Ollama, context window and maximum output from Bifrost, only the name (and the
+            context window of vLLM) from the other OpenAI-compatible servers.
           items: {$ref: '#/components/schemas/UpstreamModel'}
+        default_context_window:
+          type: object
+          required: [value, model]
+          description: |
+            The context the server gives models that do not fix their own, as a loaded model
+            shows it (Ollama `/api/ps`: a model without `num_ctx` loaded below its maximum).
+            Absent when no loaded model shows it, or when loaded models disagree (a client
+            may load a model with its own `num_ctx`). To be copied into the provider's
+            `default_context_window`.
+          properties:
+            value:
+              type: integer
+              minimum: 1
+            model:
+              type: string
+              description: A loaded model that shows it.
         error:
           type: object
           properties:
@@ -3573,6 +3610,16 @@ components:
         context_window:
           type: integer
           minimum: 1
+          description: |
+            The context the deployment is served with. Not set: the provider's
+            `default_context_window`, never more than `max_context_window`; absent when
+            neither is known (docs/spec/inference-api.md#finestra-di-contesto).
+        max_context_window:
+          type: integer
+          minimum: 1
+          description: |
+            The largest context the model handles (Ollama: `details.context_length`). Only
+            bounds the provider's default; nodes do not receive it.
         max_output_tokens:
           type: integer
           minimum: 1

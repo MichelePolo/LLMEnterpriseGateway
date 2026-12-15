@@ -198,8 +198,8 @@ fn strip_nulls(v: &mut Value) {
     }
 }
 
-fn snapshot_caps(c: &AdminCaps, family: &str) -> Capabilities {
-    let e = c.effective(family);
+fn snapshot_caps(c: &AdminCaps, family: &str, default_context_window: Option<u32>) -> Capabilities {
+    let e = c.effective(family, default_context_window);
     let b = |v: Option<bool>| v.unwrap_or(false);
     Capabilities {
         chat: b(e.chat),
@@ -299,7 +299,8 @@ async fn compile(state: &AppState, only_if_changed: bool) -> anyhow::Result<Opti
 
     let mut deployments_out = Vec::new();
     for r in sqlx::query(
-        "SELECT d.*, p.family FROM deployments d JOIN providers p ON p.id = d.provider_id
+        "SELECT d.*, p.family, p.default_context_window FROM deployments d
+         JOIN providers p ON p.id = d.provider_id
          WHERE d.enabled ORDER BY d.id",
     )
     .fetch_all(&mut *tx)
@@ -310,12 +311,15 @@ async fn compile(state: &AppState, only_if_changed: bool) -> anyhow::Result<Opti
             continue;
         }
         let caps: AdminCaps = serde_json::from_value(r.try_get("capability_overrides")?)?;
+        let server_default = r
+            .try_get::<Option<i64>, _>("default_context_window")?
+            .and_then(|n| u32::try_from(n).ok());
         let item = Deployment {
             id: r.try_get("id")?,
             organization_id: r.try_get("organization_id")?,
             provider_id,
             upstream_model: r.try_get("upstream_model")?,
-            capabilities: snapshot_caps(&caps, &r.try_get::<String, _>("family")?),
+            capabilities: snapshot_caps(&caps, &r.try_get::<String, _>("family")?, server_default),
         };
         if fits(&schemas.deployment, "deployment", &item.id.clone(), &item) {
             deployments_out.push(item);

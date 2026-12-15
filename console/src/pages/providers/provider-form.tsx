@@ -1,11 +1,11 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { ChevronRight } from 'lucide-react'
+import { ChevronRight, ScanSearch } from 'lucide-react'
 import { useRef, useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 
 import { ApiError, adminApi, call, etagOf, idempotencyKey, type Schemas } from '@/api/client'
-import { keys, type Provider } from '@/api/queries'
+import { keys, providerTestQuery, type Provider } from '@/api/queries'
 import { useMe } from '@/auth/session'
 import { Field } from '@/components/app/field'
 import { ProblemAlert } from '@/components/app/problem-alert'
@@ -65,9 +65,12 @@ function ProviderForm({ orgId, provider, onDone }: { orgId: string; provider?: P
   const [enabled, setEnabled] = useState(provider?.enabled ?? true)
   const [headers, setHeaders] = useState(formatHeaderLines(provider?.extra_headers))
   const [timeouts, setTimeouts] = useState<Timeouts>({ ...DEFAULT_TIMEOUTS, ...provider?.timeouts })
+  const [contextDefault, setContextDefault] = useState(provider?.default_context_window?.toString() ?? '')
   const [advanced, setAdvanced] = useState(false)
 
   const selfHosted = SELF_HOSTED.includes(family)
+  // Only self-hosted servers have a default context (Bifrost lists the context of each model).
+  const contextValue = selfHosted && contextDefault.trim() ? Number(contextDefault) : null
   // An empty URL on a vendor family means "keep the vendor default".
   const urlChanged = provider !== undefined && baseUrl.trim() !== '' && baseUrl.trim() !== provider.base_url
   // Vendor keys live in Bifrost (ADR-0018), so no family needs one here at creation; a moved
@@ -87,6 +90,7 @@ function ProviderForm({ orgId, provider, onDone }: { orgId: string; provider?: P
               ...(baseUrl.trim() && { base_url: baseUrl.trim() }),
               ...(credential && { credential }),
               ...(Object.keys(extra).length > 0 && { extra_headers: extra }),
+              ...(contextValue !== null && { default_context_window: contextValue }),
               timeouts,
               enabled,
             },
@@ -96,8 +100,22 @@ function ProviderForm({ orgId, provider, onDone }: { orgId: string; provider?: P
       const path = { org_id: orgId, provider_id: provider.id }
       const current = await call(adminApi.GET('/organizations/{org_id}/providers/{provider_id}', { params: { path } }))
       const patch: Schemas['ProviderPatch'] = changedFields(
-        { name: current.data.name, base_url: current.data.base_url, enabled: current.data.enabled, timeouts: { ...DEFAULT_TIMEOUTS, ...current.data.timeouts }, extra_headers: current.data.extra_headers ?? {} },
-        { name: name.trim(), base_url: urlChanged ? baseUrl.trim() : current.data.base_url, enabled, timeouts, extra_headers: extra },
+        {
+          name: current.data.name,
+          base_url: current.data.base_url,
+          enabled: current.data.enabled,
+          timeouts: { ...DEFAULT_TIMEOUTS, ...current.data.timeouts },
+          extra_headers: current.data.extra_headers ?? {},
+          default_context_window: current.data.default_context_window ?? null,
+        },
+        {
+          name: name.trim(),
+          base_url: urlChanged ? baseUrl.trim() : current.data.base_url,
+          enabled,
+          timeouts,
+          extra_headers: extra,
+          default_context_window: contextValue,
+        },
       )
       // Removed headers must be sent as null to be deleted by the merge patch.
       if (patch.extra_headers) {
@@ -121,6 +139,27 @@ function ProviderForm({ orgId, provider, onDone }: { orgId: string; provider?: P
       saved(orgId, response)
       onDone()
     },
+  })
+
+  /**
+   * Reads the server default from the provider test: Ollama shows it on a loaded model
+   * without its own num_ctx. Only for a saved provider, whose address the test knows.
+   */
+  const [readNote, setReadNote] = useState('')
+  const readDefault = useMutation({
+    mutationFn: (id: string) => queryClient.fetchQuery({ ...providerTestQuery(orgId, id), staleTime: 0 }),
+    onSuccess: (result) => {
+      const seen = result.ok ? result.default_context_window : undefined
+      if (seen) setContextDefault(seen.value.toString())
+      setReadNote(
+        seen
+          ? t('providers.form.contextRead', { model: seen.model })
+          : result.ok
+            ? t('providers.form.contextNotShown')
+            : t('providers.form.contextReadFailed'),
+      )
+    },
+    onError: () => setReadNote(t('providers.form.contextReadFailed')),
   })
 
   const err = mutation.error instanceof ApiError ? mutation.error : undefined
@@ -195,6 +234,39 @@ function ProviderForm({ orgId, provider, onDone }: { orgId: string; provider?: P
           onChange={(e) => setCredential(e.target.value)}
         />
       </Field>
+      {selfHosted && (
+        <Field
+          id="p-context"
+          label={t('providers.field.defaultContextWindow')}
+          optional={t('common.optional')}
+          error={err?.field('/default_context_window')}
+          hint={readNote || t('providers.form.contextHint')}
+        >
+          <div className="flex gap-2">
+            <Input
+              {...describedBy('p-context', err?.field('/default_context_window'))}
+              type="number"
+              min={1}
+              value={contextDefault}
+              onChange={(e) => setContextDefault(e.target.value)}
+            />
+            {provider && (
+              <Button
+                type="button"
+                variant="outline"
+                disabled={readDefault.isPending}
+                onClick={() => {
+                  setReadNote('')
+                  readDefault.mutate(provider.id)
+                }}
+              >
+                <ScanSearch aria-hidden />
+                {t('providers.form.contextReadButton')}
+              </Button>
+            )}
+          </div>
+        </Field>
+      )}
       <div className="flex items-center gap-2">
         <Switch id="p-enabled" checked={enabled} onCheckedChange={setEnabled} />
         <Label htmlFor="p-enabled">{t('providers.field.enabled')}</Label>

@@ -213,11 +213,17 @@ pub async fn run(settings: &InstallationSettings, t: Target<'_>) -> Value {
         Err(_) => Err(Failure::Timeout),
     };
     let mut out = match outcome {
-        Ok(catalog) => json!({
-            "ok": true,
-            "models": catalog.iter().map(|m| m["id"].clone()).collect::<Vec<_>>(),
-            "catalog": catalog,
-        }),
+        Ok(Listing { catalog, observed }) => {
+            let mut out = json!({
+                "ok": true,
+                "models": catalog.iter().map(|m| m["id"].clone()).collect::<Vec<_>>(),
+                "catalog": catalog,
+            });
+            if let Some((value, model)) = observed {
+                out["default_context_window"] = json!({"value": value, "model": model});
+            }
+            out
+        }
         Err(f) => {
             let via_bifrost = matches!(t.via, Via::Bifrost { .. });
             json!({"ok": false, "error": {"code": f.code(), "message": f.message(via_bifrost)}})
@@ -229,24 +235,40 @@ pub async fn run(settings: &InstallationSettings, t: Target<'_>) -> Value {
     out
 }
 
+/// The catalog, and the server's default context with the loaded model that shows it.
+struct Listing {
+    catalog: Vec<Value>,
+    observed: Option<(u32, String)>,
+}
+
+impl From<Vec<Value>> for Listing {
+    fn from(catalog: Vec<Value>) -> Self {
+        Self {
+            catalog,
+            observed: None,
+        }
+    }
+}
+
 async fn list(
     settings: &InstallationSettings,
     t: &Target<'_>,
     latency: &mut Option<u64>,
-) -> Result<Vec<Value>, Failure> {
+) -> Result<Listing, Failure> {
     let mut probe = Probe::new(settings, t).await?;
     let result = match (&t.via, t.family) {
-        (Via::Bifrost { .. }, family) => bifrost_models(&mut probe, family).await,
+        (Via::Bifrost { .. }, family) => bifrost_models(&mut probe, family).await.map(Into::into),
         (Via::Direct { .. }, "ollama") => ollama(&mut probe).await,
-        (Via::Direct { .. }, _) => openai_models(&mut probe).await,
+        (Via::Direct { .. }, _) => openai_models(&mut probe).await.map(Into::into),
     };
     *latency = probe.first_ms;
     result
 }
 
 /// Ollama: `/api/tags` lists the models, `/api/show` adds what the listing lacks
-/// (capabilities on older servers, the `num_ctx` of the model file).
-async fn ollama(probe: &mut Probe) -> Result<Vec<Value>, Failure> {
+/// (capabilities on older servers, the `num_ctx` of the model file), `/api/ps` shows the
+/// context of the loaded ones.
+async fn ollama(probe: &mut Probe) -> Result<Listing, Failure> {
     let tags = probe.get("/api/tags").await?;
     let entries = tags["models"]
         .as_array()
@@ -264,7 +286,51 @@ async fn ollama(probe: &mut Probe) -> Result<Vec<Value>, Failure> {
         };
         out.push(ollama_model(name, tag, &show));
     }
-    Ok(out)
+    // Older servers have no `/api/ps`, and an empty answer is the usual case (models
+    // unload after a few minutes): either way the default stays unknown.
+    let loaded = match probe.get("/api/ps").await {
+        Ok(ps) => ps,
+        Err(Failure::Timeout) => return Err(Failure::Timeout),
+        Err(_) => Value::Null,
+    };
+    let observed = observed_default(&out, &loaded);
+    Ok(Listing {
+        catalog: out,
+        observed,
+    })
+}
+
+/// The server's default context as loaded models show it. A model whose file does not fix
+/// `num_ctx` runs with the default, capped by its maximum: loaded below the maximum, it
+/// shows exactly the default. Loaded models that disagree (a client can ask for its own
+/// `num_ctx`) show nothing certain.
+fn observed_default(catalog: &[Value], ps: &Value) -> Option<(u32, String)> {
+    let mut seen: Option<(u32, String)> = None;
+    for m in ps["models"].as_array().into_iter().flatten() {
+        let Some(name) = m["name"].as_str().or(m["model"].as_str()) else {
+            continue;
+        };
+        let Some(entry) = catalog.iter().find(|e| e["id"] == name) else {
+            continue;
+        };
+        let caps = &entry["capabilities"];
+        let (Some(loaded), Some(max)) = (
+            m["context_length"].as_u64(),
+            caps["max_context_window"].as_u64(),
+        ) else {
+            continue;
+        };
+        if caps.get("context_window").is_some() || loaded == 0 || loaded >= max {
+            continue;
+        }
+        let loaded = u32::try_from(loaded).unwrap_or(u32::MAX);
+        match &seen {
+            Some((value, _)) if *value != loaded => return None,
+            Some(_) => {}
+            None => seen = Some((loaded, name.to_string())),
+        }
+    }
+    seen
 }
 
 /// One catalog entry from the `/api/tags` entry and the `/api/show` answer of a model.
@@ -286,8 +352,13 @@ fn ollama_model(name: &str, tag: &Value, show: &Value) -> Value {
         caps.insert("reasoning".into(), json!(has("thinking")));
         caps.insert("embeddings".into(), json!(has("embedding")));
     }
+    let max = ollama_max_context(tag, show);
     if let Some(n) = ollama_context_window(show) {
-        caps.insert("context_window".into(), json!(n));
+        // Ollama does not go past the model's maximum, whatever `num_ctx` asks.
+        caps.insert("context_window".into(), json!(max.map_or(n, |m| n.min(m))));
+    }
+    if let Some(m) = max {
+        caps.insert("max_context_window".into(), json!(m));
     }
     let mut entry = json!({"id": name, "capabilities": caps});
     let details = &tag["details"];
@@ -308,9 +379,10 @@ fn ollama_model(name: &str, tag: &Value, show: &Value) -> Value {
 /// The choice (Michele, 2026-12-15): what the server really uses, or nothing. On Ollama
 /// 0.40 that is `serving_context_length` of `/api/show` when present, else the `num_ctx`
 /// line of its `parameters` (the model file). Without either the server uses its own
-/// default (`OLLAMA_CONTEXT_LENGTH`), which the API does not expose. The trained maximum
-/// (`details.context_length` of `/api/tags`, `model_info.<arch>.context_length`) is not
-/// proposed: Ollama silently truncates a prompt longer than what it serves.
+/// default (`OLLAMA_CONTEXT_LENGTH`), which the API does not expose: the deployment then
+/// takes the provider's `default_context_window`, and is not given a value that would
+/// stay behind if the default changed. The trained maximum is not proposed: Ollama
+/// silently truncates a prompt longer than what it serves.
 fn ollama_context_window(show: &Value) -> Option<u32> {
     let serving = show["serving_context_length"].as_u64();
     let num_ctx = || {
@@ -321,6 +393,24 @@ fn ollama_context_window(show: &Value) -> Option<u32> {
     };
     serving
         .or_else(num_ctx)
+        .filter(|n| *n > 0)
+        .map(|n| u32::try_from(n).unwrap_or(u32::MAX))
+}
+
+/// The trained maximum of an Ollama model: `details.context_length` of `/api/tags`, or
+/// `model_info.<arch>.context_length` of `/api/show`.
+fn ollama_max_context(tag: &Value, show: &Value) -> Option<u32> {
+    let from_info = || {
+        show["model_info"]
+            .as_object()?
+            .iter()
+            .find(|(k, _)| k.ends_with(".context_length"))?
+            .1
+            .as_u64()
+    };
+    tag["details"]["context_length"]
+        .as_u64()
+        .or_else(from_info)
         .filter(|n| *n > 0)
         .map(|n| u32::try_from(n).unwrap_or(u32::MAX))
 }
@@ -432,6 +522,16 @@ mod tests {
             .route("/ollama/api/tags", get(|| async { Json(tags()) }))
             .route("/ollama/api/show", post(show))
             .route(
+                "/ollama/api/ps",
+                get(|| async {
+                    // qwen4:64k runs with its num_ctx; minimax with the server default.
+                    Json(json!({"models": [
+                        {"name": "qwen4:64k", "model": "qwen4:64k", "context_length": 65536},
+                        {"name": "minimax-m3:cloud", "model": "minimax-m3:cloud", "context_length": 262144}
+                    ]}))
+                }),
+            )
+            .route(
                 "/vllm/v1/models",
                 get(|| async {
                     Json(json!({"object": "list", "data": [
@@ -521,12 +621,21 @@ mod tests {
         assert_eq!(
             catalog[0]["capabilities"],
             json!({"chat": true, "tools": true, "vision": true, "reasoning": true,
-                "embeddings": false, "context_window": 65536})
+                "embeddings": false, "context_window": 65536, "max_context_window": 1048576})
+        );
+        assert_eq!(
+            out["default_context_window"],
+            json!({"value": 262144, "model": "minimax-m3:cloud"})
         );
         assert_eq!(catalog[0]["parameter_size"], json!("56.4B"));
         assert_eq!(catalog[0]["quantization"], json!("Q4_K_M"));
         assert_eq!(catalog[1]["capabilities"]["chat"], json!(false));
         assert_eq!(catalog[1]["capabilities"]["embeddings"], json!(true));
+        assert_eq!(
+            catalog[1]["capabilities"]["max_context_window"],
+            json!(2048)
+        );
+        assert!(catalog[1]["capabilities"].get("context_window").is_none());
         assert_eq!(catalog[2]["remote_host"], json!("https://ollama.com:443"));
         assert!(
             catalog[2].get("parameter_size").is_none(),
@@ -557,6 +666,59 @@ mod tests {
             None
         );
         assert_eq!(show(json!({"parameters": "num_ctx abc"})), None);
+    }
+
+    #[test]
+    fn num_ctx_does_not_go_past_the_model_maximum() {
+        let tag = json!({"details": {"context_length": 2048}});
+        let entry = ollama_model("nomic", &tag, &json!({"parameters": "num_ctx 8192"}));
+        assert_eq!(
+            entry["capabilities"],
+            json!({"context_window": 2048, "max_context_window": 2048})
+        );
+        // Without the listing's details the maximum comes from `model_info`.
+        let show = json!({"model_info": {"gemma4.context_length": 262144}});
+        assert_eq!(ollama_max_context(&json!({}), &show), Some(262_144));
+    }
+
+    #[test]
+    fn loaded_models_show_the_server_default_only_when_certain() {
+        let entry = |id: &str, own: Option<u32>, max: u32| {
+            let mut caps = json!({"max_context_window": max});
+            if let Some(n) = own {
+                caps["context_window"] = json!(n);
+            }
+            json!({"id": id, "capabilities": caps})
+        };
+        let catalog = [
+            entry("gemma", None, 262_144),
+            entry("qwen-1m", None, 1_048_576),
+            entry("qwen-64k", Some(65_536), 1_048_576),
+            entry("other-1m", None, 1_048_576),
+        ];
+        let ps = |loaded: Value| json!({"models": loaded});
+        // At its maximum the model hides the default; with its own num_ctx it is not about
+        // the default at all.
+        let quiet = ps(json!([
+            {"name": "gemma", "context_length": 262144},
+            {"name": "qwen-64k", "context_length": 65536}
+        ]));
+        assert_eq!(observed_default(&catalog, &quiet), None);
+        let clear = ps(json!([
+            {"name": "gemma", "context_length": 262144},
+            {"name": "qwen-1m", "context_length": 262144}
+        ]));
+        assert_eq!(
+            observed_default(&catalog, &clear),
+            Some((262_144, "qwen-1m".into()))
+        );
+        // Another client loaded a model with its own num_ctx: no certain answer.
+        let mixed = ps(json!([
+            {"name": "qwen-1m", "context_length": 262144},
+            {"name": "other-1m", "context_length": 8192}
+        ]));
+        assert_eq!(observed_default(&catalog, &mixed), None);
+        assert_eq!(observed_default(&catalog, &Value::Null), None);
     }
 
     #[tokio::test]

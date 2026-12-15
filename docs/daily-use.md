@@ -66,6 +66,14 @@ modulo carica da solo l'elenco dei modelli, dal server o da Bifrost, e scegliern
 nome, capacità e finestra di contesto. I modelli `:cloud` di Ollama sono segnalati: girano
 su ollama.com, non sul PC.
 
+Un modello Ollama senza `num_ctx` nel suo file (per esempio `gemma4-coding:12b`) usa il
+contesto predefinito del server, che l'API di Ollama non espone. Si imposta una volta sul
+provider: Provider › Ollama › Modifica › «Contesto predefinito del server». Il pulsante
+«Leggi dal server» lo deduce da un modello caricato senza `num_ctx`: se non ce n'è uno,
+fai una richiesta a `qwen4:35b-a3b-q4_K_M` e riprova entro un minuto, prima che Ollama
+lo scarichi. Su questo PC (Ollama 0.40.22, circa 109 GiB di memoria per la GPU, senza
+`OLLAMA_CONTEXT_LENGTH`) vale 262144.
+
 ### Due passi a mano
 
 1. **Chiavi dei provider.** Su http://localhost:9090 (Bifrost; il token di setup è

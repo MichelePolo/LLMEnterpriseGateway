@@ -1,10 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { CloudAlert, ListRestart } from 'lucide-react'
+import { CloudAlert, Info, ListRestart } from 'lucide-react'
 import { useRef, useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { ApiError, adminApi, call, etagOf, idempotencyKey, type Schemas } from '@/api/client'
-import { keys, type Deployment } from '@/api/queries'
+import { keys, providerTestQuery, type Deployment } from '@/api/queries'
 import { Field } from '@/components/app/field'
 import { ProblemAlert } from '@/components/app/problem-alert'
 import { Alert, AlertDescription } from '@/components/ui/alert'
@@ -38,6 +38,8 @@ export type ProviderContext = {
   defaults?: Capabilities
   /** How nodes reach it: the models come from the server itself or from Bifrost. */
   via?: Schemas['ProviderTraffic']['via']
+  /** The server's default context, which deployments without their own value take. */
+  defaultContextWindow?: number | null
 }
 
 export function DeploymentFormDialog({
@@ -84,8 +86,8 @@ function DeploymentForm({
   deployment?: Deployment
   onDone: () => void
 }) {
-  const { family, defaults } = provider
-  const { t } = useTranslation()
+  const { family, defaults, via, defaultContextWindow } = provider
+  const { t, i18n } = useTranslation()
   const queryClient = useQueryClient()
   const saved = useSaveFeedback()
   const idem = useRef(idempotencyKey())
@@ -97,6 +99,7 @@ function DeploymentForm({
     () => Object.fromEntries(BOOLEAN_CAPABILITIES.map((c) => [c, toTri(overrides[c])])) as Record<BoolCap, Tri>,
   )
   const [contextWindow, setContextWindow] = useState(overrides.context_window?.toString() ?? '')
+  const [maxContext, setMaxContext] = useState(overrides.max_context_window?.toString() ?? '')
   const [maxOutput, setMaxOutput] = useState(overrides.max_output_tokens?.toString() ?? '')
   const [picked, setPicked] = useState<UpstreamModel | undefined>()
 
@@ -114,6 +117,7 @@ function DeploymentForm({
       ) as Record<BoolCap, Tri>,
     )
     setContextWindow((m.capabilities.context_window ?? overrides.context_window)?.toString() ?? '')
+    setMaxContext((m.capabilities.max_context_window ?? overrides.max_context_window)?.toString() ?? '')
     setMaxOutput((m.capabilities.max_output_tokens ?? overrides.max_output_tokens)?.toString() ?? '')
     setPicked(m)
   }
@@ -133,6 +137,7 @@ function DeploymentForm({
     }
     for (const [k, v, prev] of [
       ['context_window', contextWindow, overrides.context_window],
+      ['max_context_window', maxContext, overrides.max_context_window],
       ['max_output_tokens', maxOutput, overrides.max_output_tokens],
     ] as const) {
       if (v.trim()) out[k] = Number(v)
@@ -171,6 +176,13 @@ function DeploymentForm({
     },
   })
   const err = mutation.error instanceof ApiError ? mutation.error : undefined
+  // Self-hosted servers have a default context; Bifrost lists the context of each model.
+  const selfHosted = via === 'direct'
+  const contextHint = !selfHosted
+    ? undefined
+    : defaultContextWindow
+      ? t('deployments.form.contextInherited', { value: new Intl.NumberFormat(i18n.language).format(defaultContextWindow) })
+      : t('deployments.form.contextUnknown')
 
   const submit = (e: FormEvent) => {
     e.preventDefault()
@@ -178,7 +190,9 @@ function DeploymentForm({
   }
   return (
     <form className="grid gap-4" onSubmit={submit}>
-      {provider.via && <DiscoverModels orgId={orgId} providerId={providerId} via={provider.via} onPick={pick} />}
+      {via && (
+        <DiscoverModels orgId={orgId} providerId={providerId} via={via} defaultContextWindow={defaultContextWindow} onPick={pick} />
+      )}
       {picked?.remote_host && (
         <Alert variant="warning">
           <CloudAlert aria-hidden />
@@ -229,9 +243,31 @@ function DeploymentForm({
           ))}
         </div>
         <div className="grid gap-3 sm:grid-cols-2">
-          <Field id="cap-context" label={t('capability.context_window')} optional={t('common.optional')}>
-            <Input {...describedBy('cap-context')} type="number" min={1} value={contextWindow} onChange={(e) => setContextWindow(e.target.value)} />
+          <Field
+            id="cap-context"
+            label={t('capability.context_window')}
+            optional={t('common.optional')}
+            hint={contextHint}
+            error={err?.field('/capabilities/context_window')}
+          >
+            <Input
+              {...describedBy('cap-context', err?.field('/capabilities/context_window'))}
+              type="number"
+              min={1}
+              value={contextWindow}
+              onChange={(e) => setContextWindow(e.target.value)}
+            />
           </Field>
+          {selfHosted && (
+            <Field
+              id="cap-maxcontext"
+              label={t('capability.max_context_window')}
+              optional={t('common.optional')}
+              hint={t('deployments.form.maxContextHint')}
+            >
+              <Input {...describedBy('cap-maxcontext')} type="number" min={1} value={maxContext} onChange={(e) => setMaxContext(e.target.value)} />
+            </Field>
+          )}
           <Field id="cap-maxout" label={t('capability.max_output_tokens')} optional={t('common.optional')}>
             <Input {...describedBy('cap-maxout')} type="number" min={1} value={maxOutput} onChange={(e) => setMaxOutput(e.target.value)} />
           </Field>
@@ -259,29 +295,22 @@ function DiscoverModels({
   orgId,
   providerId,
   via,
+  defaultContextWindow,
   onPick,
 }: {
   orgId: string
   providerId: string
   via: Schemas['ProviderTraffic']['via']
+  defaultContextWindow?: number | null
   onPick: (m: UpstreamModel) => void
 }) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const [chosen, setChosen] = useState('')
-  const test = useQuery({
-    queryKey: keys.upstreamModels(orgId, providerId),
-    queryFn: async () =>
-      (
-        await call(
-          adminApi.POST('/organizations/{org_id}/providers/{provider_id}/test', {
-            params: { path: { org_id: orgId, provider_id: providerId } },
-          }),
-        )
-      ).data,
-    staleTime: 60_000,
-    retry: false,
-  })
+  const test = useQuery(providerTestQuery(orgId, providerId))
   const result = test.data
+  // A loaded model shows the server default: worth saying when the provider does not know it.
+  const observed = result?.ok ? result.default_context_window : undefined
+  const newDefault = observed && observed.value !== defaultContextWindow ? observed : undefined
   const catalog = result?.ok ? (result.catalog ?? []) : []
   const label = (m: UpstreamModel) =>
     [
@@ -319,6 +348,17 @@ function DiscoverModels({
         </Alert>
       )}
       {result?.ok && catalog.length === 0 && <p className="text-sm">{t('deployments.discover.empty')}</p>}
+      {newDefault && (
+        <Alert variant="info">
+          <Info aria-hidden />
+          <AlertDescription>
+            {t('deployments.discover.serverDefault', {
+              value: new Intl.NumberFormat(i18n.language).format(newDefault.value),
+              model: newDefault.model,
+            })}
+          </AlertDescription>
+        </Alert>
+      )}
       {catalog.length > 0 && (
         <Field id="d-discovered" label={t('deployments.discover.choose', { count: catalog.length })}>
           <NativeSelect

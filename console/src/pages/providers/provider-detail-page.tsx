@@ -34,8 +34,10 @@ export function ProviderDetailPage() {
 }
 
 function ProviderDetail({ orgId, providerId }: { orgId: string; providerId: string }) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const { isOrgAdmin } = useOrganization()
+  const tokens = (n: number | null | undefined) =>
+    n ? new Intl.NumberFormat(i18n.language).format(n) : t('deployments.contextUnknown')
   const provider = useQuery({
     queryKey: [...keys.providers(orgId), providerId],
     queryFn: async () =>
@@ -105,6 +107,12 @@ function ProviderDetail({ orgId, providerId }: { orgId: string; providerId: stri
                   <dd>
                     <TrafficCell traffic={p.traffic} />
                   </dd>
+                  {p.traffic.via === 'direct' && (
+                    <>
+                      <dt className="text-muted-foreground">{t('providers.field.defaultContextWindow')}</dt>
+                      <dd>{tokens(p.default_context_window)}</dd>
+                    </>
+                  )}
                   <dt className="text-muted-foreground">{t('providers.field.credential')}</dt>
                   <dd className="font-mono text-xs">
                     {p.credential.configured ? `••••${p.credential.last_four ?? ''}` : t('providers.noCredential')}
@@ -154,6 +162,7 @@ function ProviderDetail({ orgId, providerId }: { orgId: string; providerId: stri
                   <TableHead>{t('deployments.field.name')}</TableHead>
                   <TableHead>{t('deployments.field.upstreamModel')}</TableHead>
                   <TableHead>{t('deployments.form.capabilities')}</TableHead>
+                  <TableHead>{t('deployments.field.context')}</TableHead>
                   <TableHead>{t('providers.field.status')}</TableHead>
                   <TableHead className="w-10">
                     <span className="sr-only">{t('common.actions')}</span>
@@ -174,6 +183,7 @@ function ProviderDetail({ orgId, providerId }: { orgId: string; providerId: stri
                         ))}
                       </div>
                     </TableCell>
+                    <TableCell className="tabular-nums">{tokens(d.capabilities.context_window)}</TableCell>
                     <TableCell>
                       <StatusBadge tone={d.enabled ? 'success' : 'neutral'}>
                         {d.enabled ? t('common.enabled') : t('common.disabled')}
@@ -219,6 +229,7 @@ function ProviderDetail({ orgId, providerId }: { orgId: string; providerId: stri
           family: provider.data?.family,
           defaults: provider.data?.capability_defaults,
           via: provider.data?.traffic.via,
+          defaultContextWindow: provider.data?.default_context_window,
         }}
         deployment={editing}
         open={formOpen}

@@ -252,10 +252,14 @@ Michele del 2026-12-15). Il primo nasce dall'uso quotidiano del gateway sul PC
    regole di uscita ricontrollate e gli indirizzi fissati, e a Bifrost per le famiglie dei
    fornitori (nomi, finestra di contesto, output massimo). La console carica l'elenco
    all'apertura del modulo del deployment, con un pulsante per ricaricarlo, e precompila un
-   deployment alla volta (niente creazione in blocco; scelte di Michele del 2026-12-15). All'avvio il piano di controllo ricompila lo snapshot e lo pubblica se è
-   cambiato, così i nuovi valori di partenza arrivano ai nodi senza toccare la
-   configurazione. La pagina Provider mostra da
-   dove passa davvero il traffico (Bifrost per Anthropic e OpenAI), non l'URL del fornitore.
+   deployment alla volta (niente creazione in blocco; scelte di Michele del 2026-12-15).
+   All'avvio il piano di controllo ricompila lo snapshot e lo pubblica se è cambiato, così i
+   nuovi valori di partenza arrivano ai nodi senza toccare la configurazione. La pagina
+   Provider mostra da dove passa davvero il traffico (Bifrost per Anthropic e OpenAI), non
+   l'URL del fornitore. Un modello Ollama senza `num_ctx` prende il contesto predefinito del
+   server, impostato sul provider e dedotto dai modelli caricati, mai oltre il massimo del
+   modello ([finestra di contesto](spec/inference-api.md#finestra-di-contesto); scelta di
+   Michele del 2026-12-15).
 2. **6.5b, Messages verso le altre famiglie.** Il nodo traduce la risposta e lo stream
    canonici nel dialetto Messages (oggi esiste solo l'ingresso, da Messages al modello
    canonico), così un modello logico con un deployment OpenAI o Ollama risponde anche a
@@ -299,3 +303,13 @@ provider; strumenti con i modelli di ragionamento OpenAI da Chat Completions
   provider finto;
 - `/v1/embeddings` restituisce vettori da un modello OpenAI e da uno Ollama, con costo nel
   ledger, e un modello logico senza deployment di embedding risponde con un errore chiaro.
+
+**Stato (2026-12-15):** 6.5a provata sul PC dopo l'installazione con `lgw-local promote`:
+all'avvio il piano di controllo ha pubblicato da solo lo snapshot con i valori di famiglia
+(`structured_output` acceso per Haiku, gpt-5.4-nano e gemma; `supports_n` e gli strumenti a
+testo libero per gpt-5.4-nano) e il nodo l'ha applicato in circa un secondo; al riavvio
+successivo non ha pubblicato nulla, perché il contenuto non era cambiato. La prova di
+connessione dalla console ha elencato 14 modelli Anthropic e 94 OpenAI da Bifrost e 11 da
+Ollama, con la finestra di contesto dove il file del modello la fissa. Il deployment gemma
+restava senza contesto, perché Ollama usa il suo predefinito e non lo espone: da qui il
+contesto predefinito del server sul provider.
