@@ -6,8 +6,11 @@
 //!   route (ADR-0018).
 //! - Provider side, read-only ([`observe`]): usage and outcome of a Responses stream or
 //!   body, for metering a faithful response.
+//! - Client side, on the way back ([`render`]): a canonical response or stream shown to a
+//!   Responses client when the deployment does not speak Responses (translated mode).
 //!
 //! Mappings: `docs/spec/canonical-mappings.md`.
 
 pub mod ingress;
 pub mod observe;
+pub mod render;

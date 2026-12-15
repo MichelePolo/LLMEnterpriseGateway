@@ -314,3 +314,33 @@ fn egress_reports_truncated_streams() {
     p.on_chunk(&serde_json::json!({"choices": [{"index": 0, "delta": {"content": "Ciao"}}]}));
     assert!(matches!(p.finish().last(), Some(StreamEvent::Error { .. })));
 }
+
+#[test]
+fn egress_removes_hosted_tools() {
+    // Codex declares OpenAI's web_search; Ollama and the other servers cannot run it.
+    let mut req: CanonicalRequest =
+        serde_json::from_value(json("05-freeform-apply-patch", "canonical.request.json")).unwrap();
+    let web_search: lgw_canonical::ToolDefinition = serde_json::from_value(serde_json::json!(
+        {"name": "web_search", "kind": "hosted", "hosted": {"tool": "web_search", "family": "openai"}}
+    ))
+    .unwrap();
+    req.tools.as_mut().unwrap().push(web_search.clone());
+    let out = egress::build_request(&req, "qwen-coder", Target::default()).unwrap();
+    assert_eq!(out.body["tools"].as_array().unwrap().len(), 1);
+    assert!(
+        out.warnings
+            .iter()
+            .any(|w| w.code == lgw_canonical::WarningCode::HostedToolRemoved)
+    );
+
+    // With no tool left, tool options go too: OpenAI refuses them alone.
+    req.tools = Some(vec![web_search]);
+    req.tool_choice = Some(lgw_canonical::ToolChoice::Mode(
+        lgw_canonical::ToolChoiceMode::Auto,
+    ));
+    req.parallel_tool_calls = Some(true);
+    let out = egress::build_request(&req, "qwen-coder", Target::default()).unwrap();
+    for field in ["tools", "tool_choice", "parallel_tool_calls"] {
+        assert!(out.body.get(field).is_none(), "{field}");
+    }
+}

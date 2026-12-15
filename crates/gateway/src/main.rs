@@ -41,6 +41,9 @@ pub const REQUEST_ID_HEADER: &str = "x-gateway-request-id";
 /// Response header with the deployment that served the request, when its organization
 /// discloses it (`disclose_deployment_header`).
 pub const DEPLOYMENT_HEADER: &str = "x-gateway-deployment";
+/// Set on Messages and Responses answers produced in translated mode: the answer is an
+/// approximation of the client's dialect (docs/spec/inference-api.md#header-di-risposta).
+pub const TRANSLATED_HEADER: &str = "x-gateway-translated";
 
 /// Shared state of the node.
 pub struct AppState {

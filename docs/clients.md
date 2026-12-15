@@ -159,12 +159,19 @@ completo.
 | Elementi completi | Ogni elemento di output deve chiudersi con `response.output_item.done` contenente l'elemento intero |
 | Timeout | Codex attende fino a 300 secondi di inattività sullo stream per default (`stream_idle_timeout_ms`) |
 
-**Stato dell'implementazione (fase 5b).** `/v1/responses` inoltra in modo fedele verso i
-deployment OpenAI (rotta passthrough di Bifrost): ragionamento cifrato, strumenti `custom`
-e id degli elementi arrivano a OpenAI intatti, lo stream torna al client byte per byte e
-`prompt_cache_key` resta quello di Codex, quindi la cache del provider funziona. Verso
-deployment di altre famiglie il gateway risponde 400 `unsupported_feature`: la traduzione
-da Responses verso Anthropic o Ollama non c'è ancora.
+**Stato dell'implementazione (fasi 5b e 6.5c).** `/v1/responses` inoltra in modo fedele
+verso i deployment OpenAI (rotta passthrough di Bifrost): ragionamento cifrato, strumenti
+`custom` e id degli elementi arrivano a OpenAI intatti, lo stream torna al client byte per
+byte e `prompt_cache_key` resta quello di Codex, quindi la cache del provider funziona.
+Verso le altre famiglie la richiesta passa dal modello canonico e la risposta torna in forma
+Responses, con `x-gateway-translated: true`
+([regole](spec/canonical-mappings.md#responses-servito-da-unaltra-famiglia)). Provato il
+2026-12-15 con Codex 0.171 su Claude Haiku 5.5 e su qwen4 via Ollama: lettura del file,
+correzione (con `apply_patch` per qwen) e verifica. Codex avvisa che non conosce i metadati
+di quei modelli e usa i valori di ripiego. gemma4-coding:12b invece scrive le chiamate agli
+strumenti come codice nel testo, senza eseguirle: con il prompt di Codex quel modello non
+basta. Verso Anthropic Codex non usa la cache dei prompt: `prompt_cache_key` non diventa
+ancora un marcatore `cache_control`.
 
 **Conseguenza architetturale.** Il modello canonico deve trasportare elementi di
 ragionamento opachi con la loro origine, strumenti a testo libero con grammatica e

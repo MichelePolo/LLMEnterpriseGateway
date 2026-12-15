@@ -88,7 +88,7 @@ cache dei prompt di Anthropic non dipende dalla forma testuale, quindi non ci so
 | `function` | `{type: function, function: {name, description, parameters, strict}}` = | `{name, description, input_schema, strict}` = | `{type: function, name, description, parameters, strict}` = |
 | `freeform` | funzione con parametro stringa ~ (solo con `freeform_fallback = translate`) | strumento con parametro stringa ~ (idem) | `{type: custom, format: {type: grammar, syntax, definition}}` = |
 | `namespace` | nome appiattito `namespace__name` ~ | nome appiattito ~ | `{type: namespace, ...}` = |
-| `hosted` | ✗ | strumenti server di Anthropic = | `web_search`, `tool_search` = |
+| `hosted` | ✗ (tolto con avviso) | strumenti server di Anthropic =; quelli di altre famiglie tolti con avviso | `web_search`, `tool_search` = |
 | `defer_loading` | ✗ | `defer_loading` = (con il relativo header beta) | `defer_loading` = |
 | `cache` | ✗ | `cache_control` = | ✗ |
 
@@ -149,11 +149,57 @@ proprie della traduzione:
   cache e uscita), che l'SDK di Anthropic sostituisce a quello iniziale.
 - **Cosa si perde verso Chat Completions.** I marcatori `cache_control`; le parti non
   testuali dei `tool_result` (immagini lette da uno strumento); `top_k`, con avviso. Gli
-  strumenti server di Anthropic (per esempio `web_search`) rendono la richiesta
-  `unsupported_feature`.
+  strumenti server di Anthropic (per esempio `web_search`) si tolgono dalla richiesta con
+  l'avviso `hosted_tool_removed`, come le loro chiamate passate.
 - **Conteggio dei token.** `/v1/messages/count_tokens` segue il primo deployment della rotta:
   inoltro fedele se è Anthropic, altrimenti la stima del metering con
   `x-gateway-token-count: estimated` ([inference-api.md](inference-api.md#conteggio-dei-token)).
+- **Avviso.** La risposta porta `x-gateway-translated: true`
+  ([inference-api.md](inference-api.md#header-di-risposta)).
+
+## Responses servito da un'altra famiglia
+
+Quando il deployment scelto non è OpenAI, una richiesta Responses segue la stessa strada di
+Messages: passa dal modello canonico all'adattatore del deployment (Anthropic via Bifrost,
+Ollama e gli altri server compatibili con l'adattatore nativo) e la risposta torna al client
+in forma Responses, con le tabelle di questa pagina. Il fallback prima del primo byte passa
+tra inoltro fedele e traduzione nei due sensi. Regole proprie della traduzione:
+
+- **Identità.** `id` è `resp_` seguito dall'id della richiesta del gateway. Ogni elemento
+  di output ha come id un prefisso (`msg` per i messaggi, `fc` per le chiamate di funzione,
+  `ctc` per quelle a testo libero), l'id della richiesta e la sua posizione nell'output.
+  `model` è il modello logico chiesto dal client; `created_at` è l'inizio della risposta in
+  secondi.
+- **Ragionamento.** Non arriva al client, come per Messages: i token restano nel consumo
+  (`output_tokens_details.reasoning_tokens` quando il provider li dà). Il ragionamento
+  cifrato che Codex rimanda è di OpenAI e verso un altro provider si scarta con avviso
+  (caso 07).
+- **Strumenti.** Una chiamata `kind = json` diventa un elemento `function_call` con gli
+  `arguments` come li ha scritti il modello, senza controllarli: Responses li porta come
+  stringa e Codex rimanda l'errore di lettura al modello. Una chiamata `kind = text` diventa
+  `custom_tool_call` con il suo `input`: è il caso di `apply_patch`, tradotto in funzione
+  con un parametro `input` verso Anthropic e Chat Completions e qui ricomposto. In streaming
+  gli argomenti partono in un solo `.delta` alla chiusura dell'elemento, seguito da `.done`
+  e da `response.output_item.done` con l'elemento completo: la ricomposizione di uno
+  strumento a testo libero si può fare solo a blocco chiuso.
+- **Motivi di arresto.** Come nella tabella sotto: `completed` anche con chiamate a
+  strumenti; `max_tokens` e `content_filter` diventano `incomplete` con
+  `incomplete_details.reason` (`max_output_tokens`, `content_filter`); `context_exceeded`
+  diventa `failed` con il codice `context_length_exceeded`. Un blocco `refusal` è una parte
+  `refusal` del messaggio.
+- **Usage.** `response.completed` porta il conteggio completo: `input_tokens` comprende i
+  token in cache (letti e scritti), con `input_tokens_details.cached_tokens`;
+  `output_tokens`, `output_tokens_details.reasoning_tokens` e `total_tokens`.
+- **Strumenti ospitati.** Quelli di OpenAI che Codex dichiara (per esempio `web_search`)
+  si tolgono dalla richiesta con l'avviso `hosted_tool_removed`: il deployment non li
+  esegue, e rifiutare tutta la richiesta fermerebbe Codex al primo turno
+  ([clients.md](../clients.md#openai-codex-cli)). Se non resta nessuno strumento si tolgono
+  anche `tool_choice` e `parallel_tool_calls`, che i provider rifiutano senza strumenti.
+- **Errori a stream iniziato.** Un errore dopo il primo byte chiude lo stream con
+  `response.failed`, che porta in `error` il codice del gateway e il messaggio; prima del
+  primo byte valgono gli errori HTTP di sempre.
+- **Avviso.** La risposta porta `x-gateway-translated: true`
+  ([inference-api.md](inference-api.md#header-di-risposta)).
 
 ## Motivi di arresto
 

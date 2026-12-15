@@ -1,8 +1,11 @@
 //! `POST /v1/responses`: the OpenAI Responses dialect, used by Codex CLI.
 //!
-//! Faithful mode only for now (ADR-0008): the request reaches deployments that speak
-//! Responses (OpenAI through Bifrost's passthrough route) with the client's own body, so
-//! encrypted reasoning, `custom` tools and the item ids Codex sends back are untouched.
+//! Faithful mode towards deployments that speak Responses (OpenAI through Bifrost's
+//! passthrough route, ADR-0008): the client's own body goes through, so encrypted
+//! reasoning, `custom` tools and the item ids Codex sends back are untouched. The other
+//! families are served in translated mode: the canonical request goes to their adapter and
+//! the answer is rendered as Responses
+//! (docs/spec/canonical-mappings.md#responses-servito-da-unaltra-famiglia).
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -16,11 +19,13 @@ use lgw_canonical::{
     CanonicalError, ClientContext, Dialect, ProviderFamily, ProviderOrigin, StreamEvent, Tenant,
 };
 use lgw_dialect_responses::observe::{self, StreamObserver};
+use lgw_dialect_responses::render::{StreamRenderer, render_response};
 use serde_json::{Value, json};
 
 use crate::chat::error_response;
 use crate::faithful::{self, Dialectal, FullSummary, SideParser};
 use crate::pipeline::{Ctx, category_name, invalid, no_snapshot};
+use crate::translated::{Renderer, Translated};
 use crate::{AppState, authenticate};
 
 /// Client headers OpenAI needs. Codex's own headers (`session_id`, `originator`...) stay here.
@@ -112,9 +117,30 @@ pub async fn responses(
         sse_error,
         stateful: STATEFUL,
         forced: &[("store", "false")],
-        translated: None,
+        translated: Some(Translated {
+            render: |resp, request_id, req| render_response(resp, request_id, &req.model),
+            renderer: |request_id, req| {
+                Box::new(ResponsesOut(StreamRenderer::new(request_id, req)))
+            },
+        }),
     };
     faithful::serve(&ctx, &runtime, &key, &parsed.request, &body, dialectal).await
+}
+
+/// The Responses stream of translated mode. Keepalives are SSE comments, as OpenAI sends.
+struct ResponsesOut(StreamRenderer);
+
+impl Renderer for ResponsesOut {
+    fn on_event(&mut self, ev: &StreamEvent) -> Bytes {
+        if matches!(ev, StreamEvent::Keepalive) {
+            return Bytes::from_static(b": keepalive\n\n");
+        }
+        let mut s = String::new();
+        for e in self.0.on_event(ev) {
+            s.push_str(&format!("event: {}\ndata: {}\n\n", e.event, e.data));
+        }
+        Bytes::from(s)
+    }
 }
 
 struct ResponsesSide(StreamObserver);
