@@ -33,7 +33,7 @@ use crate::pipeline::{
     record_failure, record_success, simple, span_error, span_success,
 };
 use crate::runtime::{Runtime, Target, should_fall_back};
-use crate::translated::{self, Translated};
+use crate::translated::{self, Failed, Translated};
 
 /// Reads a provider stream on the side, as canonical events for the meter.
 pub trait SideParser: Send {
@@ -346,7 +346,8 @@ pub async fn serve(
                 disclose_deployment(runtime, key, t, &mut out);
                 return out;
             }
-            Err((e, back)) => {
+            Err(failed) => {
+                let (e, back) = *failed;
                 record = back;
                 e
             }
@@ -374,7 +375,7 @@ async fn forward(
     t: &Target,
     span: tracing::Span,
     mut record: UsageRecord,
-) -> Result<Response, (CanonicalError, UsageRecord)> {
+) -> Result<Response, Failed> {
     let raw = match with_model(body, &t.deployment.upstream_model, d.forced) {
         Ok(b) => RawRequest {
             dialect: d.dialect,
@@ -382,7 +383,7 @@ async fn forward(
             body: b,
             headers: d.headers.clone(),
         },
-        Err(e) => return Err((e, record)),
+        Err(e) => return Err(Box::new((e, record))),
     };
     let resp = match t
         .adapter
@@ -391,7 +392,7 @@ async fn forward(
         .await
     {
         Ok(resp) => resp,
-        Err(e) => return Err((e, record)),
+        Err(e) => return Err(Box::new((e, record))),
     };
     record_success(&mut record, t);
     Ok(match resp.body {

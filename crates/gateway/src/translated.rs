@@ -35,6 +35,10 @@ pub struct Translated {
     pub renderer: fn(&str, &CanonicalRequest) -> Box<dyn Renderer>,
 }
 
+/// A failed attempt: the error and the usage record, given back for the next deployment of
+/// the route. Boxed because the record is large and failure is the cold path.
+pub type Failed = Box<(CanonicalError, UsageRecord)>;
+
 /// One attempt on a deployment through its adapter. On failure the record comes back, for
 /// the next deployment of the route.
 pub async fn attempt(
@@ -45,7 +49,7 @@ pub async fn attempt(
     span: tracing::Span,
     mut record: UsageRecord,
     input_chars: usize,
-) -> Result<Response, (CanonicalError, UsageRecord)> {
+) -> Result<Response, Failed> {
     if request.stream {
         return match t
             .adapter
@@ -66,7 +70,7 @@ pub async fn attempt(
                 let renderer = (tr.renderer)(&ctx.request_id, request);
                 Ok(stream(&ctx.request_id, events, renderer, meter))
             }
-            Err(e) => Err((e, record)),
+            Err(e) => Err(Box::new((e, record))),
         };
     }
     match t
@@ -101,7 +105,7 @@ pub async fn attempt(
             }
             Ok(out)
         }
-        Err(e) => Err((e, record)),
+        Err(e) => Err(Box::new((e, record))),
     }
 }
 
