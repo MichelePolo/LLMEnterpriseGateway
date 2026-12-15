@@ -292,8 +292,7 @@ Michele del 2026-12-15). Il primo nasce dall'uso quotidiano del gateway sul PC
 **Fuori:** funzioni con stato di Responses, audio, immagini e rerank
 ([inference-api.md](spec/inference-api.md#endpoint-del-primo-rilascio)); dialetti di
 Antigravity e Gemini CLI; creazione in blocco dei deployment scoperti; stato di salute dei
-provider; strumenti con i modelli di ragionamento OpenAI da Chat Completions
-([open-questions.md](open-questions.md#dashboard)).
+provider ([open-questions.md](open-questions.md#dashboard)).
 
 **Criterio di uscita:** dal PC, con provider veri:
 
@@ -352,4 +351,12 @@ orari e giornalieri lo contano. L'Admin API lo espone come `translated_requests`
 bucket e nel CSV. La console lo mostra sotto il totale delle richieste e in una colonna
 della tabella. Un tentativo tradotto che fallisce prima del fallback non segna l'evento:
 conta chi ha risposto. Il piano di controllo va aggiornato prima dei nodi, perché il ledger
-rifiuta i campi che non conosce ([observability.md](observability.md)).
+rifiuta i campi che non conosce ([observability.md](observability.md)). Provata sul PC
+dopo la promozione: una richiesta Responses tradotta verso gemma risulta tradotta nel
+ledger, nell'aggregato giornaliero e in `/usage`.
+
+6.5c-3 chiude il ripiego della regola 11: una richiesta tradotta verso OpenAI con
+ragionamento e strumenti va su `/v1/responses` invece di perdere il ragionamento. La
+traduzione dal canonico a Responses, e indietro per risposta e stream, sta in
+`lgw-dialect-responses::egress` ed è controllata sui casi del contratto letti al contrario
+([regole](spec/canonical-mappings.md#responses-verso-openai)).

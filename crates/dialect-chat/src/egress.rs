@@ -59,6 +59,24 @@ fn unsupported(message: impl Into<String>, field: &str) -> CanonicalError {
     }
 }
 
+/// True when rule 11 would drop the reasoning of `req` on `target`: reasoning with an
+/// effort, at least one tool that is not hosted (hosted ones are removed), and a
+/// deployment that refuses the pair. The Bifrost adapter sends such requests to OpenAI's
+/// Responses instead (docs/spec/bifrost.md, rule 11).
+pub fn drops_reasoning_for_tools(req: &CanonicalRequest, target: Target) -> bool {
+    target.reasoning
+        && target.no_reasoning_with_tools
+        && req
+            .reasoning
+            .as_ref()
+            .is_some_and(|r| r.mode != ReasoningMode::Off && r.effort.is_some())
+        && req
+            .tools
+            .iter()
+            .flatten()
+            .any(|t| t.kind != ToolDefinitionKind::Hosted)
+}
+
 fn effort_str(e: ReasoningEffort) -> &'static str {
     match e {
         ReasoningEffort::Minimal => "minimal",
@@ -288,11 +306,12 @@ pub fn build_request(
             ));
         }
     }
+    let drop_for_tools = drops_reasoning_for_tools(req, target);
     if let Some(r) = &req.reasoning {
         match (target.reasoning, r.mode, r.effort) {
             (_, ReasoningMode::Off, _) => {}
-            // The tools are already in the body: the pair would be refused (bifrost.md, rule 11).
-            (true, _, Some(_)) if target.no_reasoning_with_tools && body.contains_key("tools") => {
+            // The pair would be refused (bifrost.md, rule 11).
+            (true, _, Some(_)) if drop_for_tools => {
                 warnings.push(warn(
                     WarningCode::ParameterDropped,
                     "reasoning",

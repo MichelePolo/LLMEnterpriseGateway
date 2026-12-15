@@ -9,7 +9,9 @@
 //!   integration routes silently retry without replayed reasoning and drop unknown fields
 //!   and beta headers. `openai` follows the same rule: canonical requests are translated
 //!   to Chat Completions (shared code in `lgw-adapter-openai-compatible::chat`) and sent
-//!   to `/openai_passthrough/v1/chat/completions`.
+//!   to `/openai_passthrough/v1/chat/completions`; when they ask for reasoning together
+//!   with function tools, which OpenAI refuses there, they go to Responses instead
+//!   (`/openai_passthrough/v1/responses`, module [`responses`]; rule 11).
 //! - other remote families will use the unified `/v1/chat/completions` route once their
 //!   fidelity is verified.
 //! - local models (Ollama, vLLM, LM Studio) do not go through Bifrost: the native
@@ -20,6 +22,7 @@
 use std::time::Duration;
 
 pub mod catalog;
+mod responses;
 
 use async_trait::async_trait;
 use futures::StreamExt;
@@ -86,11 +89,23 @@ impl BifrostAdapter {
         }
     }
 
-    fn openai_chat_url(&self) -> String {
+    fn openai_url(&self, path: &str) -> String {
         format!(
-            "{}/openai_passthrough/v1/chat/completions",
+            "{}/openai_passthrough/v1/{path}",
             self.config.base_url.trim_end_matches('/')
         )
+    }
+
+    /// OpenAI's Responses instead of Chat Completions: reasoning with function tools,
+    /// which Chat Completions refuses (rule 11). Not with `n > 1`, which only Chat has:
+    /// there the reasoning is dropped with a warning.
+    fn wants_responses(d: &Deployment, req: &CanonicalRequest) -> bool {
+        chat::drops_reasoning(d, req, ProviderFamily::Openai)
+            && req
+                .generation
+                .as_ref()
+                .and_then(|g| g.n)
+                .is_none_or(|n| n <= 1)
     }
 
     fn build(d: &Deployment, req: &CanonicalRequest) -> Result<ProviderRequest, CanonicalError> {
@@ -188,7 +203,13 @@ impl ProviderAdapter for BifrostAdapter {
     ) -> Result<CanonicalResponse, CanonicalError> {
         Self::check_family(d)?;
         if d.family == ProviderFamily::Openai {
-            let url = self.openai_chat_url();
+            if Self::wants_responses(d, &request) {
+                let url = self.openai_url("responses");
+                return responses::complete(&self.clients, d, request, &url)
+                    .await
+                    .map_err(name_bifrost_refusal);
+            }
+            let url = self.openai_url("chat/completions");
             return chat::complete(&self.clients, d, request, &url, ProviderFamily::Openai)
                 .await
                 .map_err(name_bifrost_refusal);
@@ -221,7 +242,13 @@ impl ProviderAdapter for BifrostAdapter {
     ) -> Result<EventStream, CanonicalError> {
         Self::check_family(d)?;
         if d.family == ProviderFamily::Openai {
-            let url = self.openai_chat_url();
+            if Self::wants_responses(d, &request) {
+                let url = self.openai_url("responses");
+                return responses::stream(&self.clients, d, request, &url)
+                    .await
+                    .map_err(name_bifrost_refusal);
+            }
+            let url = self.openai_url("chat/completions");
             return chat::stream(&self.clients, d, request, &url, ProviderFamily::Openai)
                 .await
                 .map_err(name_bifrost_refusal);
@@ -560,6 +587,106 @@ data: [DONE]\n\n";
         assert!(
             matches!(events.last(), Some(StreamEvent::ResponseEnd { usage, .. }) if usage.output_tokens == 2)
         );
+    }
+
+    /// Bifrost with both OpenAI routes: each answer names the route it came from.
+    async fn fake_openai_both_routes() -> String {
+        const EVENTS: &str = "event: response.created\ndata: {\"type\":\"response.created\",\"response\":{\"status\":\"in_progress\"}}\n\n\
+event: response.output_item.added\ndata: {\"type\":\"response.output_item.added\",\"output_index\":0,\"item\":{\"type\":\"function_call\",\"id\":\"fc_1\",\"call_id\":\"call_1\",\"name\":\"Read\",\"arguments\":\"\"}}\n\n\
+event: response.function_call_arguments.delta\ndata: {\"type\":\"response.function_call_arguments.delta\",\"output_index\":0,\"delta\":\"{}\"}\n\n\
+event: response.output_item.done\ndata: {\"type\":\"response.output_item.done\",\"output_index\":0,\"item\":{\"type\":\"function_call\",\"id\":\"fc_1\",\"call_id\":\"call_1\",\"name\":\"Read\",\"arguments\":\"{}\"}}\n\n\
+event: response.completed\ndata: {\"type\":\"response.completed\",\"response\":{\"status\":\"completed\",\"output\":[{\"type\":\"function_call\",\"call_id\":\"call_1\",\"name\":\"Read\",\"arguments\":\"{}\"}],\"usage\":{\"input_tokens\":30,\"output_tokens\":8,\"output_tokens_details\":{\"reasoning_tokens\":5}}}}\n\n";
+        let app = Router::new()
+            .route(
+                "/openai_passthrough/v1/responses",
+                post(|axum::Json(body): axum::Json<serde_json::Value>| async move {
+                    assert_eq!(body["model"], "gpt-5.4-nano");
+                    assert_eq!(body["store"], false);
+                    assert_eq!(body["reasoning"]["effort"], "high");
+                    assert_eq!(body["tools"][0]["strict"], false);
+                    assert!(body.get("temperature").is_none());
+                    if body["stream"] == true {
+                        ([("content-type", "text/event-stream")], EVENTS).into_response()
+                    } else {
+                        ([("content-type", "application/json")],
+                         r#"{"id":"resp_1","status":"completed","output":[{"type":"message","content":[{"type":"output_text","text":"responses"}]}],"usage":{"input_tokens":30,"output_tokens":8}}"#).into_response()
+                    }
+                }),
+            )
+            .route(
+                "/openai_passthrough/v1/chat/completions",
+                post(|axum::Json(body): axum::Json<serde_json::Value>| async move {
+                    // Rule 11: reasoning dropped, tools kept.
+                    assert!(body.get("reasoning_effort").is_none());
+                    assert_eq!(body["n"], 2);
+                    ([("content-type", "application/json")],
+                     r#"{"id":"chatcmpl-1","choices":[{"index":0,"message":{"role":"assistant","content":"chat"},"finish_reason":"stop"}],"usage":{"prompt_tokens":5,"completion_tokens":2,"total_tokens":7}}"#).into_response()
+                }),
+            );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        format!("http://{addr}")
+    }
+
+    #[tokio::test]
+    async fn openai_reasoning_with_tools_goes_to_responses() {
+        let adapter = BifrostAdapter::new(BifrostConfig {
+            base_url: fake_openai_both_routes().await,
+        });
+        let mut d = deployment();
+        d.family = ProviderFamily::Openai;
+        d.upstream_model = "gpt-5.4-nano".into();
+        d.hints.supports_n = true;
+        let request = |n: Option<u32>| {
+            let mut r = request();
+            r.tools = Some(vec![
+                serde_json::from_value(serde_json::json!({
+                    "kind": "function", "name": "Read",
+                    "parameters": {"type": "object", "properties": {}},
+                }))
+                .unwrap(),
+            ]);
+            r.reasoning = Some(
+                serde_json::from_value(serde_json::json!({"mode": "effort", "effort": "high"}))
+                    .unwrap(),
+            );
+            r.generation = Some(
+                serde_json::from_value(serde_json::json!({"temperature": 1.0, "n": n})).unwrap(),
+            );
+            r
+        };
+        let text = |resp: &CanonicalResponse| match &resp.choices[0].output.content[0] {
+            ContentBlock::Text { text, .. } => text.clone(),
+            other => panic!("{other:?}"),
+        };
+
+        let resp = adapter.complete(&d, request(None)).await.unwrap();
+        assert_eq!(text(&resp), "responses");
+        assert_eq!(resp.deployment.unwrap().family, ProviderFamily::Openai);
+        let warned: Vec<_> = resp
+            .warnings
+            .unwrap()
+            .into_iter()
+            .map(|w| w.field)
+            .collect();
+        assert_eq!(warned, vec![Some("generation.temperature".to_string())]);
+
+        let events: Vec<StreamEvent> = adapter
+            .stream(&d, request(None))
+            .await
+            .unwrap()
+            .map(|e| e.unwrap())
+            .collect()
+            .await;
+        assert!(events.iter().any(|e| matches!(e, StreamEvent::ChoiceEnd { stop_reason, .. } if *stop_reason == lgw_canonical::StopReason::ToolUse)));
+        assert!(
+            matches!(events.last(), Some(StreamEvent::ResponseEnd { usage, warnings: Some(w) }) if usage.reasoning_tokens == Some(5) && w.len() == 1)
+        );
+
+        // n > 1 exists only on Chat Completions: the reasoning goes, the route stays.
+        let resp = adapter.complete(&d, request(Some(2))).await.unwrap();
+        assert_eq!(text(&resp), "chat");
     }
 
     /// Bifrost answering 401 for its own reason on every route, or with a provider error

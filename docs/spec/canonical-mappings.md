@@ -203,6 +203,41 @@ tra inoltro fedele e traduzione nei due sensi. Regole proprie della traduzione:
   ([inference-api.md](inference-api.md#header-di-risposta)) e l'evento di consumo
   `translated: true`, contato nei Consumi.
 
+## Responses verso OpenAI
+
+Una richiesta tradotta verso OpenAI va su Chat Completions, tranne quando chiede il
+ragionamento insieme a strumenti funzione: OpenAI rifiuta la coppia su quella rotta, e
+l'adattatore Bifrost usa Responses ([regola 11](bifrost.md#regole-per-ladattatore-bifrost)).
+Succede per esempio con Claude Code su `gpt-5.4-nano`. L'uscita segue le tabelle di questa
+pagina, con queste regole proprie:
+
+- **Senza stato.** Sempre `store: false`, con tutta la cronologia in `input` a ogni turno.
+  Gli elementi della cronologia non portano `id`: con `store: false` non indicherebbero
+  nulla.
+- **Ragionamento.** Si chiede con `reasoning.effort` (più `summary` se il client lo chiede).
+  Il ragionamento cifrato (`include`) non si chiede mai: il client di una risposta tradotta
+  non lo vede e non potrebbe rimandarlo. Il ragionamento nella cronologia resta fuori,
+  come verso Chat Completions: quello firmato da un altro provider con l'avviso
+  `opaque_reasoning_dropped`, quello leggibile senza avviso. Nella risposta un riassunto
+  diventa un blocco `reasoning`; un elemento di ragionamento vuoto non lascia blocchi.
+- **Strumenti.** `strict` è sempre esplicito, `false` se il client non lo dice: Responses lo
+  considera `true` quando manca e rifiuterebbe gli schemi scritti senza i vincoli della
+  modalità rigorosa, come quelli di Claude Code. Gli strumenti con `namespace` si
+  raggruppano in un elemento `namespace`. Gli strumenti ospitati di OpenAI passano come li
+  ha scritti il client; quelli di altre famiglie si tolgono con `hosted_tool_removed`.
+- **Risultati degli strumenti.** Testo semplice se sono solo testo; altrimenti parti
+  `input_text`, `input_image` e `input_file`, così un'immagine letta da uno strumento
+  arriva al modello.
+- **Parametri.** Con il ragionamento `temperature` e `top_p` si tolgono con
+  `parameter_dropped`, perché i modelli di ragionamento di OpenAI li rifiutano. `stop`,
+  `seed`, `top_k` e le penalità non esistono in Responses e si tolgono con lo stesso avviso.
+  Con `n > 1` la richiesta resta su Chat Completions.
+- **Ritorno.** Risposta e stream tornano canonici con le tabelle sopra. `usage` viene da
+  `response.completed`. `response.incomplete` dà `max_tokens` o `content_filter`;
+  `response.failed` dà un errore, `context_exceeded` per `context_length_exceeded`. Un
+  elemento che arriva intero in `response.output_item.done`, senza delta, si emette in un
+  solo passo.
+
 ## Motivi di arresto
 
 | Canonico | Chat Completions | Anthropic Messages | Responses |
