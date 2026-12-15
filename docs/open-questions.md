@@ -28,9 +28,8 @@ esce dalla memoria; strumenti a testo libero evitati a monte con `supports_freef
 
 | Domanda | Blocca | Note |
 | --- | --- | --- |
-| Bifrost è fedele anche per Google e xAI? | Fase 6.5 (6.5d) | Da verificare famiglia per famiglia con `probe_bifrost.py` esteso; i modelli locali usano l'adattatore `openai-compatible` ([ADR-0018](adr/0018-bifrost-rotte-passthrough.md)) |
+| Bifrost è fedele anche per Google e xAI? | Fase 6.5 (6.5d) | Da verificare famiglia per famiglia con `probe_bifrost.py` esteso: Google con la chiave vera, xAI per ora con un provider finto; i modelli locali usano l'adattatore `openai-compatible` ([ADR-0018](adr/0018-bifrost-rotte-passthrough.md)) |
 | Supporto a Antigravity e Gemini CLI: quale dialetto usano verso un gateway? | Fase 6 | |
-| Codex verso modelli non OpenAI: lo permettiamo, con quale avviso di qualità? | Fase 6.5 (6.5c) | Richiede la traduzione da Responses verso le altre famiglie; alternative nella [roadmap](roadmap.md#fase-65-traduzione-nuove-famiglie-embeddings-da-fare) |
 | Stato lato provider (risposte salvate, file, vector store, container) in inoltro fedele: credenziali o progetto del provider per tenant, oppure archivio del gateway? | Fase 6 | Oggi rifiutato ([clients.md](clients.md#claude-code)) perché l'account del provider è condiviso tra i tenant |
 
 ## Admin API

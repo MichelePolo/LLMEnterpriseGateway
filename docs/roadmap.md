@@ -238,9 +238,9 @@ ledger non copre ancora e che i nodi registravano solo per i livelli con un budg
 livello della catena registra la propria spesa per dieci minuti anche senza budget.
 ### Fase 6.5: traduzione, nuove famiglie, embeddings (da fare)
 
-Proposta in cinque passi, ognuno con la sua pull request e provabile da solo. Il primo
-nasce dall'uso quotidiano del gateway sul PC ([daily-use.md](daily-use.md)); ordine e
-punti aperti sono da confermare con Michele (elenco in fondo).
+Cinque passi in quest'ordine, ognuno con la sua pull request e provabile da solo (scelte di
+Michele del 2026-12-15). Il primo nasce dall'uso quotidiano del gateway sul PC
+([daily-use.md](daily-use.md)).
 
 1. **6.5a, catalogo onesto.** Le capacità «Predefinito» di un deployment prendono il valore
    della sua famiglia dalla [matrice di compatibilità](spec/inference-api.md#per-famiglia-di-provider),
@@ -249,7 +249,8 @@ punti aperti sono da confermare con Michele (elenco in fondo).
    server l'elenco dei modelli con le loro proprietà (per Ollama `/api/tags` e `/api/show`:
    strumenti, immagini, ragionamento, embeddings, finestra di contesto; per vLLM e LM Studio
    il loro `/v1/models`), con gli stessi controlli di egress della prova di connessione; la
-   console la usa per precompilare il modulo del deployment. La pagina Provider mostra da
+   console la usa per precompilare il modulo del deployment, uno alla volta (niente
+   creazione in blocco). La pagina Provider mostra da
    dove passa davvero il traffico (Bifrost per Anthropic e OpenAI), non l'URL del fornitore.
 2. **6.5b, Messages verso le altre famiglie.** Il nodo traduce la risposta e lo stream
    canonici nel dialetto Messages (oggi esiste solo l'ingresso, da Messages al modello
@@ -261,11 +262,13 @@ punti aperti sono da confermare con Michele (elenco in fondo).
    output completi con `response.output_item.done`, strumenti `custom` tradotti in funzione
    o rifiutati secondo il modello logico, ragionamento cifrato scartato con avviso verso un
    altro provider ([clients.md](clients.md#openai-codex-cli)). Così Codex può usare un modello
-   Claude o locale, con l'avviso di qualità da decidere.
+   Claude o locale: la richiesta passa, con un header di avviso nella risposta e la
+   traduzione segnata nell'evento di consumo, quindi visibile nei Consumi.
 4. **6.5d, xAI e Google.** Verifica della fedeltà di Bifrost famiglia per famiglia con
    `probe_bifrost.py` esteso ([regola 2](spec/bifrost.md#regole-per-ladattatore-bifrost)),
    poi l'adattatore le collega con le capacità verificate e i loro valori di famiglia;
-   prezzi nei listini.
+   prezzi nei listini. Google si prova con la chiave vera; xAI con un provider finto dietro
+   Bifrost, e la prova vera si rinvia a quando ci sarà una chiave.
 5. **6.5e, `/v1/embeddings`.** Prima il contratto: richiesta e risposta di embedding nel
    modello canonico (versione minore 0.2, solo tipi aggiunti), poi il nodo instrada solo
    verso i deployment con la capacità `embeddings`, con fallback e metering dei token
@@ -285,18 +288,10 @@ provider; strumenti con i modelli di ragionamento OpenAI da Chat Completions
 - Claude Code completa una sessione con strumenti (leggere e modificare un file) su un
   modello Claude in inoltro fedele (la prova rinviata dalla 5b), su uno servito da Ollama e
   su uno OpenAI, con `x-gateway-deployment` che mostra chi ha risposto;
-- Codex completa una sessione con strumenti su un modello Claude, con l'avviso deciso;
-- Chat Completions in streaming con strumenti risponde da un modello xAI e da uno Google,
-  con i costi nel ledger, e la verifica di Bifrost passa per entrambe le famiglie;
+- Codex completa una sessione con strumenti su un modello Claude, con l'header di avviso
+  nella risposta e la traduzione visibile nei Consumi;
+- Chat Completions in streaming con strumenti risponde da un modello Google, con i costi nel
+  ledger, e la verifica di Bifrost passa per Google; xAI passa la stessa verifica con un
+  provider finto;
 - `/v1/embeddings` restituisce vettori da un modello OpenAI e da uno Ollama, con costo nel
   ledger, e un modello logico senza deployment di embedding risponde con un errore chiaro.
-
-**Da decidere con Michele:**
-
-1. Ordine dei passi (proposta: 6.5a, 6.5b, 6.5c, 6.5d, 6.5e).
-2. Codex verso modelli non OpenAI: permesso con un avviso (header di risposta ed evento di
-   consumo), permesso solo se il modello logico lo dichiara, o vietato.
-3. Chiavi xAI e Google per la prova: se mancano, 6.5d si verifica con un Bifrost che parla
-   a un provider finto e la prova vera si rinvia, come per Claude Code nella fase 5b.
-4. Scoperta dei modelli: solo precompilazione del modulo (proposta) o anche creazione di
-   più deployment in un colpo.
