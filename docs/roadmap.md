@@ -276,6 +276,9 @@ Michele del 2026-12-15). Il primo nasce dall'uso quotidiano del gateway sul PC
    ha strumenti e ragionamento, che oggi si toglie con un avviso
    ([regola 11](spec/bifrost.md#regole-per-ladattatore-bifrost); scelta di Michele del
    2026-12-15): la traduzione da canonico a Responses serve in entrambe le direzioni.
+   Tre pull request: 6.5c-1 il nodo (risposta e stream tradotti, header di avviso);
+   6.5c-2 i Consumi (traduzione nell'evento, nel ledger, negli aggregati e nella console);
+   6.5c-3 OpenAI su `/v1/responses`.
 4. **6.5d, xAI e Google.** Verifica della fedeltà di Bifrost famiglia per famiglia con
    `probe_bifrost.py` esteso ([regola 2](spec/bifrost.md#regole-per-ladattatore-bifrost)),
    poi l'adattatore le collega con le capacità verificate e i loro valori di famiglia;
@@ -334,3 +337,12 @@ Claude Code insieme agli strumenti su Chat Completions. Con la
 turni su un nodo del branch: ragionamento tolto con avviso, risposte da OpenAI al primo
 tentativo, cache dei prompt dal secondo turno. La parte del criterio di uscita che riguarda
 Claude Code è quindi provata.
+
+6.5c-1 provata sul PC prima della pull request, con Codex 0.171 vero su un nodo del branch.
+Il primo tentativo su Claude Haiku si è fermato su `web_search`, lo strumento ospitato che
+Codex dichiara: la traduzione rifiutava tutta la richiesta invece di togliere lo strumento,
+come chiede [clients.md](clients.md#openai-codex-cli). Corretta la regola, Codex ha letto
+e corretto il file su Claude Haiku (via shell) e su qwen4 via Ollama, con `apply_patch` e
+una verifica in Python. gemma4-coding:12b invece scrive le chiamate agli strumenti come
+codice nel testo. Per il criterio di uscita mancano l'header di avviso visto da Codex nei
+Consumi (6.5c-2).

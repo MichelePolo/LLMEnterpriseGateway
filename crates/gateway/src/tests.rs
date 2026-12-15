@@ -519,6 +519,7 @@ async fn messages_to_another_family_are_translated() {
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(headers[TRANSLATED_HEADER], "true");
     let v: Value = serde_json::from_str(&body).unwrap();
     let request_id = headers[REQUEST_ID_HEADER].to_str().unwrap();
     assert_eq!(
@@ -744,7 +745,7 @@ fn codex_body(model: &str, stream: bool) -> String {
 #[tokio::test]
 async fn responses_are_forwarded_faithfully() {
     let (state, sink) = node(&fake_ollama().await).await;
-    let (status, _, body) = call_at(
+    let (status, headers, body) = call_at(
         &state,
         "/v1/responses",
         codex_body("codex-fast", false),
@@ -753,6 +754,7 @@ async fn responses_are_forwarded_faithfully() {
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{body}");
+    assert!(!headers.contains_key(TRANSLATED_HEADER));
     let v: Value = serde_json::from_str(&body).unwrap();
     assert_eq!(v["id"], "resp_1");
     let d = &events(&sink, 1).await[0].data;
@@ -783,19 +785,74 @@ async fn responses_stream_is_relayed_byte_for_byte() {
 }
 
 #[tokio::test]
-async fn responses_need_a_deployment_that_speaks_them() {
-    // claude-fast only has Anthropic: no faithful route for Responses yet.
-    let (state, _) = node(&fake_ollama().await).await;
-    let (status, _, body) = call_at(
+async fn responses_to_another_family_are_translated() {
+    // local-chat goes to Ollama, which does not speak Responses: the answer is rendered as
+    // Responses. codex_body declares apply_patch, so the fake model calls a tool.
+    let (state, sink) = node(&fake_ollama().await).await;
+    let (status, headers, body) = call_at(
         &state,
         "/v1/responses",
-        codex_body("claude-fast", false),
+        codex_body("local-chat", false),
         Some(KEY),
         &[],
     )
     .await;
-    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
-    assert!(body.contains("responses"), "{body}");
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(headers[TRANSLATED_HEADER], "true");
+    let rid = headers[REQUEST_ID_HEADER]
+        .to_str()
+        .unwrap()
+        .trim_start_matches("req_")
+        .to_string();
+    let v: Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(v["id"], format!("resp_{rid}"));
+    assert_eq!(v["object"], "response");
+    assert_eq!(v["status"], "completed");
+    assert_eq!(v["model"], "local-chat");
+    assert_eq!(
+        v["output"],
+        json!([{"type": "function_call", "id": format!("fc_{rid}_0"), "call_id": "call_1",
+            "name": "Read", "arguments": "{\"file_path\": \"a.rs\"}", "status": "completed"}])
+    );
+    assert_eq!(v["usage"]["total_tokens"], 49);
+    let d = &events(&sink, 1).await[0].data;
+    assert_eq!(d["dialect"], "responses");
+    assert_eq!(d["deployment"]["id"], "dep_ollamanimble");
+}
+
+#[tokio::test]
+async fn translated_responses_stream_as_responses() {
+    let (state, _) = node(&fake_ollama().await).await;
+    let (status, headers, body) = call_at(
+        &state,
+        "/v1/responses",
+        codex_body("local-chat", true),
+        Some(KEY),
+        &[],
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(headers[TRANSLATED_HEADER], "true");
+    let events = sse_events(&body);
+    let names: Vec<&str> = events.iter().map(|(n, _)| n.as_str()).collect();
+    assert_eq!(names[..2], ["response.created", "response.in_progress"]);
+    assert_eq!(names.last(), Some(&"response.completed"));
+    for (i, (_, data)) in events.iter().enumerate() {
+        assert_eq!(data["sequence_number"], i as u64, "{body}");
+    }
+    // Codex reads each item from output_item.done: the text, then the complete call.
+    let done: Vec<&Value> = events
+        .iter()
+        .filter(|(n, _)| n == "response.output_item.done")
+        .map(|(_, d)| &d["item"])
+        .collect();
+    assert_eq!(done.len(), 2, "{body}");
+    assert_eq!(done[0]["content"][0]["text"], "Leggo.");
+    assert_eq!(done[1]["type"], "function_call");
+    assert_eq!(done[1]["arguments"], "{\"file_path\": \"a.rs\"}");
+    let completed = &events.last().unwrap().1["response"];
+    assert_eq!(completed["output"], json!(done));
+    assert_eq!(completed["usage"]["input_tokens"], 40);
 }
 
 #[tokio::test]

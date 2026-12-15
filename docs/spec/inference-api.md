@@ -34,7 +34,7 @@ singolo modello.
 | `POST /v1/chat/completions` | OpenAI Chat Completions | SSE | |
 | `POST /v1/messages` | Anthropic Messages | SSE | Inoltro fedele verso i deployment Anthropic (Claude Code); traduzione verso le altre famiglie ([regole](canonical-mappings.md#messages-servito-da-unaltra-famiglia)) |
 | `POST /v1/messages/count_tokens` | Anthropic | No | Usato da Claude Code per il conteggio del contesto |
-| `POST /v1/responses` | OpenAI Responses | SSE | Solo senza stato (`store=false`); necessario per Codex CLI ([ADR-0008](../adr/0008-client-cli-coding-e-responses.md)) |
+| `POST /v1/responses` | OpenAI Responses | SSE | Solo senza stato (`store=false`); necessario per Codex CLI ([ADR-0008](../adr/0008-client-cli-coding-e-responses.md)). Inoltro fedele verso i deployment OpenAI; traduzione verso le altre famiglie ([regole](canonical-mappings.md#responses-servito-da-unaltra-famiglia)) |
 | `GET /v1/models` | OpenAI e Anthropic | No | Elenca i modelli logici visibili alla chiave; un solo corpo valido per entrambi i dialetti (vedi sotto) |
 | `GET /v1/models/{model}` | OpenAI e Anthropic | No | Un singolo modello logico |
 | `POST /v1/embeddings` | OpenAI | No | |
@@ -111,6 +111,7 @@ un numero intero di secondi, mai una data, come richiesto da Claude Code.
 | --- | --- | --- |
 | `x-gateway-request-id` | Sempre | Id della richiesta, lo stesso di tracce, audit ed eventi di consumo |
 | `x-gateway-deployment` | Se l'organizzazione lo abilita (`disclose_deployment_header`, spento di default); Chat Completions, Messages e Responses | Id del deployment che ha servito la richiesta, dopo un eventuale fallback |
+| `x-gateway-translated` | Messages e Responses serviti da un deployment che non parla il dialetto del client ([regole](canonical-mappings.md#messages-servito-da-unaltra-famiglia)) | `true`: la risposta è una traduzione, quindi un'approssimazione del dialetto. Il valore non dice quale famiglia ha risposto, per chi tiene nascosto il deployment |
 | `request-id` | Dialetto Anthropic | Quello del provider in inoltro fedele, altrimenti uguale a `x-gateway-request-id` |
 | `retry-after`, `x-should-retry` | Errori ritentabili | Secondi interi; `x-should-retry` del provider inoltrato invariato |
 | `x-ratelimit-*` | Dialetto OpenAI, 429 | Dalla quota della chiave nel gateway |

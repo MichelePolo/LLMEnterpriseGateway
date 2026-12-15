@@ -135,18 +135,35 @@ pub fn build_request(
                         ),
                     ));
                 }
+                // A provider's hosted tool (Codex's web_search, Anthropic's server tools):
+                // removed, as its calls are (docs/clients.md#openai-codex-cli).
                 ToolDefinitionKind::Hosted => {
-                    return Err(unsupported(
-                        "hosted tools are not available on this deployment",
+                    warnings.push(warn(
+                        WarningCode::HostedToolRemoved,
                         &field,
+                        format!(
+                            "hosted tool {} is not available on this deployment: removed",
+                            t.name
+                        ),
                     ));
+                    continue;
                 }
             }
             out.push(json!({"type": "function", "function": f}));
         }
-        body.insert("tools".into(), Value::Array(out));
+        if !out.is_empty() {
+            body.insert("tools".into(), Value::Array(out));
+        }
     }
-    if let Some(tc) = &req.tool_choice {
+    // Tool options without tools are refused: none are left when all were hosted ones.
+    if !body.contains_key("tools") {
+        body.remove("parallel_tool_calls");
+    }
+    if let Some(tc) = req
+        .tool_choice
+        .as_ref()
+        .filter(|_| body.contains_key("tools"))
+    {
         body.insert(
             "tool_choice".into(),
             match tc {

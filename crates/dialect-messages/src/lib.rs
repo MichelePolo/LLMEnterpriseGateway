@@ -322,20 +322,31 @@ pub fn build_request(
                         v["name"] = json!(t.name);
                         v
                     }
+                    // Another provider's hosted tool (Codex's web_search): removed, as its
+                    // calls are (docs/clients.md#openai-codex-cli).
                     _ => {
-                        return Err(unsupported(
-                            "hosted tool not available on Anthropic",
+                        warnings.push(warn(
+                            WarningCode::HostedToolRemoved,
                             &field,
+                            format!(
+                                "hosted tool {} is not available on Anthropic: removed",
+                                t.name
+                            ),
                         ));
+                        continue;
                     }
                 },
             };
             out.push(with_cache(v, &t.cache));
         }
-        body.insert("tools".into(), Value::Array(out));
+        if !out.is_empty() {
+            body.insert("tools".into(), Value::Array(out));
+        }
     }
+    // A tool choice without tools is refused: none are left when all were hosted elsewhere.
+    let has_tools = body.contains_key("tools");
     let disable_parallel = req.parallel_tool_calls == Some(false);
-    if req.tool_choice.is_some() || (disable_parallel && req.tools.is_some()) {
+    if has_tools && (req.tool_choice.is_some() || disable_parallel) {
         let mut tc = match req
             .tool_choice
             .as_ref()

@@ -25,7 +25,6 @@ use serde_json::Value;
 use serde_json::value::RawValue;
 use tracing::Instrument;
 
-use crate::REQUEST_ID_HEADER;
 use crate::chat::sse_response;
 use crate::metering::{Status, UsageRecord};
 use crate::pipeline::{
@@ -34,6 +33,7 @@ use crate::pipeline::{
 };
 use crate::runtime::{Runtime, Target, should_fall_back};
 use crate::translated::{self, Failed, Translated};
+use crate::{REQUEST_ID_HEADER, TRANSLATED_HEADER};
 
 /// Reads a provider stream on the side, as canonical events for the meter.
 pub trait SideParser: Send {
@@ -332,11 +332,15 @@ pub async fn serve(
     for (i, t) in targets.iter().enumerate() {
         let span = provider_span(t, request);
         let last = i + 1 == targets.len();
-        let outcome = match &d.translated {
-            Some(tr) if !t.adapter.can_forward(&t.deployment, d.dialect) => {
+        let translate = d
+            .translated
+            .as_ref()
+            .filter(|_| !t.adapter.can_forward(&t.deployment, d.dialect));
+        let outcome = match translate {
+            Some(tr) => {
                 translated::attempt(ctx, t, request, tr, span.clone(), record, body.len()).await
             }
-            _ => {
+            None => {
                 span.record("lgw.faithful", true);
                 forward(ctx, request, body, &d, t, span.clone(), record).await
             }
@@ -344,6 +348,10 @@ pub async fn serve(
         let e = match outcome {
             Ok(mut out) => {
                 disclose_deployment(runtime, key, t, &mut out);
+                if translate.is_some() {
+                    out.headers_mut()
+                        .insert(TRANSLATED_HEADER, HeaderValue::from_static("true"));
+                }
                 return out;
             }
             Err(failed) => {

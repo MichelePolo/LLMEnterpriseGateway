@@ -113,6 +113,12 @@ gateway traduce Messages per le famiglie diverse da Anthropic
 secondarie che Claude Code manda al modello Haiku restano su `claude-haiku-5-5`, fissato
 dal wrapper.
 
+Dalla fase 6.5c anche Codex lavora su modelli non OpenAI, per esempio
+`codex-gw -m claude-haiku-5-5` o `codex-gw -m qwen4-locale`
+([regole](spec/canonical-mappings.md#responses-servito-da-unaltra-famiglia)). Codex
+avvisa che non conosce i metadati del modello, ma funziona. Con gemma no: scrive le
+chiamate agli strumenti nel testo invece di eseguirle.
+
 ## Aggiornare, tornare indietro, ripristinare
 
 ```bash
