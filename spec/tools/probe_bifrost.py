@@ -1,6 +1,7 @@
 """Verifica che cosa Bifrost lascia passare intatto verso Anthropic e OpenAI.
 
 Uso: python3 spec/tools/probe_bifrost.py [--base http://127.0.0.1:8090] [--ollama-model nimble:latest]
+     [--google-model gemini-3-flash-preview] [--xai-model grok-4.3] [--skip-passthrough]
 
 Richiede un Bifrost locale (deploy/dev/compose.yaml) con chiavi Anthropic e OpenAI inserite
 dalla sua interfaccia e l'obbligo di chiavi virtuali spento. Lo script non legge né stampa
@@ -10,6 +11,10 @@ Costo: una ventina di chiamate a modelli piccoli, pochi centesimi.
 Il risultato atteso per un inoltro fedele è che il provider veda la richiesta come l'ha
 scritta il client: i controlli "negativi" (firma alterata, campo sconosciuto, beta
 inesistente) devono quindi tornare con l'errore del provider, non con 200.
+
+Google e xAI non hanno una rotta passthrough: i loro controlli guardano la rotta unificata e
+confermano ciò su cui conta l'adattatore (docs/spec/bifrost.md, regole 2 e 12). Un controllo
+con atteso "info" stampa il risultato senza giudicarlo.
 """
 import argparse, copy, json, sys, urllib.error, urllib.request
 
@@ -146,14 +151,102 @@ def ollama_checks(base, model):
     ]
 
 
+WEATHER = {"type": "function", "function": {"name": "get_weather", "description": "Weather for a city",
+           "parameters": {"type": "object", "properties": {"city": {"type": "string"}}, "required": ["city"]}}}
+
+
+def choice(r):
+    return r["choices"][0] if isinstance(r, dict) and r.get("choices") else {}
+
+
+def last_usage(raw):
+    usage = None
+    for line in raw.splitlines() if isinstance(raw, str) else []:
+        if line.startswith("data: ") and line[6:] != "[DONE]":
+            usage = json.loads(line[6:]).get("usage") or usage
+    return usage
+
+
+def google_checks(base, model):
+    """Gemini behind Bifrost's unified route: reasoning text, signature in the call id."""
+    m = f"gemini/{model}"
+    ask = [{"role": "user", "content": "Weather in Rome? Use the tool."}]
+    first = {"model": m, "max_tokens": 1500, "reasoning_effort": "low", "tools": [WEATHER], "messages": ask}
+    _, r1 = post(base, "/v1/chat/completions", first)
+    msg = choice(r1).get("message", {})
+    call = (msg.get("tool_calls") or [{}])[0]
+    cid = call.get("id", "")
+
+    def turn2(call_id):
+        return {**first, "messages": ask + [
+            {"role": "assistant", "content": None, "tool_calls": [{**call, "id": call_id}]},
+            {"role": "tool", "tool_call_id": call_id, "content": "18 C, sunny"}]}
+
+    sig_at = cid.find("_ts_") + 4
+    tampered = tamper(cid, sig_at + 10) if "_ts_" in cid and len(cid) > sig_at + 11 else cid
+    _, rs = post(base, "/v1/chat/completions", {**first, "stream": True, "stream_options": {"include_usage": True},
+                                                "tools": None, "messages": [{"role": "user", "content": "Say ok."}]})
+    _, rn = post(base, "/v1/chat/completions", {"model": m, "max_tokens": 50, "n": 2,
+                                                "messages": [{"role": "user", "content": "A color?"}]})
+    return [
+        ("G1 function tool call", bool(call), True),
+        ("G2 reasoning text only in reasoning_details",
+         any(d.get("type") == "reasoning.text" for d in msg.get("reasoning_details") or []), "info"),
+        ("G3 thought signature carried in the call id (_ts_)", "_ts_" in cid, True),
+        ("G4 tool loop with the call id replayed (standard fields)", post(base, "/v1/chat/completions", turn2(cid))[0], 200),
+        ("G5 tool loop with a tampered signature in the id", post(base, "/v1/chat/completions", turn2(tampered))[0], "info"),
+        ("G6 stream with usage in the last chunk", last_usage(rs) is not None, True),
+        ("G7 n=2 (Bifrost returns one choice)", len(rn.get("choices", [])) if isinstance(rn, dict) else 0, 1),
+    ]
+
+
+def xai_checks(base, model):
+    """Grok behind Bifrost's unified route: what the adapter drops must really be refused."""
+    m = f"xai/{model}"
+    chat = {"model": m, "max_completion_tokens": 600, "messages": [{"role": "user", "content": "Say ok."}]}
+    _, r = post(base, "/v1/chat/completions", chat)
+    msg = choice(r).get("message", {})
+    _, rt = post(base, "/v1/chat/completions", {**chat, "tools": [WEATHER],
+                                                "messages": [{"role": "user", "content": "Weather in Rome? Use the tool."}]})
+    _, rs = post(base, "/v1/chat/completions", {**chat, "stream": True, "stream_options": {"include_usage": True}})
+    return [
+        ("X1 chat completions answers", bool(msg.get("content")), True),
+        ("X2 reasoning returned as text", bool(msg.get("reasoning_content")), "info"),
+        ("X3 function tool call", bool(choice(rt).get("message", {}).get("tool_calls")), True),
+        ("X4 stream with usage in the last chunk", last_usage(rs) is not None, True),
+        ("X5 presence_penalty refused (adapter drops it)",
+         post(base, "/v1/chat/completions", {**chat, "presence_penalty": 0.5})[0], 400),
+        ("X6 stop on a reasoning model refused (adapter drops it)",
+         post(base, "/v1/chat/completions", {**chat, "stop": ["END"]})[0], "info"),
+        ("X7 reasoning_effort minimal (the adapter sends low)",
+         post(base, "/v1/chat/completions", {**chat, "reasoning_effort": "minimal"})[0], "info"),
+    ]
+
+
+def report(title, checks):
+    failures = 0
+    print(f"\n{title:10} | {'check (unified route)':58} | result")
+    for name, got, expected in checks:
+        ok = expected == "info" or got == expected
+        failures += 0 if ok else 1
+        mark = "info" if expected == "info" else ("ok" if ok else "NO")
+        print(f"{'':10} | {name:58} | {mark} ({got})")
+    return failures
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--base", default="http://127.0.0.1:8090")
     ap.add_argument("--ollama-model", help="also check a local Ollama model configured in Bifrost")
+    ap.add_argument("--google-model", help="also check a Gemini model (Bifrost provider gemini)")
+    ap.add_argument("--xai-model", help="also check a Grok model (Bifrost provider xai)")
+    ap.add_argument("--skip-passthrough", action="store_true", help="skip the Anthropic and OpenAI checks")
     args = ap.parse_args()
     failures = 0
-    for family, fn, routes in (("anthropic", anthropic_checks, ("anthropic", "anthropic_passthrough")),
-                               ("openai", openai_checks, ("openai", "openai_passthrough"))):
+    families = () if args.skip_passthrough else (
+        ("anthropic", anthropic_checks, ("anthropic", "anthropic_passthrough")),
+        ("openai", openai_checks, ("openai", "openai_passthrough")))
+    for family, fn, routes in families:
         results = {route: fn(args.base, route) for route in routes}
         print(f"\n{family:10} | {'check':58} | " + " | ".join(f"{r:22}" for r in routes))
         for i, (name, _, expected) in enumerate(results[routes[0]]):
@@ -165,11 +258,11 @@ def main():
                 failures += 0 if ok or route != routes[1] else 1
             print(f"{'':10} | {name:58} | " + " | ".join(cells))
     if args.ollama_model:
-        print(f"\nollama     | {'check (unified routes only)':58} | result")
-        for name, got, expected in ollama_checks(args.base, args.ollama_model):
-            ok = got == expected
-            failures += 0 if ok else 1
-            print(f"{'':10} | {name:58} | {'ok' if ok else 'NO'} ({got})")
+        failures += report("ollama", ollama_checks(args.base, args.ollama_model))
+    if args.google_model:
+        failures += report("google", google_checks(args.base, args.google_model))
+    if args.xai_model:
+        failures += report("xai", xai_checks(args.base, args.xai_model))
     print(f"\nfailures: {failures}")
     sys.exit(1 if failures else 0)
 

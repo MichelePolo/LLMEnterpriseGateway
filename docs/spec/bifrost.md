@@ -1,7 +1,8 @@
 # Specifica: uso di Bifrost
 
 **Stato: verificato su Bifrost v2.9.1** (immagine `maximhq/bifrost:v2.9.1`, digest
-`sha256:f258ac00…`), il 2026-12-12, con chiavi reali Anthropic e OpenAI e con un Ollama locale (v0.40.18, modello `nimble`). La scelta delle
+`sha256:f258ac00…`), il 2026-12-12, con chiavi reali Anthropic e OpenAI e con un Ollama locale (v0.40.18, modello `nimble`); xAI e Google
+il 2026-12-15, con un provider finto dietro Bifrost ([sotto](#xai-e-google)). La scelta delle
 rotte è nell'[ADR-0018](../adr/0018-bifrost-rotte-passthrough.md).
 
 Bifrost è il motore dietro l'adattatore `bifrost` ([ADR-0001](../adr/0001-piano-dati-ibrido-bifrost.md)).
@@ -83,7 +84,47 @@ Bifrost non lo raggiunge. Per provarlo comunque c'è `deploy/dev/compose.ollama.
 mette Bifrost nella rete dell'host (solo Linux); nel provider Ollama di Bifrost l'URL base
 diventa `http://127.0.0.1:11434`.
 
-**Non verificato:** Google, xAI, vLLM e LM Studio (nessuna chiave o server in questa prova), header
+### xAI e Google
+
+Senza chiavi, la verifica ha messo dietro un Bifrost di prova (stessa versione, solo file di
+configurazione) un server finto che registra ciò che riceve e risponde come xAI (Chat
+Completions) e come l'API nativa di Gemini. Così si vede che cosa Bifrost cambia nei due
+sensi, non come si comportano i modelli veri.
+
+Nessuna delle due famiglie ha una rotta passthrough utile: `/xai_passthrough` non esiste
+(405); `/genai_passthrough` esiste ma inoltra il formato nativo di Gemini, che il gateway
+non parla. Resta la rotta unificata `/v1/chat/completions` con il nome `xai/<modello>` o
+`gemini/<modello>`.
+
+| Controllo | xAI | Google |
+| --- | --- | --- |
+| Formato verso il provider | Chat Completions, quasi intatto | API nativa (`generateContent`, `streamGenerateContent?alt=sse`) |
+| Nome del modello | Prefisso `xai/` tolto | Prefisso `gemini/` tolto, nel percorso |
+| Limite di output | `max_tokens` diventa `max_completion_tokens` | `maxOutputTokens` |
+| Strumenti, `tool_choice`, schema JSON | Intatti | Tradotti (`functionDeclarations`, `functionCallingConfig`, `responseJsonSchema`) |
+| `reasoning_effort` | Intatto | `thinkingLevel` (Gemini 3) o `thinkingBudget` (2.5); **perso** se Bifrost non riconosce il nome (`gemini-flash-latest`, `gemini-2.0-flash`) |
+| `temperature`, `top_p`, `stop`, penalità | Intatti | Tradotti |
+| `seed` | Intatto | **Perso** |
+| `parallel_tool_calls` | Intatto | **Perso** (Gemini non ha l'equivalente) |
+| `n: 2` | Due scelte | `candidateCount: 2`, ma **una sola scelta** nella risposta |
+| Immagini e PDF (`image_url`, `file`) | Intatti | `inlineData` |
+| Campo sconosciuto nel corpo | Scartato | Scartato |
+| Ragionamento nella risposta | `reasoning_content` più due copie (`reasoning`, `reasoning_details`) | **Solo** `reasoning_details` di tipo `reasoning.text` |
+| Firma del ragionamento | Nessuna in Chat Completions | In `reasoning_details` (`reasoning.encrypted`) e **nell'id della chiamata**: `<nome>_ts_<firma in base64url>` |
+| Turno dopo, con i soli campi standard | – | Bifrost ricava la firma dall'id e la rimette sulla `functionCall`, intatta; con un id senza firma manda il valore di scavalco `skip_thought_signature_validator` |
+| Stream | Pezzi intatti, usage nell'ultimo | Pezzi tradotti, usage nell'ultimo |
+| Usage | Riscritto, cache e ragionamento conservati | Token di ragionamento compresi in quelli di output; cache in `cached_tokens` |
+| Errori del provider | Stato e `retry-after` intatti; l'errore di xAI arriva **come testo** dentro quello di Bifrost | Stato e `retry-after` intatti; `error.type` con lo stato di Google (`RESOURCE_EXHAUSTED`) |
+| Ripetizioni dopo un errore | Nessuna | Nessuna |
+| Famiglia senza chiave in Bifrost | 400 «failed to get config for provider», senza `type` | Idem |
+
+Dalla documentazione di xAI (dicembre 2026): `reasoning_effort` vale da grok-4.3 in su con
+`low`, `medium`, `high` (e `xhigh` dalla 4.6), mai `minimal`; i modelli Grok attuali
+rifiutano con 400 `presence_penalty` e `frequency_penalty`, quelli di ragionamento anche
+`stop`. Per xAI Chat Completions è un endpoint di compatibilità: il ragionamento cifrato
+esiste solo in Responses ([domande aperte](../open-questions.md)).
+
+**Non verificato:** Google e xAI con chiavi vere (solo con il provider finto), vLLM e LM Studio (nessuna chiave o server in questa prova), header
 `anthropic-beta` sulla rotta di integrazione con la lista di header ammessi di Bifrost,
 blocchi `redacted_thinking`.
 
@@ -93,9 +134,10 @@ blocchi `redacted_thinking`.
    canonico al formato nativo del provider con le
    [mappature](canonical-mappings.md) già specificate (Messages, Responses, Chat
    Completions) e invia a `/<famiglia>_passthrough/...`.
-2. **Le altre famiglie remote** (Google, xAI...) passano dalla rotta unificata
-   `/v1/chat/completions` con il nome `<provider>/<modello>`. Per ciascuna va verificata la
-   fedeltà prima di dichiararne le capacità.
+2. **Le altre famiglie remote** (xAI e Google) passano dalla rotta unificata
+   `/v1/chat/completions` con il nome `<provider>/<modello>` (`xai/…`, `gemini/…`) e la
+   stessa traduzione in Chat Completions di OpenAI, con le correzioni della regola 12.
+   Per ogni nuova famiglia va verificata la fedeltà prima di dichiararne le capacità.
 3. **I modelli locali non passano da Bifrost**: Ollama, vLLM e LM Studio usano l'adattatore
    nativo `openai-compatible`.
 4. **Mai le rotte di integrazione `/anthropic` e `/openai`**, per via del ripiego
@@ -115,7 +157,10 @@ blocchi `redacted_thinking`.
    `virtual_key_required` se la governance di Bifrost esige le sue chiavi virtuali).
    L'adattatore lo riconosce e lo nomina nel messaggio e nel codice dell'errore, invece
    del generico «the provider returned HTTP 401» che fa sospettare la chiave del
-   fornitore. Gli errori del provider inoltrati da Bifrost restano generici.
+   fornitore. Lo stesso per una famiglia senza chiave in Bifrost, che risponde 400 senza
+   `type` («failed to get config for provider»): diventa `provider_not_configured`. Un
+   rifiuto di Bifrost è sempre un errore del provider, mai della richiesta. Gli errori del
+   provider inoltrati da Bifrost restano generici.
 10. **Elenco dei modelli solo per i nomi.** La prova di connessione del piano di controllo
     chiede a Bifrost `GET /v1/models?provider=<nome>` (`gemini` per Google) e ne legge nome,
     `context_length`, `max_output_tokens` e `is_deprecated`, per precompilare i deployment.
@@ -132,14 +177,28 @@ blocchi `redacted_thinking`.
     2026-12-15); senza strumenti o senza ragionamento resta su Chat Completions. Fa
     eccezione `n > 1`, che solo Chat Completions conosce: lì il ragionamento si toglie con
     un avviso `parameter_dropped` sul campo `reasoning`.
+12. **Correzioni per famiglia sulla rotta unificata.** Ciò che Bifrost perde senza dirlo o
+    che il provider rifiuta, l'adattatore lo toglie prima, con un avviso
+    `parameter_dropped` sul campo:
+    - verso Google `seed` e `parallel_tool_calls: false` (con `true` nessun avviso: Gemini
+      fa già così); `n > 1` si rifiuta con `unsupported_feature`, perché tornerebbe una
+      scelta sola anche con la capacità `supports_n` accesa;
+    - verso xAI `presence_penalty` e `frequency_penalty`, `stop` quando il deployment ha
+      la capacità `reasoning`; lo sforzo `minimal` diventa `low`, senza avviso.
+
+    Il ragionamento di Gemini si legge da `reasoning_details`; la firma viaggia nell'id
+    della chiamata e torna da sola, quindi il gateway non la tratta come ragionamento
+    cifrato. Un errore di xAI che Bifrost incarta come testo torna con il messaggio e il
+    codice di xAI. La tabella delle correzioni sta in
+    `lgw-adapter-openai-compatible::chat::target`.
 
 **Stato dell'adattatore (2026-12-15).** Con traduzione dal modello canonico: Anthropic verso
 `/anthropic_passthrough/v1/messages` e OpenAI verso
 `/openai_passthrough/v1/chat/completions` (lo stesso codice di traduzione dell'adattatore
 `openai-compatible`), o verso `/openai_passthrough/v1/responses` quando la richiesta ha
-ragionamento e strumenti (regola 11). In inoltro fedele: Messages verso Anthropic e
-Responses verso OpenAI.
-Google e xAI non sono ancora collegati: il nodo risponde `unsupported_feature`.
+ragionamento e strumenti (regola 11). xAI e Google verso la rotta unificata
+`/v1/chat/completions`, con la stessa traduzione e le correzioni della regola 12. In inoltro
+fedele: Messages verso Anthropic e Responses verso OpenAI.
 
 ## Ripetere la verifica
 
@@ -153,4 +212,6 @@ python3 spec/tools/probe_bifrost.py
 Lo script fa una ventina di chiamate a modelli piccoli (pochi centesimi), stampa la tabella
 dei controlli per le due rotte e fallisce se la rotta passthrough non è fedele. Non legge
 né stampa chiavi. Con `--ollama-model nimble:latest` aggiunge i controlli su un modello
-Ollama configurato in Bifrost.
+Ollama configurato in Bifrost; con `--google-model gemini-3-flash-preview` e
+`--xai-model grok-4.3` quelli sulla rotta unificata per Google e xAI (una decina di
+chiamate ciascuno). `--skip-passthrough` salta Anthropic e OpenAI.

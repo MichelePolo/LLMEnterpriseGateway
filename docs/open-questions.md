@@ -15,7 +15,7 @@ esce dalla memoria; strumenti a testo libero evitati a monte con `supports_freef
 
 | Domanda | Proposta in bozza | Blocca |
 | --- | --- | --- |
-| Valore iniziale delle capacità `supports_n` e `supports_freeform_tools` per LM Studio, xAI, Google | Per ora «no», come ogni cella «?» della matrice ([valori di partenza](spec/inference-api.md#valori-di-partenza-delle-capacità)); Ollama verificato: nessuno dei due ([bifrost.md](spec/bifrost.md#ollama)) | Fase 6.5 (6.5d per xAI e Google) |
+| Valore iniziale delle capacità `supports_n` e `supports_freeform_tools` per LM Studio e xAI | Per ora «no», come ogni cella «?» della matrice ([valori di partenza](spec/inference-api.md#valori-di-partenza-delle-capacità)). Ollama verificato: nessuno dei due ([bifrost.md](spec/bifrost.md#ollama)); Google nemmeno, perché Bifrost restituisce una sola scelta. xAI documenta `n` e Bifrost lo passa ([bifrost.md](spec/bifrost.md#xai-e-google)) | Prova con una chiave xAI |
 | Scala unificata di `effort` e corrispondenza con budget di token Anthropic | Da tarare per modello nel catalogo | Fase 6 (catalogo) |
 
 ## Inference API
@@ -23,12 +23,14 @@ esce dalla memoria; strumenti a testo libero evitati a monte con `supports_freef
 | Domanda | Blocca | Note |
 | --- | --- | --- |
 | Fallback dopo il primo token già inviato al client: vietato, o ripartenza con errore esplicito? | Fase 6 | Il PoC lo vieta: fallback solo prima del primo byte, poi errore nello stream |
+| xAI su Responses: per xAI Chat Completions è un endpoint di compatibilità, e il ragionamento cifrato esiste solo in Responses. Bifrost non ha una rotta passthrough per xAI: serve un adattatore nativo, o basta la rotta unificata `/v1/responses` di Bifrost? | Dopo la 6.5 | Oggi xAI passa da Chat Completions senza ragionamento cifrato ([bifrost.md](spec/bifrost.md#xai-e-google)); con Ollama la rotta Responses di Bifrost perdeva il ragionamento cifrato |
+| Id delle chiamate di Gemini con la firma dentro (centinaia di caratteri): un fallback a metà conversazione verso un'altra famiglia li rimanda com'è | No | Da verificare che le altre famiglie accettino id così lunghi; verso Gemini un id senza firma passa, perché Bifrost manda il valore di scavalco di Google |
 
 ## Client CLI
 
 | Domanda | Blocca | Note |
 | --- | --- | --- |
-| Bifrost è fedele anche per Google e xAI? | Fase 6.5 (6.5d) | Da verificare famiglia per famiglia con `probe_bifrost.py` esteso: Google con la chiave vera, xAI per ora con un provider finto; i modelli locali usano l'adattatore `openai-compatible` ([ADR-0018](adr/0018-bifrost-rotte-passthrough.md)) |
+| Bifrost è fedele anche con le chiavi vere di Google e xAI? | Fase 6.5 (6.5d per Google) | Verificato con un provider finto ([bifrost.md](spec/bifrost.md#xai-e-google)); la prova vera usa `probe_bifrost.py --google-model` (e `--xai-model` quando ci sarà una chiave) |
 | Supporto a Antigravity e Gemini CLI: quale dialetto usano verso un gateway? | Fase 6 | |
 | Stato lato provider (risposte salvate, file, vector store, container) in inoltro fedele: credenziali o progetto del provider per tenant, oppure archivio del gateway? | Fase 6 | Oggi rifiutato ([clients.md](clients.md#claude-code)) perché l'account del provider è condiviso tra i tenant |
 

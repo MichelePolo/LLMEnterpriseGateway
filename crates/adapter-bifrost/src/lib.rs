@@ -12,8 +12,10 @@
 //!   to `/openai_passthrough/v1/chat/completions`; when they ask for reasoning together
 //!   with function tools, which OpenAI refuses there, they go to Responses instead
 //!   (`/openai_passthrough/v1/responses`, module [`responses`]; rule 11).
-//! - other remote families will use the unified `/v1/chat/completions` route once their
-//!   fidelity is verified.
+//! - `xai` and `google` have no passthrough route: they go to Bifrost's unified
+//!   `/v1/chat/completions` with the model named `xai/<model>` or `gemini/<model>`, with
+//!   the same Chat Completions translation. What Bifrost loses there without a word is
+//!   dropped first, with a warning (rule 12).
 //! - local models (Ollama, vLLM, LM Studio) do not go through Bifrost: the native
 //!   `openai-compatible` adapter serves them.
 //! - response headers from Bifrost and the provider never reach the client: only bodies
@@ -82,18 +84,33 @@ impl BifrostAdapter {
 
     fn check_family(d: &Deployment) -> Result<(), CanonicalError> {
         match d.family {
-            ProviderFamily::Anthropic | ProviderFamily::Openai => Ok(()),
+            ProviderFamily::Anthropic
+            | ProviderFamily::Openai
+            | ProviderFamily::Xai
+            | ProviderFamily::Google => Ok(()),
             f => Err(unsupported(format!(
-                "bifrost adapter: family {f:?} is not wired yet (only anthropic and openai)"
+                "bifrost adapter: family {f:?} is not served by Bifrost"
             ))),
         }
     }
 
+    fn url(&self, path: &str) -> String {
+        format!("{}/{path}", self.config.base_url.trim_end_matches('/'))
+    }
+
     fn openai_url(&self, path: &str) -> String {
-        format!(
-            "{}/openai_passthrough/v1/{path}",
-            self.config.base_url.trim_end_matches('/')
-        )
+        self.url(&format!("openai_passthrough/v1/{path}"))
+    }
+
+    /// The model name on Bifrost's unified route, for the families without a passthrough
+    /// route: `xai/<model>`, `gemini/<model>`.
+    fn unified_model(d: &Deployment) -> Option<String> {
+        let family = match d.family {
+            ProviderFamily::Xai => "xai",
+            ProviderFamily::Google => "google",
+            _ => return None,
+        };
+        catalog::bifrost_provider(family).map(|p| format!("{p}/{}", d.upstream_model))
     }
 
     /// OpenAI's Responses instead of Chat Completions: reasoning with function tools,
@@ -125,10 +142,7 @@ impl BifrostAdapter {
         req: &CanonicalRequest,
         body: &serde_json::Value,
     ) -> Result<reqwest::Response, CanonicalError> {
-        let url = format!(
-            "{}/anthropic_passthrough/v1/messages",
-            self.config.base_url.trim_end_matches('/')
-        );
+        let url = self.url("anthropic_passthrough/v1/messages");
         let headers = req.client.forwardable_headers.clone().unwrap_or_default();
         let version = headers
             .get("anthropic-version")
@@ -151,7 +165,7 @@ impl BifrostAdapter {
             ProviderFamily::Anthropic,
         )
         .await
-        .map_err(name_bifrost_refusal)
+        .map_err(name_bifrost_error)
     }
 }
 
@@ -162,24 +176,35 @@ fn with_warnings(mut warnings: Vec<Warning>, extra: Option<Vec<Warning>>) -> Opt
 
 /// Names a refusal of Bifrost itself, which happens before the provider is called and says
 /// nothing about the provider's credentials (for example `virtual_key_required` when
-/// Bifrost's governance wants its own virtual keys). Without this the client sees the
-/// generic "the provider returned HTTP 401" and blames the vendor key. Bifrost's own
-/// errors carry its `extra_fields` and a top-level `type` with the reason; provider
-/// errors passed through keep the provider's shape (`"type": "error"` or none).
-fn name_bifrost_refusal(mut e: CanonicalError) -> CanonicalError {
-    let reason = e
-        .provider
-        .as_ref()
-        .and_then(|p| p.body.as_ref())
-        .and_then(catalog::refusal_reason);
+/// Bifrost's governance wants its own virtual keys, or `provider_not_configured` when it
+/// has no key for the family). Without this the client sees the generic "the provider
+/// returned HTTP 401" and blames the vendor key, or a 400 that blames the request. Such a
+/// refusal is never the client's fault: it becomes a provider error (rule 9).
+///
+/// A provider error that the unified route wraps as text gets the provider's own message
+/// and code back (rule 12).
+fn name_bifrost_error(mut e: CanonicalError) -> CanonicalError {
+    let body = e.provider.as_ref().and_then(|p| p.body.as_ref());
+    let reason = body.and_then(catalog::refusal_reason);
+    let wrapped = body.and_then(catalog::wrapped_provider_error);
     if let Some(reason) = reason {
         tracing::warn!(reason = %reason, "Bifrost refused the request before the provider");
         e.message = format!(
             "the gateway's Bifrost sidecar refused the request before the provider ({reason}): \
              a gateway configuration problem, not the provider key"
         );
+        e.category = ErrorCategory::ProviderError;
+        e.retryable = false;
         if let Some(p) = e.provider.as_mut() {
             p.code = Some(reason);
+        }
+    } else if let Some((message, code)) = wrapped {
+        // Only an error the client can fix shows the provider's words (adapter-common).
+        if e.category == ErrorCategory::InvalidRequest {
+            e.message = message;
+        }
+        if let Some(p) = e.provider.as_mut() {
+            p.code = p.code.take().or(code);
         }
     }
     e
@@ -190,7 +215,12 @@ impl ProviderAdapter for BifrostAdapter {
     fn descriptor(&self) -> AdapterDescriptor {
         AdapterDescriptor {
             name: "bifrost".into(),
-            families: vec![ProviderFamily::Anthropic, ProviderFamily::Openai],
+            families: vec![
+                ProviderFamily::Anthropic,
+                ProviderFamily::Openai,
+                ProviderFamily::Xai,
+                ProviderFamily::Google,
+            ],
             supports_streaming: true,
             supports_embeddings: false,
         }
@@ -202,17 +232,24 @@ impl ProviderAdapter for BifrostAdapter {
         request: CanonicalRequest,
     ) -> Result<CanonicalResponse, CanonicalError> {
         Self::check_family(d)?;
+        if let Some(model) = Self::unified_model(d) {
+            let url = self.url("v1/chat/completions");
+            return chat::complete(&self.clients, d, request, &url, &model, d.family)
+                .await
+                .map_err(name_bifrost_error);
+        }
         if d.family == ProviderFamily::Openai {
             if Self::wants_responses(d, &request) {
                 let url = self.openai_url("responses");
                 return responses::complete(&self.clients, d, request, &url)
                     .await
-                    .map_err(name_bifrost_refusal);
+                    .map_err(name_bifrost_error);
             }
             let url = self.openai_url("chat/completions");
-            return chat::complete(&self.clients, d, request, &url, ProviderFamily::Openai)
+            let model = &d.upstream_model;
+            return chat::complete(&self.clients, d, request, &url, model, d.family)
                 .await
-                .map_err(name_bifrost_refusal);
+                .map_err(name_bifrost_error);
         }
         let mut req = request;
         req.stream = false;
@@ -241,17 +278,24 @@ impl ProviderAdapter for BifrostAdapter {
         request: CanonicalRequest,
     ) -> Result<EventStream, CanonicalError> {
         Self::check_family(d)?;
+        if let Some(model) = Self::unified_model(d) {
+            let url = self.url("v1/chat/completions");
+            return chat::stream(&self.clients, d, request, &url, &model, d.family)
+                .await
+                .map_err(name_bifrost_error);
+        }
         if d.family == ProviderFamily::Openai {
             if Self::wants_responses(d, &request) {
                 let url = self.openai_url("responses");
                 return responses::stream(&self.clients, d, request, &url)
                     .await
-                    .map_err(name_bifrost_refusal);
+                    .map_err(name_bifrost_error);
             }
             let url = self.openai_url("chat/completions");
-            return chat::stream(&self.clients, d, request, &url, ProviderFamily::Openai)
+            let model = &d.upstream_model;
+            return chat::stream(&self.clients, d, request, &url, model, d.family)
                 .await
-                .map_err(name_bifrost_refusal);
+                .map_err(name_bifrost_error);
         }
         let mut req = request;
         req.stream = true;
@@ -376,7 +420,7 @@ impl ProviderAdapter for BifrostAdapter {
             d.family,
         )
         .await
-        .map_err(name_bifrost_refusal)?;
+        .map_err(name_bifrost_error)?;
         raw_body(
             resp,
             Duration::from_millis(d.timeouts.stream_idle_ms),
@@ -410,6 +454,7 @@ mod tests {
     use axum::routing::post;
     use lgw_canonical::{ClientContext, ContentBlock, Message, Role};
     use lgw_spi::{DeploymentHints, Timeouts};
+    use std::sync::{Arc, Mutex};
 
     const SSE: &str = "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"msg_1\",\"usage\":{\"input_tokens\":9,\"output_tokens\":1}}}\n\n\
 event: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n\n\
@@ -781,13 +826,192 @@ event: response.completed\ndata: {\"type\":\"response.completed\",\"response\":{
         );
     }
 
+    /// Bifrost's unified route as seen on v2.9.1 with a fake xAI and Gemini behind it:
+    /// keeps what it receives, and answers in the shapes Bifrost writes (reasoning copied
+    /// three times for xAI, only in `reasoning_details` for Gemini, whose signature rides
+    /// in the tool call id). Models named `*-err400` and `*-unconfigured` fail as Bifrost does.
+    async fn fake_unified_route() -> (String, Arc<Mutex<Vec<serde_json::Value>>>) {
+        const GEMINI_SSE: &str = "data: {\"id\":\"g1\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_details\":[{\"index\":0,\"type\":\"reasoning.text\",\"text\":\"Pen\"}]}}]}\n\n\
+data: {\"id\":\"g1\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_details\":[{\"index\":0,\"type\":\"reasoning.text\",\"text\":\"so.\"}]}}]}\n\n\
+data: {\"id\":\"g1\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_details\":[{\"id\":\"tool_call_get_weather\",\"index\":0,\"type\":\"reasoning.encrypted\",\"signature\":\"c2ln\"}],\"tool_calls\":[{\"index\":0,\"type\":\"function\",\"id\":\"get_weather_ts_c2ln\",\"function\":{\"name\":\"get_weather\",\"arguments\":\"{\\\"city\\\": \\\"Roma\\\"}\"}}]}}]}\n\n\
+data: {\"id\":\"g1\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\"},\"finish_reason\":\"tool_calls\"}],\"usage\":{\"prompt_tokens\":120,\"prompt_tokens_details\":{\"cached_tokens\":100},\"completion_tokens\":30,\"completion_tokens_details\":{\"reasoning_tokens\":12},\"total_tokens\":150}}\n\n\
+data: [DONE]\n\n";
+        const XAI: &str = r#"{"id":"x1","choices":[{"index":0,"message":{"role":"assistant","content":"Sole.","reasoning":"Penso.","reasoning_content":"Penso.","reasoning_details":[{"index":0,"type":"reasoning.text","text":"Penso."}]},"finish_reason":"stop"}],"usage":{"prompt_tokens":10,"completion_tokens":5,"total_tokens":15}}"#;
+        const UNCONFIGURED: &str = r#"{"is_bifrost_error":false,"error":{"error":"failed to get config for provider gemini: not found","message":"failed to get config for provider gemini: not found"},"extra_fields":{"routing_info":{},"provider":"gemini"}}"#;
+        const WRAPPED: &str = r#"{"is_bifrost_error":false,"status_code":400,"error":{"message":"provider API error: {\"error\": {\"message\": \"stop is not supported\", \"type\": \"invalid_request_error\"}}"},"extra_fields":{"provider":"xai"}}"#;
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let log = seen.clone();
+        let app = Router::new().route(
+            "/v1/chat/completions",
+            post(
+                move |axum::Json(body): axum::Json<serde_json::Value>| async move {
+                    log.lock().unwrap().push(body.clone());
+                    let model = body["model"].as_str().unwrap_or_default().to_string();
+                    let json = [("content-type", "application/json")];
+                    if model.ends_with("-unconfigured") {
+                        (axum::http::StatusCode::BAD_REQUEST, json, UNCONFIGURED).into_response()
+                    } else if model.ends_with("-err400") {
+                        (axum::http::StatusCode::BAD_REQUEST, json, WRAPPED).into_response()
+                    } else if model.starts_with("gemini/") {
+                        ([("content-type", "text/event-stream")], GEMINI_SSE).into_response()
+                    } else {
+                        (json, XAI).into_response()
+                    }
+                },
+            ),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        (format!("http://{addr}"), seen)
+    }
+
+    fn generation(v: serde_json::Value) -> Option<lgw_canonical::GenerationParams> {
+        Some(serde_json::from_value(v).unwrap())
+    }
+
     #[tokio::test]
-    async fn other_families_are_not_wired_yet() {
-        let adapter = BifrostAdapter::new(BifrostConfig {
-            base_url: "http://127.0.0.1:9".into(),
-        });
+    async fn xai_goes_to_the_unified_route_without_what_grok_refuses() {
+        let (base, seen) = fake_unified_route().await;
+        let adapter = BifrostAdapter::new(BifrostConfig { base_url: base });
+        let mut d = deployment();
+        d.family = ProviderFamily::Xai;
+        d.upstream_model = "grok-4.3".into();
+        let mut req = request();
+        req.generation = generation(serde_json::json!({"max_output_tokens": 64,
+            "presence_penalty": 0.5, "frequency_penalty": 0.2, "stop": ["END"], "seed": 7}));
+        req.reasoning = Some(
+            serde_json::from_value(serde_json::json!({"mode": "effort", "effort": "minimal"}))
+                .unwrap(),
+        );
+
+        let resp = adapter.complete(&d, req).await.unwrap();
+        let body = seen.lock().unwrap().pop().unwrap();
+        assert_eq!(body["model"], "xai/grok-4.3");
+        assert_eq!(body["max_completion_tokens"], 64);
+        assert_eq!(body["reasoning_effort"], "low", "xAI has no minimal");
+        assert_eq!(body["seed"], 7);
+        for gone in [
+            "presence_penalty",
+            "frequency_penalty",
+            "stop",
+            "max_tokens",
+        ] {
+            assert!(body.get(gone).is_none(), "{gone} must not reach xAI");
+        }
+        let dropped: Vec<_> = resp
+            .warnings
+            .iter()
+            .flatten()
+            .filter_map(|w| w.field.as_deref())
+            .collect();
+        assert_eq!(
+            dropped,
+            [
+                "generation.presence_penalty",
+                "generation.frequency_penalty",
+                "generation.stop"
+            ]
+        );
+        // The reasoning comes once, though Bifrost writes it three times.
+        let content = &resp.choices[0].output.content;
+        assert_eq!(content.len(), 2);
+        assert!(
+            matches!(&content[0], ContentBlock::Reasoning { text: Some(t), .. } if t == "Penso.")
+        );
+        let origin = resp.deployment.unwrap();
+        assert_eq!(origin.family, ProviderFamily::Xai);
+        assert_eq!(origin.model.as_deref(), Some("grok-4.3"));
+    }
+
+    #[tokio::test]
+    async fn google_goes_to_the_unified_route_and_keeps_its_signature_in_the_call_id() {
+        let (base, seen) = fake_unified_route().await;
+        let adapter = BifrostAdapter::new(BifrostConfig { base_url: base });
         let mut d = deployment();
         d.family = ProviderFamily::Google;
+        d.upstream_model = "gemini-3-flash-preview".into();
+        let mut req = request();
+        req.stream = true;
+        req.generation = generation(serde_json::json!({"max_output_tokens": 64, "seed": 7}));
+        req.tools = Some(vec![
+            serde_json::from_value(
+                serde_json::json!({"kind": "function", "name": "get_weather",
+                "parameters": {"type": "object", "properties": {"city": {"type": "string"}}}}),
+            )
+            .unwrap(),
+        ]);
+        req.parallel_tool_calls = Some(false);
+
+        let events: Vec<StreamEvent> = adapter
+            .stream(&d, req.clone())
+            .await
+            .unwrap()
+            .map(|e| e.unwrap())
+            .collect()
+            .await;
+        let body = seen.lock().unwrap().pop().unwrap();
+        assert_eq!(body["model"], "gemini/gemini-3-flash-preview");
+        assert_eq!(body["max_tokens"], 64);
+        assert!(body.get("seed").is_none() && body.get("parallel_tool_calls").is_none());
+        let reasoning: String = events
+            .iter()
+            .filter_map(|e| match e {
+                StreamEvent::ReasoningDelta { text, .. } => Some(text.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(reasoning, "Penso.");
+        assert!(events.iter().any(|e| matches!(e,
+            StreamEvent::BlockStart { block, .. } if block.call_id.as_deref() == Some("get_weather_ts_c2ln"))));
+        let Some(StreamEvent::ResponseEnd { usage, warnings }) = events.last() else {
+            panic!("no end: {events:?}");
+        };
+        assert_eq!(usage.cache_read_tokens, Some(100));
+        let fields: Vec<_> = warnings
+            .iter()
+            .flatten()
+            .filter_map(|w| w.field.as_deref())
+            .collect();
+        assert_eq!(fields, ["parallel_tool_calls", "generation.seed"]);
+
+        // Bifrost asks Gemini for `candidateCount` and returns one candidate: refused here.
+        d.hints.supports_n = true;
+        req.generation = generation(serde_json::json!({"n": 2}));
+        let e = adapter.stream(&d, req).await.err().unwrap();
+        assert_eq!(e.category, ErrorCategory::UnsupportedFeature);
+    }
+
+    #[tokio::test]
+    async fn unified_route_errors_name_their_cause() {
+        let (base, _) = fake_unified_route().await;
+        let adapter = BifrostAdapter::new(BifrostConfig { base_url: base });
+        let mut d = deployment();
+        d.family = ProviderFamily::Google;
+        d.upstream_model = "gemini-unconfigured".into();
+        // No key for the family in Bifrost: the gateway's problem, not the request's.
+        let e = adapter.complete(&d, request()).await.unwrap_err();
+        assert_eq!(e.category, ErrorCategory::ProviderError);
+        assert!(!e.retryable);
+        assert!(
+            e.message.contains("provider_not_configured"),
+            "{}",
+            e.message
+        );
+
+        // xAI's own refusal, wrapped as text by Bifrost, comes back in its words.
+        d.family = ProviderFamily::Xai;
+        d.upstream_model = "grok-err400".into();
+        let e = adapter.complete(&d, request()).await.unwrap_err();
+        assert_eq!(e.category, ErrorCategory::InvalidRequest);
+        assert_eq!(e.message, "stop is not supported");
+        assert_eq!(
+            e.provider.unwrap().code.as_deref(),
+            Some("invalid_request_error")
+        );
+
+        // Families Bifrost does not serve for us stay out.
+        d.family = ProviderFamily::OpenaiCompatible;
         assert_eq!(
             adapter.complete(&d, request()).await.unwrap_err().category,
             ErrorCategory::UnsupportedFeature

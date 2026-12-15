@@ -657,7 +657,9 @@ pub fn family_defaults(family: &str) -> Capabilities {
         vision: on(vendor),
         documents: on(matches!(family, "anthropic" | "openai" | "google")),
         reasoning: on(vendor),
-        opaque_reasoning: on(vendor),
+        // xAI's encrypted reasoning exists only on Responses, which Bifrost does not
+        // forward faithfully: on the unified Chat route there is none (bifrost.md).
+        opaque_reasoning: on(matches!(family, "anthropic" | "openai" | "google")),
         prompt_caching: on(family == "anthropic"),
         structured_output: on(vendor || matches!(family, "ollama" | "vllm" | "lmstudio")),
         logprobs: on(matches!(family, "openai" | "vllm")),

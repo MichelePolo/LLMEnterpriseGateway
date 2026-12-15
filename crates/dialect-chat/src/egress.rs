@@ -29,6 +29,14 @@ pub struct Target {
     /// which ask for Responses instead): with tools, reasoning is dropped with a warning
     /// (docs/spec/bifrost.md, rule 11).
     pub no_reasoning_with_tools: bool,
+    /// Knows no `minimal` effort (xAI starts at `low`): `minimal` becomes `low`.
+    pub no_minimal_effort: bool,
+    /// Refuses `presence_penalty` and `frequency_penalty` (current Grok models).
+    pub no_penalties: bool,
+    /// Refuses `stop` on reasoning models (Grok): dropped when the deployment reasons.
+    pub no_stop_with_reasoning: bool,
+    /// Loses `seed` and `parallel_tool_calls` without a word (Gemini behind Bifrost).
+    pub no_seed_or_parallel: bool,
 }
 
 /// A request ready to send, with what the translation changed.
@@ -77,8 +85,9 @@ pub fn drops_reasoning_for_tools(req: &CanonicalRequest, target: Target) -> bool
             .any(|t| t.kind != ToolDefinitionKind::Hosted)
 }
 
-fn effort_str(e: ReasoningEffort) -> &'static str {
+fn effort_str(e: ReasoningEffort, target: Target) -> &'static str {
     match e {
+        ReasoningEffort::Minimal if target.no_minimal_effort => "low",
         ReasoningEffort::Minimal => "minimal",
         ReasoningEffort::Low => "low",
         ReasoningEffort::Medium => "medium",
@@ -176,6 +185,14 @@ pub fn build_request(
     // Tool options without tools are refused: none are left when all were hosted ones.
     if !body.contains_key("tools") {
         body.remove("parallel_tool_calls");
+    }
+    // Gemini has no such switch: `true` is what it does anyway, `false` is a lost limit.
+    if target.no_seed_or_parallel && body.remove("parallel_tool_calls") == Some(json!(false)) {
+        warnings.push(warn(
+            WarningCode::ParameterDropped,
+            "parallel_tool_calls",
+            "this deployment cannot limit the model to one tool call per turn",
+        ));
     }
     if let Some(tc) = req
         .tool_choice
@@ -289,6 +306,27 @@ pub fn build_request(
         put("seed", g.seed.map(|v| json!(v)));
         put("presence_penalty", g.presence_penalty.map(|v| json!(v)));
         put("frequency_penalty", g.frequency_penalty.map(|v| json!(v)));
+        // What the provider refuses (xAI answers 400) or Bifrost loses without a word
+        // (Gemini): dropped here, where the client can be told.
+        let mut dropped = Vec::new();
+        if target.no_penalties {
+            dropped.extend(["presence_penalty", "frequency_penalty"]);
+        }
+        if target.no_stop_with_reasoning && target.reasoning {
+            dropped.push("stop");
+        }
+        if target.no_seed_or_parallel {
+            dropped.push("seed");
+        }
+        for k in dropped {
+            if body.remove(k).is_some() {
+                warnings.push(warn(
+                    WarningCode::ParameterDropped,
+                    &format!("generation.{k}"),
+                    format!("{k} is not accepted by this deployment"),
+                ));
+            }
+        }
         match g.n {
             Some(n) if n > 1 && !target.supports_n => {
                 return Err(unsupported("the deployment does not support n > 1", "n"));
@@ -319,7 +357,7 @@ pub fn build_request(
                 ));
             }
             (true, _, Some(e)) => {
-                body.insert("reasoning_effort".into(), json!(effort_str(e)));
+                body.insert("reasoning_effort".into(), json!(effort_str(e, target)));
             }
             _ => warnings.push(warn(
                 WarningCode::ParameterDropped,
@@ -390,12 +428,29 @@ fn tool_use(call_id: &str, name: &str, raw: &str, freeform: &HashSet<String>) ->
     }
 }
 
-fn reasoning_text(v: &Value) -> Option<&str> {
-    // Ollama uses `reasoning`, vLLM and others `reasoning_content`.
-    v.get("reasoning")
+fn reasoning_text(v: &Value) -> Option<String> {
+    // Ollama uses `reasoning`, vLLM and others `reasoning_content`. Bifrost writes the
+    // text of Gemini only in `reasoning_details` (OpenRouter's shape), where for the
+    // others it is a third copy: read it only when the two plain fields are missing.
+    // Its `reasoning.encrypted` items are not read: Bifrost carries Gemini's signature in
+    // the tool call id, which comes back by itself (docs/spec/bifrost.md).
+    if let Some(s) = v
+        .get("reasoning")
         .or_else(|| v.get("reasoning_content"))
         .and_then(Value::as_str)
         .filter(|s| !s.is_empty())
+    {
+        return Some(s.to_string());
+    }
+    let text: String = v
+        .get("reasoning_details")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter(|d| d.get("type").and_then(Value::as_str) == Some("reasoning.text"))
+        .filter_map(|d| d.get("text").and_then(Value::as_str))
+        .collect();
+    (!text.is_empty()).then_some(text)
 }
 
 /// Parses a complete response. `model` is the logical model the client asked for.
@@ -425,7 +480,7 @@ pub fn parse_response(
             let mut content = Vec::new();
             if let Some(r) = reasoning_text(&m) {
                 content.push(ContentBlock::Reasoning {
-                    text: Some(r.to_string()),
+                    text: Some(r),
                     summary: None,
                     opaque: None,
                     ext: None,
@@ -647,20 +702,20 @@ impl StreamParser {
             if let Some(r) = reasoning_text(&delta) {
                 let index = match self.choices.get_mut(&c).and_then(|s| s.open.as_mut()) {
                     Some((i, Open::Reasoning(acc))) => {
-                        acc.push_str(r);
+                        acc.push_str(&r);
                         *i
                     }
                     _ => self.open(
                         c,
                         Self::header(BlockKind::Reasoning),
-                        Open::Reasoning(r.to_string()),
+                        Open::Reasoning(r.clone()),
                         &mut out,
                     ),
                 };
                 out.push(StreamEvent::ReasoningDelta {
                     choice,
                     index,
-                    text: r.to_string(),
+                    text: r,
                 });
             }
             if let Some(t) = delta

@@ -60,6 +60,7 @@ impl ProviderAdapter for OpenAiCompatibleAdapter {
             d,
             request,
             &url,
+            &d.upstream_model,
             ProviderFamily::OpenaiCompatible,
         )
         .await
@@ -76,6 +77,7 @@ impl ProviderAdapter for OpenAiCompatibleAdapter {
             d,
             request,
             &url,
+            &d.upstream_model,
             ProviderFamily::OpenaiCompatible,
         )
         .await
@@ -106,12 +108,20 @@ pub mod chat {
         }
     }
 
+    /// What each family takes on Chat Completions, beyond the deployment's capabilities
+    /// (docs/spec/bifrost.md, rules 11 and 12).
     fn target(d: &Deployment, family: ProviderFamily) -> Target {
+        use ProviderFamily::{Google, Openai, Xai};
         Target {
             reasoning: d.hints.reasoning,
-            supports_n: d.hints.supports_n,
-            max_completion_tokens: family == ProviderFamily::Openai,
-            no_reasoning_with_tools: family == ProviderFamily::Openai,
+            // Bifrost asks Gemini for `candidateCount` but returns the first candidate only.
+            supports_n: d.hints.supports_n && family != Google,
+            max_completion_tokens: matches!(family, Openai | Xai),
+            no_reasoning_with_tools: family == Openai,
+            no_minimal_effort: family == Xai,
+            no_penalties: family == Xai,
+            no_stop_with_reasoning: family == Xai,
+            no_seed_or_parallel: family == Google,
         }
     }
 
@@ -140,17 +150,20 @@ pub mod chat {
         (!warnings.is_empty()).then_some(warnings)
     }
 
-    /// Non-streaming call to `url`; `family` labels errors and the response origin.
+    /// Non-streaming call to `url` for `model`, the name the server knows (Bifrost's
+    /// unified route wants `provider/model`); `family` labels errors and the response
+    /// origin.
     pub async fn complete(
         clients: &HttpClients,
         d: &Deployment,
         request: CanonicalRequest,
         url: &str,
+        model: &str,
         family: ProviderFamily,
     ) -> Result<CanonicalResponse, CanonicalError> {
         let mut req = request;
         req.stream = false;
-        let out = egress::build_request(&req, &d.upstream_model, target(d, family))?;
+        let out = egress::build_request(&req, model, target(d, family))?;
         let resp = post(clients, d, url, family, &out.body).await?;
         let body = json_body(resp, Duration::from_millis(d.timeouts.total_ms), family).await?;
         let mut parsed = egress::parse_response(
@@ -164,17 +177,18 @@ pub mod chat {
         Ok(parsed)
     }
 
-    /// Streaming call to `url`; `family` labels errors and the response origin.
+    /// Streaming call to `url` for `model`, as [`complete`].
     pub async fn stream(
         clients: &HttpClients,
         d: &Deployment,
         request: CanonicalRequest,
         url: &str,
+        model: &str,
         family: ProviderFamily,
     ) -> Result<EventStream, CanonicalError> {
         let mut req = request;
         req.stream = true;
-        let out = egress::build_request(&req, &d.upstream_model, target(d, family))?;
+        let out = egress::build_request(&req, model, target(d, family))?;
         let resp = post(clients, d, url, family, &out.body).await?;
         let multi = req
             .generation
