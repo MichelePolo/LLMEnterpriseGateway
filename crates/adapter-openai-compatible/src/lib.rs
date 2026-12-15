@@ -111,6 +111,7 @@ pub mod chat {
             reasoning: d.hints.reasoning,
             supports_n: d.hints.supports_n,
             max_completion_tokens: family == ProviderFamily::Openai,
+            no_reasoning_with_tools: family == ProviderFamily::Openai,
         }
     }
 

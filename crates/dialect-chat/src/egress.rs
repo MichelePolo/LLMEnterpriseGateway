@@ -25,6 +25,10 @@ pub struct Target {
     /// `max_tokens` on reasoning models) instead of `max_tokens` (servers that only know
     /// the older name, such as some OpenAI-compatible ones).
     pub max_completion_tokens: bool,
+    /// Refuses `reasoning_effort` together with function tools (OpenAI's reasoning models,
+    /// which ask for Responses instead): with tools, reasoning is dropped with a warning
+    /// (docs/spec/bifrost.md, rule 11).
+    pub no_reasoning_with_tools: bool,
 }
 
 /// A request ready to send, with what the translation changed.
@@ -270,6 +274,14 @@ pub fn build_request(
     if let Some(r) = &req.reasoning {
         match (target.reasoning, r.mode, r.effort) {
             (_, ReasoningMode::Off, _) => {}
+            // The tools are already in the body: the pair would be refused (bifrost.md, rule 11).
+            (true, _, Some(_)) if target.no_reasoning_with_tools && body.contains_key("tools") => {
+                warnings.push(warn(
+                    WarningCode::ParameterDropped,
+                    "reasoning",
+                    "this deployment does not accept reasoning together with function tools",
+                ));
+            }
             (true, _, Some(e)) => {
                 body.insert("reasoning_effort".into(), json!(effort_str(e)));
             }

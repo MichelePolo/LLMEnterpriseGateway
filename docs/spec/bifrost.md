@@ -122,6 +122,15 @@ blocchi `redacted_thinking`.
     Percorso, nomi dei fornitori e forma della risposta stanno in
     `lgw-adapter-bifrost::catalog`. Bifrost elenca anche i prezzi: non si leggono, perché i
     costi vengono dai nostri listini (invariante 2).
+11. **Verso OpenAI, ragionamento o strumenti.** Su `/v1/chat/completions` OpenAI rifiuta
+    `reasoning_effort` insieme agli strumenti funzione sui suoi modelli di ragionamento
+    (400, «use /v1/responses or set reasoning_effort to 'none'»), e Claude Code chiede il
+    ragionamento a ogni turno. Quando una richiesta tradotta verso OpenAI ha strumenti,
+    l'adattatore toglie il ragionamento con un avviso `parameter_dropped` sul campo
+    `reasoning`; senza strumenti lo inoltra. Il modello lavora quindi senza ragionamento.
+    Per conservarlo l'adattatore dovrà chiamare OpenAI su `/v1/responses`: è nel piano
+    della 6.5c ([roadmap](../roadmap.md#fase-65-traduzione-nuove-famiglie-embeddings-da-fare);
+    scelta di Michele del 2026-12-15).
 
 **Stato dell'adattatore (2026-12-13).** Con traduzione dal modello canonico: Anthropic verso
 `/anthropic_passthrough/v1/messages` e OpenAI verso

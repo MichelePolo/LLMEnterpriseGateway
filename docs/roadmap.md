@@ -271,7 +271,11 @@ Michele del 2026-12-15). Il primo nasce dall'uso quotidiano del gateway sul PC
    o rifiutati secondo il modello logico, ragionamento cifrato scartato con avviso verso un
    altro provider ([clients.md](clients.md#openai-codex-cli)). Così Codex può usare un modello
    Claude o locale: la richiesta passa, con un header di avviso nella risposta e la
-   traduzione segnata nell'evento di consumo, quindi visibile nei Consumi.
+   traduzione segnata nell'evento di consumo, quindi visibile nei Consumi. Nello stesso
+   passo l'adattatore Bifrost chiama OpenAI su `/v1/responses` quando una richiesta tradotta
+   ha strumenti e ragionamento, che oggi si toglie con un avviso
+   ([regola 11](spec/bifrost.md#regole-per-ladattatore-bifrost); scelta di Michele del
+   2026-12-15): la traduzione da canonico a Responses serve in entrambe le direzioni.
 4. **6.5d, xAI e Google.** Verifica della fedeltà di Bifrost famiglia per famiglia con
    `probe_bifrost.py` esteso ([regola 2](spec/bifrost.md#regole-per-ladattatore-bifrost)),
    poi l'adattatore le collega con le capacità verificate e i loro valori di famiglia;
@@ -320,5 +324,13 @@ Claude Code usa e getta: con la richiesta di correggere un bug in un file, Claud
 letto il file con `Read` e l'ha corretto con `Edit` in tre turni, con la cache dei prompt di
 Ollama riportata nell'uso. In un primo tentativo gemma ha invece descritto la modifica a
 parole, con i marcatori `<channel|>` del suo template nel testo: è il modello, il gateway ha
-tradotto correttamente ogni turno. Restano da provare, per il criterio di uscita, la
-sessione su un modello Claude in inoltro fedele e su uno OpenAI.
+tradotto correttamente ogni turno.
+
+Dopo l'installazione, la stessa prova è riuscita in tre turni anche su Claude Haiku 5.5 in
+inoltro fedele, attraverso il nodo quotidiano: 0,0029 USD sia nel ledger sia per Claude
+Code. Su gpt-5.4-nano OpenAI rispondeva 400, perché rifiuta il ragionamento chiesto da
+Claude Code insieme agli strumenti su Chat Completions. Con la
+[regola 11](spec/bifrost.md#regole-per-ladattatore-bifrost) la sessione è riuscita in tre
+turni su un nodo del branch: ragionamento tolto con avviso, risposte da OpenAI al primo
+tentativo, cache dei prompt dal secondo turno. La parte del criterio di uscita che riguarda
+Claude Code è quindi provata.
