@@ -112,6 +112,7 @@ pub async fn responses(
         sse_error,
         stateful: STATEFUL,
         forced: &[("store", "false")],
+        translated: None,
     };
     faithful::serve(&ctx, &runtime, &key, &parsed.request, &body, dialectal).await
 }

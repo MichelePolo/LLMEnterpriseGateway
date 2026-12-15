@@ -42,6 +42,20 @@ async fn fake_ollama() -> String {
         "/v1/chat/completions",
         post(|Json(body): Json<Value>| async move {
             assert_eq!(body["model"], "nimble:latest");
+            // With tools the model calls one, and says `stop` as Ollama does.
+            let tools = body["tools"].as_array().is_some_and(|t| !t.is_empty());
+            if tools && body["stream"] == true {
+                let sse = "data: {\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"Leggo.\"}}]}\n\n\
+data: {\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"call_1\",\"type\":\"function\",\"function\":{\"name\":\"Read\",\"arguments\":\"{\\\"file_path\\\": \"}}]}}]}\n\n\
+data: {\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"\\\"a.rs\\\"}\"}}]},\"finish_reason\":\"stop\"}]}\n\n\
+data: {\"choices\":[],\"usage\":{\"prompt_tokens\":40,\"completion_tokens\":9,\"total_tokens\":49}}\n\ndata: [DONE]\n\n";
+                return ([(header::CONTENT_TYPE, "text/event-stream")], sse).into_response();
+            }
+            if tools {
+                return Json(json!({"id": "x", "choices": [{"index": 0, "message": {"role": "assistant", "content": null,
+                    "tool_calls": [{"id": "call_1", "type": "function", "function": {"name": "Read", "arguments": "{\"file_path\": \"a.rs\"}"}}]},
+                    "finish_reason": "stop"}], "usage": {"prompt_tokens": 40, "completion_tokens": 9, "total_tokens": 49}})).into_response();
+            }
             if body["stream"] == true {
                 let sse = "data: {\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning\":\"hm\"}}]}\n\n\
 data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"Ciao\"},\"finish_reason\":\"stop\"}]}\n\n\
@@ -315,6 +329,17 @@ async fn deployment_header_follows_the_organization_setting() {
     .await;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(headers[DEPLOYMENT_HEADER], "dep_claudehaiku");
+    // Messages translated for another family names its deployment too.
+    let (status, headers, body) = call_at(
+        &state,
+        "/v1/messages",
+        local_body(true, false),
+        Some(KEY),
+        CLAUDE_CODE,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(headers[DEPLOYMENT_HEADER], "dep_ollamanimble");
     let (status, headers, body) = call_at(
         &state,
         "/v1/responses",
@@ -458,14 +483,170 @@ async fn messages_stream_is_relayed_byte_for_byte() {
     assert_eq!(d["usage"]["output_tokens"], 5);
 }
 
+/// A Claude Code request for `local-chat`, whose first deployment is Ollama.
+fn local_body(stream: bool, tools: bool) -> String {
+    let mut body: Value = serde_json::from_str(
+        &claude_code_body("Ciao", stream).replace("claude-fast", "local-chat"),
+    )
+    .unwrap();
+    if tools {
+        body["tools"] = json!([{"name": "Read", "description": "Reads a file",
+            "input_schema": {"type": "object", "properties": {"file_path": {"type": "string"}}}}]);
+    }
+    body.to_string()
+}
+
+/// The events of an SSE body: name and data.
+fn sse_events(body: &str) -> Vec<(String, Value)> {
+    body.split("\n\n")
+        .filter_map(|ev| {
+            let name = ev.lines().find_map(|l| l.strip_prefix("event: "))?;
+            let data = ev.lines().find_map(|l| l.strip_prefix("data: "))?;
+            Some((name.to_string(), serde_json::from_str(data).unwrap()))
+        })
+        .collect()
+}
+
 #[tokio::test]
-async fn messages_skip_deployments_without_faithful_mode() {
-    // local-chat prefers Ollama, which cannot take Messages unchanged: Claude answers.
-    let (state, _) = node(&fake_ollama().await).await;
-    let body = claude_code_body("Ciao", false).replace("claude-fast", "local-chat");
-    let (status, _, body) = call_at(&state, "/v1/messages", body, Some(KEY), CLAUDE_CODE).await;
+async fn messages_to_another_family_are_translated() {
+    let (state, sink) = node(&fake_ollama().await).await;
+    let (status, headers, body) = call_at(
+        &state,
+        "/v1/messages",
+        local_body(false, false),
+        Some(KEY),
+        CLAUDE_CODE,
+    )
+    .await;
     assert_eq!(status, StatusCode::OK, "{body}");
-    assert!(body.contains("Da Claude"));
+    let v: Value = serde_json::from_str(&body).unwrap();
+    let request_id = headers[REQUEST_ID_HEADER].to_str().unwrap();
+    assert_eq!(
+        v,
+        json!({"id": format!("msg_{}", request_id.trim_start_matches("req_")),
+            "type": "message", "role": "assistant", "model": "local-chat",
+            "content": [{"type": "text", "text": "Ciao"}],
+            "stop_reason": "end_turn", "stop_sequence": null,
+            "usage": {"input_tokens": 7, "cache_creation_input_tokens": 0,
+                "cache_read_input_tokens": 0, "output_tokens": 3}})
+    );
+    let ev = events(&sink, 1).await;
+    assert_eq!(ev[0].data["dialect"], "messages");
+    assert_eq!(ev[0].data["deployment"]["provider_family"], "ollama");
+    assert_eq!(ev[0].data["usage"]["input_tokens"], 7);
+}
+
+#[tokio::test]
+async fn translated_messages_stream_as_messages() {
+    let (state, sink) = node(&fake_ollama().await).await;
+    let (status, headers, body) = call_at(
+        &state,
+        "/v1/messages",
+        local_body(true, false),
+        Some(KEY),
+        CLAUDE_CODE,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(headers[header::CONTENT_TYPE], "text/event-stream");
+    let events_out = sse_events(&body);
+    let names: Vec<&str> = events_out.iter().map(|(n, _)| n.as_str()).collect();
+    assert_eq!(
+        names,
+        [
+            "message_start",
+            "content_block_start",
+            "content_block_delta",
+            "content_block_stop",
+            "message_delta",
+            "message_stop"
+        ],
+        "{body}"
+    );
+    assert_eq!(
+        events_out[2].1["delta"],
+        json!({"type": "text_delta", "text": "Ciao"})
+    );
+    assert!(
+        !body.contains("hm"),
+        "reasoning of another family is not shown: {body}"
+    );
+    assert_eq!(
+        events_out[4].1["usage"],
+        json!({"input_tokens": 7, "cache_creation_input_tokens": 0,
+            "cache_read_input_tokens": 0, "output_tokens": 3})
+    );
+    let ev = events(&sink, 1).await;
+    assert_eq!(ev[0].data["stream"], true);
+    assert_eq!(ev[0].data["outcome"]["stop_reason"], "end_turn");
+}
+
+#[tokio::test]
+async fn translated_tool_calls_reach_claude_code_as_tool_use() {
+    let (state, _) = node(&fake_ollama().await).await;
+    let (status, _, body) = call_at(
+        &state,
+        "/v1/messages",
+        local_body(false, true),
+        Some(KEY),
+        CLAUDE_CODE,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let v: Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(
+        v["content"],
+        json!([{"type": "tool_use", "id": "call_1", "name": "Read", "input": {"file_path": "a.rs"}}])
+    );
+    assert_eq!(v["stop_reason"], "tool_use");
+
+    let (status, _, body) = call_at(
+        &state,
+        "/v1/messages",
+        local_body(true, true),
+        Some(KEY),
+        CLAUDE_CODE,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let out = sse_events(&body);
+    let tool: Vec<&Value> = out
+        .iter()
+        .filter(|(_, d)| d["index"] == 1)
+        .map(|(_, d)| d)
+        .collect();
+    assert_eq!(
+        tool[0]["content_block"],
+        json!({"type": "tool_use", "id": "call_1", "name": "Read", "input": {}}),
+        "{body}"
+    );
+    // The arguments arrive once, whole, after the text block.
+    assert_eq!(tool.len(), 3, "{body}");
+    assert_eq!(
+        tool[1]["delta"],
+        json!({"type": "input_json_delta", "partial_json": r#"{"file_path":"a.rs"}"#})
+    );
+    let delta = out.iter().find(|(n, _)| n == "message_delta").unwrap();
+    assert_eq!(delta.1["delta"]["stop_reason"], "tool_use");
+}
+
+#[tokio::test]
+async fn messages_fall_back_from_a_translated_deployment_to_a_faithful_one() {
+    let (state, sink) = node("http://127.0.0.1:9").await;
+    let (status, _, body) = call_at(
+        &state,
+        "/v1/messages",
+        local_body(false, false),
+        Some(KEY),
+        CLAUDE_CODE,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert!(body.contains("Da Claude"), "{body}");
+    let ev = events(&sink, 1).await;
+    let attempts = ev[0].data["attempts"].as_array().unwrap().clone();
+    assert_eq!(attempts.len(), 2);
+    assert_eq!(ev[0].data["deployment"]["provider_family"], "anthropic");
 }
 
 #[tokio::test]
@@ -508,6 +689,24 @@ async fn messages_errors_keep_anthropic_semantics() {
     .await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
     assert!(body.contains("authentication_error"));
+}
+
+#[tokio::test]
+async fn count_tokens_is_estimated_for_another_family() {
+    let (state, _) = node(&fake_ollama().await).await;
+    let body = local_body(false, false);
+    let chars = body.len();
+    let (status, headers, body) = call_at(
+        &state,
+        "/v1/messages/count_tokens",
+        body,
+        Some(KEY),
+        CLAUDE_CODE,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(headers["x-gateway-token-count"], "estimated");
+    assert_eq!(body, format!(r#"{{"input_tokens":{}}}"#, chars.div_ceil(4)));
 }
 
 #[tokio::test]

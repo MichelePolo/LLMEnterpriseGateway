@@ -107,6 +107,12 @@ il login ChatGPT. Il token di un abbonamento (Pro, Max) non deve mai passare dal
 i termini d'uso lo vietano. `claude-gw` fissa i nomi dei modelli Opus, Sonnet e Haiku
 (`ANTHROPIC_DEFAULT_*_MODEL`) sui modelli logici del gateway.
 
+Dalla fase 6.5b `claude-gw --model local-chat` lavora su gemma servito da Ollama: il
+gateway traduce Messages per le famiglie diverse da Anthropic
+([regole](spec/canonical-mappings.md#messages-servito-da-unaltra-famiglia)). Le richieste
+secondarie che Claude Code manda al modello Haiku restano su `claude-haiku-5-5`, fissato
+dal wrapper.
+
 ## Aggiornare, tornare indietro, ripristinare
 
 ```bash

@@ -3,6 +3,9 @@
 //! client's own body (only `model` becomes the deployment's) and the client receives the
 //! provider's body unchanged, streamed as it arrives. A copy of the stream is parsed on
 //! the side to fill the usage event and the span.
+//!
+//! A deployment that cannot take the dialect unchanged is served in translated mode
+//! ([`crate::translated`]) when the dialect has it; fallback moves between the two modes.
 
 use std::collections::BTreeMap;
 
@@ -24,12 +27,13 @@ use tracing::Instrument;
 
 use crate::REQUEST_ID_HEADER;
 use crate::chat::sse_response;
-use crate::metering::Status;
+use crate::metering::{Status, UsageRecord};
 use crate::pipeline::{
     Ctx, StreamMeter, admit, disclose_deployment, invalid, limit, new_record, provider_span,
     record_failure, record_success, simple, span_error, span_success,
 };
 use crate::runtime::{Runtime, Target, should_fall_back};
+use crate::translated::{self, Translated};
 
 /// Reads a provider stream on the side, as canonical events for the meter.
 pub trait SideParser: Send {
@@ -62,6 +66,9 @@ pub struct Dialectal {
     /// Top-level fields always set to these raw JSON values, whatever the client sent, so
     /// that the provider keeps nothing on its side (Responses stores by default).
     pub forced: &'static [(&'static str, &'static str)],
+    /// How deployments that cannot take the dialect unchanged are served; `None`: they are
+    /// left out of the route.
+    pub translated: Option<Translated>,
 }
 
 /// Keys that name resources kept in the provider account (files, vector stores,
@@ -256,15 +263,17 @@ pub fn with_model(
         .map_err(|_| invalid("the body cannot be re-encoded"))
 }
 
-/// Targets that can take this dialect unchanged.
-pub fn faithful_targets(
+/// Targets that can take this dialect: unchanged, or through translation when the dialect
+/// has it.
+pub fn usable_targets(
     targets: Vec<Target>,
     dialect: Dialect,
     model: &str,
+    translated: bool,
 ) -> Result<Vec<Target>, CanonicalError> {
     let out: Vec<Target> = targets
         .into_iter()
-        .filter(|t| t.adapter.can_forward(&t.deployment, dialect))
+        .filter(|t| translated || t.adapter.can_forward(&t.deployment, dialect))
         .collect();
     if out.is_empty() {
         let name = serde_json::to_value(dialect)
@@ -295,8 +304,9 @@ pub fn full_response(request_id: &str, content_type: &str, bytes: Bytes) -> Resp
     out
 }
 
-/// Routes and forwards one inference request in faithful mode, with fallback before the
-/// first byte and one usage event.
+/// Routes one inference request: faithful mode on the deployments that take the dialect
+/// unchanged, translated mode on the others; fallback before the first byte and one usage
+/// event.
 pub async fn serve(
     ctx: &Ctx<'_>,
     runtime: &Runtime,
@@ -310,7 +320,10 @@ pub async fn serve(
         return ctx.fail(record, &e);
     }
     let (targets, fallback_on) = match admit(runtime, key, request, &mut record)
-        .and_then(|(t, f)| Ok((faithful_targets(t, d.dialect, &request.model)?, f)))
+        .and_then(|(t, f)| {
+            let usable = usable_targets(t, d.dialect, &request.model, d.translated.is_some())?;
+            Ok((usable, f))
+        })
         .and_then(|t| limit(ctx.state, runtime, key, &mut record, body).map(|()| t))
     {
         Ok(t) => t,
@@ -318,67 +331,25 @@ pub async fn serve(
     };
     for (i, t) in targets.iter().enumerate() {
         let span = provider_span(t, request);
-        span.record("lgw.faithful", true);
         let last = i + 1 == targets.len();
-        let raw = match with_model(body, &t.deployment.upstream_model, d.forced) {
-            Ok(b) => RawRequest {
-                dialect: d.dialect,
-                path: d.path.into(),
-                body: b,
-                headers: d.headers.clone(),
-            },
-            Err(e) => return ctx.fail(record, &e),
+        let outcome = match &d.translated {
+            Some(tr) if !t.adapter.can_forward(&t.deployment, d.dialect) => {
+                translated::attempt(ctx, t, request, tr, span.clone(), record, body.len()).await
+            }
+            _ => {
+                span.record("lgw.faithful", true);
+                forward(ctx, request, body, &d, t, span.clone(), record).await
+            }
         };
-        let e = match t
-            .adapter
-            .forward(&t.deployment, raw)
-            .instrument(span.clone())
-            .await
-        {
-            Ok(resp) => {
-                record_success(&mut record, t);
-                let mut out = match resp.body {
-                    RawBody::Stream(bytes) => {
-                        let meter = StreamMeter::new(
-                            record,
-                            ctx.state.metering.clone(),
-                            span,
-                            t.deployment.upstream_model.clone(),
-                            ctx.started,
-                            body.len(),
-                        );
-                        relay(
-                            &ctx.request_id,
-                            bytes,
-                            (d.side_parser)(t, request),
-                            meter,
-                            d.sse_error,
-                        )
-                    }
-                    RawBody::Full(bytes) => {
-                        if let Ok(v) = serde_json::from_slice::<Value>(&bytes) {
-                            let s = (d.summarize)(&v, t, request);
-                            span_success(&span, &t.deployment.upstream_model, &s.usage, s.stop);
-                            if let Some(id) = &s.response_id {
-                                span.record("gen_ai.response.id", id.as_str());
-                            }
-                            record.usage = Some(s.usage);
-                            record.stop_reason = s.stop;
-                        }
-                        record.status = Status::Success;
-                        record.http_status = Some(200);
-                        record.duration_ms = ctx.started.elapsed().as_millis() as u64;
-                        if let Some(c) = record.capture.as_mut() {
-                            c.push_response(&bytes);
-                        }
-                        ctx.state.metering.record(&mut record);
-                        full_response(&ctx.request_id, &resp.content_type, bytes)
-                    }
-                };
+        let e = match outcome {
+            Ok(mut out) => {
                 disclose_deployment(runtime, key, t, &mut out);
                 return out;
             }
-            Err(e) => e,
+            Err((e, back)) => {
+                record = back;
+                e
+            }
         };
         span_error(&span, &e);
         record_failure(&mut record, t, &e);
@@ -392,6 +363,75 @@ pub async fn serve(
         record,
         &simple(ErrorCategory::Internal, "no deployment was tried", None),
     )
+}
+
+/// One faithful attempt. On failure the record comes back, for the next deployment.
+async fn forward(
+    ctx: &Ctx<'_>,
+    request: &CanonicalRequest,
+    body: &Bytes,
+    d: &Dialectal,
+    t: &Target,
+    span: tracing::Span,
+    mut record: UsageRecord,
+) -> Result<Response, (CanonicalError, UsageRecord)> {
+    let raw = match with_model(body, &t.deployment.upstream_model, d.forced) {
+        Ok(b) => RawRequest {
+            dialect: d.dialect,
+            path: d.path.into(),
+            body: b,
+            headers: d.headers.clone(),
+        },
+        Err(e) => return Err((e, record)),
+    };
+    let resp = match t
+        .adapter
+        .forward(&t.deployment, raw)
+        .instrument(span.clone())
+        .await
+    {
+        Ok(resp) => resp,
+        Err(e) => return Err((e, record)),
+    };
+    record_success(&mut record, t);
+    Ok(match resp.body {
+        RawBody::Stream(bytes) => {
+            let meter = StreamMeter::new(
+                record,
+                ctx.state.metering.clone(),
+                span,
+                t.deployment.upstream_model.clone(),
+                ctx.started,
+                body.len(),
+            );
+            relay(
+                &ctx.request_id,
+                bytes,
+                (d.side_parser)(t, request),
+                meter,
+                d.sse_error,
+            )
+        }
+        RawBody::Full(bytes) => {
+            if let Ok(v) = serde_json::from_slice::<Value>(&bytes) {
+                let s = (d.summarize)(&v, t, request);
+                span_success(&span, &t.deployment.upstream_model, &s.usage, s.stop);
+                if let Some(id) = &s.response_id {
+                    span.record("gen_ai.response.id", id.as_str());
+                }
+                record.usage = Some(s.usage);
+                record.stop_reason = s.stop;
+            }
+            record.status = Status::Success;
+            record.http_status = Some(200);
+            record.duration_ms = ctx.started.elapsed().as_millis() as u64;
+            if let Some(c) = record.capture.as_mut() {
+                c.push_response(&bytes);
+            }
+            ctx.state.metering.record(&mut record);
+            full_response(&ctx.request_id, &resp.content_type, bytes)
+        }
+    })
 }
 
 /// A faithful stream: bytes go to the client as they arrive, and a copy is parsed for the

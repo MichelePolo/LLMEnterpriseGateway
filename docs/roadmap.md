@@ -13,7 +13,7 @@ lavoro esplorativo dichiarato.
 | 4. Scheletro del repository | Workspace Cargo con un crate per componente, app React, docker compose con Bifrost sidecar, CI; verifica di Bifrost e sua mappatura | Build e test verdi in CI | Fatto (verifica di Bifrost in [spec/bifrost.md](spec/bifrost.md)) |
 | 5. Proof of concept verticale | Una chiave, Chat Completions in streaming via Bifrost verso Ollama e Anthropic, evento di consumo, traccia OpenTelemetry | Demo ripetibile con docker compose; misure di overhead | Fatto (Anthropic via passthrough di Bifrost e Ollama con l'adattatore nativo, come da [ADR-0018](adr/0018-bifrost-rotte-passthrough.md); [prova](development.md#prova-del-poc)) |
 | 5b. CLI di coding | Claude Code via Messages con inoltro fedele, Codex CLI via Responses, una CLI Chat Completions | Sessioni reali registrate funzionanti ([clients.md](clients.md#criteri-di-accettazione)) | Fatto (Codex e Aider verificati in sessioni reali; la prova reale di Claude Code è rinviata a quando ci sarà credito API pagato, scelta di Michele del 2026-12-13) |
-| 6. MVP | Tutte le funzioni del perimetro del primo rilascio ([vision.md](vision.md#perimetro)), in cinque sotto-fasi | Un criterio per sotto-fase (sotto) | In corso: 6.1, 6.2, 6.3 e 6.4 fatte (6.3 provata con Google, 6.4 provata sul PC il 2026-12-14); 6.5 proposta |
+| 6. MVP | Tutte le funzioni del perimetro del primo rilascio ([vision.md](vision.md#perimetro)), in cinque sotto-fasi | Un criterio per sotto-fase (sotto) | In corso: 6.1, 6.2, 6.3 e 6.4 fatte (6.3 provata con Google, 6.4 provata sul PC il 2026-12-14); 6.5 in corso (6.5a fatta, 6.5b provata sul PC con gemma) |
 
 ## Prossimo passo consigliato
 
@@ -313,3 +313,12 @@ connessione dalla console ha elencato 14 modelli Anthropic e 94 OpenAI da Bifros
 Ollama, con la finestra di contesto dove il file del modello la fissa. Il deployment gemma
 restava senza contesto, perché Ollama usa il suo predefinito e non lo espone: da qui il
 contesto predefinito del server sul provider.
+
+6.5b provata sul PC prima della pull request, con un nodo del branch avviato a parte su una
+copia dello snapshot (`local-chat` solo verso gemma su Ollama) e una configurazione di
+Claude Code usa e getta: con la richiesta di correggere un bug in un file, Claude Code ha
+letto il file con `Read` e l'ha corretto con `Edit` in tre turni, con la cache dei prompt di
+Ollama riportata nell'uso. In un primo tentativo gemma ha invece descritto la modifica a
+parole, con i marcatori `<channel|>` del suo template nel testo: è il modello, il gateway ha
+tradotto correttamente ogni turno. Restano da provare, per il criterio di uscita, la
+sessione su un modello Claude in inoltro fedele e su uno OpenAI.

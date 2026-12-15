@@ -119,6 +119,42 @@ della risposta.
 Con `n > 1` (solo Chat Completions) ogni chunk porta `choices[i].index`, che corrisponde al
 campo `choice` degli eventi canonici.
 
+## Messages servito da un'altra famiglia
+
+Quando il deployment scelto non è Anthropic, una richiesta Messages non va in inoltro
+fedele: passa dal modello canonico all'adattatore del deployment (per esempio Chat
+Completions verso Ollama) e la risposta torna al client in forma Messages, con le tabelle di
+questa pagina. Nella stessa rotta i due modi convivono: il fallback prima del primo byte
+passa da un deployment Anthropic in inoltro fedele a uno tradotto e viceversa. Regole
+proprie della traduzione:
+
+- **Identità.** `id` è `msg_` seguito dall'id della richiesta del gateway; `model` è il
+  modello logico chiesto dal client, come per gli altri dialetti.
+- **Ragionamento.** Non arriva al client. Un blocco `thinking` porta una firma di
+  Anthropic e Claude Code lo rimanda nei turni successivi: se uno di quei turni va in
+  inoltro fedele verso Anthropic, una firma assente o non valida fa rifiutare tutta la
+  richiesta. Il ragionamento di un altro provider resta quindi nel consumo (è compreso in
+  `output_tokens`) ma non si mostra. Nella direzione opposta il ragionamento firmato che il
+  client rimanda si scarta con avviso, come già fa l'uscita verso Chat Completions.
+- **Argomenti degli strumenti.** Il blocco `tool_use` porta `input` come oggetto JSON. In
+  streaming gli argomenti si accumulano e partono in un solo `input_json_delta` alla chiusura
+  del blocco, già controllati: un modello piccolo può scrivere JSON non valido, e il client
+  fallirebbe sul turno invece di rimandare l'errore al modello. Un argomento non valido, o
+  che non è un oggetto, diventa `{}` con avviso nel log.
+- **Motivi di arresto.** Con almeno un blocco `tool_use` il motivo è `tool_use`, anche quando
+  il server dice `stop` (Ollama lo fa). `content_filter`, che Messages non ha, diventa
+  `refusal` ~.
+- **Usage.** I server Chat Completions danno i token solo alla fine dello stream:
+  `message_start` porta zeri e `message_delta.usage` porta il conteggio completo (ingresso,
+  cache e uscita), che l'SDK di Anthropic sostituisce a quello iniziale.
+- **Cosa si perde verso Chat Completions.** I marcatori `cache_control`; le parti non
+  testuali dei `tool_result` (immagini lette da uno strumento); `top_k`, con avviso. Gli
+  strumenti server di Anthropic (per esempio `web_search`) rendono la richiesta
+  `unsupported_feature`.
+- **Conteggio dei token.** `/v1/messages/count_tokens` segue il primo deployment della rotta:
+  inoltro fedele se è Anthropic, altrimenti la stima del metering con
+  `x-gateway-token-count: estimated` ([inference-api.md](inference-api.md#conteggio-dei-token)).
+
 ## Motivi di arresto
 
 | Canonico | Chat Completions | Anthropic Messages | Responses |
@@ -129,7 +165,7 @@ campo `choice` degli eventi canonici.
 | `tool_use` | `tool_calls` | `tool_use` | `completed` con elementi di chiamata |
 | `pause` | ✗ (si chiude come `stop`) | `pause_turn` | ✗ |
 | `refusal` | `stop` + `refusal` | `refusal` | `completed` con parte `refusal` |
-| `content_filter` | `content_filter` | ✗ | `incomplete` (`content_filter`) |
+| `content_filter` | `content_filter` | `refusal` ~ | `incomplete` (`content_filter`) |
 | `context_exceeded` | errore | `model_context_window_exceeded` | errore |
 
 ## Usage

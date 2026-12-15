@@ -2067,6 +2067,7 @@ dependencies = [
  "lgw-canonical",
  "pretty_assertions",
  "serde_json",
+ "tracing",
 ]
 
 [[package]]

@@ -7,8 +7,9 @@
 //! `anthropic-beta`, and the client receives Anthropic's body unchanged, streamed as it
 //! arrives. The stream is read on the side to fill the usage event.
 //!
-//! Only deployments whose adapter offers faithful mode (Anthropic through Bifrost's
-//! passthrough) can serve this dialect for now.
+//! Deployments without faithful mode (every family but Anthropic) are served in translated
+//! mode: canonical request through their adapter, response rendered as Messages
+//! (docs/spec/canonical-mappings.md#messages-servito-da-unaltra-famiglia).
 
 use std::collections::{BTreeMap, HashSet};
 use std::sync::Arc;
@@ -23,15 +24,18 @@ use lgw_canonical::{
     StreamEvent, Tenant,
 };
 use lgw_dialect_messages::StreamParser;
+use lgw_dialect_messages::ingress::{StreamRenderer, error_type, render_response};
 use lgw_spi::{RawBody, RawRequest};
 use serde_json::Value;
 
 use crate::faithful::{
-    self, Dialectal, FullSummary, SideParser, check_tenant_scope, faithful_targets, full_response,
-    origin_of, with_model,
+    self, Dialectal, FullSummary, SideParser, check_tenant_scope, full_response, origin_of,
+    with_model,
 };
+use crate::metering::estimate_tokens;
 use crate::pipeline::{Ctx, admit, invalid, new_record, no_snapshot, simple};
 use crate::runtime::Runtime;
+use crate::translated::{Renderer, Translated};
 use crate::{AppState, REQUEST_ID_HEADER, authenticate};
 
 /// Client headers Anthropic needs. Everything else (including `x-claude-code-*`) stays here.
@@ -44,20 +48,7 @@ const STATEFUL: &[&str] = &["container", "mcp_servers"];
 /// (Claude Code reacts to them, e.g. 529 `overloaded_error`), except when Anthropic refused
 /// the gateway's credentials: that is not the client's key, so it becomes a 502.
 pub fn error_response(request_id: &str, err: &CanonicalError) -> Response {
-    use ErrorCategory as C;
-    let (mut status, mut kind) = match err.category {
-        C::Authentication => (401, "authentication_error"),
-        C::Permission => (403, "permission_error"),
-        C::NotFound => (404, "not_found_error"),
-        C::InvalidRequest | C::UnsupportedFeature | C::ContextExceeded | C::ContentFilter => {
-            (400, "invalid_request_error")
-        }
-        C::RateLimited | C::QuotaExceeded => (429, "rate_limit_error"),
-        C::ProviderOverloaded => (529, "overloaded_error"),
-        C::ProviderError => (502, "api_error"),
-        C::Timeout => (504, "api_error"),
-        C::Internal => (500, "api_error"),
-    };
+    let (mut status, mut kind) = error_type(err.category);
     let provider_kind;
     if let Some((s, code)) = err
         .provider
@@ -228,8 +219,30 @@ pub async fn messages(
         sse_error,
         stateful: STATEFUL,
         forced: &[],
+        translated: Some(Translated {
+            render: |resp, request_id, req| render_response(resp, request_id, &req.model),
+            renderer: |request_id, req| {
+                Box::new(MessagesOut(StreamRenderer::new(
+                    request_id,
+                    req.model.clone(),
+                )))
+            },
+        }),
     };
     faithful::serve(&ctx, &a.runtime, &a.key, &a.request, &body, dialectal).await
+}
+
+/// The Messages stream towards a client served by another family.
+struct MessagesOut(StreamRenderer);
+
+impl Renderer for MessagesOut {
+    fn on_event(&mut self, ev: &StreamEvent) -> Bytes {
+        let mut s = String::new();
+        for e in self.0.on_event(ev) {
+            s.push_str(&format!("event: {}\ndata: {}\n\n", e.event, e.data));
+        }
+        Bytes::from(s)
+    }
 }
 
 /// The Messages stream parser, read on the side of a faithful stream.
@@ -249,8 +262,9 @@ impl SideParser for MessagesSide {
     }
 }
 
-/// `count_tokens` goes to the first deployment of the route that can take it; it makes no
-/// usage event (nothing is generated).
+/// `count_tokens` follows the first deployment of the route: forwarded to Anthropic, an
+/// estimate for the other families (docs/spec/inference-api.md#conteggio-dei-token). It
+/// makes no usage event (nothing is generated).
 pub async fn count_tokens(
     State(state): State<Arc<AppState>>,
     headers: HeaderMap,
@@ -266,12 +280,29 @@ pub async fn count_tokens(
     let mut record = new_record(&a.runtime, &a.key, &a.request, Dialect::Messages);
     let targets = match check_tenant_scope(&body, STATEFUL)
         .and_then(|()| admit(&a.runtime, &a.key, &a.request, &mut record))
-        .and_then(|(t, _)| faithful_targets(t, Dialect::Messages, &a.request.model))
     {
-        Ok(t) => t,
+        Ok((t, _)) => t,
         Err(e) => return error_response(&request_id, &e),
     };
-    let t = &targets[0];
+    let Some(t) = targets.first() else {
+        return error_response(
+            &request_id,
+            &simple(ErrorCategory::Internal, "no deployment to count with", None),
+        );
+    };
+    if !t.adapter.can_forward(&t.deployment, Dialect::Messages) {
+        let mut out = axum::Json(serde_json::json!({"input_tokens": estimate_tokens(body.len())}))
+            .into_response();
+        let h = out.headers_mut();
+        h.insert(
+            "x-gateway-token-count",
+            HeaderValue::from_static("estimated"),
+        );
+        if let Ok(v) = HeaderValue::from_str(&request_id) {
+            h.insert(REQUEST_ID_HEADER, v);
+        }
+        return out;
+    }
     let raw = match with_model(&body, &t.deployment.upstream_model, &[]) {
         Ok(b) => RawRequest {
             dialect: Dialect::Messages,
