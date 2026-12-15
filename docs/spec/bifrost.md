@@ -110,6 +110,12 @@ blocchi `redacted_thinking`.
 7. **Usage dalla risposta del provider**, letto dal nostro metering (invariante 2).
 8. **Versione fissata.** Il docker compose usa una versione precisa. A ogni aggiornamento
    si ripete la verifica con lo script qui sotto prima di cambiare versione.
+9. **I rifiuti di Bifrost hanno il loro nome.** Un errore di Bifrost stesso, che arriva
+   prima del provider, porta i suoi `extra_fields` e un `type` con il motivo (per esempio
+   `virtual_key_required` se la governance di Bifrost esige le sue chiavi virtuali).
+   L'adattatore lo riconosce e lo nomina nel messaggio e nel codice dell'errore, invece
+   del generico «the provider returned HTTP 401» che fa sospettare la chiave del
+   fornitore. Gli errori del provider inoltrati da Bifrost restano generici.
 
 **Stato dell'adattatore (2026-12-13).** Con traduzione dal modello canonico: Anthropic verso
 `/anthropic_passthrough/v1/messages` e OpenAI verso
