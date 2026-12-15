@@ -155,3 +155,37 @@ fn client_requests_become_canonical() {
         );
     }
 }
+
+#[test]
+fn hosted_tools_of_another_family_are_removed() {
+    // Codex declares OpenAI's web_search: Anthropic cannot run it (docs/clients.md).
+    let mut req: CanonicalRequest =
+        serde_json::from_value(json("05-freeform-apply-patch", "canonical.request.json")).unwrap();
+    let web_search: lgw_canonical::ToolDefinition = serde_json::from_value(serde_json::json!(
+        {"name": "web_search", "kind": "hosted", "hosted": {"tool": "web_search", "family": "openai"}}
+    ))
+    .unwrap();
+    req.tools.as_mut().unwrap().push(web_search.clone());
+    req.tool_choice = Some(lgw_canonical::ToolChoice::Mode(
+        lgw_canonical::ToolChoiceMode::Auto,
+    ));
+    let out = build_request(&req, "claude-x", "dep_anthropic_main", TARGET).unwrap();
+    let names: Vec<&str> = out.body["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, ["apply_patch"]);
+    assert!(
+        out.warnings
+            .iter()
+            .any(|w| w.code == WarningCode::HostedToolRemoved)
+    );
+
+    // With no tool left, the tool choice goes too: Anthropic refuses it alone.
+    req.tools = Some(vec![web_search]);
+    let out = build_request(&req, "claude-x", "dep_anthropic_main", TARGET).unwrap();
+    assert!(out.body.get("tools").is_none());
+    assert!(out.body.get("tool_choice").is_none());
+}
