@@ -45,7 +45,7 @@ services:
     image: caddy:2-alpine
     network_mode: host
     environment:
-      LGW_CONSOLE_LISTEN: 127.0.0.1:${LGW_CONSOLE_PORT:-9173}
+      LGW_CONSOLE_PORT: ${LGW_CONSOLE_PORT:-9173}
       LGW_ADMIN_UPSTREAM: 127.0.0.1:${LGW_ADMIN_PORT:-9081}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro

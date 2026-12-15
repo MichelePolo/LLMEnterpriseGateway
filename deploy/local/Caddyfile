@@ -4,7 +4,10 @@
 	auto_https off
 }
 
-http://{$LGW_CONSOLE_LISTEN} {
+# Any host name on the port: with a host in the address (127.0.0.1) Caddy answers an
+# empty 200 to http://localhost, which is the public URL the browser uses.
+http://:{$LGW_CONSOLE_PORT} {
+	bind 127.0.0.1
 	handle /admin/* {
 		reverse_proxy {$LGW_ADMIN_UPSTREAM}
 	}

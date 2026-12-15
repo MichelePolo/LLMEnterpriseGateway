@@ -48,6 +48,12 @@ wait_http() { # url seconds
     return 1
 }
 
+# The console as the browser sees it: by its public URL (localhost, not 127.0.0.1) and
+# with the page in the body, not just a 200.
+console_ok() {
+    curl -fsS "http://localhost:$CONSOLE_PORT/" 2>/dev/null | grep -q '<div id="root"'
+}
+
 repo_dir() {
     if [[ -n ${LGW_REPO:-} ]]; then echo "$LGW_REPO"
     elif [[ -f $CONF/repo ]]; then cat "$CONF/repo"
@@ -173,6 +179,7 @@ restart_services() {
     systemctl --user restart "${SERVICES[@]}"
     wait_http "http://127.0.0.1:$ADMIN_PORT/healthz" 60 || die "il piano di controllo non risponde: lgw-local logs control-plane"
     wait_http "http://127.0.0.1:$GATEWAY_PORT/readyz" 60 || die "il nodo non è pronto: lgw-local logs gateway"
+    console_ok || die "la console non risponde su http://localhost:$CONSOLE_PORT"
 }
 
 # ---------------------------------------------------------------------------- commands
@@ -320,8 +327,7 @@ cmd_status() {
     compose ps --format '{{.Service}}\t{{.State}}' 2>/dev/null | sed 's/^/container /' || true
     printf 'nodo %-16s %s\n' ":$GATEWAY_PORT" \
         "$(curl -fsS -o /dev/null -w '%{http_code}' "http://127.0.0.1:$GATEWAY_PORT/readyz" 2>/dev/null || echo giù)"
-    printf 'console %-13s %s\n' ":$CONSOLE_PORT" \
-        "$(curl -fsS -o /dev/null -w '%{http_code}' "http://127.0.0.1:$CONSOLE_PORT/" 2>/dev/null || echo giù)"
+    printf 'console %-13s %s\n' ":$CONSOLE_PORT" "$(console_ok && echo ok || echo giù)"
 }
 
 cmd_logs() {
