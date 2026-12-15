@@ -167,6 +167,43 @@ fn egress_translates_freeform_tools() {
 }
 
 #[test]
+fn egress_drops_reasoning_with_tools_where_the_pair_is_refused() {
+    // OpenAI refuses reasoning_effort together with function tools on Chat Completions
+    // (docs/spec/bifrost.md, rule 11). Case 07 has one tool and effort `high`.
+    let mut req: CanonicalRequest = serde_json::from_value(json(
+        "07-provider-switch-drops-opaque",
+        "canonical.request.json",
+    ))
+    .unwrap();
+    let openai = Target {
+        reasoning: true,
+        max_completion_tokens: true,
+        no_reasoning_with_tools: true,
+        ..Target::default()
+    };
+    let out = egress::build_request(&req, "gpt-5.4-nano", openai).unwrap();
+    assert!(out.body.get("tools").is_some());
+    assert!(out.body.get("reasoning_effort").is_none());
+    assert!(out.warnings.iter().any(|w| {
+        w.code == lgw_canonical::WarningCode::ParameterDropped
+            && w.field.as_deref() == Some("reasoning")
+    }));
+
+    // A server that takes the pair keeps it.
+    let ollama = Target {
+        no_reasoning_with_tools: false,
+        ..openai
+    };
+    let out = egress::build_request(&req, "gemma", ollama).unwrap();
+    assert_eq!(out.body["reasoning_effort"], "high");
+
+    // Without tools, OpenAI gets the reasoning too.
+    req.tools = None;
+    let out = egress::build_request(&req, "gpt-5.4-nano", openai).unwrap();
+    assert_eq!(out.body["reasoning_effort"], "high");
+}
+
+#[test]
 fn egress_parses_a_stream() {
     let want: Vec<StreamEvent> =
         serde_json::from_value(json("02-text-streaming", "canonical.stream.json")).unwrap();
