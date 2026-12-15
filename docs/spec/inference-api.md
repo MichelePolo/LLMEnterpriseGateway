@@ -187,6 +187,27 @@ dipendono dal modello. Un deployment di embedding dichiara `embeddings: sì` e d
 `chat: no`. I valori di xAI e Google vengono dalla documentazione e si confermano con la
 verifica di Bifrost della fase 6.5d.
 
+### Finestra di contesto
+
+`context_window` è il contesto con cui il server serve davvero il modello, non quello che
+il modello saprebbe gestire: Ollama tronca in silenzio un prompt più lungo di quanto
+serve. Le fonti, in ordine:
+
+1. Il valore proprio del deployment. La console lo propone dalla prova di connessione:
+   Bifrost e vLLM lo dicono per ogni modello; Ollama solo quando il file del modello fissa
+   `num_ctx`, limitato al massimo del modello.
+2. Altrimenti il contesto predefinito del server, impostato sul provider
+   (`default_context_window`, solo famiglie self-hosted), mai oltre il massimo del modello
+   (`max_context_window` del deployment, letto da Ollama). Il predefinito resta sul
+   provider e non si copia nei deployment: se cambia sul server, si aggiorna in un posto e
+   tutti i deployment senza valore proprio lo seguono.
+3. Altrimenti è sconosciuto: lo snapshot non lo porta e il nodo non fa controlli.
+
+Il predefinito di Ollama è `OLLAMA_CONTEXT_LENGTH` o, se non è impostato, un valore che
+sceglie in base alla memoria; la sua API non lo espone. La prova di connessione lo
+deduce dai modelli caricati (`/api/ps`): un modello senza `num_ctx` caricato sotto il suo
+massimo mostra proprio il predefinito.
+
 ### Per dialetto di ingresso
 
 Alcune funzioni si possono esprimere solo in certi dialetti: un client non può chiedere ciò

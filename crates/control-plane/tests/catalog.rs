@@ -1,6 +1,7 @@
 //! The catalog says what is true (phase 6.5a): capability defaults per family in the API
-//! and in the snapshot, the real path of the traffic, and the provider test that lists the
-//! models of a self-hosted server or, for a vendor family, of Bifrost. Runs only with
+//! and in the snapshot, the real path of the traffic, the provider test that lists the
+//! models of a self-hosted server or, for a vendor family, of Bifrost, and the context
+//! window that deployments take from their server's default. Runs only with
 //! `LGW_TEST_DATABASE_URL` (see `common`).
 
 mod common;
@@ -13,8 +14,8 @@ use axum::{Json, Router};
 use common::harness_with_bifrost;
 use serde_json::{Value, json};
 
-/// An Ollama under `/ollama` that knows one chat model, and a Bifrost under `/bifrost`
-/// that lists one OpenAI model.
+/// An Ollama under `/ollama` that knows one chat model, loaded with the server default,
+/// and a Bifrost under `/bifrost` that lists one OpenAI model.
 async fn fake_servers() -> String {
     let app = Router::new()
         .route(
@@ -33,8 +34,9 @@ async fn fake_servers() -> String {
             "/ollama/api/tags",
             get(|| async {
                 Json(
-                    json!({"models": [{"name": "qwen4:64k", "model": "qwen4:64k",
-                    "details": {"parameter_size": "56.4B", "quantization_level": "Q4_K_M"},
+                    json!({"models": [{"name": "qwen4:35b", "model": "qwen4:35b",
+                    "details": {"parameter_size": "56.4B", "quantization_level": "Q4_K_M",
+                        "context_length": 1048576},
                     "capabilities": ["completion", "tools", "thinking"]}]}),
                 )
             }),
@@ -42,6 +44,12 @@ async fn fake_servers() -> String {
         .route(
             "/ollama/api/show",
             post(|| async { Json(json!({"capabilities": ["completion", "tools", "thinking"]})) }),
+        )
+        .route(
+            "/ollama/api/ps",
+            get(|| async {
+                Json(json!({"models": [{"name": "qwen4:35b", "context_length": 262144}]}))
+            }),
         );
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
@@ -126,10 +134,17 @@ async fn catalog_defaults_traffic_and_provider_test() {
     let r = call("POST", format!("{base}/providers/{ollama}/test"), None).await;
     assert_eq!(r.status, 200, "{}", r.body);
     assert_eq!(r.body["ok"], json!(true), "{}", r.body);
-    assert_eq!(r.body["models"], json!(["qwen4:64k"]));
+    assert_eq!(r.body["models"], json!(["qwen4:35b"]));
+    // No num_ctx in the model file: no context of its own, only the model's maximum; the
+    // loaded model shows the server default.
     assert_eq!(
         r.body["catalog"][0]["capabilities"],
-        json!({"chat": true, "tools": true, "vision": false, "reasoning": true, "embeddings": false})
+        json!({"chat": true, "tools": true, "vision": false, "reasoning": true,
+            "embeddings": false, "max_context_window": 1048576})
+    );
+    assert_eq!(
+        r.body["default_context_window"],
+        json!({"value": 262144, "model": "qwen4:35b"})
     );
     // ...and, for a vendor family, asks Bifrost, which holds the keys: names and token
     // limits only (its prices are not ours to read).
@@ -143,7 +158,7 @@ async fn catalog_defaults_traffic_and_provider_test() {
 
     // Deployments left on "default" take the values of their family, in the API...
     let mut deployments = Vec::new();
-    for (provider, model) in [(&openai, "gpt-5.4-nano"), (&ollama, "qwen4:64k")] {
+    for (provider, model) in [(&openai, "gpt-5.4-nano"), (&ollama, "qwen4:35b")] {
         let r = call(
             "POST",
             format!("{base}/providers/{provider}/deployments"),
@@ -154,6 +169,22 @@ async fn catalog_defaults_traffic_and_provider_test() {
         assert_eq!(r.body["capability_overrides"], json!({}));
         deployments.push(r.body["id"].as_str().unwrap().to_string());
     }
+    // The model's maximum, as the console fills it from the provider test.
+    let r = call(
+        "POST",
+        format!("{base}/providers/{ollama}/deployments"),
+        Some(json!({"name": "qwen-big", "upstream_model": "qwen4:35b",
+            "capabilities": {"max_context_window": 1048576}})),
+    )
+    .await;
+    assert_eq!(r.status, 201, "{}", r.body);
+    // No server default yet: the context is unknown.
+    assert!(
+        r.body["capabilities"].get("context_window").is_none(),
+        "{}",
+        r.body
+    );
+    let bounded = r.body["id"].as_str().unwrap().to_string();
     let r = call(
         "GET",
         format!("{base}/providers/{openai}/deployments/{}", deployments[0]),
@@ -181,4 +212,81 @@ async fn catalog_defaults_traffic_and_provider_test() {
     assert!(caps.tools && caps.supports_n && caps.reasoning);
     let caps = &snap.deployment(&deployments[1]).unwrap().capabilities;
     assert!(caps.chat && !caps.tools && caps.structured_output);
+    assert_eq!(caps.context_window, None);
+
+    // The server default lives on the provider, and only self-hosted families have one.
+    let vendor = format!("{base}/providers/{openai}");
+    let etag = h.etag(&vendor, &token).await;
+    let r = h
+        .call(
+            "PATCH",
+            &vendor,
+            &token,
+            &[("if-match", &etag)],
+            Some(json!({"default_context_window": 200000})),
+        )
+        .await;
+    assert_eq!(r.status, 400, "{}", r.body);
+    assert_eq!(r.body["code"], json!("validation_failed"), "{}", r.body);
+    let path = format!("{base}/providers/{ollama}");
+    let etag = h.etag(&path, &token).await;
+    let r = h
+        .call(
+            "PATCH",
+            &path,
+            &token,
+            &[("if-match", &etag)],
+            Some(json!({"default_context_window": 524288})),
+        )
+        .await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    assert_eq!(r.body["default_context_window"], json!(524288));
+    // Deployments without their own value follow it, up to the model's maximum...
+    let r = call(
+        "GET",
+        format!("{base}/providers/{ollama}/deployments/{bounded}"),
+        None,
+    )
+    .await;
+    assert_eq!(r.body["capabilities"]["context_window"], json!(524288));
+    let snap = h.settled().await;
+    let window = |id: &str| snap.deployment(id).unwrap().capabilities.context_window;
+    assert_eq!(window(&bounded), Some(524_288));
+    // ...and without a known maximum the default is all there is.
+    assert_eq!(window(&deployments[1]), Some(524_288));
+    let etag = h.etag(&path, &token).await;
+    let r = h
+        .call(
+            "PATCH",
+            &path,
+            &token,
+            &[("if-match", &etag)],
+            Some(json!({"default_context_window": 4194304})),
+        )
+        .await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    let snap = h.settled().await;
+    let window = |id: &str| snap.deployment(id).unwrap().capabilities.context_window;
+    assert_eq!(window(&bounded), Some(1_048_576));
+    // Removing it makes the context unknown again.
+    let etag = h.etag(&path, &token).await;
+    let r = h
+        .call(
+            "PATCH",
+            &path,
+            &token,
+            &[("if-match", &etag)],
+            Some(json!({"default_context_window": null})),
+        )
+        .await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    assert_eq!(r.body["default_context_window"], json!(null));
+    let snap = h.settled().await;
+    assert_eq!(
+        snap.deployment(&bounded)
+            .unwrap()
+            .capabilities
+            .context_window,
+        None
+    );
 }

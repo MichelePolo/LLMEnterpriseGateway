@@ -425,6 +425,7 @@ describe('providers', () => {
     health: { status: 'unknown' },
     traffic: { via: 'direct', address: 'http://127.0.0.1:11434' },
     capability_defaults: { chat: true, tools: false, structured_output: true },
+    default_context_window: null,
   }
 
   it('reads the models of an Ollama server as the form opens and fills it', async () => {
@@ -445,7 +446,15 @@ describe('providers', () => {
           catalog: [
             {
               id: 'qwen4:64k',
-              capabilities: { chat: true, tools: true, vision: true, reasoning: true, embeddings: false, context_window: 65536 },
+              capabilities: {
+                chat: true,
+                tools: true,
+                vision: true,
+                reasoning: true,
+                embeddings: false,
+                context_window: 65536,
+                max_context_window: 1048576,
+              },
               parameter_size: '56.4B',
               quantization: 'Q4_K_M',
             },
@@ -455,6 +464,7 @@ describe('providers', () => {
               remote_host: 'https://ollama.com:443',
             },
           ],
+          default_context_window: { value: 262144, model: 'minimax-m3:cloud' },
         },
       }),
       'POST /organizations/org_0000000001/providers/prv_0000000001/deployments': (_req, body) => ({
@@ -473,6 +483,9 @@ describe('providers', () => {
 
     // The list arrives without asking; the button reads it again.
     const choice = await screen.findByLabelText('Modelli trovati: 2')
+    // The provider does not know the server default yet: the loaded model shows it.
+    expect(screen.getByText(/Il server usa 262.144 token come contesto predefinito/)).toBeTruthy()
+    expect(screen.getByText(/Vuoto: sconosciuto, finché il provider/)).toBeTruthy()
     const tests = () => calls.filter((c) => c.method === 'POST' && c.path.endsWith('/test')).length
     expect(tests()).toBe(1)
     fireEvent.click(screen.getByRole('button', { name: 'Ricarica i modelli' }))
@@ -495,8 +508,62 @@ describe('providers', () => {
       name: 'qwen4:64k',
       upstream_model: 'qwen4:64k',
       enabled: true,
-      capabilities: { chat: true, tools: true, vision: true, reasoning: true, embeddings: false, context_window: 65536 },
+      capabilities: {
+        chat: true,
+        tools: true,
+        vision: true,
+        reasoning: true,
+        embeddings: false,
+        context_window: 65536,
+        max_context_window: 1048576,
+      },
     })
+  })
+
+  it('reads the server default context and saves it on the provider', async () => {
+    tokenStore.set(ACCESS, false)
+    const deployment = {
+      id: 'dep_0000000003',
+      created_at: '2026-12-15T08:00:00Z',
+      updated_at: '2026-12-15T08:00:00Z',
+      organization_id: 'org_0000000001',
+      provider_id: 'prv_0000000001',
+      name: 'gemma',
+      upstream_model: 'gemma4-coding:12b',
+      capabilities: { chat: true, max_context_window: 262144 },
+      capability_overrides: { max_context_window: 262144 },
+      enabled: true,
+    }
+    const { calls } = mockAdminApi({
+      'GET /setup': () => ({ body: { required: false } }),
+      'GET /me': () => ({ body: ME }),
+      ...ORG_READS,
+      'GET /organizations/org_0000000001/providers/prv_0000000001': () => ({ body: PROVIDER, headers: { etag: '"1"' } }),
+      'GET /organizations/org_0000000001/providers/prv_0000000001/deployments': () => ({
+        body: { data: [deployment], next_cursor: null },
+      }),
+      'POST /organizations/org_0000000001/providers/prv_0000000001/test': () => ({
+        body: { ok: true, models: [], catalog: [], default_context_window: { value: 262144, model: 'qwen4:35b-a3b-q4_K_M' } },
+      }),
+      'PATCH /organizations/org_0000000001/providers/prv_0000000001': (_req, body) => ({
+        body: { ...PROVIDER, ...(body as object) },
+        headers: { etag: '"2"', 'x-gateway-config-version': '10' },
+      }),
+    })
+    await renderApp('/providers/prv_0000000001')
+    // Neither the provider nor the deployment knows its context yet.
+    expect(await screen.findAllByText('sconosciuto')).toHaveLength(2)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Modifica' }))
+    const field = (await screen.findByLabelText(/Contesto predefinito del server/)) as HTMLInputElement
+    expect(field.value).toBe('')
+    fireEvent.click(screen.getByRole('button', { name: 'Leggi dal server' }))
+    await waitFor(() => expect(field.value).toBe('262144'))
+    expect(screen.getByText(/lo mostra qwen4:35b-a3b-q4_K_M, caricato/)).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Salva' }))
+    await waitFor(() => expect(calls.some((c) => c.method === 'PATCH')).toBe(true))
+    expect(calls.find((c) => c.method === 'PATCH')?.body).toEqual({ default_context_window: 262144 })
   })
 })
 

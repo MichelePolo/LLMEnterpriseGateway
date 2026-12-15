@@ -122,9 +122,30 @@ struct ProviderInput {
     #[serde(default)]
     extra_headers: BTreeMap<String, String>,
     #[serde(default)]
+    default_context_window: Option<u32>,
+    #[serde(default)]
     timeouts: Timeouts,
     #[serde(default = "yes")]
     enabled: bool,
+}
+
+impl ProviderInput {
+    fn validate(&self, family: &str) -> ApiResult<()> {
+        validate_name(&self.name)?;
+        self.timeouts.validate()?;
+        match self.default_context_window {
+            Some(0) => Err(ApiError::validation(
+                "/default_context_window",
+                "token counts start at 1",
+            )),
+            // Bifrost lists the context of every vendor model: there is no server default.
+            Some(_) if !self_hosted(family) => Err(ApiError::validation(
+                "/default_context_window",
+                "only for self-hosted families",
+            )),
+            _ => Ok(()),
+        }
+    }
 }
 
 fn yes() -> bool {
@@ -172,6 +193,7 @@ fn provider_json(r: &PgRow, bifrost_url: &str) -> ApiResult<Value> {
             "updated_at": ts_opt(r.try_get("credential_updated_at")?),
         },
         "extra_headers": r.try_get::<Value, _>("extra_headers")?,
+        "default_context_window": r.try_get::<Option<i64>, _>("default_context_window")?,
         "timeouts": r.try_get::<Value, _>("timeouts")?,
         "enabled": r.try_get::<bool, _>("enabled")?,
         "health": {"status": "unknown", "checked_at": null},
@@ -254,8 +276,7 @@ pub async fn create(
     let fingerprint = format!("POST /organizations/{org_id}/providers {body}");
     idempotency::run(&state, &who, &headers, &fingerprint, || async {
         let input: ProviderInput = parse_body(body)?;
-        validate_name(&input.name)?;
-        input.timeouts.validate()?;
+        input.validate(&input.family)?;
         let base_url = destination(&state, &org_id, &input.family, input.base_url.as_deref()).await?;
         let id = new_id("prv");
         let sealed = input
@@ -266,8 +287,9 @@ pub async fn create(
         let mut tx = state.pool.begin().await?;
         let row = sqlx::query(
             "INSERT INTO providers (id, organization_id, name, family, base_url, credential_enc,
-                credential_last_four, credential_updated_at, extra_headers, timeouts, enabled)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, CASE WHEN $6 IS NULL THEN NULL ELSE now() END, $8, $9, $10)
+                credential_last_four, credential_updated_at, extra_headers, timeouts, enabled,
+                default_context_window)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, CASE WHEN $6 IS NULL THEN NULL ELSE now() END, $8, $9, $10, $11)
              RETURNING *",
         )
         .bind(&id)
@@ -280,6 +302,7 @@ pub async fn create(
         .bind(json!(input.extra_headers))
         .bind(json!(input.timeouts))
         .bind(input.enabled)
+        .bind(input.default_context_window.map(i64::from))
         .fetch_one(&mut *tx)
         .await?;
         let reason = change_reason(&headers);
@@ -354,7 +377,13 @@ pub async fn patch(
     for k in obj.keys() {
         if !matches!(
             k.as_str(),
-            "name" | "base_url" | "credential" | "extra_headers" | "timeouts" | "enabled"
+            "name"
+                | "base_url"
+                | "credential"
+                | "extra_headers"
+                | "default_context_window"
+                | "timeouts"
+                | "enabled"
         ) {
             return Err(ApiError::validation(
                 &format!("/{k}"),
@@ -376,6 +405,9 @@ pub async fn patch(
     if let Some(u) = &stored_url {
         target["base_url"] = json!(u);
     }
+    if let Some(n) = row.try_get::<Option<i64>, _>("default_context_window")? {
+        target["default_context_window"] = json!(n);
+    }
     let credential_patch = obj.get("credential").cloned();
     let mut rest = patch.clone();
     rest.as_object_mut()
@@ -384,8 +416,7 @@ pub async fn patch(
     merge_patch(&mut target, &rest);
     target["family"] = json!(family);
     let input: ProviderInput = parse_body(target)?;
-    validate_name(&input.name)?;
-    input.timeouts.validate()?;
+    input.validate(&family)?;
     let new_url = input.base_url.as_deref().map(normalize_url).transpose()?;
     let url_changed = new_url != stored_url;
     if url_changed && credential_patch.is_none() {
@@ -425,7 +456,8 @@ pub async fn patch(
     let updated = sqlx::query(
         "UPDATE providers SET name = $2, base_url = $3, credential_enc = $4, credential_last_four = $5,
             credential_updated_at = CASE WHEN $6 THEN now() ELSE credential_updated_at END,
-            extra_headers = $7, timeouts = $8, enabled = $9, revision = revision + 1, updated_at = now()
+            extra_headers = $7, timeouts = $8, enabled = $9, default_context_window = $10,
+            revision = revision + 1, updated_at = now()
          WHERE id = $1 RETURNING *",
     )
     .bind(&provider_id)
@@ -437,6 +469,7 @@ pub async fn patch(
     .bind(json!(input.extra_headers))
     .bind(json!(input.timeouts))
     .bind(input.enabled)
+    .bind(input.default_context_window.map(i64::from))
     .fetch_one(&mut *tx)
     .await?;
     let reason = change_reason(&headers);
@@ -603,6 +636,9 @@ pub struct Capabilities {
     pub hosted_tools: Option<Vec<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub context_window: Option<u32>,
+    /// The model's own maximum: it only bounds the provider's default context.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_context_window: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_output_tokens: Option<u32>,
 }
@@ -629,13 +665,29 @@ pub fn family_defaults(family: &str) -> Capabilities {
         supports_freeform_tools: on(family == "openai"),
         hosted_tools: None,
         context_window: None,
+        max_context_window: None,
         max_output_tokens: None,
     }
 }
 
+/// The context window of a deployment that does not set its own, from the provider's
+/// `default_context_window` and the deployment's `max_context_window`
+/// (docs/spec/inference-api.md#finestra-di-contesto). `None` means unknown: nodes then do
+/// no check.
+pub fn inherited_context_window(
+    server_default: Option<u32>,
+    model_max: Option<u32>,
+) -> Option<u32> {
+    // Michele's rule (2026-12-15): the server default, never above what the model handles;
+    // without a server default nothing says what the server serves, the model's maximum
+    // included (Ollama serves less and truncates in silence).
+    server_default.map(|d| model_max.map_or(d, |m| d.min(m)))
+}
+
 impl Capabilities {
-    /// Effective capabilities: the overrides, and the family defaults where none is set.
-    pub fn effective(&self, family: &str) -> Capabilities {
+    /// Effective capabilities: the overrides, the family defaults where none is set, and
+    /// for the context window the provider's server default.
+    pub fn effective(&self, family: &str, default_context_window: Option<u32>) -> Capabilities {
         let d = family_defaults(family);
         Capabilities {
             chat: self.chat.or(d.chat),
@@ -652,16 +704,33 @@ impl Capabilities {
             supports_n: self.supports_n.or(d.supports_n),
             supports_freeform_tools: self.supports_freeform_tools.or(d.supports_freeform_tools),
             hosted_tools: self.hosted_tools.clone().or(d.hosted_tools),
-            context_window: self.context_window.or(d.context_window),
+            context_window: self.context_window.or_else(|| {
+                inherited_context_window(default_context_window, self.max_context_window)
+            }),
+            max_context_window: self.max_context_window,
             max_output_tokens: self.max_output_tokens.or(d.max_output_tokens),
         }
     }
 
     fn validate(&self) -> ApiResult<()> {
-        if self.context_window == Some(0) || self.max_output_tokens == Some(0) {
+        if [
+            self.context_window,
+            self.max_context_window,
+            self.max_output_tokens,
+        ]
+        .contains(&Some(0))
+        {
             return Err(ApiError::validation(
                 "/capabilities",
                 "token counts start at 1",
+            ));
+        }
+        if let (Some(own), Some(max)) = (self.context_window, self.max_context_window)
+            && own > max
+        {
+            return Err(ApiError::validation(
+                "/capabilities/context_window",
+                "at most max_context_window",
             ));
         }
         Ok(())
@@ -692,11 +761,13 @@ impl DeploymentInput {
     }
 }
 
-/// Every query feeding [`deployment_json`] also selects the provider `family` (a macro, so
-/// that the SQL stays a static string).
-macro_rules! family_of_row {
+/// Every query feeding [`deployment_json`] also selects what the deployment takes from its
+/// provider (a macro, so that the SQL stays a static string).
+macro_rules! provider_of_row {
     () => {
-        "(SELECT family FROM providers WHERE providers.id = deployments.provider_id) AS family"
+        "(SELECT family FROM providers WHERE providers.id = deployments.provider_id) AS family,
+         (SELECT default_context_window FROM providers WHERE providers.id = deployments.provider_id)
+            AS default_context_window"
     };
 }
 
@@ -704,6 +775,9 @@ fn deployment_json(r: &PgRow) -> ApiResult<Value> {
     let overrides: Capabilities = serde_json::from_value(r.try_get("capability_overrides")?)
         .map_err(|_| ApiError::internal())?;
     let family: String = r.try_get("family")?;
+    let server_default = r
+        .try_get::<Option<i64>, _>("default_context_window")?
+        .and_then(|n| u32::try_from(n).ok());
     Ok(json!({
         "id": r.try_get::<String, _>("id")?,
         "created_at": ts(r.try_get("created_at")?),
@@ -712,7 +786,7 @@ fn deployment_json(r: &PgRow) -> ApiResult<Value> {
         "provider_id": r.try_get::<String, _>("provider_id")?,
         "name": r.try_get::<String, _>("name")?,
         "upstream_model": r.try_get::<String, _>("upstream_model")?,
-        "capabilities": overrides.effective(&family),
+        "capabilities": overrides.effective(&family, server_default),
         "capability_overrides": overrides,
         "enabled": r.try_get::<bool, _>("enabled")?,
     }))
@@ -728,7 +802,7 @@ pub async fn list_deployments(
     let limit = p.limit()?;
     let rows = sqlx::query(concat!(
         "SELECT *, ",
-        family_of_row!(),
+        provider_of_row!(),
         " FROM deployments WHERE organization_id = $1 AND provider_id = $2
                AND ($3::text IS NULL OR id > $3) ORDER BY id LIMIT $4"
     ))
@@ -762,7 +836,7 @@ pub async fn create_deployment(
         let row = sqlx::query(concat!(
             "INSERT INTO deployments (id, organization_id, provider_id, name, upstream_model, capability_overrides, enabled)
              VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING *, ",
-            family_of_row!()
+            provider_of_row!()
         ))
         .bind(&id)
         .bind(&org_id)
@@ -805,13 +879,13 @@ async fn fetch_deployment(
     let sql = if lock {
         concat!(
             "SELECT *, ",
-            family_of_row!(),
+            provider_of_row!(),
             " FROM deployments WHERE id = $1 AND organization_id = $2 AND provider_id = $3 FOR UPDATE"
         )
     } else {
         concat!(
             "SELECT *, ",
-            family_of_row!(),
+            provider_of_row!(),
             " FROM deployments WHERE id = $1 AND organization_id = $2 AND provider_id = $3"
         )
     };
@@ -865,7 +939,7 @@ pub async fn patch_deployment(
     let updated = sqlx::query(concat!(
         "UPDATE deployments SET name = $2, upstream_model = $3, capability_overrides = $4, enabled = $5,
             revision = revision + 1, updated_at = now() WHERE id = $1 RETURNING *, ",
-        family_of_row!()
+        provider_of_row!()
     ))
     .bind(&deployment_id)
     .bind(input.name.trim())
@@ -994,14 +1068,63 @@ mod tests {
             context_window: Some(65_536),
             ..Default::default()
         };
-        let openai = overrides.effective("openai");
+        let openai = overrides.effective("openai", None);
         assert_eq!(openai.tools, Some(false));
         assert_eq!(openai.supports_n, Some(true));
         assert_eq!(openai.context_window, Some(65_536));
-        let ollama = Capabilities::default().effective("ollama");
+        let ollama = Capabilities::default().effective("ollama", None);
         assert_eq!(ollama.chat, Some(true));
         assert_eq!(ollama.tools, Some(false));
         assert_eq!(ollama.structured_output, Some(true));
+    }
+
+    #[test]
+    fn the_server_default_fills_the_context_window_up_to_the_model_maximum() {
+        let with = |own: Option<u32>, max: Option<u32>, server: Option<u32>| {
+            let caps = Capabilities {
+                context_window: own,
+                max_context_window: max,
+                ..Default::default()
+            };
+            caps.effective("ollama", server).context_window
+        };
+        // gemma4-coding:12b on Michele's PC: the default is all the model handles.
+        assert_eq!(with(None, Some(262_144), Some(262_144)), Some(262_144));
+        // qwen4:35b: the default is below the model maximum of 1M.
+        assert_eq!(with(None, Some(1_048_576), Some(262_144)), Some(262_144));
+        // nomic-embed-text: the model maximum caps the default.
+        assert_eq!(with(None, Some(2_048), Some(262_144)), Some(2_048));
+        // The deployment's own value (num_ctx of the model file) wins.
+        assert_eq!(
+            with(Some(65_536), Some(1_048_576), Some(262_144)),
+            Some(65_536)
+        );
+        // Without a server default: unknown, the model maximum is not what is served.
+        assert_eq!(with(None, Some(262_144), None), None);
+        assert_eq!(with(None, None, Some(32_768)), Some(32_768));
+    }
+
+    #[test]
+    fn the_server_default_belongs_to_self_hosted_families() {
+        let input = |family: &str, n: u32| ProviderInput {
+            name: "p".into(),
+            family: family.into(),
+            base_url: None,
+            credential: None,
+            extra_headers: BTreeMap::new(),
+            default_context_window: Some(n),
+            timeouts: Timeouts::default(),
+            enabled: true,
+        };
+        assert!(input("ollama", 262_144).validate("ollama").is_ok());
+        assert!(input("anthropic", 200_000).validate("anthropic").is_err());
+        assert!(input("ollama", 0).validate("ollama").is_err());
+        let over = Capabilities {
+            context_window: Some(4_096),
+            max_context_window: Some(2_048),
+            ..Default::default()
+        };
+        assert!(over.validate().is_err());
     }
 
     #[test]

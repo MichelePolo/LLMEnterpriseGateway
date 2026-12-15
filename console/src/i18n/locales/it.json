@@ -221,7 +221,8 @@
       "status": "Stato",
       "enabled": "Attivo",
       "extraHeaders": "Header aggiuntivi",
-      "traffic": "I nodi chiamano"
+      "traffic": "I nodi chiamano",
+      "defaultContextWindow": "Contesto predefinito del server (token)"
     },
     "timeouts": {
       "connect_ms": "Connessione (ms)",
@@ -243,6 +244,11 @@
       "credentialVendor": "Facoltativa: oggi i nodi usano la chiave inserita nell'interfaccia di Bifrost.",
       "advanced": "Timeout e header",
       "headersHint": "Uno per riga, nel formato Nome: valore. Non sono segreti.",
+      "contextHint": "Il contesto che il server dà ai modelli senza un num_ctx proprio (Ollama: OLLAMA_CONTEXT_LENGTH, o un valore scelto in base alla memoria). Lo usano i deployment senza un valore proprio. Vuoto: sconosciuto.",
+      "contextReadButton": "Leggi dal server",
+      "contextRead": "Letto dal server: lo mostra {{model}}, caricato. Salva per applicarlo.",
+      "contextNotShown": "Nessun modello caricato lo mostra. Fai una richiesta a un modello senza num_ctx, con un massimo più alto del predefinito, e riprova entro qualche minuto.",
+      "contextReadFailed": "Non è stato possibile leggere il server: scrivi il valore a mano.",
       "egressHint": "La destinazione non è consentita: chiedi all'amministratore di installazione di aggiungerla.",
       "egressHintAdmin": "Aggiungi l'indirizzo alle destinazioni interne consentite in"
     },
@@ -265,6 +271,7 @@
     "field": {
       "name": "Nome",
       "upstreamModel": "Modello del provider",
+      "context": "Contesto",
       "enabled": "Attivo"
     },
     "form": {
@@ -275,11 +282,15 @@
       "capabilities": "Capacità",
       "capabilitiesHint": "Predefinito usa il valore della famiglia del provider, indicato tra parentesi.",
       "capDefault": "Predefinito",
-      "capDefaultValue": "Predefinito ({{value}})"
+      "capDefaultValue": "Predefinito ({{value}})",
+      "contextInherited": "Vuoto: il predefinito del server ({{value}} token), non oltre il massimo del modello.",
+      "contextUnknown": "Vuoto: sconosciuto, finché il provider non ha un contesto predefinito del server.",
+      "maxContextHint": "Quanto il modello sa gestire, letto dal server. Limita il predefinito del provider."
     },
     "deleted": "Deployment eliminato",
     "deleteTitle": "Eliminare {{name}}?",
     "deleteDescription": "Non è possibile se una rotta lo usa ancora.",
+    "contextUnknown": "sconosciuto",
     "discover": {
       "hint": "Modelli letti dal server: scegline uno per compilare il modulo, poi controlla e conferma. Il nome si può sempre scrivere a mano.",
       "choose": "Modelli trovati: {{count}}",
@@ -302,7 +313,8 @@
       "hintBifrost": "Modelli letti da Bifrost, che ha le chiavi del fornitore: scegline uno per compilare il modulo. Strumenti e immagini restano sui valori della famiglia.",
       "loading": "Lettura dei modelli…",
       "reload": "Ricarica i modelli",
-      "deprecatedTag": "deprecato"
+      "deprecatedTag": "deprecato",
+      "serverDefault": "Il server usa {{value}} token come contesto predefinito (lo mostra {{model}}, caricato). Impostalo sul provider, in Modifica: vale per i deployment senza un valore proprio."
     }
   },
   "capability": {
@@ -320,6 +332,7 @@
     "supports_n": "Più risposte (n)",
     "supports_freeform_tools": "Strumenti a testo libero",
     "context_window": "Finestra di contesto (token)",
+    "max_context_window": "Contesto massimo del modello (token)",
     "max_output_tokens": "Output massimo (token)"
   },
   "fallback": {

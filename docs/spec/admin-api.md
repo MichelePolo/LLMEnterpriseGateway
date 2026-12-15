@@ -98,8 +98,11 @@ Note sull'implementazione:
 - **Test di connessione** di un provider prima del salvataggio (`provider-tests`, non salva
   nulla) e dopo (`providers/{id}/test`). Il risultato elenca anche i modelli del provider e,
   nel `catalog`, ciò che il server dichiara di ciascuno (per Ollama strumenti, immagini,
-  ragionamento, embeddings e finestra di contesto; per vLLM la finestra di contesto): la
-  console lo carica all'apertura del modulo del deployment per precompilarlo. La chiamata
+  ragionamento, embeddings, il contesto fissato dal file del modello e il massimo del
+  modello; per vLLM la finestra di contesto): la console lo carica all'apertura del modulo
+  del deployment per precompilarlo. Per Ollama legge anche i modelli caricati e ne deduce
+  il contesto predefinito del server, da copiare sul provider
+  ([finestra di contesto](inference-api.md#finestra-di-contesto)). La chiamata
   parte dal piano di controllo: verso un server ospitato in casa con le regole di uscita
   ricontrollate e gli indirizzi risolti fissati per la connessione (niente DNS rebinding);
   per le famiglie dei fornitori verso Bifrost, che ha le chiavi e restituisce nomi,

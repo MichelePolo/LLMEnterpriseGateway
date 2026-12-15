@@ -1,4 +1,4 @@
-import { useQueries, useQuery } from '@tanstack/react-query'
+import { queryOptions, useQueries, useQuery } from '@tanstack/react-query'
 
 import { adminApi, call, fetchAll, type Schemas } from './client'
 
@@ -44,6 +44,26 @@ export const keys = {
   installationSettings: ['installation', 'settings'] as const,
   nodes: ['installation', 'nodes'] as const,
   signingKey: ['installation', 'signing-key'] as const,
+}
+
+/**
+ * The provider test as a query: the models the provider offers and, for Ollama, the
+ * server's default context as loaded models show it. Not retried: a failure is an answer.
+ */
+export function providerTestQuery(org: string, provider: string) {
+  return queryOptions({
+    queryKey: keys.upstreamModels(org, provider),
+    queryFn: async () =>
+      (
+        await call(
+          adminApi.POST('/organizations/{org_id}/providers/{provider_id}/test', {
+            params: { path: { org_id: org, provider_id: provider } },
+          }),
+        )
+      ).data,
+    staleTime: 60_000,
+    retry: false,
+  })
 }
 
 export function useOrganizations() {

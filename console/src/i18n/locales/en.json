@@ -221,7 +221,8 @@
       "status": "Status",
       "enabled": "Enabled",
       "extraHeaders": "Extra headers",
-      "traffic": "Nodes call"
+      "traffic": "Nodes call",
+      "defaultContextWindow": "Server default context (tokens)"
     },
     "timeouts": {
       "connect_ms": "Connect (ms)",
@@ -243,6 +244,11 @@
       "credentialVendor": "Optional: today the nodes use the key entered in the Bifrost interface.",
       "advanced": "Timeouts and headers",
       "headersHint": "One per line, as Name: value. They are not secrets.",
+      "contextHint": "The context the server gives models without their own num_ctx (Ollama: OLLAMA_CONTEXT_LENGTH, or a value it picks from the memory it has). Deployments without their own value use it. Empty: unknown.",
+      "contextReadButton": "Read from the server",
+      "contextRead": "Read from the server: {{model}}, loaded, shows it. Save to apply it.",
+      "contextNotShown": "No loaded model shows it. Send a request to a model without num_ctx whose maximum is above the default, then try again within a few minutes.",
+      "contextReadFailed": "The server could not be read: type the value by hand.",
       "egressHint": "The destination is not allowed: ask the installation administrator to add it.",
       "egressHintAdmin": "Add the address to the allowed internal destinations under"
     },
@@ -265,6 +271,7 @@
     "field": {
       "name": "Name",
       "upstreamModel": "Provider model",
+      "context": "Context",
       "enabled": "Enabled"
     },
     "form": {
@@ -275,11 +282,15 @@
       "capabilities": "Capabilities",
       "capabilitiesHint": "Default uses the value of the provider family, shown in brackets.",
       "capDefault": "Default",
-      "capDefaultValue": "Default ({{value}})"
+      "capDefaultValue": "Default ({{value}})",
+      "contextInherited": "Empty: the server default ({{value}} tokens), no more than the model maximum.",
+      "contextUnknown": "Empty: unknown, until the provider has a server default context.",
+      "maxContextHint": "What the model can handle, read from the server. Caps the provider default."
     },
     "deleted": "Deployment deleted",
     "deleteTitle": "Delete {{name}}?",
     "deleteDescription": "Not possible while a route still uses it.",
+    "contextUnknown": "unknown",
     "discover": {
       "hint": "Models read from the server: pick one to fill in the form, then check and confirm. You can always type the name by hand.",
       "choose": "Models found: {{count}}",
@@ -302,7 +313,8 @@
       "hintBifrost": "Models read from Bifrost, which holds the vendor key: pick one to fill in the form. Tools and images keep the family values.",
       "loading": "Reading the models…",
       "reload": "Reload models",
-      "deprecatedTag": "deprecated"
+      "deprecatedTag": "deprecated",
+      "serverDefault": "The server uses {{value}} tokens as its default context ({{model}}, loaded, shows it). Set it on the provider, under Edit: it applies to deployments without their own value."
     }
   },
   "capability": {
@@ -320,6 +332,7 @@
     "supports_n": "Multiple choices (n)",
     "supports_freeform_tools": "Free-form tools",
     "context_window": "Context window (tokens)",
+    "max_context_window": "Model maximum context (tokens)",
     "max_output_tokens": "Maximum output (tokens)"
   },
   "fallback": {
