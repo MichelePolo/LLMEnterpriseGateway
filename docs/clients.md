@@ -169,9 +169,9 @@ da Responses verso Anthropic o Ollama non c'è ancora.
 ragionamento opachi con la loro origine, strumenti a testo libero con grammatica e
 raggruppamenti in namespace ([spec/canonical-model.md](spec/canonical-model.md)). Verso
 modelli non OpenAI la traduzione è per approssimazione: la qualità di Codex con altri
-modelli va misurata, non data per scontata. Scelta di Michele del 2026-12-15: la richiesta verso
-un modello non OpenAI passa, con un header di avviso nella risposta e la traduzione segnata
-nell'evento di consumo (fase 6.5c, il nome dell'header si fissa nel contratto).
+modelli va misurata, non data per scontata. Scelta di Michele del 2026-12-15: la richiesta
+verso un modello non OpenAI passa, con un header di avviso nella risposta e la traduzione
+segnata nell'evento di consumo (fase 6.5c, il nome dell'header si fissa nel contratto).
 
 ## CLI OpenAI-compatibili
 
