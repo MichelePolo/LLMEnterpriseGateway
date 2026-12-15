@@ -130,6 +130,7 @@ fn csv(buckets: &[Value], dims: &[&str]) -> String {
     let counters = [
         "requests",
         "errors",
+        "translated_requests",
         "input_tokens",
         "cached_input_tokens",
         "cache_write_tokens",
@@ -274,6 +275,7 @@ pub async fn usage(
     let sql = format!(
         "SELECT {select},
             sum(requests)::bigint AS requests, sum(errors)::bigint AS errors,
+            sum(translated)::bigint AS translated,
             sum(estimated)::bigint AS estimated, sum(input_tokens)::bigint AS input_tokens,
             sum(cached_input_tokens)::bigint AS cached_input_tokens,
             sum(cache_write_tokens)::bigint AS cache_write_tokens,
@@ -313,6 +315,7 @@ pub async fn usage(
             "group": groups,
             "requests": r.try_get::<i64, _>("requests")?,
             "errors": r.try_get::<i64, _>("errors")?,
+            "translated_requests": r.try_get::<i64, _>("translated")?,
             "input_tokens": r.try_get::<i64, _>("input_tokens")?,
             "cached_input_tokens": r.try_get::<i64, _>("cached_input_tokens")?,
             "cache_write_tokens": r.try_get::<i64, _>("cache_write_tokens")?,
@@ -350,13 +353,13 @@ mod tests {
     #[test]
     fn csv_quotes_only_when_needed() {
         let b = json!({"start": "s", "end": "e", "group": {"model": "a,b"}, "requests": 1,
-            "errors": 0, "input_tokens": 2, "cached_input_tokens": 0, "cache_write_tokens": 0,
+            "errors": 0, "translated_requests": 1, "input_tokens": 2, "cached_input_tokens": 0, "cache_write_tokens": 0,
             "output_tokens": 3, "reasoning_tokens": 0, "estimated": false,
             "cost": {"amount": "0.5", "currency": "EUR"}});
         let out = csv(&[b], &["model"]);
         assert_eq!(
             out.lines().nth(1).unwrap(),
-            "s,e,\"a,b\",1,0,2,0,0,3,0,0.5,EUR,false"
+            "s,e,\"a,b\",1,0,1,2,0,0,3,0,0.5,EUR,false"
         );
     }
 }

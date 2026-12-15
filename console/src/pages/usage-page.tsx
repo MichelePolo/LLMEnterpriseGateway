@@ -241,11 +241,17 @@ function Usage({ orgId }: { orgId: string }) {
           const sum = (f: (b: Bucket) => number) => report.buckets.reduce((acc, b) => acc + f(b), 0)
           const requests = sum((b) => b.requests)
           const errors = sum((b) => b.errors)
+          const translated = sum((b) => b.translated_requests)
           const estimated = report.buckets.some((b) => b.estimated)
           return (
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
               <StatCard label={t('usage.stat.cost')} icon={Coins} value={money(sum((b) => Number(b.cost.amount)))} footer={estimated ? t('usage.estimated') : undefined} />
-              <StatCard label={t('usage.stat.requests')} icon={MessageSquare} value={integer.format(requests)} />
+              <StatCard
+                label={t('usage.stat.requests')}
+                icon={MessageSquare}
+                value={integer.format(requests)}
+                footer={translated > 0 ? t('usage.translatedShare', { count: translated }) : undefined}
+              />
               <StatCard
                 label={t('usage.stat.tokens')}
                 icon={Type}
@@ -318,6 +324,7 @@ function Usage({ orgId }: { orgId: string }) {
                     <TableHead>{t(`usage.dimensions.${dim}`)}</TableHead>
                     <TableHead className="text-right">{t('usage.stat.requests')}</TableHead>
                     <TableHead className="text-right">{t('usage.stat.errors')}</TableHead>
+                    <TableHead className="text-right">{t('usage.translated')}</TableHead>
                     <TableHead className="text-right">{t('usage.input')}</TableHead>
                     <TableHead className="text-right">{t('usage.output')}</TableHead>
                     <TableHead className="text-right">{t('usage.stat.cost')}</TableHead>
@@ -331,6 +338,7 @@ function Usage({ orgId }: { orgId: string }) {
                         <TableCell className={dim === 'key' || dim === 'model' ? 'font-mono text-xs' : undefined}>{label(groupOf(b, dim))}</TableCell>
                         <TableCell className="text-right tabular-nums">{integer.format(b.requests)}</TableCell>
                         <TableCell className="text-right tabular-nums">{integer.format(b.errors)}</TableCell>
+                        <TableCell className="text-right tabular-nums">{integer.format(b.translated_requests)}</TableCell>
                         <TableCell className="text-right tabular-nums">{compact.format(b.input_tokens + b.cached_input_tokens + b.cache_write_tokens)}</TableCell>
                         <TableCell className="text-right tabular-nums">{compact.format(b.output_tokens)}</TableCell>
                         <TableCell className="text-right tabular-nums">{money(Number(b.cost.amount), b.cost.currency)}</TableCell>

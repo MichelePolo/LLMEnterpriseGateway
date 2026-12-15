@@ -38,8 +38,14 @@ stesso dell'intestazione `x-gateway-request-id` e dell'attributo `lgw.request.id
 | Modello | modello logico, deployment, provider |
 | Usage | token input, output, cache read, cache write, reasoning, unità non testuali |
 | Costo | costo calcolato dal listino della versione di configurazione attiva |
-| Esito | successo o categoria di errore, fallback eseguiti |
+| Esito | successo o categoria di errore, fallback eseguiti, traduzione (`translated`, dalla 0.1.2) |
 | Tempi | latenza al primo token, durata totale |
+
+`translated: true` segna una risposta tradotta: Messages o Responses serviti da un
+deployment che non parla il dialetto del client, la stessa condizione dell'header
+`x-gateway-translated`. Il ledger la conta negli aggregati e i Consumi mostrano quante
+richieste sono state tradotte. Un campo nuovo nello schema richiede di aggiornare il piano di
+controllo prima dei nodi: il ledger rifiuta gli eventi con campi che non conosce.
 
 Il costo (`cost`, dalla 0.1.1) lo calcola il nodo con la voce di listino in vigore per il
 deployment quando la richiesta è stata ammessa: token di input, letti e scritti in cache e di

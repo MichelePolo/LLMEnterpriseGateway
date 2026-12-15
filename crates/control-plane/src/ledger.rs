@@ -56,6 +56,7 @@ struct Row {
     upstream_model: Option<String>,
     dialect: String,
     stream: bool,
+    translated: bool,
     status: String,
     stop_reason: Option<String>,
     error_category: Option<String>,
@@ -127,6 +128,7 @@ fn parse_event(e: &Value, now: OffsetDateTime) -> Result<Row, String> {
         upstream_model: s(&d["deployment"]["upstream_model"]),
         dialect: s(&d["dialect"]).unwrap_or_default(),
         stream: d["stream"].as_bool().unwrap_or(false),
+        translated: d["translated"].as_bool().unwrap_or(false),
         status: s(&d["outcome"]["status"]).unwrap_or_default(),
         stop_reason: s(&d["outcome"]["stop_reason"]),
         error_category: s(&d["outcome"]["error_category"]),
@@ -218,9 +220,10 @@ async fn upsert_aggregate(
     let sql = format!(
         "INSERT INTO {table} (bucket, organization_id, project_id, api_key_id, model, deployment_id,
             provider_family, user_id, currency, requests, errors, estimated, input_tokens,
-            cached_input_tokens, cache_write_tokens, output_tokens, reasoning_tokens, cost)
+            cached_input_tokens, cache_write_tokens, output_tokens, reasoning_tokens, cost,
+            translated)
          VALUES (date_trunc('{unit}', $1, 'UTC'), $2, $3, $4, $5, $6, $7, $8, $9, 1, $10, $11,
-            $12, $13, $14, $15, $16, $17::numeric)
+            $12, $13, $14, $15, $16, $17::numeric, $18)
          ON CONFLICT (bucket, organization_id, project_id, api_key_id, model, deployment_id,
             provider_family, user_id, currency) DO UPDATE SET
             requests = {table}.requests + 1,
@@ -231,7 +234,8 @@ async fn upsert_aggregate(
             cache_write_tokens = {table}.cache_write_tokens + EXCLUDED.cache_write_tokens,
             output_tokens = {table}.output_tokens + EXCLUDED.output_tokens,
             reasoning_tokens = {table}.reasoning_tokens + EXCLUDED.reasoning_tokens,
-            cost = {table}.cost + EXCLUDED.cost"
+            cost = {table}.cost + EXCLUDED.cost,
+            translated = {table}.translated + EXCLUDED.translated"
     );
     sqlx::query(sqlx::AssertSqlSafe(sql))
         .bind(r.occurred_at)
@@ -251,6 +255,7 @@ async fn upsert_aggregate(
         .bind(r.output_tokens)
         .bind(r.reasoning_tokens)
         .bind(&r.cost)
+        .bind(i64::from(r.translated))
         .execute(&mut *conn)
         .await?;
     Ok(())
@@ -302,9 +307,10 @@ async fn store(pool: &PgPool, rows: &[Row]) -> ApiResult<(usize, usize)> {
                 provider_family, upstream_model, dialect, stream, status, stop_reason,
                 error_category, http_status, attempts, input_tokens, cached_input_tokens,
                 cache_write_tokens, output_tokens, reasoning_tokens, usage_source, cost, currency,
-                price_list_id, duration_ms, time_to_first_token_ms)
+                price_list_id, duration_ms, time_to_first_token_ms, translated)
              VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17,
-                $18, $19, $20, $21, $22, $23, $24, $25, $26, $27::numeric, $28, $29, $30, $31)",
+                $18, $19, $20, $21, $22, $23, $24, $25, $26, $27::numeric, $28, $29, $30, $31,
+                $32)",
         )
         .bind(&r.event_id)
         .bind(&r.request_id)
@@ -337,6 +343,7 @@ async fn store(pool: &PgPool, rows: &[Row]) -> ApiResult<(usize, usize)> {
         .bind(&r.price_list_id)
         .bind(r.duration_ms)
         .bind(r.time_to_first_token_ms)
+        .bind(r.translated)
         .execute(&mut *tx)
         .await?;
         // A refusal by an access policy is an audit fact (ADR-0026), written once: only

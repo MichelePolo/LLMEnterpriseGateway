@@ -101,6 +101,7 @@ pub fn new_record(
         deployment: None,
         dialect,
         stream: request.stream,
+        translated: false,
         usage: None,
         status: Status::Error,
         stop_reason: None,

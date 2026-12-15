@@ -13,6 +13,7 @@ function bucket(start: string, model: string, cost: string, requests = 1): Bucke
     group: { model },
     requests,
     errors: 0,
+    translated_requests: 0,
     input_tokens: 10,
     cached_input_tokens: 0,
     cache_write_tokens: 0,

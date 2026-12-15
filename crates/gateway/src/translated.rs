@@ -59,6 +59,7 @@ pub async fn attempt(
         {
             Ok(events) => {
                 record_success(&mut record, t);
+                record.translated = true;
                 let meter = StreamMeter::new(
                     record,
                     ctx.state.metering.clone(),
@@ -89,6 +90,7 @@ pub async fn attempt(
                 tracing::info!(request_id = %ctx.request_id, warnings = ?w, "translation warnings");
             }
             record_success(&mut record, t);
+            record.translated = true;
             record.usage = Some(resp.usage.clone());
             record.status = Status::Success;
             record.stop_reason = stop;
