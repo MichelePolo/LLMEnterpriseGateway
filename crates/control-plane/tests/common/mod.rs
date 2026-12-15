@@ -25,6 +25,11 @@ pub struct Harness {
 }
 
 pub async fn harness() -> Option<Harness> {
+    harness_with_bifrost("http://127.0.0.1:8090").await
+}
+
+/// A harness whose `GATEWAY_BIFROST_URL` is `bifrost_url` (a fake Bifrost of the test).
+pub async fn harness_with_bifrost(bifrost_url: &str) -> Option<Harness> {
     let Ok(url) = std::env::var("LGW_TEST_DATABASE_URL") else {
         eprintln!("LGW_TEST_DATABASE_URL not set: skipping database test");
         return None;
@@ -58,7 +63,7 @@ pub async fn harness() -> Option<Harness> {
         vault,
         compile: Arc::new(Notify::new()),
         published,
-        bifrost_url: "http://127.0.0.1:8090".into(),
+        bifrost_url: bifrost_url.into(),
         public_url: "http://localhost:5173".into(),
         oidc: Default::default(),
     });

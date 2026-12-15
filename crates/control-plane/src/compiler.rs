@@ -144,12 +144,17 @@ pub async fn run(state: Arc<AppState>, publish: watch::Sender<Option<Arc<Publish
                 true
             }
         };
+        // At start compile anyway: a new release may compile the same configuration
+        // differently (new capability defaults, for example), and the nodes must get it.
+        // An identical result is not published.
+        let only_if_changed = first && !needed;
         first = false;
-        if !needed {
+        if !needed && !only_if_changed {
             continue;
         }
-        match compile(&state).await {
-            Ok(p) => {
+        match compile(&state, only_if_changed).await {
+            Ok(None) => tracing::info!("configuration compiles to the published snapshot"),
+            Ok(Some(p)) => {
                 tracing::info!(version = p.version, etag = %p.etag, "snapshot published");
                 publish.send_replace(Some(Arc::new(p)));
             }
@@ -193,8 +198,8 @@ fn strip_nulls(v: &mut Value) {
     }
 }
 
-fn snapshot_caps(c: &AdminCaps) -> Capabilities {
-    let e = c.effective();
+fn snapshot_caps(c: &AdminCaps, family: &str) -> Capabilities {
+    let e = c.effective(family);
     let b = |v: Option<bool>| v.unwrap_or(false);
     Capabilities {
         chat: b(e.chat),
@@ -212,10 +217,24 @@ fn snapshot_caps(c: &AdminCaps) -> Capabilities {
     }
 }
 
+/// The same content, whatever the version and the compile time.
+fn same_content(a: &Value, b: &Value) -> bool {
+    let strip = |v: &Value| {
+        let mut v = v.clone();
+        if let Some(m) = v.as_object_mut() {
+            m.remove("version");
+            m.remove("generated_at");
+        }
+        v
+    };
+    strip(a) == strip(b)
+}
+
 /// Builds, checks, signs and stores the next snapshot. The read runs in one
 /// REPEATABLE READ transaction, so the configuration versions marked as included are
-/// exactly those the snapshot was built from.
-async fn compile(state: &AppState) -> anyhow::Result<Published> {
+/// exactly those the snapshot was built from. With `only_if_changed`, a result equal to
+/// the stored snapshot is dropped and `None` comes back.
+async fn compile(state: &AppState, only_if_changed: bool) -> anyhow::Result<Option<Published>> {
     let mut tx = state.pool.begin().await?;
     sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
         .execute(&mut *tx)
@@ -279,9 +298,12 @@ async fn compile(state: &AppState) -> anyhow::Result<Published> {
         providers_out.iter().map(|p| p.id.as_str()).collect();
 
     let mut deployments_out = Vec::new();
-    for r in sqlx::query("SELECT * FROM deployments WHERE enabled ORDER BY id")
-        .fetch_all(&mut *tx)
-        .await?
+    for r in sqlx::query(
+        "SELECT d.*, p.family FROM deployments d JOIN providers p ON p.id = d.provider_id
+         WHERE d.enabled ORDER BY d.id",
+    )
+    .fetch_all(&mut *tx)
+    .await?
     {
         let provider_id: String = r.try_get("provider_id")?;
         if !provider_ids.contains(provider_id.as_str()) {
@@ -293,7 +315,7 @@ async fn compile(state: &AppState) -> anyhow::Result<Published> {
             organization_id: r.try_get("organization_id")?,
             provider_id,
             upstream_model: r.try_get("upstream_model")?,
-            capabilities: snapshot_caps(&caps),
+            capabilities: snapshot_caps(&caps, &r.try_get::<String, _>("family")?),
         };
         if fits(&schemas.deployment, "deployment", &item.id.clone(), &item) {
             deployments_out.push(item);
@@ -490,6 +512,17 @@ async fn compile(state: &AppState) -> anyhow::Result<Published> {
     lgw_policy::Engine::build(&doc.policies)?;
     let mut value = serde_json::to_value(&doc)?;
     strip_nulls(&mut value);
+    if only_if_changed {
+        let stored: Option<Vec<u8>> =
+            sqlx::query_scalar("SELECT body FROM snapshots WHERE version = $1")
+                .bind(version - 1)
+                .fetch_optional(&mut *tx)
+                .await?;
+        let stored = stored.and_then(|b| serde_json::from_slice::<Value>(&b).ok());
+        if stored.is_some_and(|s| same_content(&s, &value)) {
+            return Ok(None);
+        }
+    }
     let body = serde_json::to_vec(&value)?;
     // The same checks a node runs: schema and references.
     Snapshot::from_json(&body).map_err(|e| anyhow::anyhow!("compiled snapshot is invalid: {e}"))?;
@@ -516,12 +549,12 @@ async fn compile(state: &AppState) -> anyhow::Result<Published> {
         .execute(&mut *tx)
         .await?;
     tx.commit().await?;
-    Ok(Published {
+    Ok(Some(Published {
         version,
         body: Bytes::from(body),
         etag,
         signature,
-    })
+    }))
 }
 
 /// Settings of the active organizations that the nodes apply. Saving an organization
@@ -584,6 +617,19 @@ mod tests {
             etag: String::new(),
             signature: String::new(),
         }
+    }
+
+    #[test]
+    fn only_version_and_compile_time_do_not_count_as_a_change() {
+        let stored = serde_json::json!({"version": 7, "generated_at": "2026-12-14T10:00:00Z",
+            "deployments": [{"id": "dep_1", "capabilities": {"chat": true, "tools": false}}]});
+        let mut again = stored.clone();
+        again["version"] = 8.into();
+        again["generated_at"] = "2026-12-15T09:00:00Z".into();
+        assert!(same_content(&stored, &again));
+        // A new release with other defaults compiles the same configuration differently.
+        again["deployments"][0]["capabilities"]["tools"] = true.into();
+        assert!(!same_content(&stored, &again));
     }
 
     #[test]

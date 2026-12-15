@@ -19,6 +19,8 @@
 
 use std::time::Duration;
 
+pub mod catalog;
+
 use async_trait::async_trait;
 use futures::StreamExt;
 use lgw_adapter_common::{HttpClients, json_body, raw_body, send, sse};
@@ -154,14 +156,7 @@ fn name_bifrost_refusal(mut e: CanonicalError) -> CanonicalError {
         .provider
         .as_ref()
         .and_then(|p| p.body.as_ref())
-        .filter(|b| {
-            b.get("extra_fields")
-                .is_some_and(serde_json::Value::is_object)
-        })
-        .and_then(|b| b.get("type"))
-        .and_then(serde_json::Value::as_str)
-        .filter(|t| *t != "error")
-        .map(str::to_string);
+        .and_then(catalog::refusal_reason);
     if let Some(reason) = reason {
         tracing::warn!(reason = %reason, "Bifrost refused the request before the provider");
         e.message = format!(

@@ -2010,6 +2010,7 @@ dependencies = [
  "hkdf",
  "http-body-util",
  "jsonschema",
+ "lgw-adapter-bifrost",
  "lgw-config",
  "lgw-dev-oidc",
  "lgw-policy",

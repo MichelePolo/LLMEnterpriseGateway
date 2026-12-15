@@ -22,6 +22,7 @@ pub mod idempotency;
 pub mod ledger;
 pub mod oidc;
 pub mod payload_store;
+pub mod provider_test;
 pub mod spend;
 pub mod state;
 

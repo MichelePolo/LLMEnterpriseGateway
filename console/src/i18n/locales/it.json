@@ -220,7 +220,8 @@
       "credential": "Credenziale",
       "status": "Stato",
       "enabled": "Attivo",
-      "extraHeaders": "Header aggiuntivi"
+      "extraHeaders": "Header aggiuntivi",
+      "traffic": "I nodi chiamano"
     },
     "timeouts": {
       "connect_ms": "Connessione (ms)",
@@ -235,11 +236,11 @@
       "familyFixed": "Il tipo non si cambia: crea un altro provider.",
       "notServedYet": "Il gateway non serve ancora {{family}}: puoi configurarlo, ma le richieste verranno rifiutate finché l'adattatore non sarà collegato.",
       "urlSelfHosted": "Indirizzo del server, senza /v1. Le reti private vanno consentite in Installazione.",
-      "urlVendor": "Lascia vuoto per l'indirizzo ufficiale del fornitore.",
+      "urlVendor": "Non usato dai nodi: passano da Bifrost, che conosce l'indirizzo del fornitore.",
       "credentialKeep": "Configurata (termina con {{last}}). Lascia vuoto per non cambiarla.",
       "credentialRequiredOnUrl": "Hai cambiato l'URL: serve di nuovo la credenziale, perché non viene mai spedita a un indirizzo diverso.",
-      "credentialSelfHosted": "Solo se il server la richiede.",
-      "credentialVendor": "Chiave API del fornitore.",
+      "credentialSelfHosted": "Viene salvata cifrata, ma oggi i nodi non la mandano al server.",
+      "credentialVendor": "Facoltativa: oggi i nodi usano la chiave inserita nell'interfaccia di Bifrost.",
       "advanced": "Timeout e header",
       "headersHint": "Uno per riga, nel formato Nome: valore. Non sono segreti.",
       "egressHint": "La destinazione non è consentita: chiedi all'amministratore di installazione di aggiungerla.",
@@ -247,7 +248,11 @@
     },
     "deleted": "Provider eliminato",
     "deleteTitle": "Eliminare {{name}}?",
-    "deleteDescription": "Il provider e la sua credenziale vengono eliminati. Non è possibile se una rotta usa ancora i suoi deployment."
+    "deleteDescription": "Il provider e la sua credenziale vengono eliminati. Non è possibile se una rotta usa ancora i suoi deployment.",
+    "traffic": {
+      "bifrost": "via Bifrost"
+    },
+    "bifrostNote": "Indirizzo e chiave del fornitore stanno in Bifrost: URL, credenziale e header aggiuntivi salvati qui non arrivano ai nodi. Se le richieste vengono rifiutate, controlla le chiavi nell'interfaccia di Bifrost."
   },
   "deployments": {
     "title": "Deployment",
@@ -268,12 +273,37 @@
       "description": "Un deployment è un modello del provider; i modelli logici lo usano nelle rotte.",
       "upstreamHint": "Il nome come lo conosce il provider, per esempio llama3.1:70b.",
       "capabilities": "Capacità",
-      "capabilitiesHint": "Predefinito usa il valore del tipo di provider.",
-      "capDefault": "Predefinito"
+      "capabilitiesHint": "Predefinito usa il valore della famiglia del provider, indicato tra parentesi.",
+      "capDefault": "Predefinito",
+      "capDefaultValue": "Predefinito ({{value}})"
     },
     "deleted": "Deployment eliminato",
     "deleteTitle": "Eliminare {{name}}?",
-    "deleteDescription": "Non è possibile se una rotta lo usa ancora."
+    "deleteDescription": "Non è possibile se una rotta lo usa ancora.",
+    "discover": {
+      "hint": "Modelli letti dal server: scegline uno per compilare il modulo, poi controlla e conferma. Il nome si può sempre scrivere a mano.",
+      "choose": "Modelli trovati: {{count}}",
+      "placeholder": "Scegli un modello",
+      "empty": "Il server non elenca modelli.",
+      "remoteTag": "remoto",
+      "remote": "Questo modello non gira sul server: le richieste proseguono verso {{host}}. Per le policy conta comunque come modello locale.",
+      "error": {
+        "unreachable": "Il server non accetta connessioni dal piano di controllo.",
+        "dns_error": "Il nome del server non si risolve.",
+        "tls_error": "La connessione TLS con il server non riesce.",
+        "unauthorized": "Il server chiede una credenziale, che i nodi non mandano ai server ospitati in casa.",
+        "not_found": "A questo indirizzo non c'è un elenco di modelli.",
+        "timeout": "Il server non ha risposto in tempo.",
+        "egress_denied": "Le regole di uscita dell'installazione non consentono più questo indirizzo.",
+        "unexpected_response": "Il server ha dato una risposta inattesa.",
+        "unreachable_bifrost": "Il piano di controllo non raggiunge Bifrost (GATEWAY_BIFROST_URL): scrivi il nome del modello a mano.",
+        "unauthorized_bifrost": "Bifrost o il fornitore rifiutano la richiesta: controlla nell'interfaccia di Bifrost la chiave del fornitore e l'obbligo di chiavi virtuali."
+      },
+      "hintBifrost": "Modelli letti da Bifrost, che ha le chiavi del fornitore: scegline uno per compilare il modulo. Strumenti e immagini restano sui valori della famiglia.",
+      "loading": "Lettura dei modelli…",
+      "reload": "Ricarica i modelli",
+      "deprecatedTag": "deprecato"
+    }
   },
   "capability": {
     "chat": "Chat",

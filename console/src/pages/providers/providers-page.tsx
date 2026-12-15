@@ -24,6 +24,7 @@ import { useAction } from '@/lib/use-action'
 import { NoOrganization } from '@/pages/no-organization'
 
 import { ProviderFormDialog } from './provider-form'
+import { TrafficCell } from './traffic-cell'
 
 export function ProvidersPage() {
   const { current } = useOrganization()
@@ -94,7 +95,7 @@ function Providers({ orgId }: { orgId: string }) {
                 <TableRow>
                   <TableHead>{t('providers.field.name')}</TableHead>
                   <TableHead>{t('providers.field.family')}</TableHead>
-                  <TableHead>{t('providers.field.baseUrl')}</TableHead>
+                  <TableHead>{t('providers.field.traffic')}</TableHead>
                   <TableHead>{t('providers.field.credential')}</TableHead>
                   <TableHead>{t('providers.field.status')}</TableHead>
                   <TableHead className="w-10">
@@ -111,8 +112,8 @@ function Providers({ orgId }: { orgId: string }) {
                       </Link>
                     </TableCell>
                     <TableCell>{t(`family.${p.family}`)}</TableCell>
-                    <TableCell className="text-muted-foreground max-w-64 truncate font-mono text-xs" title={p.base_url}>
-                      {p.base_url}
+                    <TableCell className="max-w-72">
+                      <TrafficCell traffic={p.traffic} />
                     </TableCell>
                     <TableCell className="text-muted-foreground font-mono text-xs">
                       {p.credential.configured ? `••••${p.credential.last_four ?? ''}` : t('providers.noCredential')}

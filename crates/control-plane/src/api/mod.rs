@@ -132,6 +132,7 @@ pub fn router() -> Router<Arc<AppState>> {
                 .patch(providers::patch)
                 .delete(providers::delete),
         )
+        .route(&format!("{provider}/test"), post(providers::test))
         .route(
             &format!("{provider}/deployments"),
             get(providers::list_deployments).post(providers::create_deployment),

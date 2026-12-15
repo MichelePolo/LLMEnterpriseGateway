@@ -116,6 +116,12 @@ blocchi `redacted_thinking`.
    L'adattatore lo riconosce e lo nomina nel messaggio e nel codice dell'errore, invece
    del generico «the provider returned HTTP 401» che fa sospettare la chiave del
    fornitore. Gli errori del provider inoltrati da Bifrost restano generici.
+10. **Elenco dei modelli solo per i nomi.** La prova di connessione del piano di controllo
+    chiede a Bifrost `GET /v1/models?provider=<nome>` (`gemini` per Google) e ne legge nome,
+    `context_length`, `max_output_tokens` e `is_deprecated`, per precompilare i deployment.
+    Percorso, nomi dei fornitori e forma della risposta stanno in
+    `lgw-adapter-bifrost::catalog`. Bifrost elenca anche i prezzi: non si leggono, perché i
+    costi vengono dai nostri listini (invariante 2).
 
 **Stato dell'adattatore (2026-12-13).** Con traduzione dal modello canonico: Anthropic verso
 `/anthropic_passthrough/v1/messages` e OpenAI verso

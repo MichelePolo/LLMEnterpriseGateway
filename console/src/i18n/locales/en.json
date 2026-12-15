@@ -220,7 +220,8 @@
       "credential": "Credential",
       "status": "Status",
       "enabled": "Enabled",
-      "extraHeaders": "Extra headers"
+      "extraHeaders": "Extra headers",
+      "traffic": "Nodes call"
     },
     "timeouts": {
       "connect_ms": "Connect (ms)",
@@ -235,11 +236,11 @@
       "familyFixed": "The type cannot change: create another provider.",
       "notServedYet": "The gateway does not serve {{family}} yet: you can configure it, but requests will be refused until its adapter is wired.",
       "urlSelfHosted": "Server address, without /v1. Private networks must be allowed under Installation.",
-      "urlVendor": "Leave empty for the vendor's official address.",
+      "urlVendor": "Not used by the nodes: they go through Bifrost, which knows the vendor's address.",
       "credentialKeep": "Configured (ends with {{last}}). Leave empty to keep it.",
       "credentialRequiredOnUrl": "You changed the URL: the credential is needed again, because it is never sent to a different address.",
-      "credentialSelfHosted": "Only if the server requires one.",
-      "credentialVendor": "The vendor's API key.",
+      "credentialSelfHosted": "It is stored encrypted, but today the nodes do not send it to the server.",
+      "credentialVendor": "Optional: today the nodes use the key entered in the Bifrost interface.",
       "advanced": "Timeouts and headers",
       "headersHint": "One per line, as Name: value. They are not secrets.",
       "egressHint": "The destination is not allowed: ask the installation administrator to add it.",
@@ -247,7 +248,11 @@
     },
     "deleted": "Provider deleted",
     "deleteTitle": "Delete {{name}}?",
-    "deleteDescription": "The provider and its credential are deleted. Not possible while a route still uses its deployments."
+    "deleteDescription": "The provider and its credential are deleted. Not possible while a route still uses its deployments.",
+    "traffic": {
+      "bifrost": "via Bifrost"
+    },
+    "bifrostNote": "The vendor's address and key live in Bifrost: the URL, credential and extra headers saved here do not reach the nodes. If requests are refused, check the keys in the Bifrost interface."
   },
   "deployments": {
     "title": "Deployments",
@@ -268,12 +273,37 @@
       "description": "A deployment is a model of the provider; logical models use it in their routes.",
       "upstreamHint": "The name the provider knows it by, for example llama3.1:70b.",
       "capabilities": "Capabilities",
-      "capabilitiesHint": "Default uses the value of the provider type.",
-      "capDefault": "Default"
+      "capabilitiesHint": "Default uses the value of the provider family, shown in brackets.",
+      "capDefault": "Default",
+      "capDefaultValue": "Default ({{value}})"
     },
     "deleted": "Deployment deleted",
     "deleteTitle": "Delete {{name}}?",
-    "deleteDescription": "Not possible while a route still uses it."
+    "deleteDescription": "Not possible while a route still uses it.",
+    "discover": {
+      "hint": "Models read from the server: pick one to fill in the form, then check and confirm. You can always type the name by hand.",
+      "choose": "Models found: {{count}}",
+      "placeholder": "Choose a model",
+      "empty": "The server lists no models.",
+      "remoteTag": "remote",
+      "remote": "This model does not run on the server: requests go on to {{host}}. Policies still count it as a local model.",
+      "error": {
+        "unreachable": "The server does not accept connections from the control plane.",
+        "dns_error": "The server name does not resolve.",
+        "tls_error": "The TLS connection to the server fails.",
+        "unauthorized": "The server asks for a credential, which nodes do not send to self-hosted servers.",
+        "not_found": "There is no model list at this address.",
+        "timeout": "The server did not answer in time.",
+        "egress_denied": "The installation egress rules no longer allow this address.",
+        "unexpected_response": "The server gave an unexpected answer.",
+        "unreachable_bifrost": "The control plane does not reach Bifrost (GATEWAY_BIFROST_URL): type the model name by hand.",
+        "unauthorized_bifrost": "Bifrost or the vendor refuses the request: check the vendor key and the virtual key requirement in the Bifrost interface."
+      },
+      "hintBifrost": "Models read from Bifrost, which holds the vendor key: pick one to fill in the form. Tools and images keep the family values.",
+      "loading": "Reading the models…",
+      "reload": "Reload models",
+      "deprecatedTag": "deprecated"
+    }
   },
   "capability": {
     "chat": "Chat",

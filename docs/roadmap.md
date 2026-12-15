@@ -245,12 +245,16 @@ Michele del 2026-12-15). Il primo nasce dall'uso quotidiano del gateway sul PC
 1. **6.5a, catalogo onesto.** Le capacità «Predefinito» di un deployment prendono il valore
    della sua famiglia dalla [matrice di compatibilità](spec/inference-api.md#per-famiglia-di-provider),
    come dice già il contratto: oggi il `control-plane` mette `false` a tutto tranne `chat`.
-   Scoperta dei modelli dei provider ospitati in casa: un'operazione dell'Admin API chiede al
-   server l'elenco dei modelli con le loro proprietà (per Ollama `/api/tags` e `/api/show`:
-   strumenti, immagini, ragionamento, embeddings, finestra di contesto; per vLLM e LM Studio
-   il loro `/v1/models`), con gli stessi controlli di egress della prova di connessione; la
-   console la usa per precompilare il modulo del deployment, uno alla volta (niente
-   creazione in blocco). La pagina Provider mostra da
+   Scoperta dei modelli: la prova di connessione dell'Admin API (`POST /providers/{id}/test`,
+   già nel contratto) chiede l'elenco dei modelli con le loro proprietà, ai server ospitati
+   in casa (per Ollama `/api/tags` e `/api/show`: strumenti, immagini, ragionamento,
+   embeddings, finestra di contesto; per vLLM e LM Studio il loro `/v1/models`) con le
+   regole di uscita ricontrollate e gli indirizzi fissati, e a Bifrost per le famiglie dei
+   fornitori (nomi, finestra di contesto, output massimo). La console carica l'elenco
+   all'apertura del modulo del deployment, con un pulsante per ricaricarlo, e precompila un
+   deployment alla volta (niente creazione in blocco; scelte di Michele del 2026-12-15). All'avvio il piano di controllo ricompila lo snapshot e lo pubblica se è
+   cambiato, così i nuovi valori di partenza arrivano ai nodi senza toccare la
+   configurazione. La pagina Provider mostra da
    dove passa davvero il traffico (Bifrost per Anthropic e OpenAI), non l'URL del fornitore.
 2. **6.5b, Messages verso le altre famiglie.** Il nodo traduce la risposta e lo stream
    canonici nel dialetto Messages (oggi esiste solo l'ingresso, da Messages al modello
