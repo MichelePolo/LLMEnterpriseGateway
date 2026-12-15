@@ -344,3 +344,57 @@ fn egress_removes_hosted_tools() {
         assert!(out.body.get(field).is_none(), "{field}");
     }
 }
+
+#[test]
+fn egress_reads_reasoning_details_when_the_plain_fields_are_missing() {
+    // Bifrost's Gemini (v2.9.1): text only in `reasoning_details`, the signature beside it
+    // and again in the call id, which is what comes back on the next turn.
+    let body = serde_json::json!({"id": "g1", "choices": [{"index": 0, "finish_reason": "tool_calls",
+        "message": {"role": "assistant", "content": null, "reasoning_details": [
+            {"index": 0, "type": "reasoning.text", "text": "Penso "},
+            {"index": 1, "type": "reasoning.text", "text": "al meteo."},
+            {"id": "tool_call_get_weather", "index": 2, "type": "reasoning.encrypted", "signature": "c2ln"}],
+        "tool_calls": [{"index": 0, "type": "function", "id": "get_weather_ts_c2ln",
+            "function": {"name": "get_weather", "arguments": "{}"}}]}}]});
+    let origin = lgw_canonical::ProviderOrigin {
+        family: lgw_canonical::ProviderFamily::Google,
+        deployment: "dep_g".into(),
+        model: Some("gemini-3-flash-preview".into()),
+    };
+    let resp =
+        egress::parse_response(&body, "req_1".into(), "m".into(), origin, &HashSet::new()).unwrap();
+    let content = &resp.choices[0].output.content;
+    assert_eq!(content.len(), 2, "{content:?}");
+    assert!(matches!(&content[0],
+        ContentBlock::Reasoning { text: Some(t), opaque: None, .. } if t == "Penso al meteo."));
+    assert!(matches!(&content[1],
+        ContentBlock::ToolUse { call_id, .. } if call_id == "get_weather_ts_c2ln"));
+}
+
+#[test]
+fn egress_keeps_stop_for_grok_without_reasoning() {
+    // Grok refuses `stop` only on reasoning models (docs/spec/bifrost.md, rule 12).
+    let req: CanonicalRequest = serde_json::from_value(serde_json::json!({
+        "id": "req_1", "model": "m", "stream": false,
+        "messages": [{"role": "user", "content": [{"type": "text", "text": "hi"}]}],
+        "generation": {"stop": ["END"]},
+        "client": {"dialect": "chat_completions", "api_key_id": "key_1"}}))
+    .unwrap();
+    let xai = Target {
+        max_completion_tokens: true,
+        no_minimal_effort: true,
+        no_penalties: true,
+        no_stop_with_reasoning: true,
+        ..Target::default()
+    };
+    let out = egress::build_request(&req, "grok-4.3", xai).unwrap();
+    assert_eq!(out.body["stop"], serde_json::json!(["END"]));
+    assert!(out.warnings.is_empty());
+    let reasoning = Target {
+        reasoning: true,
+        ..xai
+    };
+    let out = egress::build_request(&req, "grok-4.3", reasoning).unwrap();
+    assert!(out.body.get("stop").is_none());
+    assert_eq!(out.warnings[0].field.as_deref(), Some("generation.stop"));
+}

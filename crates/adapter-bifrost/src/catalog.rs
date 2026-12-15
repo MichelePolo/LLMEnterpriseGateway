@@ -17,8 +17,8 @@ pub struct ListedModel {
     pub deprecated: bool,
 }
 
-/// Bifrost's name of a provider family. Google is `gemini` (AI Studio); the names of
-/// xAI and Google are verified in phase 6.5d.
+/// Bifrost's name of a provider family. Google is `gemini` (AI Studio, the native API);
+/// both names verified on Bifrost v2.9.1 (phase 6.5d).
 pub fn bifrost_provider(family: &str) -> Option<&'static str> {
     match family {
         "anthropic" => Some("anthropic"),
@@ -63,14 +63,45 @@ pub fn parse(family: &str, body: &Value) -> Option<Vec<ListedModel>> {
 /// The reason of a refusal by Bifrost itself, before any provider (for example
 /// `virtual_key_required` when its governance asks for its virtual keys). Bifrost's own
 /// errors carry its `extra_fields` and a top-level `type`; errors of a provider passed
-/// through keep the provider's shape (`"type": "error"` or none).
+/// through keep the provider's shape (`"type": "error"` or none). A family without a
+/// key in Bifrost has no `type`, only the text: it is `provider_not_configured`.
 pub fn refusal_reason(body: &Value) -> Option<String> {
-    body.get("extra_fields")
-        .filter(|f| f.is_object())
-        .and(body.get("type"))
+    body.get("extra_fields").filter(|f| f.is_object())?;
+    if let Some(t) = body
+        .get("type")
         .and_then(Value::as_str)
         .filter(|t| *t != "error")
-        .map(str::to_string)
+    {
+        return Some(t.to_string());
+    }
+    let unconfigured = body
+        .pointer("/error/message")
+        .and_then(Value::as_str)
+        .is_some_and(|m| m.starts_with("failed to get config for provider"));
+    unconfigured.then(|| "provider_not_configured".to_string())
+}
+
+/// The provider's own error that Bifrost's unified route wraps as text (`provider API
+/// error: {...}`, seen with xAI): its message and code, if the text is JSON.
+pub fn wrapped_provider_error(body: &Value) -> Option<(String, Option<String>)> {
+    let text = body
+        .pointer("/error/message")?
+        .as_str()?
+        .strip_prefix("provider API error: ")?;
+    let inner: Value = serde_json::from_str(text).ok()?;
+    let message = inner
+        .pointer("/error/message")
+        .or_else(|| inner.get("error"))
+        .or_else(|| inner.get("message"))
+        .and_then(Value::as_str)?
+        .to_string();
+    let code = inner
+        .pointer("/error/type")
+        .or_else(|| inner.pointer("/error/code"))
+        .or_else(|| inner.get("code"))
+        .and_then(Value::as_str)
+        .map(str::to_string);
+    Some((message, code))
 }
 
 #[cfg(test)]
@@ -134,5 +165,39 @@ mod tests {
             "extra_fields": {}});
         assert_eq!(refusal_reason(&passed_through), None);
         assert_eq!(refusal_reason(&json!({"type": "invalid_request"})), None);
+        // Bifrost v2.9.1 without a key for the family (HTTP 400, no `type`).
+        let unconfigured = json!({"is_bifrost_error": false, "error": {
+            "error": "failed to get config for provider gemini: not found",
+            "message": "failed to get config for provider gemini: not found"},
+            "extra_fields": {"routing_info": {}, "provider": "gemini"}});
+        assert_eq!(
+            refusal_reason(&unconfigured).as_deref(),
+            Some("provider_not_configured")
+        );
+    }
+
+    #[test]
+    fn wrapped_provider_errors_are_unwrapped() {
+        // Seen on Bifrost v2.9.1's unified route towards xAI (status kept, 400 here).
+        let body = json!({"is_bifrost_error": false, "status_code": 400, "error": {
+            "message": "provider API error: {\"error\": {\"message\": \"bad stop\", \"type\": \"invalid_request_error\"}}"},
+            "extra_fields": {"provider": "xai"}});
+        assert_eq!(
+            wrapped_provider_error(&body),
+            Some(("bad stop".into(), Some("invalid_request_error".into())))
+        );
+        // xAI's other shape: the message in `error`, the code beside it.
+        let body = json!({"error": {"message": "provider API error: {\"code\": \"Client specified an invalid argument\", \"error\": \"no stop on reasoning models\"}"}});
+        assert_eq!(
+            wrapped_provider_error(&body),
+            Some((
+                "no stop on reasoning models".into(),
+                Some("Client specified an invalid argument".into())
+            ))
+        );
+        // Gemini's errors come as an object: nothing to unwrap.
+        let gemini =
+            json!({"error": {"type": "INVALID_ARGUMENT", "code": "400", "message": "bad"}});
+        assert_eq!(wrapped_provider_error(&gemini), None);
     }
 }

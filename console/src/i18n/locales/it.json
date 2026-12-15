@@ -235,7 +235,6 @@
       "editTitle": "Modifica provider",
       "description": "La credenziale viene cifrata e non viene più mostrata.",
       "familyFixed": "Il tipo non si cambia: crea un altro provider.",
-      "notServedYet": "Il gateway non serve ancora {{family}}: puoi configurarlo, ma le richieste verranno rifiutate finché l'adattatore non sarà collegato.",
       "urlSelfHosted": "Indirizzo del server, senza /v1. Le reti private vanno consentite in Installazione.",
       "urlVendor": "Non usato dai nodi: passano da Bifrost, che conosce l'indirizzo del fornitore.",
       "credentialKeep": "Configurata (termina con {{last}}). Lascia vuoto per non cambiarla.",

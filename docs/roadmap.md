@@ -13,7 +13,7 @@ lavoro esplorativo dichiarato.
 | 4. Scheletro del repository | Workspace Cargo con un crate per componente, app React, docker compose con Bifrost sidecar, CI; verifica di Bifrost e sua mappatura | Build e test verdi in CI | Fatto (verifica di Bifrost in [spec/bifrost.md](spec/bifrost.md)) |
 | 5. Proof of concept verticale | Una chiave, Chat Completions in streaming via Bifrost verso Ollama e Anthropic, evento di consumo, traccia OpenTelemetry | Demo ripetibile con docker compose; misure di overhead | Fatto (Anthropic via passthrough di Bifrost e Ollama con l'adattatore nativo, come da [ADR-0018](adr/0018-bifrost-rotte-passthrough.md); [prova](development.md#prova-del-poc)) |
 | 5b. CLI di coding | Claude Code via Messages con inoltro fedele, Codex CLI via Responses, una CLI Chat Completions | Sessioni reali registrate funzionanti ([clients.md](clients.md#criteri-di-accettazione)) | Fatto (Codex e Aider verificati in sessioni reali; la prova reale di Claude Code è rinviata a quando ci sarà credito API pagato, scelta di Michele del 2026-12-13) |
-| 6. MVP | Tutte le funzioni del perimetro del primo rilascio ([vision.md](vision.md#perimetro)), in cinque sotto-fasi | Un criterio per sotto-fase (sotto) | In corso: 6.1, 6.2, 6.3 e 6.4 fatte (6.3 provata con Google, 6.4 provata sul PC il 2026-12-14); 6.5 in corso (6.5a fatta, 6.5b provata sul PC con gemma, 6.5c provata sul PC con Codex e Claude Code) |
+| 6. MVP | Tutte le funzioni del perimetro del primo rilascio ([vision.md](vision.md#perimetro)), in cinque sotto-fasi | Un criterio per sotto-fase (sotto) | In corso: 6.1, 6.2, 6.3 e 6.4 fatte (6.3 provata con Google, 6.4 provata sul PC il 2026-12-14); 6.5 in corso (6.5a fatta, 6.5b provata sul PC con gemma, 6.5c provata sul PC con Codex e Claude Code, 6.5d provata sul PC con Gemini e Claude Code, xAI solo con un provider finto) |
 
 ## Prossimo passo consigliato
 
@@ -367,3 +367,28 @@ Claude Code differisce alcuni strumenti (`defer_loading`), che OpenAI accetta so
 alla sua ricerca degli strumenti, e tre richieste sono state rifiutate prima che Claude
 Code rinunciasse a differirli. Ora quegli strumenti si caricano subito, con un avviso, e la
 seconda prova è passata senza rifiuti.
+
+6.5d collega xAI e Google alla rotta unificata di Bifrost, con la stessa traduzione in Chat
+Completions di OpenAI. La verifica, senza chiavi, ha messo un provider finto dietro un
+Bifrost di prova ([bifrost.md](spec/bifrost.md#xai-e-google)). Ha trovato quattro cose che
+il gateway ora corregge
+([regola 12](spec/bifrost.md#regole-per-ladattatore-bifrost)):
+
+- verso Gemini Bifrost perde in silenzio `seed` e `parallel_tool_calls`, e con `n > 1`
+  restituisce una sola scelta;
+- scrive il ragionamento di Gemini solo in `reasoning_details`;
+- mette l'errore di xAI, come testo, dentro il proprio;
+- una famiglia senza chiave in Bifrost risponde 400, come se la richiesta fosse sbagliata.
+
+Dalla documentazione di xAI vengono le altre: niente sforzo `minimal`, penalità rifiutate,
+`stop` rifiutato dai modelli di ragionamento. La firma del ragionamento di Gemini viaggia
+nell'id della chiamata e torna intatta, anche passando da un client Messages: provato con un
+nodo del branch, un ciclo di strumenti in stile Claude Code e il secondo turno ricevuto dal
+provider finto con la firma originale. xAI non restituisce ragionamento cifrato su Chat
+Completions, quindi la sua capacità `opaque_reasoning` parte da «no».
+
+Con la chiave Google vera nel Bifrost quotidiano la verifica è passata su
+`gemini-3.5-flash-lite`, e Gemini stesso rifiuta `n > 1`. Claude Code ha letto e corretto un
+file in quattro turni da un nodo del branch: ogni turno al primo tentativo, con ragionamento
+e cache implicita di Gemini dal secondo. Restano i prezzi di Gemini nei listini e, quando
+ci sarà una chiave, la prova vera di xAI.

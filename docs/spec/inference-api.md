@@ -136,15 +136,15 @@ Legenda: **N** nativo · **T** tradotto o approssimato dal gateway · **✗** no
 | Strumenti (function calling) | N | N | N | N | N (con parser del modello) | N | N |
 | Strumenti in streaming | N | N | N | N | N | ? | ? |
 | Strumenti a testo libero con grammatica | T | N (Responses) | T | T | T | T | T |
-| Ragionamento cifrato o firmato | N (firma) | N (`encrypted_content`) | N (`encrypted_content`) | N (thought signature) | ✗ | ✗ | ✗ |
+| Ragionamento cifrato o firmato | N (firma) | N (`encrypted_content`) | ✗ (`encrypted_content` solo in Responses) | N (thought signature, nell'id della chiamata) | ✗ | ✗ | ✗ |
 | Ragionamento esteso (thinking) | N | N (solo riassunto) | N | N | N (testo in chiaro, se il modello lo produce) | N (idem) | ? |
 | Immagini in ingresso | N | N | N | N | N (modelli multimodali) | N (idem) | N (idem) |
 | Documenti PDF | N | N | ? | N | ✗ | ✗ | ✗ |
 | Prompt caching esplicito (`cache_control`) | N | T (cache automatica, `prompt_cache_key`) | T (cache automatica, `prompt_cache_key`) | T (cache implicita) | T (cache dei prefissi automatica) | ✗ | ✗ |
 | Output strutturato con schema JSON | N | N | N | N | N (decodifica guidata) | N | N |
 | Logprobs | ✗ | N (modelli non di ragionamento) | ? | ? | N | ✗ | ? |
-| Più risposte (`n > 1`) | ✗ | N (solo Chat Completions) | ? | ? (`candidateCount`) | N | ✗ | ? |
-| Seed | ✗ | N (Chat Completions, senza garanzia) | ? | ? | N | N | ? |
+| Più risposte (`n > 1`) | ✗ | N (solo Chat Completions) | ? | ✗ (rifiutato da Gemini 3.5; Bifrost ne restituirebbe una) | N | ✗ | ? |
+| Seed | ✗ | N (Chat Completions, senza garanzia) | N (senza garanzia) | ✗ (Bifrost lo perde) | N | N | ? |
 
 Note:
 
@@ -155,8 +155,11 @@ Note:
 - "Prompt caching" **T**: i marcatori `cache_control` non hanno equivalente e vengono tolti;
   la cache del provider lavora comunque sui prefissi, e il consumo di token in cache si legge
   dall'`usage` normalizzato.
-- Gli endpoint OpenAI-compatibili di Google ignorano in silenzio i parametri che non
-  conoscono: per questo l'adattatore Google parla l'API nativa, non quella compatibile.
+- Verso Google Bifrost parla l'API nativa di Gemini, non quella OpenAI-compatibile che
+  ignora in silenzio i parametri che non conosce. Ciò che Bifrost stesso perde (`seed`,
+  `parallel_tool_calls`) e ciò che xAI rifiuta (penalità, `stop` sui modelli di
+  ragionamento) il gateway lo toglie prima, con un avviso
+  ([regola 12 di Bifrost](bifrost.md#regole-per-ladattatore-bifrost)).
 
 ### Valori di partenza delle capacità
 
@@ -176,7 +179,8 @@ dipendono dal modello caricato (strumenti, immagini, ragionamento): quelle le co
 | `tools`, `parallel_tool_calls` | sì | sì | sì | sì | no | no | no | no |
 | `vision` | sì | sì | sì | sì | no | no | no | no |
 | `documents` | sì | sì | no | sì | no | no | no | no |
-| `reasoning`, `opaque_reasoning` | sì | sì | sì | sì | no | no | no | no |
+| `reasoning` | sì | sì | sì | sì | no | no | no | no |
+| `opaque_reasoning` | sì | sì | no | sì | no | no | no | no |
 | `prompt_caching` (marcatori espliciti) | sì | no | no | no | no | no | no | no |
 | `structured_output` | sì | sì | sì | sì | no | sì | sì | sì |
 | `logprobs` | no | sì | no | no | no | no | sì | no |
@@ -186,8 +190,9 @@ dipendono dal modello caricato (strumenti, immagini, ragionamento): quelle le co
 
 `hosted_tools`, `context_window` e `max_output_tokens` non hanno un valore di partenza:
 dipendono dal modello. Un deployment di embedding dichiara `embeddings: sì` e di solito
-`chat: no`. I valori di xAI e Google vengono dalla documentazione e si confermano con la
-verifica di Bifrost della fase 6.5d.
+`chat: no`. I valori di xAI e Google vengono dalla documentazione dei due fornitori e dalla
+verifica di Bifrost della fase 6.5d ([bifrost.md](bifrost.md#xai-e-google)): Google provato
+anche con la chiave vera, xAI solo con un provider finto.
 
 ### Finestra di contesto
 

@@ -22,7 +22,7 @@ I nomi dei campi vanno ricontrollati sui riferimenti al momento di scrivere il J
 | `tools` | `tools[].function` | `tools` | `tools` |
 | `tool_choice` | `tool_choice` = | `tool_choice` (`auto`, `any`, `tool`, `none`) = | `tool_choice` = |
 | `parallel_tool_calls` | `parallel_tool_calls` = | `tool_choice.disable_parallel_tool_use` (negato) = | `parallel_tool_calls` = |
-| `generation.max_output_tokens` | `max_completion_tokens` verso OpenAI, `max_tokens` verso i server OpenAI-compatibili; in ingresso si accettano entrambi = | `max_tokens` = (obbligatorio) | `max_output_tokens` = |
+| `generation.max_output_tokens` | `max_completion_tokens` verso OpenAI e xAI, `max_tokens` verso Google e i server OpenAI-compatibili; in ingresso si accettano entrambi = | `max_tokens` = (obbligatorio) | `max_output_tokens` = |
 | `generation.temperature`, `top_p` | = | = | = |
 | `generation.top_k` | ✗ | `top_k` = | ✗ |
 | `generation.stop` | `stop` = | `stop_sequences` = | ✗ |
@@ -241,6 +241,28 @@ pagina, con queste regole proprie:
   `response.failed` dà un errore, `context_exceeded` per `context_length_exceeded`. Un
   elemento che arriva intero in `response.output_item.done`, senza delta, si emette in un
   solo passo.
+
+## Chat Completions verso xAI e Google
+
+xAI e Google si raggiungono dalla rotta unificata di Bifrost, con la traduzione in Chat
+Completions di questa pagina ([regola 12](bifrost.md#regole-per-ladattatore-bifrost)).
+Le differenze:
+
+- **Parametri tolti.** Verso xAI `presence_penalty` e `frequency_penalty`, e `stop` quando
+  il deployment ha la capacità `reasoning`: xAI li rifiuta con 400. Verso Google `seed` e
+  `parallel_tool_calls: false`, che Bifrost perderebbe senza dirlo. Tutti con
+  `parameter_dropped`.
+- **Sforzo di ragionamento.** Verso xAI `minimal` diventa `low`, il livello più basso che
+  conosce. Verso Google Bifrost traduce `reasoning_effort` in `thinkingLevel` (Gemini 3) o
+  `thinkingBudget` (Gemini 2.5); con un nome di modello che non riconosce lo perde.
+- **Più risposte.** Verso Google `n > 1` si rifiuta con `unsupported_feature`: Gemini 3.5
+  rifiuta più candidati, e dove li accetta Bifrost ne restituisce uno.
+- **Ragionamento nella risposta.** Il testo viene da `reasoning`, da `reasoning_content` o,
+  se mancano, dai `reasoning_details` di tipo `reasoning.text` (Gemini). La firma di Gemini
+  non diventa ragionamento cifrato: viaggia nell'id della chiamata, che il client rimanda
+  com'è, e Bifrost la rimette al suo posto.
+- **Errori.** Bifrost mette l'errore di xAI, come testo, dentro il proprio: l'adattatore
+  ne estrae messaggio e codice.
 
 ## Motivi di arresto
 

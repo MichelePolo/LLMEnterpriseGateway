@@ -235,7 +235,6 @@
       "editTitle": "Edit provider",
       "description": "The credential is encrypted and never shown again.",
       "familyFixed": "The type cannot change: create another provider.",
-      "notServedYet": "The gateway does not serve {{family}} yet: you can configure it, but requests will be refused until its adapter is wired.",
       "urlSelfHosted": "Server address, without /v1. Private networks must be allowed under Installation.",
       "urlVendor": "Not used by the nodes: they go through Bifrost, which knows the vendor's address.",
       "credentialKeep": "Configured (ends with {{last}}). Leave empty to keep it.",
