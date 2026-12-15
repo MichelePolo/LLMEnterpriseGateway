@@ -45,6 +45,8 @@ pub struct UsageRecord {
     pub deployment: Option<(String, String, String)>,
     pub dialect: Dialect,
     pub stream: bool,
+    /// Answered in translated mode (x-gateway-translated).
+    pub translated: bool,
     pub usage: Option<Usage>,
     pub status: Status,
     pub stop_reason: Option<StopReason>,
@@ -108,6 +110,9 @@ impl UsageRecord {
             }).collect::<Vec<_>>(),
             "timing": {"duration_ms": self.duration_ms},
         });
+        if self.translated {
+            data["translated"] = json!(true);
+        }
         if let Some((id, family, model)) = &self.deployment {
             data["deployment"] =
                 json!({"id": id, "provider_family": family, "upstream_model": model});
@@ -294,6 +299,7 @@ pub(crate) mod tests {
             )),
             dialect: Dialect::ChatCompletions,
             stream: true,
+            translated: false,
             usage: Some(estimated_usage(40, 9)),
             status: Status::ClientAborted,
             stop_reason: None,

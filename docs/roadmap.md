@@ -13,7 +13,7 @@ lavoro esplorativo dichiarato.
 | 4. Scheletro del repository | Workspace Cargo con un crate per componente, app React, docker compose con Bifrost sidecar, CI; verifica di Bifrost e sua mappatura | Build e test verdi in CI | Fatto (verifica di Bifrost in [spec/bifrost.md](spec/bifrost.md)) |
 | 5. Proof of concept verticale | Una chiave, Chat Completions in streaming via Bifrost verso Ollama e Anthropic, evento di consumo, traccia OpenTelemetry | Demo ripetibile con docker compose; misure di overhead | Fatto (Anthropic via passthrough di Bifrost e Ollama con l'adattatore nativo, come da [ADR-0018](adr/0018-bifrost-rotte-passthrough.md); [prova](development.md#prova-del-poc)) |
 | 5b. CLI di coding | Claude Code via Messages con inoltro fedele, Codex CLI via Responses, una CLI Chat Completions | Sessioni reali registrate funzionanti ([clients.md](clients.md#criteri-di-accettazione)) | Fatto (Codex e Aider verificati in sessioni reali; la prova reale di Claude Code è rinviata a quando ci sarà credito API pagato, scelta di Michele del 2026-12-13) |
-| 6. MVP | Tutte le funzioni del perimetro del primo rilascio ([vision.md](vision.md#perimetro)), in cinque sotto-fasi | Un criterio per sotto-fase (sotto) | In corso: 6.1, 6.2, 6.3 e 6.4 fatte (6.3 provata con Google, 6.4 provata sul PC il 2026-12-14); 6.5 in corso (6.5a fatta, 6.5b provata sul PC con gemma) |
+| 6. MVP | Tutte le funzioni del perimetro del primo rilascio ([vision.md](vision.md#perimetro)), in cinque sotto-fasi | Un criterio per sotto-fase (sotto) | In corso: 6.1, 6.2, 6.3 e 6.4 fatte (6.3 provata con Google, 6.4 provata sul PC il 2026-12-14); 6.5 in corso (6.5a fatta, 6.5b provata sul PC con gemma, 6.5c-1 provata con Codex) |
 
 ## Prossimo passo consigliato
 
@@ -344,5 +344,12 @@ Codex dichiara: la traduzione rifiutava tutta la richiesta invece di togliere lo
 come chiede [clients.md](clients.md#openai-codex-cli). Corretta la regola, Codex ha letto
 e corretto il file su Claude Haiku (via shell) e su qwen4 via Ollama, con `apply_patch` e
 una verifica in Python. gemma4-coding:12b invece scrive le chiamate agli strumenti come
-codice nel testo. Per il criterio di uscita mancano l'header di avviso visto da Codex nei
-Consumi (6.5c-2).
+codice nel testo.
+
+6.5c-2 porta la traduzione nei Consumi. L'evento di consumo dice `translated: true` quando
+la risposta è tradotta (schema 0.1.2, campo facoltativo); il ledger lo salva e gli aggregati
+orari e giornalieri lo contano. L'Admin API lo espone come `translated_requests` in ogni
+bucket e nel CSV. La console lo mostra sotto il totale delle richieste e in una colonna
+della tabella. Un tentativo tradotto che fallisce prima del fallback non segna l'evento:
+conta chi ha risposto. Il piano di controllo va aggiornato prima dei nodi, perché il ledger
+rifiuta i campi che non conosce ([observability.md](observability.md)).

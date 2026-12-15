@@ -174,9 +174,12 @@ async fn price_lists_ledger_and_usage() {
     assert_eq!(r.status, 201, "{}", r.body);
     let node = r.body["token"].as_str().unwrap().to_string();
     let t = |h: u8| format!("2026-12-10T{h:02}:15:00Z");
+    // evt_2 was answered in translated mode (schema 0.1.2).
+    let mut translated = event("evt_2", &s, &key_id, &t(9), Some("0.0028"));
+    translated["data"]["translated"] = json!(true);
     let batch = json!([
         event("evt_1", &s, &key_id, &t(9), Some("0.0028")),
-        event("evt_2", &s, &key_id, &t(9), Some("0.0028")),
+        translated,
         event("evt_3", &s, &key_id, &t(14), None),
     ]);
     let r = h
@@ -227,6 +230,7 @@ async fn price_lists_ledger_and_usage() {
     assert_eq!(b.as_array().unwrap().len(), 1, "{}", r.body);
     assert_eq!(b[0]["group"], json!({"model": "haiku"}));
     assert_eq!(b[0]["requests"], 3);
+    assert_eq!(b[0]["translated_requests"], 1);
     assert_eq!(b[0]["output_tokens"], 1500);
     assert_eq!(b[0]["cost"], json!({"amount": "0.0056", "currency": "EUR"}));
     let r = h
@@ -239,6 +243,13 @@ async fn price_lists_ledger_and_usage() {
         .map(|b| b["start"].as_str().unwrap())
         .collect();
     assert_eq!(hours, ["2026-12-10T09:00:00Z", "2026-12-10T14:00:00Z"]);
+    let translated: Vec<i64> = r.body["buckets"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|b| b["translated_requests"].as_i64().unwrap())
+        .collect();
+    assert_eq!(translated, [1, 0]);
     let r = h
         .call(
             "GET",
@@ -249,7 +260,10 @@ async fn price_lists_ledger_and_usage() {
         )
         .await;
     let csv = String::from_utf8(r.raw.to_vec()).unwrap();
-    assert!(csv.starts_with("start,end,requests"), "{csv}");
+    assert!(
+        csv.starts_with("start,end,requests,errors,translated_requests"),
+        "{csv}"
+    );
     assert!(csv.contains(",0.0056,EUR,false"), "{csv}");
     let wide = format!(
         "/admin/v1/usage?organization_id={}&from=2026-12-01T00:00:00Z&to=2027-02-01T00:00:00Z&granularity=hour",

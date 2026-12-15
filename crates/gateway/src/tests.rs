@@ -533,6 +533,7 @@ async fn messages_to_another_family_are_translated() {
     );
     let ev = events(&sink, 1).await;
     assert_eq!(ev[0].data["dialect"], "messages");
+    assert_eq!(ev[0].data["translated"], true);
     assert_eq!(ev[0].data["deployment"]["provider_family"], "ollama");
     assert_eq!(ev[0].data["usage"]["input_tokens"], 7);
 }
@@ -648,6 +649,8 @@ async fn messages_fall_back_from_a_translated_deployment_to_a_faithful_one() {
     let attempts = ev[0].data["attempts"].as_array().unwrap().clone();
     assert_eq!(attempts.len(), 2);
     assert_eq!(ev[0].data["deployment"]["provider_family"], "anthropic");
+    // The faithful attempt answered: the failed translation does not mark the event.
+    assert!(ev[0].data.get("translated").is_none());
 }
 
 #[tokio::test]
@@ -758,6 +761,7 @@ async fn responses_are_forwarded_faithfully() {
     let v: Value = serde_json::from_str(&body).unwrap();
     assert_eq!(v["id"], "resp_1");
     let d = &events(&sink, 1).await[0].data;
+    assert!(d.get("translated").is_none());
     assert_eq!(d["deployment"]["provider_family"], "openai");
     assert_eq!(d["usage"]["input_tokens"], 20);
     assert_eq!(d["usage"]["cache_read_tokens"], 10);
@@ -817,6 +821,7 @@ async fn responses_to_another_family_are_translated() {
     assert_eq!(v["usage"]["total_tokens"], 49);
     let d = &events(&sink, 1).await[0].data;
     assert_eq!(d["dialect"], "responses");
+    assert_eq!(d["translated"], true);
     assert_eq!(d["deployment"]["id"], "dep_ollamanimble");
 }
 

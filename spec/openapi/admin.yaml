@@ -4463,7 +4463,7 @@ components:
           items: {$ref: '#/components/schemas/UsageBucket'}
     UsageBucket:
       type: object
-      required: [start, end, group, requests, errors, input_tokens, cached_input_tokens, cache_write_tokens, output_tokens, reasoning_tokens, estimated, cost]
+      required: [start, end, group, requests, errors, translated_requests, input_tokens, cached_input_tokens, cache_write_tokens, output_tokens, reasoning_tokens, estimated, cost]
       properties:
         start: {$ref: '#/components/schemas/Timestamp'}
         end: {$ref: '#/components/schemas/Timestamp'}
@@ -4476,6 +4476,11 @@ components:
           type: integer
         errors:
           type: integer
+        translated_requests:
+          type: integer
+          description: >-
+            Requests answered in translated mode: Messages or Responses served by a deployment
+            that does not speak the client's dialect (the usage event's `translated`).
         input_tokens:
           type: integer
           description: Input neither read from nor written to the cache, as in the canonical usage.

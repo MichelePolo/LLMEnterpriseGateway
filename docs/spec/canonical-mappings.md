@@ -155,7 +155,8 @@ proprie della traduzione:
   inoltro fedele se è Anthropic, altrimenti la stima del metering con
   `x-gateway-token-count: estimated` ([inference-api.md](inference-api.md#conteggio-dei-token)).
 - **Avviso.** La risposta porta `x-gateway-translated: true`
-  ([inference-api.md](inference-api.md#header-di-risposta)).
+  ([inference-api.md](inference-api.md#header-di-risposta)) e l'evento di consumo
+  `translated: true`, contato nei Consumi.
 
 ## Responses servito da un'altra famiglia
 
@@ -199,7 +200,8 @@ tra inoltro fedele e traduzione nei due sensi. Regole proprie della traduzione:
   `response.failed`, che porta in `error` il codice del gateway e il messaggio; prima del
   primo byte valgono gli errori HTTP di sempre.
 - **Avviso.** La risposta porta `x-gateway-translated: true`
-  ([inference-api.md](inference-api.md#header-di-risposta)).
+  ([inference-api.md](inference-api.md#header-di-risposta)) e l'evento di consumo
+  `translated: true`, contato nei Consumi.
 
 ## Motivi di arresto
 

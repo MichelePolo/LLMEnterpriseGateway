@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { tokenStore } from '@/auth/token-store'
@@ -638,5 +638,51 @@ describe('providers through Bifrost', () => {
       enabled: true,
       capabilities: { reasoning: true, context_window: 1000000, max_output_tokens: 128000 },
     })
+  })
+})
+
+describe('usage', () => {
+  it('counts the translated requests next to the total and per model', async () => {
+    const bucket = (model: string, requests: number, translated: number) => ({
+      start: '2026-12-01T00:00:00Z',
+      end: '2026-12-15T00:00:00Z',
+      group: { model },
+      requests,
+      errors: 0,
+      translated_requests: translated,
+      input_tokens: 100,
+      cached_input_tokens: 0,
+      cache_write_tokens: 0,
+      output_tokens: 20,
+      reasoning_tokens: 0,
+      estimated: false,
+      cost: { amount: '0.01', currency: 'EUR' },
+    })
+    tokenStore.set(ACCESS, false)
+    mockAdminApi({
+      'GET /setup': () => ({ body: { required: false } }),
+      'GET /me': () => ({ body: ME }),
+      ...ORG_READS,
+      'GET /organizations/org_0000000001/projects': () => ({ body: { data: [], next_cursor: null } }),
+      'GET /usage': (req) => ({
+        body: {
+          from: '2026-12-01T00:00:00Z',
+          to: '2026-12-15T00:00:00Z',
+          granularity: new URL(req.url).searchParams.get('granularity'),
+          buckets: [bucket('local-chat', 5, 3), bucket('claude-haiku', 2, 0)],
+        },
+      }),
+    })
+    await renderApp('/usage')
+
+    // Footer of the «Richieste» card: 3 of the 7 requests were translated.
+    expect(await screen.findByText('di cui 3 tradotte da un altro dialetto')).toBeTruthy()
+    // Table by model: the «Tradotte» column comes after requests and errors.
+    const headers = screen.getAllByRole('columnheader').map((h) => h.textContent)
+    const column = headers.indexOf('Tradotte')
+    expect(headers.slice(1, column + 1)).toEqual(['Richieste', 'Errori', 'Tradotte'])
+    const cells = (name: RegExp) => within(screen.getByRole('row', { name })).getAllByRole('cell').map((c) => c.textContent)
+    expect(cells(/local-chat/)[column]).toBe('3')
+    expect(cells(/claude-haiku/)[column]).toBe('0')
   })
 })
