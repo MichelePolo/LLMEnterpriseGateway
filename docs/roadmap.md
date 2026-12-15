@@ -13,13 +13,14 @@ lavoro esplorativo dichiarato.
 | 4. Scheletro del repository | Workspace Cargo con un crate per componente, app React, docker compose con Bifrost sidecar, CI; verifica di Bifrost e sua mappatura | Build e test verdi in CI | Fatto (verifica di Bifrost in [spec/bifrost.md](spec/bifrost.md)) |
 | 5. Proof of concept verticale | Una chiave, Chat Completions in streaming via Bifrost verso Ollama e Anthropic, evento di consumo, traccia OpenTelemetry | Demo ripetibile con docker compose; misure di overhead | Fatto (Anthropic via passthrough di Bifrost e Ollama con l'adattatore nativo, come da [ADR-0018](adr/0018-bifrost-rotte-passthrough.md); [prova](development.md#prova-del-poc)) |
 | 5b. CLI di coding | Claude Code via Messages con inoltro fedele, Codex CLI via Responses, una CLI Chat Completions | Sessioni reali registrate funzionanti ([clients.md](clients.md#criteri-di-accettazione)) | Fatto (Codex e Aider verificati in sessioni reali; la prova reale di Claude Code è rinviata a quando ci sarà credito API pagato, scelta di Michele del 2026-12-13) |
-| 6. MVP | Tutte le funzioni del perimetro del primo rilascio ([vision.md](vision.md#perimetro)), in cinque sotto-fasi | Un criterio per sotto-fase (sotto) | In corso: 6.1, 6.2, 6.3 e 6.4 fatte (6.3 provata con Google, 6.4 provata sul PC il 2026-12-14); 6.5 da fare |
+| 6. MVP | Tutte le funzioni del perimetro del primo rilascio ([vision.md](vision.md#perimetro)), in cinque sotto-fasi | Un criterio per sotto-fase (sotto) | In corso: 6.1, 6.2, 6.3 e 6.4 fatte (6.3 provata con Google, 6.4 provata sul PC il 2026-12-14); 6.5 proposta |
 
 ## Prossimo passo consigliato
 
-**Fase 6.5** (traduzione tra dialetti, provider xAI e Google, `/v1/embeddings`), dopo la
-prova della 6.4 sul PC del 2026-12-14. Le sotto-fasi della fase 6, ognuna con il suo
-criterio di uscita:
+**Fase 6.5** (catalogo, traduzione tra dialetti, provider xAI e Google, `/v1/embeddings`),
+dopo la prova della 6.4 sul PC del 2026-12-14; il piano è
+[sotto](#fase-65-traduzione-nuove-famiglie-embeddings-da-fare). Le sotto-fasi della fase 6,
+ognuna con il suo criterio di uscita:
 
 1. **Piano di controllo minimo:** Admin API su PostgreSQL per organizzazioni, progetti,
    chiavi, provider, deployment e modelli logici; generazione dello snapshot e
@@ -29,9 +30,12 @@ criterio di uscita:
 4. **Quote, budget e policy** a cascata ([ADR-0011](adr/0011-store-contatori-protocollo-redis.md),
    [ADR-0015](adr/0015-cedar-motore-di-policy.md)), ledger dei consumi.
 5. **Traduzione tra dialetti** (Messages e Responses verso provider di altre famiglie),
-   provider xAI e Google, `/v1/embeddings`.
+   provider xAI e Google, `/v1/embeddings`, più un catalogo che dica il vero (capacità per
+   famiglia, scoperta dei modelli locali).
 
-Rinviato dalla fase 5b: la prova reale di Claude Code, da ripetere con credito API pagato.
+Rinviato dalla fase 5b: la prova reale di Claude Code. Con il credito API c'è dal
+2026-12-15 una prima risposta con costo esatto ([daily-use.md](daily-use.md)); la sessione
+completa con strumenti entra nel criterio di uscita della 6.5.
 
 ### Fase 6.1: piano di controllo minimo (fatta)
 
@@ -232,3 +236,67 @@ con e senza Valkey, payload redatti e cifrati, lettore e policy con il loro audi
 corretto un difetto: un budget appena creato ignorava la spesa dell'ultimo minuto, che il
 ledger non copre ancora e che i nodi registravano solo per i livelli con un budget. Ora ogni
 livello della catena registra la propria spesa per dieci minuti anche senza budget.
+### Fase 6.5: traduzione, nuove famiglie, embeddings (da fare)
+
+Proposta in cinque passi, ognuno con la sua pull request e provabile da solo. Il primo
+nasce dall'uso quotidiano del gateway sul PC ([daily-use.md](daily-use.md)); ordine e
+punti aperti sono da confermare con Michele (elenco in fondo).
+
+1. **6.5a, catalogo onesto.** Le capacità «Predefinito» di un deployment prendono il valore
+   della sua famiglia dalla [matrice di compatibilità](spec/inference-api.md#per-famiglia-di-provider),
+   come dice già il contratto: oggi il `control-plane` mette `false` a tutto tranne `chat`.
+   Scoperta dei modelli dei provider ospitati in casa: un'operazione dell'Admin API chiede al
+   server l'elenco dei modelli con le loro proprietà (per Ollama `/api/tags` e `/api/show`:
+   strumenti, immagini, ragionamento, embeddings, finestra di contesto; per vLLM e LM Studio
+   il loro `/v1/models`), con gli stessi controlli di egress della prova di connessione; la
+   console la usa per precompilare il modulo del deployment. La pagina Provider mostra da
+   dove passa davvero il traffico (Bifrost per Anthropic e OpenAI), non l'URL del fornitore.
+2. **6.5b, Messages verso le altre famiglie.** Il nodo traduce la risposta e lo stream
+   canonici nel dialetto Messages (oggi esiste solo l'ingresso, da Messages al modello
+   canonico), così un modello logico con un deployment OpenAI o Ollama risponde anche a
+   Claude Code. L'inoltro fedele resta la via quando il deployment è Anthropic. Effetto
+   pratico: `local-chat` chiesto da Claude Code va a Ollama invece di ripiegare in silenzio
+   su Haiku.
+3. **6.5c, Responses verso le altre famiglie.** Stessa cosa per Responses: elementi di
+   output completi con `response.output_item.done`, strumenti `custom` tradotti in funzione
+   o rifiutati secondo il modello logico, ragionamento cifrato scartato con avviso verso un
+   altro provider ([clients.md](clients.md#openai-codex-cli)). Così Codex può usare un modello
+   Claude o locale, con l'avviso di qualità da decidere.
+4. **6.5d, xAI e Google.** Verifica della fedeltà di Bifrost famiglia per famiglia con
+   `probe_bifrost.py` esteso ([regola 2](spec/bifrost.md#regole-per-ladattatore-bifrost)),
+   poi l'adattatore le collega con le capacità verificate e i loro valori di famiglia;
+   prezzi nei listini.
+5. **6.5e, `/v1/embeddings`.** Prima il contratto: richiesta e risposta di embedding nel
+   modello canonico (versione minore 0.2, solo tipi aggiunti), poi il nodo instrada solo
+   verso i deployment con la capacità `embeddings`, con fallback e metering dei token
+   d'ingresso. Provider: OpenAI via Bifrost e i server OpenAI-compatibili (Ollama, vLLM).
+
+**Fuori:** funzioni con stato di Responses, audio, immagini e rerank
+([inference-api.md](spec/inference-api.md#endpoint-del-primo-rilascio)); dialetti di
+Antigravity e Gemini CLI; creazione in blocco dei deployment scoperti; stato di salute dei
+provider; strumenti con i modelli di ragionamento OpenAI da Chat Completions
+([open-questions.md](open-questions.md#dashboard)).
+
+**Criterio di uscita:** dal PC, con provider veri:
+
+- un deployment Ollama nuovo si crea dalla console scegliendo il modello dall'elenco
+  scoperto, con capacità e finestra di contesto già compilate; un deployment OpenAI lasciato
+  su «Predefinito» accetta richieste con strumenti;
+- Claude Code completa una sessione con strumenti (leggere e modificare un file) su un
+  modello Claude in inoltro fedele (la prova rinviata dalla 5b), su uno servito da Ollama e
+  su uno OpenAI, con `x-gateway-deployment` che mostra chi ha risposto;
+- Codex completa una sessione con strumenti su un modello Claude, con l'avviso deciso;
+- Chat Completions in streaming con strumenti risponde da un modello xAI e da uno Google,
+  con i costi nel ledger, e la verifica di Bifrost passa per entrambe le famiglie;
+- `/v1/embeddings` restituisce vettori da un modello OpenAI e da uno Ollama, con costo nel
+  ledger, e un modello logico senza deployment di embedding risponde con un errore chiaro.
+
+**Da decidere con Michele:**
+
+1. Ordine dei passi (proposta: 6.5a, 6.5b, 6.5c, 6.5d, 6.5e).
+2. Codex verso modelli non OpenAI: permesso con un avviso (header di risposta ed evento di
+   consumo), permesso solo se il modello logico lo dichiara, o vietato.
+3. Chiavi xAI e Google per la prova: se mancano, 6.5d si verifica con un Bifrost che parla
+   a un provider finto e la prova vera si rinvia, come per Claude Code nella fase 5b.
+4. Scoperta dei modelli: solo precompilazione del modulo (proposta) o anche creazione di
+   più deployment in un colpo.
