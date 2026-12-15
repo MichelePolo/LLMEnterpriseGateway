@@ -15,7 +15,7 @@ esce dalla memoria; strumenti a testo libero evitati a monte con `supports_freef
 
 | Domanda | Proposta in bozza | Blocca |
 | --- | --- | --- |
-| Valore iniziale delle capacità `supports_n` e `supports_freeform_tools` per LM Studio, xAI, Google | Da verificare sulla documentazione di ciascuno (Ollama verificato: nessuno dei due, [bifrost.md](spec/bifrost.md#ollama)) | Fase 6 (catalogo) |
+| Valore iniziale delle capacità `supports_n` e `supports_freeform_tools` per LM Studio, xAI, Google | Da verificare sulla documentazione di ciascuno (Ollama verificato: nessuno dei due, [bifrost.md](spec/bifrost.md#ollama)) | Fase 6.5 (6.5a e 6.5d) |
 | Scala unificata di `effort` e corrispondenza con budget di token Anthropic | Da tarare per modello nel catalogo | Fase 6 (catalogo) |
 
 ## Inference API
@@ -28,9 +28,8 @@ esce dalla memoria; strumenti a testo libero evitati a monte con `supports_freef
 
 | Domanda | Blocca | Note |
 | --- | --- | --- |
-| Bifrost è fedele anche per Google e xAI? | Fase 6.5 | Da verificare famiglia per famiglia; i modelli locali usano l'adattatore `openai-compatible` ([ADR-0018](adr/0018-bifrost-rotte-passthrough.md)) |
+| Bifrost è fedele anche per Google e xAI? | Fase 6.5 (6.5d) | Da verificare famiglia per famiglia con `probe_bifrost.py` esteso: Google con la chiave vera, xAI per ora con un provider finto; i modelli locali usano l'adattatore `openai-compatible` ([ADR-0018](adr/0018-bifrost-rotte-passthrough.md)) |
 | Supporto a Antigravity e Gemini CLI: quale dialetto usano verso un gateway? | Fase 6 | |
-| Codex verso modelli non OpenAI: lo permettiamo, con quale avviso di qualità? | Fase 6.5 | Richiede la traduzione da Responses verso le altre famiglie |
 | Stato lato provider (risposte salvate, file, vector store, container) in inoltro fedele: credenziali o progetto del provider per tenant, oppure archivio del gateway? | Fase 6 | Oggi rifiutato ([clients.md](clients.md#claude-code)) perché l'account del provider è condiviso tra i tenant |
 
 ## Admin API
@@ -62,7 +61,8 @@ esce dalla memoria; strumenti a testo libero evitati a monte con `supports_freef
 | Consumi per utente: gli eventi non portano ancora `tenant.user_id` | Dopo la 6.4 | Servirà quando le chiavi personali o l'inoltro dell'identità dell'utente finale lo renderanno disponibile |
 | La panoramica mostra una revoca come «Modifica chiave API»: l'elenco delle versioni di configurazione deve portare l'azione dell'audit (`key.revoked`)? | No | Oggi `ConfigVersion` conosce solo creazione, modifica ed eliminazione; cambiarlo tocca il contratto dell'Admin API |
 | La creazione di una chiave dalla console non chiede il progetto: va sempre nel progetto predefinito | Più progetti per org | Con più progetti serve un selettore nel dialogo o la creazione dalla pagina del progetto |
-| Capacità «Predefinito» dei deployment: il contratto parla di valori di famiglia uniti alle sostituzioni, ma il `control-plane` oggi mette `false` a tutto tranne `chat` (un deployment OpenAI senza «Strumenti: Sì» rifiuta le richieste con strumenti) | Primo rilascio | Serve una tabella di default per famiglia nella specifica, poi nel compilatore dello snapshot |
+| Capacità «Predefinito» dei deployment: il contratto parla di valori di famiglia uniti alle sostituzioni, ma il `control-plane` oggi mette `false` a tutto tranne `chat` (un deployment OpenAI senza «Strumenti: Sì» rifiuta le richieste con strumenti) | Fase 6.5 (6.5a) | La tabella c'è già: è la [matrice di compatibilità](spec/inference-api.md#per-famiglia-di-provider); manca nel compilatore dello snapshot e nella console |
+| La pagina Provider mostra l'URL del fornitore (per esempio `https://api.anthropic.com`) anche per le famiglie che il nodo raggiunge via Bifrost | Fase 6.5 (6.5a) | Il traffico va a Bifrost, che aggiunge la chiave; chi guarda la console cerca il problema nel posto sbagliato (successo il 2026-12-15 con `virtual_key_required`) |
 | Strumenti con modelli di ragionamento OpenAI (es. `gpt-6.3-astra`) da Chat Completions: OpenAI li rifiuta su quella rotta e chiede Responses | No | Possibile traduzione Chat Completions → Responses verso il provider nell'adattatore Bifrost; oggi l'errore di OpenAI arriva al client |
 | `openai_compatible` conta come «locale» per le policy Cedar (`resource.local`), ma può puntare a un servizio esterno | Primo rilascio | Serve un attributo del provider (ospitato in casa o no) impostato dall'admin, poi nello schema Cedar |
 | Policy Cedar sulle operazioni di amministrazione (ADR-0015 le prevede) | Dopo la 6.4 | Oggi lo schema ha solo `infer`; servono azioni e attributi dell'Admin API |
