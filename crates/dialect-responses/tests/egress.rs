@@ -61,6 +61,9 @@ fn a_claude_code_turn_goes_out_stateless() {
         "tools": [
             {"kind": "function", "name": "Read", "parameters": {"type": "object", "properties": {"file_path": {"type": "string"}}}},
             {"kind": "hosted", "name": "web_search", "hosted": {"tool": "web_search", "family": "anthropic"}},
+            // Claude Code defers some tools behind Anthropic's tool search.
+            {"kind": "function", "name": "NotebookEdit", "defer_loading": true, "parameters": {"type": "object", "properties": {}}},
+            {"kind": "hosted", "name": "tool_search_tool_regex", "hosted": {"tool": "tool_search_tool_regex", "family": "anthropic"}},
         ],
         "tool_choice": {"tool": "Read"},
         "generation": {"max_output_tokens": 32000, "temperature": 1.0, "stop": ["\n\nHuman:"]},
@@ -83,8 +86,13 @@ fn a_claude_code_turn_goes_out_stateless() {
                     {"type": "input_image", "image_url": "data:image/png;base64,iVBO", "detail": "auto"},
                 ]},
             ],
-            "tools": [{"type": "function", "name": "Read", "strict": false,
-                       "parameters": {"type": "object", "properties": {"file_path": {"type": "string"}}}}],
+            "tools": [
+                {"type": "function", "name": "Read", "strict": false,
+                 "parameters": {"type": "object", "properties": {"file_path": {"type": "string"}}}},
+                // Without OpenAI's tool search a deferred tool is refused: loaded up front.
+                {"type": "function", "name": "NotebookEdit", "strict": false,
+                 "parameters": {"type": "object", "properties": {}}},
+            ],
             "tool_choice": {"type": "function", "name": "Read"},
             "reasoning": {"effort": "high"},
             "max_output_tokens": 32000,
@@ -98,6 +106,8 @@ fn a_claude_code_turn_goes_out_stateless() {
                 "messages[1].content[0]".into()
             ),
             (WarningCode::HostedToolRemoved, "tools[1]".into()),
+            (WarningCode::HostedToolRemoved, "tools[3]".into()),
+            (WarningCode::FeatureApproximated, "tools".into()),
             (
                 WarningCode::ParameterDropped,
                 "generation.temperature".into()
@@ -333,4 +343,18 @@ fn truncated_failed_and_cut_streams() {
         json!({"type": "response.output_text.delta", "output_index": 0, "content_index": 0, "delta": "Ini"}),
     ]);
     assert!(matches!(cut.last(), Some(StreamEvent::Error { .. })));
+}
+
+#[test]
+fn openai_tool_search_keeps_deferred_tools_deferred() {
+    let req = request(json!({
+        "tools": [
+            {"kind": "function", "name": "rare", "defer_loading": true, "parameters": {"type": "object", "properties": {}}},
+            {"kind": "hosted", "name": "tool_search", "hosted": {"tool": "tool_search", "family": "openai", "config": {"type": "tool_search"}}},
+        ],
+    }));
+    let out = build_request(&req, "gpt-x", Target { reasoning: true }).unwrap();
+    assert_eq!(out.body["tools"][0]["defer_loading"], true);
+    assert_eq!(out.body["tools"][1], json!({"type": "tool_search"}));
+    assert!(out.warnings.is_empty(), "{:?}", out.warnings);
 }

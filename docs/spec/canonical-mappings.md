@@ -89,7 +89,7 @@ cache dei prompt di Anthropic non dipende dalla forma testuale, quindi non ci so
 | `freeform` | funzione con parametro stringa ~ (solo con `freeform_fallback = translate`) | strumento con parametro stringa ~ (idem) | `{type: custom, format: {type: grammar, syntax, definition}}` = |
 | `namespace` | nome appiattito `namespace__name` ~ | nome appiattito ~ | `{type: namespace, ...}` = |
 | `hosted` | ✗ (tolto con avviso) | strumenti server di Anthropic =; quelli di altre famiglie tolti con avviso | `web_search`, `tool_search` = |
-| `defer_loading` | ✗ | `defer_loading` = (con il relativo header beta) | `defer_loading` = |
+| `defer_loading` | ✗ | `defer_loading` = (con il relativo header beta) | `defer_loading` = (solo con `tool_search` di OpenAI; senza, caricati subito ~) |
 | `cache` | ✗ | `cache_control` = | ✗ |
 
 ## Eventi di stream
@@ -225,6 +225,10 @@ pagina, con queste regole proprie:
   modalità rigorosa, come quelli di Claude Code. Gli strumenti con `namespace` si
   raggruppano in un elemento `namespace`. Gli strumenti ospitati di OpenAI passano come li
   ha scritti il client; quelli di altre famiglie si tolgono con `hosted_tool_removed`.
+  `defer_loading` passa solo se la richiesta porta anche `tool_search` di OpenAI, che
+  OpenAI esige per gli strumenti differiti; altrimenti quegli strumenti si caricano subito,
+  con un solo avviso `feature_approximated`. Claude Code ne differisce alcuni: senza questa
+  regola OpenAI rifiuterebbe la richiesta.
 - **Risultati degli strumenti.** Testo semplice se sono solo testo; altrimenti parti
   `input_text`, `input_image` e `input_file`, così un'immagine letta da uno strumento
   arriva al modello.

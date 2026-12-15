@@ -247,6 +247,14 @@ pub fn build_request(
     let mut freeform = HashSet::new();
     if let Some(tools) = &req.tools {
         let mut out: Vec<Value> = Vec::new();
+        // OpenAI refuses deferred tools without its own tool search: the one of another
+        // family is removed with the hosted tools, so they are loaded up front instead.
+        let tool_search = tools.iter().any(|t| {
+            t.hosted.as_ref().is_some_and(|h| {
+                h.family == Some(lgw_canonical::ProviderFamily::Openai) && h.tool == "tool_search"
+            })
+        });
+        let mut loaded_up_front = 0;
         for (i, t) in tools.iter().enumerate() {
             let mut tool = match t.kind {
                 ToolDefinitionKind::Function => json!({
@@ -288,7 +296,11 @@ pub fn build_request(
                     tool["description"] = json!(d);
                 }
                 if t.defer_loading == Some(true) {
-                    tool["defer_loading"] = json!(true);
+                    if tool_search {
+                        tool["defer_loading"] = json!(true);
+                    } else {
+                        loaded_up_front += 1;
+                    }
                 }
             }
             match &t.namespace {
@@ -303,6 +315,15 @@ pub fn build_request(
                 }
                 None => out.push(tool),
             }
+        }
+        if loaded_up_front > 0 {
+            warnings.push(warn(
+                WarningCode::FeatureApproximated,
+                "tools",
+                format!(
+                    "deferred tools loaded up front ({loaded_up_front}): tool search is not available on this deployment"
+                ),
+            ));
         }
         if !out.is_empty() {
             body.insert("tools".into(), Value::Array(out));
