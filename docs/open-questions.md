@@ -25,6 +25,7 @@ esce dalla memoria; strumenti a testo libero evitati a monte con `supports_freef
 | Fallback dopo il primo token già inviato al client: vietato, o ripartenza con errore esplicito? | Fase 6 | Il PoC lo vieta: fallback solo prima del primo byte, poi errore nello stream |
 | xAI su Responses: per xAI Chat Completions è un endpoint di compatibilità, e il ragionamento cifrato esiste solo in Responses. Bifrost non ha una rotta passthrough per xAI: serve un adattatore nativo, o basta la rotta unificata `/v1/responses` di Bifrost? | Dopo la 6.5 | Oggi xAI passa da Chat Completions senza ragionamento cifrato ([bifrost.md](spec/bifrost.md#xai-e-google)); con Ollama la rotta Responses di Bifrost perdeva il ragionamento cifrato |
 | Id delle chiamate di Gemini con la firma dentro (centinaia di caratteri): un fallback a metà conversazione verso un'altra famiglia li rimanda com'è | No | Da verificare che le altre famiglie accettino id così lunghi; verso Gemini un id senza firma passa, perché Bifrost manda il valore di scavalco di Google |
+| Una quota del provider a zero (Gemini col piano gratuito: `gemini-4-neon` risponde 429 con `limit: 0`) arriva come `rate_limited`, cioè un limite passeggero: va riconosciuta come errore di configurazione, che non si riprova? | No | Visto sul PC il 2026-12-16; il messaggio di Google lo dice, ma il nodo oggi non lo legge |
 
 ## Client CLI
 

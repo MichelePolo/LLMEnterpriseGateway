@@ -209,6 +209,9 @@
     "description": "Connessioni ai fornitori e ai server ospitati in casa, con le loro credenziali.",
     "add": "Aggiungi provider",
     "noCredential": "nessuna",
+    "deploymentsCount_one": "{{count}} deployment",
+    "deploymentsCount_other": "{{count}} deployment",
+    "deploymentsNone": "Nessun deployment",
     "empty": {
       "title": "Nessun provider",
       "description": "Aggiungi il primo provider: un fornitore remoto o un server come Ollama, vLLM o LM Studio."
@@ -265,7 +268,7 @@
     "add": "Aggiungi deployment",
     "empty": {
       "title": "Nessun deployment",
-      "description": "Aggiungi il primo modello di questo provider."
+      "description": "Aggiungi il primo modello di questo provider: finché non ne ha uno, nessun modello logico lo può usare."
     },
     "field": {
       "name": "Nome",
@@ -365,6 +368,7 @@
       "nameHint": "Lettere, cifre e ._:/-. Per Claude Code il nome deve contenere claude.",
       "targets": "Rotta",
       "targetsHint": "Il primo deployment è il preferito; i successivi sono i fallback, nell'ordine.",
+      "missingDeployment": "Manca un modello? Si aggiunge come deployment nella pagina del suo provider, in",
       "chooseDeployment": "Scegli un deployment…",
       "noDeployments": "Nessun deployment: aggiungine uno a un provider",
       "addTarget": "Aggiungi",

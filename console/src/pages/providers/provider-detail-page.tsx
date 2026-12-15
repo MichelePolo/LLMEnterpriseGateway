@@ -154,7 +154,19 @@ function ProviderDetail({ orgId, providerId }: { orgId: string; providerId: stri
       <QueryState query={deployments}>
         {(list) =>
           list.length === 0 ? (
-            <EmptyState icon={Boxes} title={t('deployments.empty.title')} description={t('deployments.empty.description')} />
+            <EmptyState
+              icon={Boxes}
+              title={t('deployments.empty.title')}
+              description={t('deployments.empty.description')}
+              action={
+                isOrgAdmin && (
+                  <Button onClick={openCreate}>
+                    <Plus aria-hidden />
+                    {t('deployments.add')}
+                  </Button>
+                )
+              }
+            />
           ) : (
             <Table>
               <TableHeader>

@@ -25,17 +25,22 @@ type Timeouts = Required<Schemas['Timeouts']>
 const DEFAULT_TIMEOUTS: Timeouts = { connect_ms: 5000, first_byte_ms: 60000, stream_idle_ms: 300000, total_ms: 900000 }
 const TIMEOUT_FIELDS = ['connect_ms', 'first_byte_ms', 'stream_idle_ms', 'total_ms'] as const
 
-/** Create or edit a provider. The credential is write-only: empty means "keep it". */
+/**
+ * Create or edit a provider. The credential is write-only: empty means "keep it".
+ * `onCreated` receives a new provider, so the page can lead on to its deployments.
+ */
 export function ProviderFormDialog({
   orgId,
   provider,
   open,
   onOpenChange,
+  onCreated,
 }: {
   orgId: string
   provider?: Provider
   open: boolean
   onOpenChange: (open: boolean) => void
+  onCreated?: (provider: Provider) => void
 }) {
   const { t } = useTranslation()
   return (
@@ -45,13 +50,31 @@ export function ProviderFormDialog({
           <DialogTitle>{provider ? t('providers.form.editTitle') : t('providers.form.createTitle')}</DialogTitle>
           <DialogDescription>{t('providers.form.description')}</DialogDescription>
         </DialogHeader>
-        {open && <ProviderForm orgId={orgId} provider={provider} onDone={() => onOpenChange(false)} />}
+        {open && (
+          <ProviderForm
+            orgId={orgId}
+            provider={provider}
+            onDone={(saved) => {
+              onOpenChange(false)
+              if (!provider && saved) onCreated?.(saved)
+            }}
+          />
+        )}
       </DialogContent>
     </Dialog>
   )
 }
 
-function ProviderForm({ orgId, provider, onDone }: { orgId: string; provider?: Provider; onDone: () => void }) {
+function ProviderForm({
+  orgId,
+  provider,
+  onDone,
+}: {
+  orgId: string
+  provider?: Provider
+  /** Called with the saved provider, or without one when the form is cancelled. */
+  onDone: (saved?: Provider) => void
+}) {
   const { t } = useTranslation()
   const me = useMe()
   const queryClient = useQueryClient()
@@ -133,10 +156,10 @@ function ProviderForm({ orgId, provider, onDone }: { orgId: string; provider?: P
         }),
       )
     },
-    onSuccess: ({ response }) => {
+    onSuccess: ({ data, response }) => {
       void queryClient.invalidateQueries({ queryKey: keys.providers(orgId) })
       saved(orgId, response)
-      onDone()
+      onDone(data)
     },
   })
 
@@ -317,7 +340,7 @@ function ProviderForm({ orgId, provider, onDone }: { orgId: string; provider?: P
         </p>
       )}
       <DialogFooter>
-        <Button type="button" variant="outline" onClick={onDone}>
+        <Button type="button" variant="outline" onClick={() => onDone()}>
           {t('common.cancel')}
         </Button>
         <Button type="submit" disabled={mutation.isPending}>
