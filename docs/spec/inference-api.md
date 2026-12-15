@@ -143,7 +143,7 @@ Legenda: **N** nativo · **T** tradotto o approssimato dal gateway · **✗** no
 | Prompt caching esplicito (`cache_control`) | N | T (cache automatica, `prompt_cache_key`) | T (cache automatica, `prompt_cache_key`) | T (cache implicita) | T (cache dei prefissi automatica) | ✗ | ✗ |
 | Output strutturato con schema JSON | N | N | N | N | N (decodifica guidata) | N | N |
 | Logprobs | ✗ | N (modelli non di ragionamento) | ? | ? | N | ✗ | ? |
-| Più risposte (`n > 1`) | ✗ | N (solo Chat Completions) | ? | ✗ (Bifrost ne restituisce una) | N | ✗ | ? |
+| Più risposte (`n > 1`) | ✗ | N (solo Chat Completions) | ? | ✗ (rifiutato da Gemini 3.5; Bifrost ne restituirebbe una) | N | ✗ | ? |
 | Seed | ✗ | N (Chat Completions, senza garanzia) | N (senza garanzia) | ✗ (Bifrost lo perde) | N | N | ? |
 
 Note:
@@ -191,8 +191,8 @@ dipendono dal modello caricato (strumenti, immagini, ragionamento): quelle le co
 `hosted_tools`, `context_window` e `max_output_tokens` non hanno un valore di partenza:
 dipendono dal modello. Un deployment di embedding dichiara `embeddings: sì` e di solito
 `chat: no`. I valori di xAI e Google vengono dalla documentazione dei due fornitori e dalla
-verifica di Bifrost della fase 6.5d, fatta con un provider finto
-([bifrost.md](bifrost.md#xai-e-google)): con le chiavi vere non sono ancora provati.
+verifica di Bifrost della fase 6.5d ([bifrost.md](bifrost.md#xai-e-google)): Google provato
+anche con la chiave vera, xAI solo con un provider finto.
 
 ### Finestra di contesto
 

@@ -30,7 +30,7 @@ esce dalla memoria; strumenti a testo libero evitati a monte con `supports_freef
 
 | Domanda | Blocca | Note |
 | --- | --- | --- |
-| Bifrost è fedele anche con le chiavi vere di Google e xAI? | Fase 6.5 (6.5d per Google) | Verificato con un provider finto ([bifrost.md](spec/bifrost.md#xai-e-google)); la prova vera usa `probe_bifrost.py --google-model` (e `--xai-model` quando ci sarà una chiave) |
+| Bifrost è fedele anche con una chiave vera di xAI? | Quando ci sarà una chiave | Verificato con un provider finto; Google è verificato anche con la chiave vera ([bifrost.md](spec/bifrost.md#xai-e-google)). La prova usa `probe_bifrost.py --xai-model` |
 | Supporto a Antigravity e Gemini CLI: quale dialetto usano verso un gateway? | Fase 6 | |
 | Stato lato provider (risposte salvate, file, vector store, container) in inoltro fedele: credenziali o progetto del provider per tenant, oppure archivio del gateway? | Fase 6 | Oggi rifiutato ([clients.md](clients.md#claude-code)) perché l'account del provider è condiviso tra i tenant |
 

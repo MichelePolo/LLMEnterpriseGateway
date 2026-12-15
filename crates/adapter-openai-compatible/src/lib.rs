@@ -114,7 +114,7 @@ pub mod chat {
         use ProviderFamily::{Google, Openai, Xai};
         Target {
             reasoning: d.hints.reasoning,
-            // Bifrost asks Gemini for `candidateCount` but returns the first candidate only.
+            // Gemini 3.5 refuses `candidateCount`; where it does not, Bifrost returns one.
             supports_n: d.hints.supports_n && family != Google,
             max_completion_tokens: matches!(family, Openai | Xai),
             no_reasoning_with_tools: family == Openai,

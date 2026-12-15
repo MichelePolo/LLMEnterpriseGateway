@@ -2,7 +2,8 @@
 
 **Stato: verificato su Bifrost v2.9.1** (immagine `maximhq/bifrost:v2.9.1`, digest
 `sha256:f258ac00…`), il 2026-12-12, con chiavi reali Anthropic e OpenAI e con un Ollama locale (v0.40.18, modello `nimble`); xAI e Google
-il 2026-12-15, con un provider finto dietro Bifrost ([sotto](#xai-e-google)). La scelta delle
+il 2026-12-15 con un provider finto dietro Bifrost, Google anche con la chiave vera
+([sotto](#xai-e-google)). La scelta delle
 rotte è nell'[ADR-0018](../adr/0018-bifrost-rotte-passthrough.md).
 
 Bifrost è il motore dietro l'adattatore `bifrost` ([ADR-0001](../adr/0001-piano-dati-ibrido-bifrost.md)).
@@ -106,7 +107,7 @@ non parla. Resta la rotta unificata `/v1/chat/completions` con il nome `xai/<mod
 | `temperature`, `top_p`, `stop`, penalità | Intatti | Tradotti |
 | `seed` | Intatto | **Perso** |
 | `parallel_tool_calls` | Intatto | **Perso** (Gemini non ha l'equivalente) |
-| `n: 2` | Due scelte | `candidateCount: 2`, ma **una sola scelta** nella risposta |
+| `n: 2` | Due scelte | `candidateCount: 2`, ma **una sola scelta** nella risposta (Gemini vero: 400) |
 | Immagini e PDF (`image_url`, `file`) | Intatti | `inlineData` |
 | Campo sconosciuto nel corpo | Scartato | Scartato |
 | Ragionamento nella risposta | `reasoning_content` più due copie (`reasoning`, `reasoning_details`) | **Solo** `reasoning_details` di tipo `reasoning.text` |
@@ -118,13 +119,38 @@ non parla. Resta la rotta unificata `/v1/chat/completions` con il nome `xai/<mod
 | Ripetizioni dopo un errore | Nessuna | Nessuna |
 | Famiglia senza chiave in Bifrost | 400 «failed to get config for provider», senza `type` | Idem |
 
+**Google con la chiave vera** (2026-12-15, `gemini-3.5-flash-lite` dal Bifrost quotidiano,
+`probe_bifrost.py --google-model`):
+
+- Il comportamento visto con il provider finto si conferma: la chiamata di strumento porta
+  la firma nell'id, il ciclo con l'id rimandato è accettato, e lo stream ha l'usage
+  nell'ultimo pezzo.
+- Con `n: 2` è Gemini stesso a rispondere 400 («Multiple candidates is not enabled for this
+  model»).
+- Il testo del ragionamento arriva in `reasoning_details` con sforzo `high`; con `low` e uno
+  strumento arriva solo la firma.
+- Una firma alterata nell'id è stata accettata: su questo modello Gemini non l'ha
+  controllata.
+- Claude Code ha letto e corretto un file in quattro turni attraverso un nodo del branch,
+  ogni turno al primo tentativo, con i token di ragionamento e, dal secondo turno, circa
+  8.000 token dalla cache implicita di Gemini.
+
+Note pratiche sui nomi dei modelli:
+
+- `gemini-2.5-flash-lite` non è più disponibile per i nuovi utenti.
+- `gemini-3.5-flash` viene servito come `gemini-3.6-flash`.
+- `gemini-flash-latest` punta a `gemini-3.8-flash`, e Bifrost non ne riconosce il nome per
+  lo sforzo.
+- `gemini-3.8-flash` ha impiegato 86 secondi per una risposta di 20 token: oltre il primo
+  byte predefinito del provider (60 secondi) senza streaming.
+
 Dalla documentazione di xAI (dicembre 2026): `reasoning_effort` vale da grok-4.3 in su con
 `low`, `medium`, `high` (e `xhigh` dalla 4.6), mai `minimal`; i modelli Grok attuali
 rifiutano con 400 `presence_penalty` e `frequency_penalty`, quelli di ragionamento anche
 `stop`. Per xAI Chat Completions è un endpoint di compatibilità: il ragionamento cifrato
 esiste solo in Responses ([domande aperte](../open-questions.md)).
 
-**Non verificato:** Google e xAI con chiavi vere (solo con il provider finto), vLLM e LM Studio (nessuna chiave o server in questa prova), header
+**Non verificato:** xAI con una chiave vera (solo con il provider finto), vLLM e LM Studio (nessuna chiave o server in questa prova), header
 `anthropic-beta` sulla rotta di integrazione con la lista di header ammessi di Bifrost,
 blocchi `redacted_thinking`.
 
@@ -181,8 +207,8 @@ blocchi `redacted_thinking`.
     che il provider rifiuta, l'adattatore lo toglie prima, con un avviso
     `parameter_dropped` sul campo:
     - verso Google `seed` e `parallel_tool_calls: false` (con `true` nessun avviso: Gemini
-      fa già così); `n > 1` si rifiuta con `unsupported_feature`, perché tornerebbe una
-      scelta sola anche con la capacità `supports_n` accesa;
+      fa già così); `n > 1` si rifiuta con `unsupported_feature` anche con la capacità
+      `supports_n` accesa, perché Gemini lo rifiuta o Bifrost restituisce una scelta sola;
     - verso xAI `presence_penalty` e `frequency_penalty`, `stop` quando il deployment ha
       la capacità `reasoning`; lo sforzo `minimal` diventa `low`, senza avviso.
 

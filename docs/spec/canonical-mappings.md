@@ -255,8 +255,8 @@ Le differenze:
 - **Sforzo di ragionamento.** Verso xAI `minimal` diventa `low`, il livello più basso che
   conosce. Verso Google Bifrost traduce `reasoning_effort` in `thinkingLevel` (Gemini 3) o
   `thinkingBudget` (Gemini 2.5); con un nome di modello che non riconosce lo perde.
-- **Più risposte.** Verso Google `n > 1` si rifiuta con `unsupported_feature`: Bifrost
-  chiede più candidati e ne restituisce uno.
+- **Più risposte.** Verso Google `n > 1` si rifiuta con `unsupported_feature`: Gemini 3.5
+  rifiuta più candidati, e dove li accetta Bifrost ne restituisce uno.
 - **Ragionamento nella risposta.** Il testo viene da `reasoning`, da `reasoning_content` o,
   se mancano, dai `reasoning_details` di tipo `reasoning.text` (Gemini). La firma di Gemini
   non diventa ragionamento cifrato: viaggia nell'id della chiamata, che il client rimanda
