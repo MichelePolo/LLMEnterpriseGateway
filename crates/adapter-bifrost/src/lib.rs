@@ -134,12 +134,45 @@ impl BifrostAdapter {
             ProviderFamily::Anthropic,
         )
         .await
+        .map_err(name_bifrost_refusal)
     }
 }
 
 fn with_warnings(mut warnings: Vec<Warning>, extra: Option<Vec<Warning>>) -> Option<Vec<Warning>> {
     warnings.extend(extra.unwrap_or_default());
     (!warnings.is_empty()).then_some(warnings)
+}
+
+/// Names a refusal of Bifrost itself, which happens before the provider is called and says
+/// nothing about the provider's credentials (for example `virtual_key_required` when
+/// Bifrost's governance wants its own virtual keys). Without this the client sees the
+/// generic "the provider returned HTTP 401" and blames the vendor key. Bifrost's own
+/// errors carry its `extra_fields` and a top-level `type` with the reason; provider
+/// errors passed through keep the provider's shape (`"type": "error"` or none).
+fn name_bifrost_refusal(mut e: CanonicalError) -> CanonicalError {
+    let reason = e
+        .provider
+        .as_ref()
+        .and_then(|p| p.body.as_ref())
+        .filter(|b| {
+            b.get("extra_fields")
+                .is_some_and(serde_json::Value::is_object)
+        })
+        .and_then(|b| b.get("type"))
+        .and_then(serde_json::Value::as_str)
+        .filter(|t| *t != "error")
+        .map(str::to_string);
+    if let Some(reason) = reason {
+        tracing::warn!(reason = %reason, "Bifrost refused the request before the provider");
+        e.message = format!(
+            "the gateway's Bifrost sidecar refused the request before the provider ({reason}): \
+             a gateway configuration problem, not the provider key"
+        );
+        if let Some(p) = e.provider.as_mut() {
+            p.code = Some(reason);
+        }
+    }
+    e
 }
 
 #[async_trait]
@@ -161,7 +194,9 @@ impl ProviderAdapter for BifrostAdapter {
         Self::check_family(d)?;
         if d.family == ProviderFamily::Openai {
             let url = self.openai_chat_url();
-            return chat::complete(&self.clients, d, request, &url, ProviderFamily::Openai).await;
+            return chat::complete(&self.clients, d, request, &url, ProviderFamily::Openai)
+                .await
+                .map_err(name_bifrost_refusal);
         }
         let mut req = request;
         req.stream = false;
@@ -192,7 +227,9 @@ impl ProviderAdapter for BifrostAdapter {
         Self::check_family(d)?;
         if d.family == ProviderFamily::Openai {
             let url = self.openai_chat_url();
-            return chat::stream(&self.clients, d, request, &url, ProviderFamily::Openai).await;
+            return chat::stream(&self.clients, d, request, &url, ProviderFamily::Openai)
+                .await
+                .map_err(name_bifrost_refusal);
         }
         let mut req = request;
         req.stream = true;
@@ -316,7 +353,8 @@ impl ProviderAdapter for BifrostAdapter {
             Duration::from_millis(d.timeouts.first_byte_ms),
             d.family,
         )
-        .await?;
+        .await
+        .map_err(name_bifrost_refusal)?;
         raw_body(
             resp,
             Duration::from_millis(d.timeouts.stream_idle_ms),
@@ -526,6 +564,98 @@ data: [DONE]\n\n";
         assert_eq!(text, "Ciao");
         assert!(
             matches!(events.last(), Some(StreamEvent::ResponseEnd { usage, .. }) if usage.output_tokens == 2)
+        );
+    }
+
+    /// Bifrost answering 401 for its own reason on every route, or with a provider error
+    /// passed through when the request asks for it.
+    async fn refusing_bifrost() -> String {
+        const BIFROST: &str = r#"{"type":"virtual_key_required","is_bifrost_error":false,"status_code":401,"error":{"message":"virtual key is required. Provide a virtual key via the x-bf-vk header."},"extra_fields":{"provider":"anthropic","request_type":"passthrough","error_type":"policy_access_denied"}}"#;
+        const PROVIDER: &str = r#"{"type":"error","error":{"type":"authentication_error","message":"invalid x-api-key"}}"#;
+        let refuse = |headers: HeaderMap| async move {
+            let body = if headers.contains_key("anthropic-beta")
+                && headers["anthropic-beta"] == "provider-401"
+            {
+                PROVIDER
+            } else {
+                BIFROST
+            };
+            (
+                axum::http::StatusCode::UNAUTHORIZED,
+                [("content-type", "application/json")],
+                body,
+            )
+        };
+        let app = Router::new()
+            .route("/anthropic_passthrough/v1/messages", post(refuse))
+            .route("/openai_passthrough/v1/chat/completions", post(refuse));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        format!("http://{addr}")
+    }
+
+    #[tokio::test]
+    async fn bifrost_own_refusals_are_named() {
+        let adapter = BifrostAdapter::new(BifrostConfig {
+            base_url: refusing_bifrost().await,
+        });
+        let named = |e: CanonicalError| {
+            assert_eq!(e.category, ErrorCategory::ProviderError);
+            assert!(
+                e.message.contains("Bifrost") && e.message.contains("virtual_key_required"),
+                "{}",
+                e.message
+            );
+            assert_eq!(
+                e.provider.unwrap().code.as_deref(),
+                Some("virtual_key_required")
+            );
+        };
+        named(
+            adapter
+                .complete(&deployment(), request())
+                .await
+                .unwrap_err(),
+        );
+        let mut streaming = request();
+        streaming.stream = true;
+        named(
+            adapter
+                .stream(&deployment(), streaming)
+                .await
+                .err()
+                .unwrap(),
+        );
+
+        let mut openai = deployment();
+        openai.family = ProviderFamily::Openai;
+        named(adapter.complete(&openai, request()).await.unwrap_err());
+
+        let raw = |beta: &str| RawRequest {
+            dialect: Dialect::Messages,
+            path: "/v1/messages".into(),
+            body: r#"{"model":"claude-haiku-4-5","max_tokens":5,"messages":[]}"#.into(),
+            headers: [("anthropic-beta".to_string(), beta.to_string())].into(),
+        };
+        named(
+            adapter
+                .forward(&deployment(), raw("x"))
+                .await
+                .err()
+                .unwrap(),
+        );
+
+        // A provider error passed through by Bifrost keeps the generic message.
+        let e = adapter
+            .forward(&deployment(), raw("provider-401"))
+            .await
+            .err()
+            .unwrap();
+        assert_eq!(e.message, "the provider returned HTTP 401");
+        assert_eq!(
+            e.provider.unwrap().code.as_deref(),
+            Some("authentication_error")
         );
     }
 

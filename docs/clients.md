@@ -40,6 +40,7 @@ Fonte: [LLM gateway protocol](https://code.claude.com/docs/en/llm-gateway-protoc
 | --- | --- |
 | Endpoint | `POST /v1/messages` obbligatorio; la richiesta arriva come `/v1/messages?beta=true`, quindi il routing guarda solo il percorso |
 | Conteggio token | `POST /v1/messages/count_tokens` opzionale; senza, Claude Code stima per caratteri |
+| Sonda di avvio | `HEAD /api/hello` verso l'URL base: il nodo risponde 501 e Claude Code prosegue; nel log del nodo resta una riga d'errore innocua |
 | Modelli | `GET /v1/models` usato solo se lo sviluppatore abilita la scoperta dei modelli |
 | Streaming | SSE inoltrato man mano, mai bufferizzato; sequenza completa fino a `message_delta` e `message_stop`; eventi `ping` mantenuti; `Content-Type: text/event-stream` |
 | Header | `anthropic-version` e `anthropic-beta` inoltrati invariati, senza filtrare i singoli valori; header `x-claude-code-*` da ignorare o usare per correlazione |

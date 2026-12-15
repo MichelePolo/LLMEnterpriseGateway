@@ -123,3 +123,9 @@ build; servizi attivi, nodo pronto su 9088, console su 9173 con login a token pe
 attraverso Caddy, `local-chat` risponde e i consumi arrivano al ledger (costo 0 USD),
 backup con permessi 600. Claude e OpenAI rispondono solo dopo aver inserito le chiavi in
 Bifrost: prima il nodo inoltra l'errore di Bifrost (`failed to get config for provider`).
+Con le chiavi inserite ma l'obbligo di chiavi virtuali ancora acceso, Bifrost risponde 401
+`virtual_key_required` a ogni richiesta, anche con una chiave del fornitore valida.
+
+Verificato il 2026-12-15: Claude Code (`claude-gw -p`, Claude Haiku 5.5) attraverso il
+gateway risponde, e il costo registrato nel ledger coincide con quello che dichiara Claude
+Code (0,0022 USD, quasi tutto scrittura in cache del suo prompt di sistema).
