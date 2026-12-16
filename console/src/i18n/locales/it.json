@@ -378,7 +378,8 @@
       "fallbackOn": "Passa al successivo in caso di",
       "freeformHint": "Cosa fare con gli strumenti a testo libero se nessun deployment li supporta.",
       "projects": "Progetti che vedono il modello",
-      "projectsHint": "Nessuna selezione significa tutti i progetti."
+      "projectsHint": "Nessuna selezione significa tutti i progetti.",
+      "warningsHint": "Calcolati all'ultimo salvataggio."
     },
     "freeform": {
       "translate": "Traduci in strumenti JSON",
@@ -1095,7 +1096,9 @@
       "response": "Risposta",
       "noResponse": "Nessuna risposta: la richiesta è fallita prima.",
       "truncated": "tagliato a 1 MB",
-      "audited": "Questa lettura è registrata nell'audit log."
+      "audited": "Questa lettura è registrata nell'audit log.",
+      "vectorsOmitted": "vettori omessi",
+      "vectorsOmittedHint": "La risposta è salvata senza i vettori: ogni elemento di data riporta solo index e dimensions."
     }
   },
   "policies": {

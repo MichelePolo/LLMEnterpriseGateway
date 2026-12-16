@@ -3,7 +3,7 @@ import { beforeAll, describe, expect, it } from 'vitest'
 
 import it_ from '@/i18n/locales/it.json'
 import { effectiveLoggingSummary, loggingPolicySummary } from '@/pages/limits/logging'
-import { bodyText, sizeLabel } from '@/pages/payloads'
+import { bodyNotes, bodyText, sizeLabel } from '@/pages/payloads'
 
 const i18n = i18next.createInstance()
 beforeAll(async () => {
@@ -34,5 +34,10 @@ describe('payloads', () => {
     expect(sizeLabel(1536)).toBe('1,5 KB')
     expect(bodyText({ encoding: 'json', content: { a: 1 }, size_bytes: 7, truncated: false })).toBe('{\n  "a": 1\n}')
     expect(bodyText({ encoding: 'text', content: 'data: x', size_bytes: 7, truncated: true })).toBe('data: x')
+    const t = i18n.t.bind(i18n)
+    const plain = { encoding: 'json' as const, content: {}, size_bytes: 7, truncated: false }
+    expect(bodyNotes(t, plain)).toEqual([])
+    expect(bodyNotes(t, { ...plain, omitted: ['vectors'] })).toEqual(['vettori omessi'])
+    expect(bodyNotes(t, { ...plain, truncated: true, omitted: ['vectors'] })).toEqual(['tagliato a 1 MB', 'vettori omessi'])
   })
 })

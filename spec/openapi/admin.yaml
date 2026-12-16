@@ -3801,7 +3801,13 @@ components:
             warnings:
               type: array
               readOnly: true
-              description: Configuration warnings, for example a target disabled or no target with `supports_n` while `allow_multiple_choices` is true.
+              description: |
+                Configuration warnings, for example a target disabled, no target with
+                `supports_n` while `allow_multiple_choices` is true, or embedding targets
+                with another upstream model than the first one in route order: they never
+                serve embeddings (docs/spec/canonical-model.md#embedding, rule 2). Capabilities
+                are the effective ones; only usable targets count for embeddings, as in the
+                snapshot.
               items:
                 type: string
     LogicalModelPage:

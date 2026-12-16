@@ -466,6 +466,40 @@ describe('providers', () => {
     expect(screen.getAllByRole('button', { name: 'Aggiungi deployment' })).toHaveLength(2)
   })
 
+  it('shows the configuration warnings of a model in its form', async () => {
+    tokenStore.set(ACCESS, false)
+    const warning =
+      'embeddings use only the targets with nomic-embed-text, the upstream model of the first embedding target: dep_0000000002 never serve embeddings'
+    mockAdminApi({
+      'GET /setup': () => ({ body: { required: false } }),
+      'GET /me': () => ({ body: ME }),
+      ...ORG_READS,
+      'GET /organizations/org_0000000001/models': () => ({
+        body: {
+          data: [
+            {
+              id: 'lmd_0000000001',
+              organization_id: 'org_0000000001',
+              name: 'embed-mixed',
+              route: { strategy: 'priority', targets: [], fallback_on: ['connect_error'], max_attempts: 3 },
+              enabled: true,
+              warnings: [warning],
+              created_at: '2026-12-16T09:00:00Z',
+              updated_at: '2026-12-16T09:00:00Z',
+            },
+          ],
+          next_cursor: null,
+        },
+      }),
+    })
+    await renderApp('/models')
+    fireEvent.pointerDown(await screen.findByRole('button', { name: 'Azioni per embed-mixed' }), { button: 0, ctrlKey: false })
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Modifica' }))
+    const dialog = await screen.findByRole('dialog')
+    expect(within(dialog).getByText('Avvisi di configurazione')).toBeTruthy()
+    expect(within(dialog).getByText(warning)).toBeTruthy()
+  })
+
   it('reads the models of an Ollama server as the form opens and fills it', async () => {
     tokenStore.set(ACCESS, false)
     const { calls } = mockAdminApi({
