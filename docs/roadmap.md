@@ -13,7 +13,7 @@ lavoro esplorativo dichiarato.
 | 4. Scheletro del repository | Workspace Cargo con un crate per componente, app React, docker compose con Bifrost sidecar, CI; verifica di Bifrost e sua mappatura | Build e test verdi in CI | Fatto (verifica di Bifrost in [spec/bifrost.md](spec/bifrost.md)) |
 | 5. Proof of concept verticale | Una chiave, Chat Completions in streaming via Bifrost verso Ollama e Anthropic, evento di consumo, traccia OpenTelemetry | Demo ripetibile con docker compose; misure di overhead | Fatto (Anthropic via passthrough di Bifrost e Ollama con l'adattatore nativo, come da [ADR-0018](adr/0018-bifrost-rotte-passthrough.md); [prova](development.md#prova-del-poc)) |
 | 5b. CLI di coding | Claude Code via Messages con inoltro fedele, Codex CLI via Responses, una CLI Chat Completions | Sessioni reali registrate funzionanti ([clients.md](clients.md#criteri-di-accettazione)) | Fatto (Codex e Aider verificati in sessioni reali; la prova reale di Claude Code è rinviata a quando ci sarà credito API pagato, scelta di Michele del 2026-12-13) |
-| 6. MVP | Tutte le funzioni del perimetro del primo rilascio ([vision.md](vision.md#perimetro)), in cinque sotto-fasi | Un criterio per sotto-fase (sotto) | In corso: 6.1, 6.2, 6.3 e 6.4 fatte (6.3 provata con Google, 6.4 provata sul PC il 2026-12-14); 6.5 in corso (6.5a fatta, 6.5b provata sul PC con gemma, 6.5c provata sul PC con Codex e Claude Code, 6.5d fatta e provata sul PC con Gemini e Claude Code, xAI solo con un provider finto; 6.5e: contratto in revisione) |
+| 6. MVP | Tutte le funzioni del perimetro del primo rilascio ([vision.md](vision.md#perimetro)), in cinque sotto-fasi | Un criterio per sotto-fase (sotto) | In corso: 6.1, 6.2, 6.3 e 6.4 fatte (6.3 provata con Google, 6.4 provata sul PC il 2026-12-14); 6.5 in corso (6.5a fatta, 6.5b provata sul PC con gemma, 6.5c provata sul PC con Codex e Claude Code, 6.5d fatta e provata sul PC con Gemini e Claude Code, xAI solo con un provider finto; 6.5e: nodo provato sul PC con Ollama e OpenAI, console in 6.5e-2) |
 
 ## Prossimo passo consigliato
 
@@ -409,3 +409,18 @@ come sono. La prova su Ollama 0.40.22 ha mostrato che rifiuta i token e che `dim
 taglia il vettore anche per i modelli che non lo prevedono
 ([mappature](spec/canonical-mappings.md#embedding)). Poi il codice: il nodo, gli adattatori
 `openai-compatible` e `bifrost`, il ledger e la console.
+
+Il nodo serve `/v1/embeddings` dal 2026-12-16 (snapshot 0.5 con la capacità `embeddings`,
+SPI 0.3 con `embed` e `RouteRequest`, crate `lgw-dialect-embeddings`). Il router tiene solo
+i bersagli con lo stesso modello del provider del migliore nell'ordine della rotta, scelto
+prima delle policy: il contesto delle policy contiene ora e giorno, e lo spazio vettoriale
+non deve cambiare con l'orario. Le richieste di chat ora saltano i deployment senza `chat`;
+chi non dichiara la capacità la eredita accesa dalla famiglia. La prova sul PC con
+`nomic-embed-text` su Ollama 0.40.22: vettori identici a quelli chiesti direttamente a
+Ollama (768 dimensioni), `dimensions` e base64 rispettati, token rifiutati con l'errore di
+Ollama, un modello di sola chat rifiutato con `unsupported_feature` e la chat dello stesso
+modello logico ancora su `nimble`. Il ledger accetta gli eventi senza modifiche: lo schema
+0.1.3 li prevede e la colonna `dialect` non ha vincoli. OpenAI tramite Bifrost, provato con
+`text-embedding-3-small` (24 token in tutto): base64 con `dimensions`, numeri a 1536
+dimensioni e ingresso a token, che OpenAI accetta. Resta, in 6.5e-2, la console (avviso sui
+modelli misti in una rotta di embedding, nota «vettori omessi» nei payload).

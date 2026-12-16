@@ -5,6 +5,7 @@
 mod capture;
 mod chat;
 mod counters;
+mod embeddings;
 mod faithful;
 mod limits;
 mod messages;
@@ -123,6 +124,7 @@ fn app(state: Arc<AppState>) -> Router {
         .route("/v1/messages", post(messages::messages))
         .route("/v1/messages/count_tokens", post(messages::count_tokens))
         .route("/v1/responses", post(responses::responses))
+        .route("/v1/embeddings", post(embeddings::embeddings))
         .route("/v1/models", get(list_models))
         .route("/v1/models/{model}", get(get_model))
         .fallback(not_implemented)

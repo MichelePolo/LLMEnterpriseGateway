@@ -18,6 +18,7 @@ lgw-spi.workspace = true
 lgw-dialect-chat.workspace = true
 lgw-dialect-messages.workspace = true
 lgw-dialect-responses.workspace = true
+lgw-dialect-embeddings.workspace = true
 lgw-adapter-bifrost.workspace = true
 lgw-adapter-openai-compatible.workspace = true
 lgw-adapter-common.workspace = true

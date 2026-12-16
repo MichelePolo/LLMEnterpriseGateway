@@ -800,7 +800,7 @@ mod tests {
 
     fn snapshot(limits: serde_json::Value) -> Snapshot {
         let mut doc: serde_json::Value = serde_json::from_str(include_str!(
-            "../../../spec/fixtures/snapshot/0.4/example.json"
+            "../../../spec/fixtures/snapshot/0.5/example.json"
         ))
         .unwrap();
         doc["limits"] = limits;

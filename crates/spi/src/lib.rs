@@ -17,14 +17,14 @@ use std::collections::BTreeMap;
 
 use bytes::Bytes;
 use lgw_canonical::{
-    CanonicalError, CanonicalRequest, CanonicalResponse, Dialect, ErrorCategory, ProviderFamily,
-    StreamEvent, Tenant,
+    CanonicalError, CanonicalRequest, CanonicalResponse, Dialect, EmbeddingRequest,
+    EmbeddingResponse, ErrorCategory, ProviderFamily, StreamEvent, Tenant,
 };
 use serde::{Deserialize, Serialize};
 
 /// Version of the SPI. Bumped on any breaking change to these traits, so that a future
 /// WebAssembly host can declare which version it implements.
-pub const SPI_VERSION: &str = "0.2.0";
+pub const SPI_VERSION: &str = "0.3.0";
 
 /// Stream of canonical events returned by an adapter. Dropping it cancels the upstream
 /// request.
@@ -128,6 +128,17 @@ pub trait ProviderAdapter: Send + Sync {
 
     /// Light probe used by the health checker.
     async fn health(&self, deployment: &Deployment) -> Health;
+
+    /// One vector per input (`POST /v1/embeddings`, since SPI 0.3). The core only calls
+    /// it on deployments with the `embeddings` capability. Vectors come back as float32
+    /// numbers, whatever encoding the provider used.
+    async fn embed(
+        &self,
+        _deployment: &Deployment,
+        _request: EmbeddingRequest,
+    ) -> Result<EmbeddingResponse, CanonicalError> {
+        Err(unsupported("this adapter has no embeddings"))
+    }
 
     /// True if [`ProviderAdapter::forward`] can send requests of this client dialect to
     /// this deployment unchanged (faithful mode, ADR-0008).
@@ -251,6 +262,16 @@ pub struct Candidate {
     pub health: Health,
 }
 
+/// The request a strategy ranks deployments for (since SPI 0.3).
+#[derive(Debug, Clone, Copy)]
+pub enum RouteRequest<'a> {
+    /// Chat Completions, Messages or Responses.
+    Chat(&'a CanonicalRequest),
+    /// Embeddings. The candidates are already limited to one provider model, so no
+    /// strategy can change the vector space of a route.
+    Embeddings(&'a EmbeddingRequest),
+}
+
 /// Orders candidate deployments for a request. Synchronous: it runs on the hot path
 /// and must only use in-memory state.
 pub trait RoutingStrategy: Send + Sync {
@@ -258,7 +279,7 @@ pub trait RoutingStrategy: Send + Sync {
     fn name(&self) -> &str;
 
     /// Ids of the deployments to try, in order. Empty means no deployment can serve.
-    fn rank(&self, request: &CanonicalRequest, candidates: &[Candidate]) -> Vec<String>;
+    fn rank(&self, request: RouteRequest<'_>, candidates: &[Candidate]) -> Vec<String>;
 }
 
 // ---------------------------------------------------------------------------

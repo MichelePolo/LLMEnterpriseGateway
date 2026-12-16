@@ -1,8 +1,8 @@
 # Specifica: configurazione, snapshot e primo avvio
 
-**Stato: snapshot v0.4 e protocollo di distribuzione definiti**
-([JSON Schema](../../spec/schemas/snapshot/0.4/snapshot.schema.json),
-[esempio](../../spec/fixtures/snapshot/0.4/example.json),
+**Stato: snapshot v0.5 e protocollo di distribuzione definiti**
+([JSON Schema](../../spec/schemas/snapshot/0.5/snapshot.schema.json),
+[esempio](../../spec/fixtures/snapshot/0.5/example.json),
 [contratto della distribuzione](../../spec/openapi/distribution.yaml)). Da specificare:
 schema dell'export della configurazione.
 
@@ -105,6 +105,10 @@ aggiunge `x-gateway-deployment` alle risposte delle sue chiavi). Valuta e interr
 dell'Admin API restano nel piano di controllo. Un'organizzazione assente vale come quella
 con i valori predefiniti; due voci con lo stesso id fanno rifiutare lo snapshot. Salvare
 un'organizzazione ricompila lo snapshot come ogni altra modifica.
+
+La versione 0.5 aggiunge alle capacità dei deployment `embeddings` (6.5e): solo un
+deployment che la dichiara serve `/v1/embeddings`. Come le altre capacità, assente vale
+falso.
 
 All'avvio il piano di controllo ricompila lo snapshot salvato se ha un'altra
 `schema_version`: dopo un aggiornamento i nodi, che accettano solo la propria, non restano

@@ -10,6 +10,7 @@ members = [
     "crates/dialect-chat",
     "crates/dialect-messages",
     "crates/dialect-responses",
+    "crates/dialect-embeddings",
     "crates/gateway",
     "crates/control-plane",
     "crates/dev-oidc",
@@ -33,6 +34,7 @@ lgw-adapter-openai-compatible = { path = "crates/adapter-openai-compatible" }
 lgw-dialect-chat = { path = "crates/dialect-chat" }
 lgw-dialect-messages = { path = "crates/dialect-messages" }
 lgw-dialect-responses = { path = "crates/dialect-responses" }
+lgw-dialect-embeddings = { path = "crates/dialect-embeddings" }
 lgw-dev-oidc = { path = "crates/dev-oidc" }
 lgw-policy = { path = "crates/policy" }
 

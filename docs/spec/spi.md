@@ -23,7 +23,10 @@ Traduce dal [modello canonico](canonical-model.md) a un provider (o a un proxy) 
 | Inoltro fedele | Opzionale ([ADR-0008](../adr/0008-client-cli-coding-e-responses.md)): `can_forward(deployment, dialetto)` dice se il deployment accetta il corpo del client senza traduzione; `forward` lo inoltra e restituisce il corpo del provider, intero o come flusso di byte. Default: non supportato |
 
 Versione dell'SPI: 0.2.0 (la 0.2 aggiunge l'inoltro fedele, con default che non rompono gli
-adattatori esistenti). La 0.3.0, con la 6.5e, aggiunge `embed`, anch'esso con un default.
+adattatori esistenti). La 0.3.0, con la 6.5e, aggiunge `embed`, anch'esso con un default, e passa alla
+`RoutingStrategy` una richiesta di chat o di embedding (`RouteRequest`) invece della sola
+richiesta canonica di chat: l'unico cambio non compatibile, accettabile finché i plugin
+sono compilati nel binario.
 Gli adattatori che la implementano: `bifrost` per OpenAI e `openai-compatible` per Ollama,
 vLLM e LM Studio.
 

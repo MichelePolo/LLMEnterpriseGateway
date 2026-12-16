@@ -32,6 +32,9 @@ pub struct Capture {
     request: Bytes,
     response: Option<Vec<u8>>,
     response_size: usize,
+    /// Set when the response was kept without its vectors (embeddings): the size of the
+    /// body the client received.
+    vectors_omitted_from: Option<usize>,
     retention_days: u32,
     redaction: bool,
 }
@@ -56,6 +59,7 @@ impl Capture {
                 request: request.clone(),
                 response: None,
                 response_size: 0,
+                vectors_omitted_from: None,
                 retention_days: p.retention_days,
                 redaction: p.redaction,
             })
@@ -68,6 +72,16 @@ impl Capture {
         let room = MAX_BODY.saturating_sub(buf.len());
         buf.extend_from_slice(&chunk[..chunk.len().min(room)]);
         self.response_size += chunk.len();
+    }
+
+    /// Keeps an embedding response without its vectors (rule 7 of
+    /// `docs/spec/canonical-model.md#embedding`): `summary` replaces the `size` bytes the
+    /// client received, and the payload declares `omitted: ["vectors"]`.
+    pub fn push_response_without_vectors(&mut self, summary: &[u8], size: usize) {
+        self.response = None;
+        self.response_size = 0;
+        self.push_response(summary);
+        self.vectors_omitted_from = Some(size);
     }
 }
 
@@ -137,7 +151,12 @@ impl Job {
         let req = &c.request[..c.request.len().min(MAX_BODY)];
         data["request"] = body(req, c.request.len(), false, c.redaction, &mut counts);
         if let Some(resp) = &c.response {
-            data["response"] = body(resp, c.response_size, self.stream, c.redaction, &mut counts);
+            let mut b = body(resp, c.response_size, self.stream, c.redaction, &mut counts);
+            if let Some(size) = c.vectors_omitted_from {
+                b["size_bytes"] = json!(size);
+                b["omitted"] = json!(["vectors"]);
+            }
+            data["response"] = b;
         }
         if !counts.is_empty() {
             data["redactions"] = json!(counts);

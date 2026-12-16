@@ -212,6 +212,7 @@ fn snapshot_caps(c: &AdminCaps, family: &str, default_context_window: Option<u32
         prompt_caching: b(e.prompt_caching),
         supports_n: b(e.supports_n),
         supports_freeform_tools: b(e.supports_freeform_tools),
+        embeddings: b(e.embeddings),
         max_output_tokens: e.max_output_tokens,
         context_window: e.context_window,
     }

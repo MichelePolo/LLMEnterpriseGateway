@@ -1965,6 +1965,7 @@ dependencies = [
  "lgw-adapter-common",
  "lgw-canonical",
  "lgw-dialect-chat",
+ "lgw-dialect-embeddings",
  "lgw-spi",
  "reqwest",
  "serde_json",
@@ -2062,6 +2063,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "lgw-dialect-embeddings"
+version = "0.1.0"
+dependencies = [
+ "base64 0.23.1",
+ "lgw-canonical",
+ "pretty_assertions",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "lgw-dialect-messages"
 version = "0.1.0"
 dependencies = [
@@ -2099,6 +2111,7 @@ dependencies = [
  "lgw-canonical",
  "lgw-config",
  "lgw-dialect-chat",
+ "lgw-dialect-embeddings",
  "lgw-dialect-messages",
  "lgw-dialect-responses",
  "lgw-policy",

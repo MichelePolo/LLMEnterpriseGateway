@@ -11,7 +11,9 @@
 //!   to Chat Completions (shared code in `lgw-adapter-openai-compatible::chat`) and sent
 //!   to `/openai_passthrough/v1/chat/completions`; when they ask for reasoning together
 //!   with function tools, which OpenAI refuses there, they go to Responses instead
-//!   (`/openai_passthrough/v1/responses`, module [`responses`]; rule 11).
+//!   (`/openai_passthrough/v1/responses`, module [`responses`]; rule 11). Embeddings go
+//!   to `/openai_passthrough/v1/embeddings` with the shared
+//!   `lgw-adapter-openai-compatible::embeddings`; the other families have none yet.
 //! - `xai` and `google` have no passthrough route: they go to Bifrost's unified
 //!   `/v1/chat/completions` with the model named `xai/<model>` or `gemini/<model>`, with
 //!   the same Chat Completions translation. What Bifrost loses there without a word is
@@ -29,10 +31,10 @@ mod responses;
 use async_trait::async_trait;
 use futures::StreamExt;
 use lgw_adapter_common::{HttpClients, json_body, raw_body, send, sse};
-use lgw_adapter_openai_compatible::chat;
+use lgw_adapter_openai_compatible::{chat, embeddings};
 use lgw_canonical::{
-    CanonicalError, CanonicalRequest, CanonicalResponse, Dialect, ErrorCategory, ProviderFamily,
-    ProviderOrigin, StreamEvent, Warning,
+    CanonicalError, CanonicalRequest, CanonicalResponse, Dialect, EmbeddingRequest,
+    EmbeddingResponse, ErrorCategory, ProviderFamily, ProviderOrigin, StreamEvent, Warning,
 };
 use lgw_dialect_messages::{ANTHROPIC_VERSION, ProviderRequest, StreamParser, Target};
 use lgw_spi::{
@@ -222,7 +224,7 @@ impl ProviderAdapter for BifrostAdapter {
                 ProviderFamily::Google,
             ],
             supports_streaming: true,
-            supports_embeddings: false,
+            supports_embeddings: true,
         }
     }
 
@@ -355,6 +357,26 @@ impl ProviderAdapter for BifrostAdapter {
                 futures::stream::iter(batch)
             });
         Ok(Box::pin(stream))
+    }
+
+    /// Only OpenAI, through its passthrough route; xAI and Google embeddings are not
+    /// verified yet (docs/spec/inference-api.md).
+    async fn embed(
+        &self,
+        d: &Deployment,
+        request: EmbeddingRequest,
+    ) -> Result<EmbeddingResponse, CanonicalError> {
+        Self::check_family(d)?;
+        if d.family != ProviderFamily::Openai {
+            return Err(unsupported(format!(
+                "bifrost adapter: no embeddings for family {:?} yet",
+                d.family
+            )));
+        }
+        let url = self.openai_url("embeddings");
+        embeddings::embed(&self.clients, d, request, &url, &d.upstream_model, d.family)
+            .await
+            .map_err(name_bifrost_error)
     }
 
     async fn health(&self, d: &Deployment) -> Health {
@@ -1016,5 +1038,48 @@ data: [DONE]\n\n";
             adapter.complete(&d, request()).await.unwrap_err().category,
             ErrorCategory::UnsupportedFeature
         );
+    }
+
+    #[tokio::test]
+    async fn openai_embeddings_go_to_the_passthrough_and_the_others_have_none() {
+        let app = Router::new().route(
+            "/openai_passthrough/v1/embeddings",
+            post(
+                |axum::Json(body): axum::Json<serde_json::Value>| async move {
+                    assert_eq!(body["model"], "text-embedding-3-small");
+                    assert_eq!(body["encoding_format"], "base64");
+                    axum::Json(serde_json::json!({
+                        "object": "list",
+                        "data": [{"object": "embedding", "index": 0, "embedding": [0.5, -0.25]}],
+                        "usage": {"prompt_tokens": 1, "total_tokens": 1},
+                    }))
+                },
+            ),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let adapter = BifrostAdapter::new(BifrostConfig {
+            base_url: format!("http://{addr}"),
+        });
+        let request = || -> EmbeddingRequest {
+            serde_json::from_value(serde_json::json!({
+                "id": "req_e1",
+                "model": "embed-openai",
+                "inputs": [{"type": "text", "text": "uno"}],
+                "client": {"dialect": "embeddings", "api_key_id": "key_1"},
+            }))
+            .unwrap()
+        };
+        let mut d = deployment();
+        d.family = ProviderFamily::Openai;
+        d.upstream_model = "text-embedding-3-small".into();
+        let resp = adapter.embed(&d, request()).await.unwrap();
+        assert_eq!(resp.embeddings[0].vector, [0.5, -0.25]);
+        assert_eq!(resp.deployment.unwrap().family, ProviderFamily::Openai);
+
+        d.family = ProviderFamily::Google;
+        let err = adapter.embed(&d, request()).await.unwrap_err();
+        assert_eq!(err.category, ErrorCategory::UnsupportedFeature);
     }
 }

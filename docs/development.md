@@ -8,15 +8,16 @@ Le scelte di fondo sono negli ADR [0002](adr/0002-rust-e-react.md),
 
 | Percorso | Cosa contiene |
 | --- | --- |
-| `crates/canonical` | Tipi Rust del [modello canonico](spec/canonical-model.md) v0.1 e test di contratto sui casi in `spec/fixtures` |
+| `crates/canonical` | Tipi Rust del [modello canonico](spec/canonical-model.md) v0.2 e test di contratto sui casi in `spec/fixtures` |
 | `crates/spi` | I quattro trait di estensione: `ProviderAdapter`, `Filter`, `RoutingStrategy`, `EventSink` ([spec/spi.md](spec/spi.md)) |
 | `crates/config` | Parametri di avvio e snapshot: caricamento, validazione contro lo schema, indici, hash delle chiavi, firma Ed25519 ([spec/configuration.md](spec/configuration.md)) |
 | `crates/dialect-chat` | Chat Completions: dal client al canonico e ritorno (ingress) e dal canonico ai provider OpenAI-compatibili (egress) |
 | `crates/dialect-messages` | Anthropic Messages: dal client al canonico (ingress, per Claude Code) e dal canonico al provider (egress) |
 | `crates/dialect-responses` | OpenAI Responses: dal client al canonico (ingress, per Codex CLI) e lettura di usage ed esito della risposta del provider |
+| `crates/dialect-embeddings` | Embedding OpenAI (`/v1/embeddings`): dal client al canonico e ritorno (ingress) e verso i server OpenAI-compatibili (egress), con i vettori in base64 di float32 |
 | `crates/adapter-common` | Trasporto HTTP condiviso dagli adattatori: timeout, SSE, errori canonici |
 | `crates/adapter-bifrost` | `ProviderAdapter` verso il sidecar Bifrost, unico crate che conosce Bifrost (invariante 2) |
-| `crates/adapter-openai-compatible` | `ProviderAdapter` nativo verso Ollama, vLLM, LM Studio |
+| `crates/adapter-openai-compatible` | `ProviderAdapter` nativo verso Ollama, vLLM, LM Studio, per chat ed embedding |
 | `crates/policy` | Policy Cedar: schema del gateway (`spec/cedar/`), validazione e valutazione, usate da nodo e piano di controllo ([ADR-0026](adr/0026-policy-cedar-sulle-destinazioni.md)) |
 | `crates/gateway` | Binario `gateway`: nodo del piano dati (componenti 2-8): autenticazione, routing con fallback, metering, tracce, pull dello snapshot firmato |
 | `crates/control-plane` | Binario `control-plane`: Admin API su PostgreSQL (migrazioni in `migrations/`), compilazione e distribuzione dello snapshot (componenti 9-15) |
