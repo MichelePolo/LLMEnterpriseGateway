@@ -29,15 +29,11 @@ pub fn encode_vector(vector: &[f32]) -> String {
 /// values.
 pub fn decode_vector(text: &str) -> Option<Vec<f32>> {
     let bytes = STANDARD.decode(text).ok()?;
-    if bytes.len() % 4 != 0 {
+    let (values, rest) = bytes.as_chunks::<4>();
+    if !rest.is_empty() {
         return None;
     }
-    Some(
-        bytes
-            .chunks_exact(4)
-            .map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]]))
-            .collect(),
-    )
+    Some(values.iter().map(|v| f32::from_le_bytes(*v)).collect())
 }
 
 /// Usage with input tokens only, as every embedding response has.
