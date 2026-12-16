@@ -1,6 +1,6 @@
 # ADR-0028: Stato di salute dei provider calcolato dal ledger
 
-- **Stato:** Proposto
+- **Stato:** Accettato
 - **Data:** 2026-12-16
 - **Decisori:** Michele Polo
 
