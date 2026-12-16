@@ -13,7 +13,7 @@ lavoro esplorativo dichiarato.
 | 4. Scheletro del repository | Workspace Cargo con un crate per componente, app React, docker compose con Bifrost sidecar, CI; verifica di Bifrost e sua mappatura | Build e test verdi in CI | Fatto (verifica di Bifrost in [spec/bifrost.md](spec/bifrost.md)) |
 | 5. Proof of concept verticale | Una chiave, Chat Completions in streaming via Bifrost verso Ollama e Anthropic, evento di consumo, traccia OpenTelemetry | Demo ripetibile con docker compose; misure di overhead | Fatto (Anthropic via passthrough di Bifrost e Ollama con l'adattatore nativo, come da [ADR-0018](adr/0018-bifrost-rotte-passthrough.md); [prova](development.md#prova-del-poc)) |
 | 5b. CLI di coding | Claude Code via Messages con inoltro fedele, Codex CLI via Responses, una CLI Chat Completions | Sessioni reali registrate funzionanti ([clients.md](clients.md#criteri-di-accettazione)) | Fatto (Codex e Aider verificati in sessioni reali; la prova reale di Claude Code è rinviata a quando ci sarà credito API pagato, scelta di Michele del 2026-12-13) |
-| 6. MVP | Tutte le funzioni del perimetro del primo rilascio ([vision.md](vision.md#perimetro)), in sei sotto-fasi | Un criterio per sotto-fase (sotto) | In corso: 6.1, 6.2, 6.3, 6.4 e 6.5 fatte (6.3 provata con Google, 6.4 provata sul PC il 2026-12-14, 6.5 il 2026-12-16; xAI solo con un provider finto); 6.6 in corso (ADR-0028 accettato) |
+| 6. MVP | Tutte le funzioni del perimetro del primo rilascio ([vision.md](vision.md#perimetro)), in sei sotto-fasi | Un criterio per sotto-fase (sotto) | In corso: 6.1, 6.2, 6.3, 6.4 e 6.5 fatte (6.3 provata con Google, 6.4 provata sul PC il 2026-12-14, 6.5 il 2026-12-16; xAI solo con un provider finto); 6.6 in corso (stato di salute dal ledger provato sul PC; mancano le metriche del nodo) |
 
 ## Prossimo passo consigliato
 
@@ -467,8 +467,23 @@ i numeri sotto lo stato nell'elenco, il riassunto con l'ultimo fallimento e l'ul
 risposta riuscita nella pagina del provider, e quanti provider hanno problemi nella
 panoramica.
 
+Provato sul PC dopo la promozione (2026-12-16). Dopo l'avvio tutti i provider risultavano
+«Sconosciuto», perché gli eventi salvati prima non hanno l'elenco dei tentativi; tre
+embedding a `nomic-embed-text` hanno reso Ollama «Operativo» in circa due secondi. Con Ollama
+spento, tre embedding hanno risposto 502 e una chat a `local-chat` è passata a Claude Haiku
+con il fallback: alla prima lettura Ollama era «Non raggiungibile» (4 tentativi, 4
+`provider_error`), Anthropic «Operativo» con il tentativo del fallback, Google «Sconosciuto»;
+l'elenco dei provider in console mostrava lo stesso, con «4 tentativi · 4 falliti» sotto lo
+stato di Ollama.
+Riacceso Ollama, tre embedding riusciti lo hanno portato a «Degradato» (7 tentativi, 4
+falliti). Scelta di Michele: dopo un guasto il provider resta «Degradato» finché i
+fallimenti non escono dalla finestra, invece di tornare subito «Operativo»; il criterio di
+uscita è corretto di conseguenza. Resta il passo 3, le metriche del nodo.
+
 **Criterio di uscita:** sul PC, con Ollama spento e qualche richiesta a un modello logico
 che lo usa (anche con il fallback su Claude), il provider Ollama risulta «Non
-raggiungibile» in console entro un minuto; riacceso, torna «Operativo» dopo le richieste
-successive; un provider senza traffico resta «Sconosciuto» con la sua spiegazione. Con
+raggiungibile» in console entro un minuto; riacceso, passa a «Degradato» con le richieste
+successive e torna «Operativo» quando i fallimenti escono dalla finestra di 15 minuti o
+scendono sotto uno ogni dieci tentativi; un provider senza traffico resta «Sconosciuto» con
+la sua spiegazione. Con
 `OTEL_EXPORTER_OTLP_ENDPOINT` impostata le metriche arrivano al collector.
