@@ -24,7 +24,7 @@ pub fn category_name(c: ErrorCategory) -> String {
 }
 
 /// Name of an enum value on the wire (`snake_case`).
-fn wire_name<T: serde::Serialize>(v: T) -> String {
+pub(crate) fn wire_name<T: serde::Serialize>(v: T) -> String {
     serde_json::to_value(v)
         .ok()
         .and_then(|v| v.as_str().map(str::to_string))
@@ -70,10 +70,18 @@ pub struct Ctx<'a> {
     pub state: &'a AppState,
     pub request_id: String,
     pub started: Instant,
+    pub dialect: Dialect,
     pub render: Render,
 }
 
 impl Ctx<'_> {
+    /// Refuses a request that has no usage record yet (no snapshot, key, body): it is
+    /// counted in the metrics but not in the ledger, which needs a tenant.
+    pub fn reject(&self, err: &CanonicalError) -> Response {
+        crate::metrics::get().rejected(self.dialect, err);
+        (self.render)(&self.request_id, err)
+    }
+
     /// Records the failure and renders it.
     pub fn fail(&self, mut record: UsageRecord, err: &CanonicalError) -> Response {
         tracing::info!(request_id = %self.request_id, category = %category_name(err.category), message = %err.message, "request failed");
@@ -150,6 +158,9 @@ fn blank_record(
         admission: None,
         capture: None,
         denied_by: vec![],
+        logical_model: None,
+        attempt_started: None,
+        first_chunk: None,
     }
 }
 
@@ -236,6 +247,7 @@ fn admit_route(
                 Some("model"),
             )
         })?;
+    record.logical_model = Some(model.name.clone());
     if !key.allows(&model.name) {
         return Err(simple(
             ErrorCategory::Permission,
@@ -286,12 +298,30 @@ pub fn disclose_deployment(runtime: &Runtime, key: &ApiKey, t: &Target, resp: &m
     }
 }
 
+/// Starts the clock of an attempt on a provider; call it right before the call.
+pub fn begin_attempt(record: &mut UsageRecord) {
+    record.attempt_started = Some(Instant::now());
+    record.first_chunk = None;
+}
+
+fn attempt(record: &UsageRecord, t: &Target, error_category: Option<String>) -> Attempt {
+    Attempt {
+        deployment_id: t.deployment.id.clone(),
+        provider: crate::metrics::provider_name(t.provider_family),
+        upstream_model: t.deployment.upstream_model.clone(),
+        // A failed attempt ends here; the one that answers ends with the request.
+        duration: if error_category.is_some() {
+            record.attempt_started.map(|s| s.elapsed())
+        } else {
+            None
+        },
+        error_category,
+    }
+}
+
 /// Notes a successful attempt and the deployment that answered.
 pub fn record_success(record: &mut UsageRecord, t: &Target) {
-    record.attempts.push(Attempt {
-        deployment_id: t.deployment.id.clone(),
-        error_category: None,
-    });
+    record.attempts.push(attempt(record, t, None));
     record.deployment = Some((
         t.deployment.id.clone(),
         t.provider_family.as_str().into(),
@@ -302,10 +332,8 @@ pub fn record_success(record: &mut UsageRecord, t: &Target) {
 
 /// Notes a failed attempt.
 pub fn record_failure(record: &mut UsageRecord, t: &Target, err: &CanonicalError) {
-    record.attempts.push(Attempt {
-        deployment_id: t.deployment.id.clone(),
-        error_category: Some(category_name(err.category)),
-    });
+    let a = attempt(record, t, Some(category_name(err.category)));
+    record.attempts.push(a);
 }
 
 /// Span of one call to a provider, named and tagged after the OpenTelemetry GenAI
@@ -318,7 +346,7 @@ pub fn provider_span(t: &Target, req: &CanonicalRequest) -> Span {
         otel.kind = "client",
         otel.status_code = field::Empty,
         gen_ai.operation.name = "chat",
-        gen_ai.provider.name = t.provider_family.as_str(),
+        gen_ai.provider.name = crate::metrics::provider_name(t.provider_family),
         gen_ai.request.model = %t.deployment.upstream_model,
         gen_ai.request.max_tokens = g.and_then(|g| g.max_output_tokens),
         gen_ai.request.temperature = g.and_then(|g| g.temperature),
@@ -343,7 +371,7 @@ pub fn embedding_span(t: &Target, req: &EmbeddingRequest) -> Span {
         otel.kind = "client",
         otel.status_code = field::Empty,
         gen_ai.operation.name = "embeddings",
-        gen_ai.provider.name = t.provider_family.as_str(),
+        gen_ai.provider.name = crate::metrics::provider_name(t.provider_family),
         gen_ai.request.model = %t.deployment.upstream_model,
         gen_ai.embeddings.dimension.count = req.dimensions,
         gen_ai.response.model = field::Empty,
@@ -450,10 +478,12 @@ impl StreamMeter {
             StreamEvent::TextDelta { text, .. } | StreamEvent::ReasoningDelta { text, .. } => {
                 self.output_chars += text.len();
                 record.time_to_first_token_ms.get_or_insert(elapsed);
+                record.first_chunk.get_or_insert_with(Instant::now);
             }
             StreamEvent::ToolInputDelta { raw, .. } => {
                 self.output_chars += raw.len();
                 record.time_to_first_token_ms.get_or_insert(elapsed);
+                record.first_chunk.get_or_insert_with(Instant::now);
             }
             StreamEvent::ChoiceEnd { stop_reason, .. } => {
                 record.stop_reason.get_or_insert(*stop_reason);

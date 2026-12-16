@@ -122,15 +122,11 @@ fn prepare(
     request_id: &str,
     headers: &HeaderMap,
     body: &Bytes,
-) -> Result<Admitted, Response> {
-    let runtime = state
-        .runtime()
-        .ok_or_else(|| error_response(request_id, &no_snapshot()))?;
-    let key = authenticate(&runtime, headers)
-        .map_err(|e| error_response(request_id, &e))?
-        .clone();
-    let json: Value = serde_json::from_slice(body)
-        .map_err(|_| error_response(request_id, &invalid("the body is not valid JSON")))?;
+) -> Result<Admitted, CanonicalError> {
+    let runtime = state.runtime().ok_or_else(no_snapshot)?;
+    let key = authenticate(&runtime, headers)?.clone();
+    let json: Value =
+        serde_json::from_slice(body).map_err(|_| invalid("the body is not valid JSON"))?;
     let forwardable_headers = forwardable(headers);
     let client = ClientContext {
         dialect: Dialect::Messages,
@@ -162,8 +158,7 @@ fn prepare(
         request_id.to_string(),
         client,
         &origin,
-    )
-    .map_err(|e| error_response(request_id, &e))?;
+    )?;
     if !parsed.dropped_fields.is_empty() {
         tracing::debug!(request_id, fields = ?parsed.dropped_fields, "fields outside the canonical model, forwarded unchanged");
     }
@@ -184,11 +179,12 @@ pub async fn messages(
         state: &state,
         request_id: format!("req_{}", uuid::Uuid::now_v7().simple()),
         started: Instant::now(),
+        dialect: Dialect::Messages,
         render: error_response,
     };
     let a = match prepare(&state, &ctx.request_id, &headers, &body) {
         Ok(a) => a,
-        Err(resp) => return resp,
+        Err(e) => return ctx.reject(&e),
     };
     let dialectal = Dialectal {
         dialect: Dialect::Messages,
@@ -273,7 +269,7 @@ pub async fn count_tokens(
     let request_id = format!("req_{}", uuid::Uuid::now_v7().simple());
     let a = match prepare(&state, &request_id, &headers, &body) {
         Ok(a) => a,
-        Err(resp) => return resp,
+        Err(e) => return error_response(&request_id, &e),
     };
     // The policies apply here too: the prompt still reaches the provider. The record is
     // only a carrier for admit and is never written.

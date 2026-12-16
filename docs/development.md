@@ -161,7 +161,7 @@ Il flusso della fase 5 con provider veri: Claude tramite la rotta passthrough di
 
 ```bash
 docker compose -f deploy/dev/compose.yaml -f deploy/dev/compose.override.yaml \
-  -f deploy/dev/compose.ollama.yaml --profile observability up -d   # Bifrost e Jaeger
+  -f deploy/dev/compose.ollama.yaml --profile observability up -d   # Bifrost, collector, Jaeger
 python3 deploy/dev/make_snapshot.py          # snapshot e chiave locali, ignorati da git
 set -a; . deploy/dev/gateway.env.example; set +a
 OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318 cargo run -p lgw-gateway > usage.jsonl
@@ -185,7 +185,10 @@ curl -N http://127.0.0.1:8088/v1/chat/completions \
 ```
 
 Ogni richiesta lascia una riga in `usage.jsonl` (l'evento di consumo) e una traccia in
-Jaeger su http://localhost:16686 (servizio `lgw-gateway`). Per vedere il fallback basta
+Jaeger su http://localhost:16686 (servizio `lgw-gateway`). Il collector OpenTelemetry del
+profilo `observability` riceve tracce e metriche su 4318: passa le tracce a Jaeger e mostra
+le metriche in formato Prometheus su http://localhost:8889/metrics, aggiornate ogni
+`OTEL_METRIC_EXPORT_INTERVAL` millisecondi (60 secondi se non impostato). Per vedere il fallback basta
 puntare Ollama a una porta chiusa con `--ollama-url http://127.0.0.1:9`: risponde Claude e
 l'evento elenca i due tentativi.
 

@@ -18,7 +18,7 @@ use tracing::Instrument;
 use crate::chat::error_response;
 use crate::metering::Status;
 use crate::pipeline::{
-    Ctx, admit_embeddings, disclose_deployment, embedding_span, invalid, limit,
+    Ctx, admit_embeddings, begin_attempt, disclose_deployment, embedding_span, invalid, limit,
     new_embedding_record, no_snapshot, record_failure, record_success, simple, span_error,
     span_success,
 };
@@ -34,18 +34,19 @@ pub async fn embeddings(
         state: &state,
         request_id: format!("req_{}", uuid::Uuid::now_v7().simple()),
         started: Instant::now(),
+        dialect: Dialect::Embeddings,
         render: error_response,
     };
     let request_id = ctx.request_id.clone();
     let Some(runtime) = state.runtime() else {
-        return error_response(&request_id, &no_snapshot());
+        return ctx.reject(&no_snapshot());
     };
     let key = match authenticate(&runtime, &headers) {
         Ok(k) => k.clone(),
-        Err(e) => return error_response(&request_id, &e),
+        Err(e) => return ctx.reject(&e),
     };
     let Ok(json) = serde_json::from_slice::<Value>(&body) else {
-        return error_response(&request_id, &invalid("the body is not valid JSON"));
+        return ctx.reject(&invalid("the body is not valid JSON"));
     };
     let client = ClientContext {
         dialect: Dialect::Embeddings,
@@ -64,7 +65,7 @@ pub async fn embeddings(
     };
     let (request, dropped) = match ingress::parse_request(&json, request_id.clone(), client) {
         Ok(r) => r,
-        Err(e) => return error_response(&request_id, &e),
+        Err(e) => return ctx.reject(&e),
     };
     if !dropped.is_empty() {
         tracing::info!(request_id, fields = ?dropped, "fields not understood by the gateway were not forwarded");
@@ -80,6 +81,7 @@ pub async fn embeddings(
 
     for (i, t) in targets.iter().enumerate() {
         let span = embedding_span(t, &request);
+        begin_attempt(&mut record);
         let last = i + 1 == targets.len();
         let result = t
             .adapter

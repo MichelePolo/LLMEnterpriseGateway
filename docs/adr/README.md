@@ -44,4 +44,5 @@ discussione.
 | [0025](0025-cattura-e-archivio-dei-payload.md) | Cattura dei payload sul nodo, redazione prima del disco, cifratura sul piano di controllo | Accettato |
 | [0026](0026-policy-cedar-sulle-destinazioni.md) | Policy Cedar solo restrittive, valutate su ogni destinazione della rotta | Accettato |
 | [0027](0027-litellm-secondo-adattatore.md) | LiteLLM come secondo adattatore accanto a Bifrost | Proposto, rinviato |
-| [0028](0028-salute-dei-provider-dal-ledger.md) | Stato di salute dei provider calcolato dal ledger | Accettato |
+| [0028](0028-salute-dei-provider-dal-ledger.md) | Stato di salute dei provider calcolato dal ledger | Accettato, in parte superato da 0029 |
+| [0029](0029-metriche-del-nodo-convenzioni-genai.md) | Metriche del nodo con le convenzioni GenAI correnti | Accettato |

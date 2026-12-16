@@ -1,0 +1,24 @@
+# OpenTelemetry Collector for development (compose profile "observability"). It receives
+# OTLP/HTTP from the gateway on 4318, sends the traces to Jaeger and shows the metrics in
+# Prometheus format on http://localhost:8889/metrics. Any collector or backend works: this
+# is only for local inspection.
+receivers:
+  otlp:
+    protocols:
+      http:
+        endpoint: 0.0.0.0:4318
+
+exporters:
+  otlphttp/jaeger:
+    endpoint: http://jaeger:4318
+  prometheus:
+    endpoint: 0.0.0.0:8889
+
+service:
+  pipelines:
+    traces:
+      receivers: [otlp]
+      exporters: [otlphttp/jaeger]
+    metrics:
+      receivers: [otlp]
+      exporters: [prometheus]

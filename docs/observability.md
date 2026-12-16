@@ -17,18 +17,54 @@ a qualunque backend. Niente di tutto questo sta nel percorso sincrono della rich
   in errore.
 - Con la 6.5e gli embedding hanno lo span `embeddings {modello del provider}`, con
   `gen_ai.operation.name = embeddings` e i soli token di ingresso.
+- `gen_ai.provider.name` usa i valori noti delle convenzioni (`anthropic`, `openai`,
+  `x_ai`, `gcp.gemini`, `ollama`); le altre famiglie il proprio nome (`vllm`, `lmstudio`,
+  `openai_compatible`) ([ADR-0029](adr/0029-metriche-del-nodo-convenzioni-genai.md)).
 - L'export è attivo solo se è impostata la variabile standard `OTEL_EXPORTER_OTLP_ENDPOINT`
-  (OTLP su HTTP). In sviluppo il profilo `observability` del compose avvia Jaeger.
+  (OTLP su HTTP). In sviluppo il profilo `observability` del compose avvia un collector
+  OpenTelemetry, che manda le tracce a Jaeger e mostra le metriche in formato Prometheus.
 - Uno span per richiesta con figli per filtri, routing e chiamata al provider; la
   propagazione verso il sidecar Bifrost è da verificare.
-- Metriche principali: richieste, errori per categoria, latenza al primo token, durata
-  totale, token al secondo, fallback eseguiti, circuit breaker aperti, età dello snapshot.
 - Export via OTLP verso un collector; il backend è scelta di chi installa.
 - Le metriche servono al monitoraggio di chi installa: la console e il piano di controllo
   non le leggono. Lo stato di salute dei provider in console si calcola dal ledger
-  ([ADR-0028](adr/0028-salute-dei-provider-dal-ledger.md)); con la fase 6.6 il nodo esporta
-  `gen_ai.client.operation.duration` e `gen_ai.client.token.usage`, con `error.type` sui
-  tentativi falliti.
+  ([ADR-0028](adr/0028-salute-dei-provider-dal-ledger.md)).
+
+### Metriche del nodo
+
+Seguono la v0.1.0 di
+[semantic-conventions-genai](https://github.com/open-telemetry/semantic-conventions-genai)
+([ADR-0029](adr/0029-metriche-del-nodo-convenzioni-genai.md)). Si esportano solo con
+`OTEL_EXPORTER_OTLP_ENDPOINT` o `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT`, con temporalità
+cumulativa, ogni `OTEL_METRIC_EXPORT_INTERVAL` millisecondi (60 secondi se non impostato).
+
+Una osservazione per **tentativo** verso un provider: un fallback ne produce due, il primo
+con `error.type`.
+
+| Metrica | Tipo, unità | Quando |
+| --- | --- | --- |
+| `gen_ai.client.inference.duration` | istogramma, `s` | ogni tentativo di chat, fino alla risposta completa (per uno stream, all'ultimo evento) o all'errore |
+| `gen_ai.client.inference.operation.input_tokens` | istogramma, `{token}` | ogni tentativo di chat: token di ingresso con la cache letta e scritta; `0` se il tentativo è fallito senza risposta |
+| `gen_ai.client.inference.operation.output_tokens` | istogramma, `{token}` | come sopra, token di uscita |
+| `gen_ai.client.inference.time_to_first_chunk` | istogramma, `s` | tentativi in streaming, al primo frammento con contenuto (testo, ragionamento o argomenti di uno strumento) |
+| `gen_ai.client.embeddings.duration` | istogramma, `s` | ogni tentativo di embedding |
+| `gen_ai.client.embeddings.operation.input_tokens` | istogramma, `{token}` | ogni tentativo di embedding; `0` se è fallito |
+
+Attributi: `gen_ai.operation.name` (`chat` o `embeddings`), `gen_ai.provider.name`,
+`gen_ai.request.model` (il modello del provider) ed `error.type` (la categoria canonica)
+quando il tentativo fallisce o lo stream si interrompe con un errore; uno stream chiuso dal
+client non ha `error.type`. Confini dei bucket: per le durate `0.01, 0.025, 0.05, 0.1,
+0.25, 0.5, 1, 2.5, 5, 10, 30, 60` secondi, per i token le potenze di 4 da 1 a 67108864.
+
+Metriche nostre:
+
+| Metrica | Tipo, unità | Significato |
+| --- | --- | --- |
+| `lgw.requests` | contatore, `{request}` | una per richiesta di inferenza (non `count_tokens` né l'elenco dei modelli), anche quelle fermate prima del provider o rifiutate per chiave e corpo; attributi `lgw.dialect`, `lgw.outcome` (`success`, `error`, `client_aborted`), `error.type` ed `lgw.model` (`_OTHER` se la richiesta non ha risolto un modello logico) |
+| `lgw.config.sync.age` | gauge, `s` | solo sui nodi collegati a un piano di controllo: secondi dall'ultimo contatto riuscito (snapshot applicato o invariato), o dall'avvio del nodo; un valore che cresce oltre qualche intervallo di polling segnala il piano di controllo irraggiungibile |
+
+Nessuna metrica porta attributi di tenant: il dettaglio per organizzazione, progetto e
+chiave sta nel ledger.
 
 ## Eventi di consumo
 
