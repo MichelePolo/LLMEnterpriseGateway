@@ -226,8 +226,8 @@ ragionamento e strumenti (regola 11). xAI e Google verso la rotta unificata
 `/v1/chat/completions`, con la stessa traduzione e le correzioni della regola 12. In inoltro
 fedele: Messages verso Anthropic e Responses verso OpenAI. Embedding solo verso OpenAI, su
 `/openai_passthrough/v1/embeddings`, con la traduzione dell'adattatore `openai-compatible`
-e i vettori chiesti in base64 ([regole](canonical-model.md#embedding)); per xAI e Google
-l'adattatore risponde `unsupported_feature`.
+e i vettori chiesti in base64 ([regole](canonical-model.md#embedding)), provati con
+`text-embedding-3-small`; per xAI e Google l'adattatore risponde `unsupported_feature`.
 
 ## Ripetere la verifica
 
