@@ -2,7 +2,8 @@
 //!
 //! Recording never blocks a request: events go into a bounded channel and a background
 //! task hands them to the sinks in batches. If the channel is full the event is dropped
-//! and counted in the logs; the disk spool of ADR-0013 replaces this in a later phase.
+//! and logged. Behind the channel, the spool sink (`spool.rs`, ADR-0013) keeps the events
+//! on disk until the control plane confirms them.
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
