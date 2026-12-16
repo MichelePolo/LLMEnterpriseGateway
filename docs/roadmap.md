@@ -13,13 +13,13 @@ lavoro esplorativo dichiarato.
 | 4. Scheletro del repository | Workspace Cargo con un crate per componente, app React, docker compose con Bifrost sidecar, CI; verifica di Bifrost e sua mappatura | Build e test verdi in CI | Fatto (verifica di Bifrost in [spec/bifrost.md](spec/bifrost.md)) |
 | 5. Proof of concept verticale | Una chiave, Chat Completions in streaming via Bifrost verso Ollama e Anthropic, evento di consumo, traccia OpenTelemetry | Demo ripetibile con docker compose; misure di overhead | Fatto (Anthropic via passthrough di Bifrost e Ollama con l'adattatore nativo, come da [ADR-0018](adr/0018-bifrost-rotte-passthrough.md); [prova](development.md#prova-del-poc)) |
 | 5b. CLI di coding | Claude Code via Messages con inoltro fedele, Codex CLI via Responses, una CLI Chat Completions | Sessioni reali registrate funzionanti ([clients.md](clients.md#criteri-di-accettazione)) | Fatto (Codex e Aider verificati in sessioni reali; la prova reale di Claude Code è rinviata a quando ci sarà credito API pagato, scelta di Michele del 2026-12-13) |
-| 6. MVP | Tutte le funzioni del perimetro del primo rilascio ([vision.md](vision.md#perimetro)), in sei sotto-fasi | Un criterio per sotto-fase (sotto) | In corso: 6.1, 6.2, 6.3 e 6.4 fatte (6.3 provata con Google, 6.4 provata sul PC il 2026-12-14); 6.5 in corso (6.5a fatta, 6.5b provata sul PC con gemma, 6.5c provata sul PC con Codex e Claude Code, 6.5d fatta e provata sul PC con Gemini e Claude Code, xAI solo con un provider finto; 6.5e fatta: nodo provato sul PC con Ollama e OpenAI, console con avvisi e payload senza vettori) |
+| 6. MVP | Tutte le funzioni del perimetro del primo rilascio ([vision.md](vision.md#perimetro)), in sei sotto-fasi | Un criterio per sotto-fase (sotto) | In corso: 6.1, 6.2, 6.3, 6.4 e 6.5 fatte (6.3 provata con Google, 6.4 provata sul PC il 2026-12-14, 6.5 il 2026-12-16; xAI solo con un provider finto); 6.6 in corso (ADR-0028 accettato) |
 
 ## Prossimo passo consigliato
 
-**Fase 6.5** (catalogo, traduzione tra dialetti, provider xAI e Google, `/v1/embeddings`),
-dopo la prova della 6.4 sul PC del 2026-12-14; il piano è
-[sotto](#fase-65-traduzione-nuove-famiglie-embeddings-da-fare). Le sotto-fasi della fase 6,
+**Fase 6.6** (stato di salute dei provider dal ledger, metriche del nodo), dopo la chiusura
+della 6.5 sul PC del 2026-12-16; il piano è
+[sotto](#fase-66-stato-di-salute-dei-provider-in-corso). Le sotto-fasi della fase 6,
 ognuna con il suo criterio di uscita:
 
 1. **Piano di controllo minimo:** Admin API su PostgreSQL per organizzazioni, progetti,
@@ -35,9 +35,8 @@ ognuna con il suo criterio di uscita:
 6. **Stato di salute dei provider** dal ledger, con le metriche OpenTelemetry del nodo per
    il monitoraggio esterno ([ADR-0028](adr/0028-salute-dei-provider-dal-ledger.md)).
 
-Rinviato dalla fase 5b: la prova reale di Claude Code. Con il credito API c'è dal
-2026-12-15 una prima risposta con costo esatto ([daily-use.md](daily-use.md)); la sessione
-completa con strumenti entra nel criterio di uscita della 6.5.
+Rinviata dalla fase 5b e fatta nella 6.5: la sessione reale di Claude Code con strumenti,
+riuscita il 2026-12-15 su Claude Haiku 5.5 in inoltro fedele attraverso il nodo quotidiano.
 
 ### Fase 6.1: piano di controllo minimo (fatta)
 
@@ -238,7 +237,7 @@ con e senza Valkey, payload redatti e cifrati, lettore e policy con il loro audi
 corretto un difetto: un budget appena creato ignorava la spesa dell'ultimo minuto, che il
 ledger non copre ancora e che i nodi registravano solo per i livelli con un budget. Ora ogni
 livello della catena registra la propria spesa per dieci minuti anche senza budget.
-### Fase 6.5: traduzione, nuove famiglie, embeddings (da fare)
+### Fase 6.5: traduzione, nuove famiglie, embeddings (fatta)
 
 Cinque passi in quest'ordine, ognuno con la sua pull request e provabile da solo (scelte di
 Michele del 2026-12-15). Il primo nasce dall'uso quotidiano del gateway sul PC
@@ -433,7 +432,17 @@ la console lo mostra nell'elenco e ora anche nel modulo di modifica. Lo stesso c
 corregge l'avviso su «più risposte», che guardava solo le capacità impostate a mano e non
 quelle della famiglia. Il visualizzatore dei payload segnala «vettori omessi».
 
-### Fase 6.6: stato di salute dei provider (da fare)
+**Chiusura sul PC (2026-12-16):** dall'Admin API, sul gateway quotidiano, due deployment di
+sola embedding (`text-embedding-3-small` su OpenAI, `nomic-embed-text` su Ollama), un
+listino con 0,02 USD per milione di token per OpenAI e zero per Ollama, e un modello logico
+per ciascuno. Il nodo ha applicato lo snapshot in pochi millisecondi. Una chiamata a testa,
+due testi: 1536 dimensioni e 17 token da OpenAI, con 0,00000034 USD nel ledger, il conto
+esatto del listino; 768 dimensioni e 25 token da Ollama, con costo zero. Un modello logico
+di sola chat risponde 400 `unsupported_feature` con il nome del modello nel messaggio. Con
+questo il criterio di uscita della 6.5 è soddisfatto; resta fuori solo la prova vera di
+xAI, per cui il criterio chiede il provider finto.
+
+### Fase 6.6: stato di salute dei provider (in corso)
 
 Scelta di Michele del 2026-12-16, dopo la 6.5: lo stato che la console mostra si calcola
 dagli esiti dei tentativi nel ledger; OpenTelemetry resta per il monitoraggio di chi

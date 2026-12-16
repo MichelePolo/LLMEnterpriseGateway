@@ -124,9 +124,12 @@ chiamate agli strumenti nel testo invece di eseguirle.
 Dalla fase 6.5e il gateway serve anche `/v1/embeddings`. Basta un deployment con la capacità
 Embeddings (per un modello Ollama come `nomic-embed-text` la ricerca dei modelli la accende
 da sola) e un modello logico che lo usi; poi un qualunque client OpenAI, per esempio
-`client.embeddings.create(model="embed-local", input=[...])` con la base URL del gateway.
-Una rotta serve gli embedding da un solo modello del provider, quello del primo bersaglio
-di embedding: se ne mescola altri, la console lo segnala tra gli avvisi del modello.
+`client.embeddings.create(model="nomic-embed-text", input=[...])` con la base URL del
+gateway. Sul PC ci sono `nomic-embed-text` (Ollama, a costo zero) e
+`text-embedding-3-small` (OpenAI, 0,02 USD per milione di token), ognuno nel suo modello
+logico. Una rotta serve gli embedding da un solo modello del provider, quello del primo
+bersaglio di embedding: se ne mescola altri, la console lo segnala tra gli avvisi del
+modello.
 
 ## Aggiornare, tornare indietro, ripristinare
 
