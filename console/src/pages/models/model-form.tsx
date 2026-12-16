@@ -2,6 +2,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { ArrowDown, ArrowUp, Plus, X } from 'lucide-react'
 import { useRef, useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router'
 
 import { ApiError, adminApi, call, etagOf, idempotencyKey, type Schemas } from '@/api/client'
 import { keys, useAllDeployments, useProjects, type LogicalModel } from '@/api/queries'
@@ -238,6 +239,12 @@ function ModelForm({ orgId, model, onDone }: { orgId: string; model?: LogicalMod
           </Button>
         </div>
         {err?.field('/route/targets') && <p className="text-destructive text-xs">{err.field('/route/targets')}</p>}
+        <p className="text-muted-foreground text-xs">
+          {t('models.form.missingDeployment')}{' '}
+          <Link className="text-primary underline-offset-4 hover:underline" to="/providers">
+            {t('nav.providers')}
+          </Link>
+        </p>
       </fieldset>
 
       <fieldset className="grid gap-2">

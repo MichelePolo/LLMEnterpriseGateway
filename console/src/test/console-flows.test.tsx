@@ -428,6 +428,44 @@ describe('providers', () => {
     default_context_window: null,
   }
 
+  it('counts the deployments of each provider and leads a new one to its deployments', async () => {
+    tokenStore.set(ACCESS, false)
+    const GOOGLE = { ...PROVIDER, id: 'prv_0000000002', name: 'Google', family: 'google', traffic: { via: 'bifrost' } }
+    const { calls } = mockAdminApi({
+      'GET /setup': () => ({ body: { required: false } }),
+      'GET /me': () => ({ body: ME }),
+      ...ORG_READS,
+      'GET /organizations/org_0000000001/providers': () => ({ body: { data: [PROVIDER], next_cursor: null } }),
+      'GET /organizations/org_0000000001/providers/prv_0000000001/deployments': () => ({
+        body: { data: [{ id: 'dep_0000000001', name: 'qwen', upstream_model: 'qwen', enabled: true }], next_cursor: null },
+      }),
+      'POST /organizations/org_0000000001/providers': () => ({ status: 201, body: GOOGLE }),
+      'GET /organizations/org_0000000001/providers/prv_0000000002': () => ({ body: GOOGLE }),
+      'GET /organizations/org_0000000001/providers/prv_0000000002/deployments': () => ({
+        body: { data: [], next_cursor: null },
+      }),
+    })
+    await renderApp('/providers')
+
+    // The count links to the provider page, like the name and the menu.
+    const count = await screen.findByRole('link', { name: '1 deployment' })
+    expect(count.getAttribute('href')).toBe('/providers/prv_0000000001')
+    fireEvent.pointerDown(screen.getByRole('button', { name: 'Azioni per Ollama' }), { button: 0, ctrlKey: false })
+    expect((await screen.findByRole('menuitem', { name: 'Deployment' })).getAttribute('href')).toBe(
+      '/providers/prv_0000000001',
+    )
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' })
+
+    // Creating a provider opens its page, where the next step is the first deployment.
+    fireEvent.click(screen.getByRole('button', { name: 'Aggiungi provider' }))
+    fireEvent.change(await screen.findByLabelText('Nome'), { target: { value: 'Google' } })
+    fireEvent.change(screen.getByLabelText('Tipo'), { target: { value: 'google' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Crea' }))
+    await waitFor(() => expect(calls.some((c) => c.method === 'POST' && c.path.endsWith('/providers'))).toBe(true))
+    expect(await screen.findByText(/finché non ne ha uno, nessun modello logico lo può usare/)).toBeTruthy()
+    expect(screen.getAllByRole('button', { name: 'Aggiungi deployment' })).toHaveLength(2)
+  })
+
   it('reads the models of an Ollama server as the form opens and fills it', async () => {
     tokenStore.set(ACCESS, false)
     const { calls } = mockAdminApi({

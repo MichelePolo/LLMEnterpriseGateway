@@ -66,7 +66,7 @@ sola lettura, non provider, utenti e installazione.
 | Area | Stato |
 | --- | --- |
 | Panoramica | Primi passi, conteggi, nodi aggiornati, ultime versioni della configurazione |
-| Provider ed endpoint | Fatto, senza test di connessione (non ancora nell'Admin API) |
+| Provider ed endpoint | Fatto: numero di deployment per provider (segnalato se manca, con il collegamento alla pagina del provider), creazione che porta alla pagina del provider per il primo deployment, modelli letti dal server o da Bifrost nel modulo del deployment; lo stato di salute resta «Sconosciuto» ([domanda aperta](open-questions.md)) |
 | Modelli e rotte | Deployment con capacità; modelli logici con strategia a priorità, fallback, progetti; listini prezzi (solo admin di organizzazione) con stato in vigore, futuro o superato e copia da un listino esistente |
 | Organizzazioni, progetti, chiavi | Fatto, con la valuta dell'organizzazione; budget e rate limit su organizzazione (scheda), progetto e chiave (menu della riga) con anteprima prima di salvare; limiti effettivi di una chiave con la spesa del periodo per ogni budget |
 | Utenti e accessi | Identity provider (Google o OIDC generico) con URL di reindirizzamento da copiare, mappature di gruppo, membri con ruoli di organizzazione e di progetto e permesso di lettore di payload (segnalato nella tabella), inviti; domini email per organizzazione (admin di installazione); pagina Account con metodo di accesso e token personali |

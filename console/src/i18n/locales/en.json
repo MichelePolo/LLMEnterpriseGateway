@@ -209,6 +209,9 @@
     "description": "Connections to vendors and in-house servers, with their credentials.",
     "add": "Add provider",
     "noCredential": "none",
+    "deploymentsCount_one": "{{count}} deployment",
+    "deploymentsCount_other": "{{count}} deployments",
+    "deploymentsNone": "No deployments",
     "empty": {
       "title": "No providers",
       "description": "Add the first provider: a remote vendor or a server such as Ollama, vLLM or LM Studio."
@@ -265,7 +268,7 @@
     "add": "Add deployment",
     "empty": {
       "title": "No deployments",
-      "description": "Add the first model of this provider."
+      "description": "Add the first model of this provider: until it has one, no logical model can use it."
     },
     "field": {
       "name": "Name",
@@ -365,6 +368,7 @@
       "nameHint": "Letters, digits and ._:/-. For Claude Code the name must contain claude.",
       "targets": "Route",
       "targetsHint": "The first deployment is preferred; the next ones are fallbacks, in order.",
+      "missingDeployment": "A model is missing? Add it as a deployment on the page of its provider, under",
       "chooseDeployment": "Choose a deployment…",
       "noDeployments": "No deployments: add one to a provider",
       "addTarget": "Add",
