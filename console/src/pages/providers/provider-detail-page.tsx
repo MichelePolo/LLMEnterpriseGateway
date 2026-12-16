@@ -18,11 +18,11 @@ import { Card, CardContent } from '@/components/ui/card'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { BOOLEAN_CAPABILITIES } from '@/lib/capabilities'
-import { HEALTH_TONE } from '@/lib/providers'
 import { useAction } from '@/lib/use-action'
 import { NoOrganization } from '@/pages/no-organization'
 
 import { DeploymentFormDialog } from './deployment-form'
+import { HealthDetails } from './health'
 import { TrafficCell } from './traffic-cell'
 import { ProviderFormDialog } from './provider-form'
 
@@ -119,11 +119,7 @@ function ProviderDetail({ orgId, providerId }: { orgId: string; providerId: stri
                   </dd>
                   <dt className="text-muted-foreground">{t('providers.field.status')}</dt>
                   <dd>
-                    {p.enabled ? (
-                      <StatusBadge tone={HEALTH_TONE[p.health.status]}>{t(`status.${p.health.status}`)}</StatusBadge>
-                    ) : (
-                      <StatusBadge tone="neutral">{t('common.disabled')}</StatusBadge>
-                    )}
+                    <HealthDetails provider={p} />
                   </dd>
                 </dl>
               </CardContent>

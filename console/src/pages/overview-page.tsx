@@ -39,7 +39,9 @@ function OrganizationOverview({ orgId }: { orgId: string }) {
   const propagation = usePropagation(orgId)
   const versions = useConfigVersions(orgId, 8)
 
-  const healthy = providers.data?.filter((p) => p.enabled && p.health.status === 'healthy').length ?? 0
+  const enabledProviders = providers.data?.filter((p) => p.enabled) ?? []
+  const healthy = enabledProviders.filter((p) => p.health.status === 'healthy').length
+  const troubled = enabledProviders.filter((p) => p.health.status === 'degraded' || p.health.status === 'down').length
   const enabledModels = models.data?.filter((m) => m.enabled).length ?? 0
   const p = propagation.data
   const allApplied = p && p.nodes_total > 0 && p.nodes_applied >= p.nodes_total
@@ -77,7 +79,14 @@ function OrganizationOverview({ orgId }: { orgId: string }) {
           label={t('overview.providers')}
           icon={Server}
           value={providers.data ? providers.data.length : '—'}
-          footer={providers.data ? t('overview.providersHealthy', { count: healthy }) : undefined}
+          footer={
+            providers.data
+              ? [
+                  t('overview.providersHealthy', { count: healthy }),
+                  ...(troubled ? [t('overview.providersTroubled', { count: troubled })] : []),
+                ].join(' · ')
+              : undefined
+          }
         />
         <StatCard
           label={t('overview.models')}

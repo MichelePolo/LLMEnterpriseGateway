@@ -12,12 +12,14 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sqlx::postgres::PgRow;
 use sqlx::{PgConnection, Row};
+use time::OffsetDateTime;
 
 use crate::audit::{self, Change, Event};
 use crate::auth::{OrgRole, Principal};
 use crate::crypto::new_id;
 use crate::egress;
 use crate::error::{ApiError, ApiResult};
+use crate::health::{self, Health};
 use crate::http::{
     PageParams, change_reason, check_if_match, merge_patch, no_content, page, parse_body, resource,
     ts, ts_opt,
@@ -171,7 +173,8 @@ fn traffic(family: &str, base_url: &str, bifrost_url: &str) -> Value {
     }
 }
 
-fn provider_json(r: &PgRow, bifrost_url: &str) -> ApiResult<Value> {
+/// The provider as the Admin API returns it, with its `health` ([`crate::health`]).
+fn provider_json(r: &PgRow, bifrost_url: &str, health: &Health) -> ApiResult<Value> {
     let family: String = r.try_get("family")?;
     let base_url: String = r
         .try_get::<Option<String>, _>("base_url")?
@@ -196,7 +199,7 @@ fn provider_json(r: &PgRow, bifrost_url: &str) -> ApiResult<Value> {
         "default_context_window": r.try_get::<Option<i64>, _>("default_context_window")?,
         "timeouts": r.try_get::<Value, _>("timeouts")?,
         "enabled": r.try_get::<bool, _>("enabled")?,
-        "health": {"status": "unknown", "checked_at": null},
+        "health": health.to_json(),
     }))
 }
 
@@ -257,10 +260,15 @@ pub async fn list(
     .bind(limit + 1)
     .fetch_all(&state.pool)
     .await?;
+    let healths = health::for_org(&state.pool, &org_id, None, OffsetDateTime::now_utc()).await?;
+    let unknown = Health::unknown();
     let ids = rows.iter().map(|r| r.get::<String, _>("id")).collect();
     let items = rows
         .iter()
-        .map(|r| provider_json(r, &state.bifrost_url))
+        .map(|r| {
+            let id: String = r.try_get("id")?;
+            provider_json(r, &state.bifrost_url, healths.get(&id).unwrap_or(&unknown))
+        })
         .collect::<ApiResult<_>>()?;
     Ok(Json(page(items, ids, limit)))
 }
@@ -321,10 +329,22 @@ pub async fn create(
             1,
             Some(v),
             Some(format!("/admin/v1/organizations/{org_id}/providers/{id}")),
-            provider_json(&row, &state.bifrost_url)?,
+            provider_json(&row, &state.bifrost_url, &Health::unknown())?,
         ))
     })
     .await
+}
+
+/// Health of one provider now.
+async fn provider_health(state: &AppState, org_id: &str, provider_id: &str) -> ApiResult<Health> {
+    let mut all = health::for_org(
+        &state.pool,
+        org_id,
+        Some(provider_id),
+        OffsetDateTime::now_utc(),
+    )
+    .await?;
+    Ok(all.remove(provider_id).unwrap_or_else(Health::unknown))
 }
 
 async fn fetch_provider(
@@ -354,12 +374,13 @@ pub async fn get(
     who.require_org(&state, &org_id, OrgRole::Admin).await?;
     let mut conn = state.pool.acquire().await?;
     let row = fetch_provider(&mut conn, &org_id, &provider_id, false).await?;
+    let health = provider_health(&state, &org_id, &provider_id).await?;
     Ok(resource(
         StatusCode::OK,
         row.try_get("revision")?,
         None,
         None,
-        provider_json(&row, &state.bifrost_url)?,
+        provider_json(&row, &state.bifrost_url, &health)?,
     ))
 }
 
@@ -485,12 +506,13 @@ pub async fn patch(
     .await?;
     tx.commit().await?;
     state.config_changed();
+    let health = provider_health(&state, &org_id, &provider_id).await?;
     Ok(resource(
         StatusCode::OK,
         updated.try_get("revision")?,
         Some(v),
         None,
-        provider_json(&updated, &state.bifrost_url)?,
+        provider_json(&updated, &state.bifrost_url, &health)?,
     ))
 }
 

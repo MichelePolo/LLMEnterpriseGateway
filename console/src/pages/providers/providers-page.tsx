@@ -19,11 +19,11 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
-import { HEALTH_TONE } from '@/lib/providers'
 import { useAction } from '@/lib/use-action'
 import { NoOrganization } from '@/pages/no-organization'
 
 import { ProviderFormDialog } from './provider-form'
+import { HealthCell } from './health'
 import { TrafficCell } from './traffic-cell'
 
 export function ProvidersPage() {
@@ -128,11 +128,7 @@ function Providers({ orgId }: { orgId: string }) {
                       {p.credential.configured ? `••••${p.credential.last_four ?? ''}` : t('providers.noCredential')}
                     </TableCell>
                     <TableCell>
-                      {p.enabled ? (
-                        <StatusBadge tone={HEALTH_TONE[p.health.status]}>{t(`status.${p.health.status}`)}</StatusBadge>
-                      ) : (
-                        <StatusBadge tone="neutral">{t('common.disabled')}</StatusBadge>
-                      )}
+                      <HealthCell provider={p} />
                     </TableCell>
                     <TableCell>
                       {isOrgAdmin && (

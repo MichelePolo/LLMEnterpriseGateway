@@ -17,6 +17,7 @@ pub mod crypto;
 pub mod distribution;
 pub mod egress;
 pub mod error;
+pub mod health;
 pub mod http;
 pub mod idempotency;
 pub mod ledger;
