@@ -65,12 +65,15 @@ export function bucketLabel(t: TFunction, b: Bucket, range: string): string {
   return `${range} · ${t(`status.${b.status}`)} · ${numbers}`
 }
 
-/** Colors of the blocks, from the semantic palette only. */
+/**
+ * Colors of the blocks, from the semantic palette only. An hour without calls has seen no
+ * error either: gray inside, green border, so that a quiet provider does not look broken.
+ */
 const BLOCK: Record<Bucket['status'], string> = {
   healthy: 'bg-success',
   degraded: 'bg-warning',
   down: 'bg-destructive',
-  unknown: 'bg-muted-foreground/35',
+  unknown: 'bg-muted-foreground/45 border border-success',
 }
 
 /** One block per hour of the last day, oldest on the left, each with its tooltip. */
