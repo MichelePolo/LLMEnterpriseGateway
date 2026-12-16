@@ -1,0 +1,9 @@
+{
+  "model": "embed-local",
+  "input": [
+    "Il gatto dorme sul divano.",
+    "Domani piove a Milano."
+  ],
+  "encoding_format": "base64",
+  "dimensions": 4
+}

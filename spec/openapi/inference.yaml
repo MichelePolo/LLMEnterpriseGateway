@@ -20,7 +20,7 @@ info:
 
     For the full semantics of each body see the upstream references linked in each
     operation. Internally every request is translated to the canonical model
-    (`spec/schemas/canonical/0.1`).
+    (`spec/schemas/canonical/0.2`).
 
     ## Streaming
 
@@ -368,6 +368,18 @@ paths:
       operationId: createEmbedding
       tags: [Embeddings]
       summary: Create embeddings (OpenAI dialect)
+      description: |
+        One vector per input, in the order of `input`. The router only uses the targets
+        of the route whose deployment has the `embeddings` capability, and among them only
+        those with the same provider model as the first one in route order: a fallback
+        never changes the vector space. A logical model without such a target answers 400
+        with code `unsupported_feature`.
+
+        `encoding_format: base64` (the default of the OpenAI SDKs) is little-endian
+        float32, as from OpenAI, whatever the deployment. With `dimensions`, a deployment
+        that returns vectors of another length is an error, never a silent change. Token
+        arrays are passed on unchanged: they only make sense with the tokenizer of the
+        target model. Not streamed.
       parameters:
         - $ref: '#/components/parameters/OpenAIOrganization'
         - $ref: '#/components/parameters/OpenAIProject'

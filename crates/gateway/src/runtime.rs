@@ -310,7 +310,7 @@ mod tests {
             weight,
             health,
         };
-        let req: CanonicalRequest = serde_json::from_str(include_str!("../../../spec/fixtures/canonical/0.1/01-text-simple/canonical.request.chat_completions.json")).unwrap();
+        let req: CanonicalRequest = serde_json::from_str(include_str!("../../../spec/fixtures/canonical/0.2/01-text-simple/canonical.request.chat_completions.json")).unwrap();
         let ranked = PriorityStrategy.rank(
             &req,
             &[

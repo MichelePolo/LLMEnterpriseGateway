@@ -1,7 +1,9 @@
-# Casi di andata e ritorno del modello canonico v0.1
+# Casi di andata e ritorno del modello canonico v0.2
 
-Ogni cartella è un caso. `case.json` descrive il caso, i file e le aspettative verificabili.
-I file `canonical.*` sono validati contro lo [schema](../../../schemas/canonical/0.1/); gli
+Ogni cartella è un caso. `case.json` descrive il caso, i file e le aspettative verificabili,
+con la versione del modello per cui è scritto: i casi della 0.1 restano validi nella 0.2,
+perché una versione minore aggiunge soltanto.
+I file `canonical.*` sono validati contro lo [schema](../../../schemas/canonical/0.2/); gli
 altri sono nel formato dei dialetti esterni, scritti a partire dai riferimenti ufficiali e
 dal sorgente di Codex, e vanno riverificati quando si scrivono gli adattatori.
 
@@ -9,13 +11,15 @@ dal sorgente di Codex, e vanno riverificati quando si scrivono gli adattatori.
 
 | File | Significato |
 | --- | --- |
-| `<dialetto>.request.json` | Richiesta del client (`chat_completions`, `messages`, `responses`) |
+| `<dialetto>.request.json` | Richiesta del client (`chat_completions`, `messages`, `responses`, `embeddings`) |
 | `canonical.request[.<dialetto>].json` | Forma canonica attesa dopo l'adattatore di ingresso |
 | `canonical.response*.json` | Risposta canonica prodotta dall'adattatore del provider |
 | `<dialetto>.response.json` | Risposta attesa verso il client |
 | `canonical.stream.json` | Sequenza di eventi canonici |
 | `<dialetto>.stream.sse` | Stream SSE atteso verso il client |
 | `<dialetto>.provider-request*.json` | Richiesta che il gateway invia al provider |
+| `<dialetto>.provider-response.json` | Risposta del provider, quando il caso ne verifica la lettura |
+| `canonical.embedding-request*.json`, `canonical.embedding-response.json` | Richiesta e risposta canoniche di embedding (dalla 0.2) |
 | `canonical.error*.json`, `<dialetto>.error*.json` | Errore canonico e sua forma verso il client |
 
 Gli id (`req_*`, `resp_*`) e i campi generati al momento, come `created`, sono assegnati dal
@@ -36,6 +40,7 @@ gateway: il confronto li ignora.
 | [09-client-abort](09-client-abort/case.json) | Interruzione del client: stream troncato e consumo stimato | tutti |
 | [10-pause-turn](10-pause-turn/case.json) | `pause_turn` e strumento ospitato | Messages |
 | [11-multiple-choices](11-multiple-choices/case.json) | `n = 2` in streaming ed errore quando non consentito | Chat |
+| [12-embeddings](12-embeddings/case.json) | Due testi con vettori in base64 e `dimensions`, ingresso a token, modello logico senza deployment di embedding | Embeddings |
 
 ## Cosa manca
 

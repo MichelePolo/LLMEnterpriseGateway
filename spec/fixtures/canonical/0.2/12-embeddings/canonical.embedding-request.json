@@ -1,0 +1,24 @@
+{
+  "id": "req_12",
+  "model": "embed-local",
+  "inputs": [
+    {
+      "type": "text",
+      "text": "Il gatto dorme sul divano."
+    },
+    {
+      "type": "text",
+      "text": "Domani piove a Milano."
+    }
+  ],
+  "dimensions": 4,
+  "encoding": "base64",
+  "client": {
+    "dialect": "embeddings",
+    "api_key_id": "key_test_01",
+    "tenant": {
+      "organization_id": "org_default",
+      "project_id": "prj_default"
+    }
+  }
+}

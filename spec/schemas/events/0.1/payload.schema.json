@@ -3,7 +3,7 @@
   "$id": "https://github.com/MichelePolo/LLMEnterpriseGateway/spec/schemas/events/0.1/payload.schema.json",
   "title": "Payload registrato v0.1 (CloudEvents 1.0, formato JSON strutturato)",
   "description": "Emesso dal nodo alla fine di una richiesta la cui chiave ha una politica di logging che la registra (completo, o campionato ed estratto). Richiesta e risposta sono già redatte se la politica lo chiede. Viaggia con POST /distribution/v1/payloads, separato dagli eventi di consumo. Specifica: docs/observability.md#payload-store, ADR-0005 e ADR-0025.",
-  "$comment": "schema_version 0.1.0.",
+  "$comment": "schema_version 0.1.1. La 0.1.1 aggiunge il dialetto embeddings e omitted nel corpo: la risposta di embedding si registra senza vettori.",
   "type": "object",
   "required": ["specversion", "id", "source", "type", "time", "datacontenttype", "dataschema", "subject", "data"],
   "properties": {
@@ -35,7 +35,7 @@
           }
         },
         "model": { "description": "Modello logico chiesto dal client.", "type": "string" },
-        "dialect": { "description": "Dialetto del client: formato di request e response.", "type": "string", "enum": ["chat_completions", "messages", "responses"] },
+        "dialect": { "description": "Dialetto del client: formato di request e response.", "type": "string", "enum": ["chat_completions", "messages", "responses", "embeddings"] },
         "stream": { "type": "boolean" },
         "status": { "type": "string", "enum": ["success", "error", "client_aborted"] },
         "http_status": { "type": "integer" },
@@ -63,7 +63,13 @@
         "encoding": { "type": "string", "enum": ["json", "text"] },
         "content": {},
         "size_bytes": { "description": "Dimensione originale in byte, prima del taglio.", "type": "integer", "minimum": 0 },
-        "truncated": { "description": "Vero se il corpo superava il limite (1 MiB) ed è stato tagliato.", "type": "boolean" }
+        "truncated": { "description": "Vero se il corpo superava il limite (1 MiB) ed è stato tagliato.", "type": "boolean" },
+        "omitted": {
+          "description": "Parti tolte di proposito prima del salvataggio. vectors: la risposta di embedding perde i vettori; ogni elemento di data tiene index e porta dimensions al posto di embedding. size_bytes resta la dimensione originale.",
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "enum": ["vectors"] }
+        }
       },
       "if": { "properties": { "encoding": { "const": "text" } } },
       "then": { "properties": { "content": { "type": "string" } } }

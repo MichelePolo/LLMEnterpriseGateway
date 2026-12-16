@@ -1,0 +1,24 @@
+{
+  "id": "req_12b",
+  "model": "embed-openai",
+  "inputs": [
+    {
+      "type": "tokens",
+      "tokens": [
+        791,
+        8415,
+        374,
+        22549,
+        13
+      ]
+    }
+  ],
+  "client": {
+    "dialect": "embeddings",
+    "api_key_id": "key_test_01",
+    "tenant": {
+      "organization_id": "org_default",
+      "project_id": "prj_default"
+    }
+  }
+}

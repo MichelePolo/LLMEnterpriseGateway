@@ -1,0 +1,45 @@
+{
+  "specversion": "1.0",
+  "id": "evt_12",
+  "source": "/gateway/node-1",
+  "type": "lgw.usage.recorded",
+  "time": "2026-12-16T09:00:00.120Z",
+  "datacontenttype": "application/json",
+  "dataschema": "https://github.com/MichelePolo/LLMEnterpriseGateway/spec/schemas/events/0.1/usage.schema.json",
+  "subject": "req_12",
+  "data": {
+    "request_id": "req_12",
+    "config_version": 1,
+    "tenant": {
+      "organization_id": "org_default01",
+      "project_id": "prj_default01",
+      "api_key_id": "key_example0001"
+    },
+    "model": "embed-local",
+    "deployment": {
+      "id": "dep_ollamanomic",
+      "provider_family": "ollama",
+      "upstream_model": "nomic-embed-text"
+    },
+    "dialect": "embeddings",
+    "stream": false,
+    "usage": {
+      "input_tokens": 17,
+      "output_tokens": 0,
+      "source": "provider"
+    },
+    "outcome": {
+      "status": "success",
+      "http_status": 200
+    },
+    "attempts": [
+      {
+        "deployment_id": "dep_ollamanomic",
+        "status": "success"
+      }
+    ],
+    "timing": {
+      "duration_ms": 45
+    }
+  }
+}

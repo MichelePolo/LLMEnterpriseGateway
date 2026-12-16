@@ -1,6 +1,0 @@
-{
-  "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/MichelePolo/LLMEnterpriseGateway/spec/schemas/canonical/0.1/stream-event.schema.json",
-  "title": "StreamEvent (modello canonico v0.1)",
-  "$ref": "canonical.schema.json#/$defs/StreamEvent"
-}

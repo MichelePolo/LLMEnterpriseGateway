@@ -21,7 +21,7 @@ impone o modifica, e lascia aperto tutto il resto (`additionalProperties: true`)
 - **Analogia.** È come un listener che controlla l'intestazione del pacchetto (chi sei, quale
   servizio, quanto è grande) e lascia il contenuto al server di destinazione.
 - **Verifica.** Il controllo strutturale valida anche i file dei dialetti dei
-  [casi del modello canonico](../../spec/fixtures/canonical/0.1/README.md) contro questi
+  [casi del modello canonico](../../spec/fixtures/canonical/0.2/README.md) contro questi
   schemi, così le due specifiche non possono divergere senza che ce ne accorgiamo.
 
 Il contratto aggiunge anche `GET /v1/models/{model}`, che gli SDK OpenAI usano per leggere un
@@ -37,7 +37,7 @@ singolo modello.
 | `POST /v1/responses` | OpenAI Responses | SSE | Solo senza stato (`store=false`); necessario per Codex CLI ([ADR-0008](../adr/0008-client-cli-coding-e-responses.md)). Inoltro fedele verso i deployment OpenAI; traduzione verso le altre famiglie ([regole](canonical-mappings.md#responses-servito-da-unaltra-famiglia)) |
 | `GET /v1/models` | OpenAI e Anthropic | No | Elenca i modelli logici visibili alla chiave; un solo corpo valido per entrambi i dialetti (vedi sotto) |
 | `GET /v1/models/{model}` | OpenAI e Anthropic | No | Un singolo modello logico |
-| `POST /v1/embeddings` | OpenAI | No | |
+| `POST /v1/embeddings` | OpenAI | No | Solo verso i deployment con la capacità `embeddings`; fallback solo sullo stesso modello del provider ([regole](canonical-model.md#embedding)) |
 
 Dopo: funzioni con stato di Responses (`store=true`, `previous_response_id` su risposte
 salvate, `GET`/`DELETE /v1/responses/{id}`), endpoint audio, immagini, rerank.
@@ -94,6 +94,8 @@ Anthropic), con codici HTTP coerenti:
 | Modello logico inesistente | 404 | |
 | Corpo non valido | 400 | |
 | Funzione non supportata dal deployment o non abilitata (es. `n > 1`) | 400 | Codice `unsupported_feature` |
+| Nessun bersaglio adatto all'endpoint: nessun deployment di embedding su `/v1/embeddings`, nessun deployment di chat sugli altri | 400 | `unsupported_feature` sul campo `model` |
+| Vettori di una lunghezza diversa da `dimensions` | 400 | `unsupported_feature`: il deployment non rispetta il parametro |
 | Quota o rate limit superati | 429 | Con `Retry-After` |
 | Tutti i deployment della rotta falliti | 502 o 503 | |
 | Timeout verso il provider | 504 | |
@@ -110,7 +112,7 @@ un numero intero di secondi, mai una data, come richiesto da Claude Code.
 | Header | Quando | Contenuto |
 | --- | --- | --- |
 | `x-gateway-request-id` | Sempre | Id della richiesta, lo stesso di tracce, audit ed eventi di consumo |
-| `x-gateway-deployment` | Se l'organizzazione lo abilita (`disclose_deployment_header`, spento di default); Chat Completions, Messages e Responses | Id del deployment che ha servito la richiesta, dopo un eventuale fallback |
+| `x-gateway-deployment` | Se l'organizzazione lo abilita (`disclose_deployment_header`, spento di default); Chat Completions, Messages, Responses ed Embeddings | Id del deployment che ha servito la richiesta, dopo un eventuale fallback |
 | `x-gateway-translated` | Messages e Responses serviti da un deployment che non parla il dialetto del client ([regole](canonical-mappings.md#messages-servito-da-unaltra-famiglia)) | `true`: la risposta è una traduzione, quindi un'approssimazione del dialetto. Il valore non dice quale famiglia ha risposto, per chi tiene nascosto il deployment |
 | `request-id` | Dialetto Anthropic | Quello del provider in inoltro fedele, altrimenti uguale a `x-gateway-request-id` |
 | `retry-after`, `x-should-retry` | Errori ritentabili | Secondi interi; `x-should-retry` del provider inoltrato invariato |
@@ -145,16 +147,20 @@ Legenda: **N** nativo · **T** tradotto o approssimato dal gateway · **✗** no
 | Logprobs | ✗ | N (modelli non di ragionamento) | ? | ? | N | ✗ | ? |
 | Più risposte (`n > 1`) | ✗ | N (solo Chat Completions) | ? | ✗ (rifiutato da Gemini 3.5; Bifrost ne restituirebbe una) | N | ✗ | ? |
 | Seed | ✗ | N (Chat Completions, senza garanzia) | N (senza garanzia) | ✗ (Bifrost lo perde) | N | N | ? |
+| Embedding (`/v1/embeddings`) | ✗ | N | ? | ? | N (modelli di pooling) | N | ? |
 
 Note:
 
 - "Strumenti a testo libero" **T** significa traduzione in funzione con un parametro stringa,
   oppure rifiuto se il modello logico ha `freeform_fallback: reject`.
 - "Ragionamento cifrato" torna solo allo stesso provider e modello; verso altri si scarta
-  con avviso (caso 07 dei [test del modello canonico](../../spec/fixtures/canonical/0.1/README.md)).
+  con avviso (caso 07 dei [test del modello canonico](../../spec/fixtures/canonical/0.2/README.md)).
 - "Prompt caching" **T**: i marcatori `cache_control` non hanno equivalente e vengono tolti;
   la cache del provider lavora comunque sui prefissi, e il consumo di token in cache si legge
   dall'`usage` normalizzato.
+- "Embedding": nella 6.5e il gateway li serve da OpenAI tramite Bifrost e dai server
+  OpenAI-compatibili (Ollama verificato, vLLM e LM Studio da verificare); xAI e Google
+  restano fuori.
 - Verso Google Bifrost parla l'API nativa di Gemini, non quella OpenAI-compatibile che
   ignora in silenzio i parametri che non conosce. Ciò che Bifrost stesso perde (`seed`,
   `parallel_tool_calls`) e ciò che xAI rifiuta (penalità, `stop` sui modelli di
@@ -190,7 +196,8 @@ dipendono dal modello caricato (strumenti, immagini, ragionamento): quelle le co
 
 `hosted_tools`, `context_window` e `max_output_tokens` non hanno un valore di partenza:
 dipendono dal modello. Un deployment di embedding dichiara `embeddings: sì` e di solito
-`chat: no`. I valori di xAI e Google vengono dalla documentazione dei due fornitori e dalla
+`chat: no`; per Ollama la prova di connessione le compila dalle capacità del modello
+(`embedding`, `completion`). I valori di xAI e Google vengono dalla documentazione dei due fornitori e dalla
 verifica di Bifrost della fase 6.5d ([bifrost.md](bifrost.md#xai-e-google)): Google provato
 anche con la chiave vera, xAI solo con un provider finto.
 

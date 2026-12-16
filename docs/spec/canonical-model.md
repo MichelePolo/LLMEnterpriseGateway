@@ -1,7 +1,8 @@
-# Specifica: modello canonico (v0.1)
+# Specifica: modello canonico (v0.2)
 
-**Stato: v0.1 approvata**, con [JSON Schema](../../spec/schemas/canonical/0.1/) e
-[casi di andata e ritorno](../../spec/fixtures/canonical/0.1/README.md). Questo documento definisce entità, campi e regole del formato
+**Stato: v0.2 in revisione** (la v0.1 è approvata; la 0.2 aggiunge gli
+[embedding](#embedding)), con [JSON Schema](../../spec/schemas/canonical/0.2/) e
+[casi di andata e ritorno](../../spec/fixtures/canonical/0.2/README.md). Questo documento definisce entità, campi e regole del formato
 interno del gateway. Le tabelle campo per campo verso i tre dialetti esterni sono in
 [canonical-mappings.md](canonical-mappings.md). Il JSON Schema e i tipi Rust verranno
 generati da questa specifica una volta approvata.
@@ -19,8 +20,9 @@ Con N dialetti di ingresso e M provider servono N + M traduttori invece di N × 
 1. **Nostro e versionato.** Nessun tipo di Bifrost, OpenAI o Anthropic compare nel modello.
 2. **Superset senza perdite** di Chat Completions, Anthropic Messages e Responses senza
    stato ([ADR-0003](../adr/0003-api-esterne-chat-e-messages.md),
-   [ADR-0008](../adr/0008-client-cli-coding-e-responses.md)): richiesta tradotta in canonico
-   e ritradotta nello stesso dialetto = richiesta equivalente (round-trip).
+   [ADR-0008](../adr/0008-client-cli-coding-e-responses.md)), e dalla 0.2 degli embedding di
+   OpenAI: richiesta tradotta in canonico e ritradotta nello stesso dialetto = richiesta
+   equivalente (round-trip).
 3. **Streaming di prima classe.** Gli eventi di stream fanno parte del modello.
 4. **Estendibile senza rotture.** Campi sconosciuti viaggiano in un'area di estensione.
 5. **Usage dettagliato e normalizzato** per un metering indipendente dal provider.
@@ -43,6 +45,8 @@ Tutte confermate con Michele tra l'11 e il 12 dicembre 2026.
 | Parametri non supportati da un deployment | Parametri di campionamento (temperatura, top-p, seed...) **scartati con avviso**; funzioni che cambiano il significato (strumenti, output strutturato, immagini) **errore** | Un'approssimazione silenziosa su una funzione è peggio di un errore chiaro |
 | Versione | Versione semantica dello schema (`0.1.0`) scritta **solo dove il dato esce dalla memoria**: vedi [Versionamento](#versionamento) | In memoria il binario conosce già il proprio formato; servono versioni solo sulle copie che sopravvivono alla richiesta |
 | Strumenti a testo libero verso provider che non li supportano | Evitati a monte con la capacità `supports_freeform_tools`; altrimenti "traduci" (default) o "rifiuta" per modello logico: vedi [Strumenti a testo libero](#strumenti-a-testo-libero-verso-provider-che-non-li-supportano) | I casi buoni restano nativi, un fallback non rompe la sessione |
+| Fallback degli embedding (2026-12-16) | Solo tra deployment con **lo stesso modello del provider** del primo bersaglio di embedding nella rotta; gli altri non si usano: vedi [Embedding](#embedding) | Vettori di modelli diversi stanno in spazi diversi: un cambio silenzioso rovinerebbe il database vettoriale del client |
+| Payload degli embedding (2026-12-16) | Con la registrazione attiva si salvano i testi in ingresso e, della risposta, quanti vettori e di quante dimensioni; mai i vettori | Sono grandi e, poiché da un vettore si ricostruisce in parte il testo, sensibili quanto l'ingresso |
 
 ## Entità
 
@@ -72,7 +76,7 @@ inoltro fedele.
 
 | Campo | Tipo | Note |
 | --- | --- | --- |
-| `dialect` | enum `chat_completions`, `messages`, `responses` | Dialetto di ingresso: decide il formato di risposta e di errore |
+| `dialect` | enum `chat_completions`, `messages`, `responses`, `embeddings` (dalla 0.2) | Dialetto di ingresso: decide il formato di risposta e di errore |
 | `api_key_id` | stringa | Chiave risolta dal PEP; mai la chiave in chiaro |
 | `tenant` | org, progetto | Dallo snapshot |
 | `user_agent` | stringa | Per riconoscere le CLI nei cruscotti |
@@ -314,9 +318,78 @@ Comportamento:
    tutte le scelte (l'input si paga una volta).
 6. **Logging dei payload:** se abilitato, registra tutte le scelte.
 
+### Embedding
+
+Dalla 0.2. Richiesta e risposta proprie, perché non c'è una conversazione: un vettore per
+ogni ingresso. Un solo dialetto le esprime (OpenAI, `POST /v1/embeddings`) e lo parlano
+tutti i provider previsti: OpenAI tramite Bifrost, Ollama e vLLM. Le mappature sono in
+[canonical-mappings.md](canonical-mappings.md#embedding).
+
+#### `EmbeddingRequest`
+
+| Campo | Tipo | Obbligatorio | Note |
+| --- | --- | --- | --- |
+| `id` | stringa | sì | Come in `CanonicalRequest` |
+| `model` | stringa | sì | Modello logico richiesto |
+| `inputs` | lista di `EmbeddingInput` | sì | Almeno uno; un vettore per elemento, nello stesso ordine |
+| `dimensions` | intero | no | Lunghezza dei vettori chiesta dal client |
+| `encoding` | `float` o `base64` | no | Come il client vuole ricevere i vettori; assente vale `float` |
+| `client` | `ClientContext` | sì | Con `dialect: embeddings` |
+| `ext` | `Extensions` | no | |
+
+`EmbeddingInput` è un testo (`text`) o una lista di token già calcolati dal client
+(`tokens`). I token hanno senso solo con il tokenizer del modello di destinazione: il
+gateway li passa come sono e non li converte, e un server che non li accetta risponde con il
+suo errore (Ollama li rifiuta).
+
+#### `EmbeddingResponse`
+
+| Campo | Note |
+| --- | --- |
+| `id` | Id generato dal gateway |
+| `model` | Modello logico richiesto |
+| `deployment` | Deployment effettivo; esposto al client solo se la policy lo consente |
+| `embeddings` | Lista di `{index, vector}`; `vector` è una lista di numeri float32 |
+| `usage` | `Usage` con i soli token di ingresso: `output_tokens` vale 0 |
+| `warnings` | Come in `CanonicalResponse` |
+
+Regole:
+
+1. **Bersagli.** Il router considera solo i bersagli della rotta il cui deployment ha la
+   capacità `embeddings`; se non ce n'è nessuno, errore `unsupported_feature` sul campo
+   `model`. Allo stesso modo Chat Completions, Messages e Responses saltano i deployment con
+   `chat: no`.
+2. **Un solo spazio vettoriale.** Il modello di riferimento è il modello del provider del
+   primo bersaglio di embedding nell'ordine della rotta (priorità, poi peso): lo fissa la
+   configurazione, non lo stato di salute. Il router usa, come primo tentativo e come
+   fallback, solo i bersagli con quello stesso modello del provider; gli altri non servono
+   mai una richiesta di embedding. Il gateway confronta i nomi: lo stesso modello con nomi
+   diversi su due server (per esempio `nomic-embed-text` su Ollama e
+   `nomic-ai/nomic-embed-text-v1.5` su vLLM) conta come due modelli. Scelta di Michele del
+   2026-12-16. Analogia: si può leggere da una replica dello stesso indice, non da un indice
+   costruito con un'altra funzione.
+3. **Dimensioni.** `dimensions` arriva al provider così com'è. Se un vettore restituito ha
+   un'altra lunghezza, la risposta diventa un errore `unsupported_feature` non ritentabile:
+   lo stesso modello altrove farebbe lo stesso.
+4. **Vettori.** Dentro il gateway sono numeri float32. L'adattatore chiede base64 al
+   provider (circa un terzo dei byte, senza perdite) e accetta anche i numeri; il dialetto
+   li scrive come li ha chiesti il client, e il base64 è float32 little-endian come quello
+   di OpenAI.
+5. **Né streaming né lotti rifatti.** Il gateway non divide e non unisce le richieste: un
+   lotto troppo grande per il provider torna con l'errore del provider.
+6. **Usage e costo.** I token di ingresso vengono dal provider; se mancano si stimano (circa
+   quattro caratteri per token, `source: estimated`). Il costo usa il prezzo di ingresso del
+   listino, e la verifica preventiva di quote e budget stima solo l'ingresso.
+7. **Payload.** Con la registrazione attiva si salva la richiesta intera e la risposta senza
+   vettori: ogni elemento di `data` tiene `index` e porta `dimensions`, e il corpo dichiara
+   `omitted: ["vectors"]`. Scelta di Michele del 2026-12-16.
+8. **Policy.** Le policy Cedar vedono `context.dialect == "embeddings"`, con `tools` e
+   `images` falsi.
+
 ### Versionamento
 
-Il modello canonico ha una versione semantica (`MAJOR.MINOR.PATCH`, ora `0.1.0`). Gli
+Il modello canonico ha una versione semantica (`MAJOR.MINOR.PATCH`, ora `0.2.0`; la 0.2
+aggiunge gli embedding e il dialetto `embeddings`). Gli
 oggetti in memoria non la portano. La versione si scrive solo dove il dato esce dalla
 memoria, sempre attraverso un'unica funzione di serializzazione verificata dai test:
 
@@ -377,10 +450,10 @@ canonica:
 ## Deliverable successivi
 
 1. ~~Revisione della bozza e chiusura delle domande aperte.~~ Fatto.
-2. ~~JSON Schema~~ in [spec/schemas/canonical/0.1/](../../spec/schemas/canonical/0.1/). Fatto.
+2. ~~JSON Schema~~ in [spec/schemas/canonical/0.2/](../../spec/schemas/canonical/0.2/). Fatto.
    Tipi Rust nel crate `canonical`: con lo scheletro del repository (fase 4).
 3. ~~Casi di andata e ritorno per ciascun dialetto~~ in
-   [spec/fixtures/canonical/0.1/](../../spec/fixtures/canonical/0.1/README.md). Fatto.
+   [spec/fixtures/canonical/0.2/](../../spec/fixtures/canonical/0.2/README.md). Fatto.
    Sessioni registrate di Claude Code e Codex: fase 5b.
 4. ~~Mappatura verso il formato di Bifrost.~~ Non serve un formato Bifrost: per Anthropic e
    OpenAI l'adattatore usa le rotte passthrough con le mappature verso i formati nativi

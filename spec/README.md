@@ -6,8 +6,8 @@ poi questi file, nello stesso commit.
 
 | Percorso | Contenuto |
 | --- | --- |
-| [schemas/canonical/0.1/](schemas/canonical/0.1/) | JSON Schema (draft 2020-12) del modello canonico v0.1 |
-| [fixtures/canonical/0.1/](fixtures/canonical/0.1/README.md) | Casi di andata e ritorno tra i tre dialetti e il modello canonico |
+| [schemas/canonical/0.2/](schemas/canonical/0.2/) | JSON Schema (draft 2020-12) del modello canonico v0.2 (la 0.2 aggiunge gli embedding) |
+| [fixtures/canonical/0.2/](fixtures/canonical/0.2/README.md) | Casi di andata e ritorno tra i dialetti e il modello canonico |
 | [tools/validate_canonical.py](tools/validate_canonical.py) | Valida i casi contro lo schema e controlla le invarianti degli stream |
 | [tools/probe_bifrost.py](tools/probe_bifrost.py) | Verifica con chiavi reali che cosa Bifrost lascia passare intatto ([dettagli](../docs/spec/bifrost.md)) |
 | [../crates/canonical/tests/fixtures.rs](../crates/canonical/tests/fixtures.rs) | Stessi controlli in Rust, più l'andata e ritorno dei casi attraverso i tipi del gateway (`cargo test -p lgw-canonical`) |
@@ -43,8 +43,8 @@ controlla lo script di validazione.
 
 ```bash
 pip install "jsonschema>=4.18" pyyaml
-python3 spec/tools/validate_canonical.py spec/schemas/canonical/0.1 spec/fixtures/canonical/0.1
-python3 spec/tools/check_openapi.py spec/openapi/inference.yaml --fixtures spec/fixtures/canonical/0.1
+python3 spec/tools/validate_canonical.py spec/schemas/canonical/0.2 spec/fixtures/canonical/0.2
+python3 spec/tools/check_openapi.py spec/openapi/inference.yaml --fixtures spec/fixtures/canonical/0.2
 python3 spec/tools/check_openapi.py spec/openapi/admin.yaml
 python3 spec/tools/check_openapi.py spec/openapi/distribution.yaml
 python3 spec/tools/validate_documents.py

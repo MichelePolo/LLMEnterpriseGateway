@@ -1,0 +1,6 @@
+{
+  "category": "unsupported_feature",
+  "retryable": false,
+  "field": "model",
+  "message": "Il modello logico chat-fast non ha deployment di embedding"
+}

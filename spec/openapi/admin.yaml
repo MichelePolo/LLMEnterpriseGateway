@@ -4154,7 +4154,7 @@ components:
           description: Name of the logical model.
         dialect:
           type: string
-          enum: [chat_completions, messages, responses]
+          enum: [chat_completions, messages, responses, embeddings]
           default: chat_completions
         stream:
           type: boolean
@@ -4518,7 +4518,7 @@ components:
           description: Logical model asked by the client.
         dialect:
           type: string
-          enum: [chat_completions, messages, responses]
+          enum: [chat_completions, messages, responses, embeddings]
           description: Dialect of the client, which is also the format of request and response.
         stream:
           type: boolean
@@ -4559,6 +4559,16 @@ components:
           description: Original size in bytes, before the cut.
         truncated:
           type: boolean
+        omitted:
+          type: array
+          uniqueItems: true
+          description: |
+            Parts left out on purpose before storing. `vectors`: an embeddings response
+            without its vectors; each item of `data` keeps `index` and has `dimensions`
+            instead of `embedding`.
+          items:
+            type: string
+            enum: [vectors]
     Payload:
       allOf:
         - $ref: '#/components/schemas/PayloadSummary'

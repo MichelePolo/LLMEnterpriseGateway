@@ -16,14 +16,16 @@ Traduce dal [modello canonico](canonical-model.md) a un provider (o a un proxy) 
 | Descrizione | Dichiara le famiglie di provider e le capacità supportate per deployment |
 | Completamento | Riceve una richiesta canonica, restituisce una risposta canonica |
 | Streaming | Restituisce un flusso di eventi di stream canonici, con cancellazione se il client chiude |
-| Embedding | Opzionale, dichiarato nelle capacità |
+| Embedding | Opzionale: `embed` riceve una `EmbeddingRequest` canonica e restituisce una `EmbeddingResponse` ([modello canonico](canonical-model.md#embedding)). Default: errore `unsupported_feature` |
 | Errori | Restituisce sempre un errore canonico con flag di ritentabilità |
 | Salute | Sonda leggera usata dall'health checker |
 
 | Inoltro fedele | Opzionale ([ADR-0008](../adr/0008-client-cli-coding-e-responses.md)): `can_forward(deployment, dialetto)` dice se il deployment accetta il corpo del client senza traduzione; `forward` lo inoltra e restituisce il corpo del provider, intero o come flusso di byte. Default: non supportato |
 
 Versione dell'SPI: 0.2.0 (la 0.2 aggiunge l'inoltro fedele, con default che non rompono gli
-adattatori esistenti).
+adattatori esistenti). La 0.3.0, con la 6.5e, aggiunge `embed`, anch'esso con un default.
+Gli adattatori che la implementano: `bifrost` per OpenAI e `openai-compatible` per Ollama,
+vLLM e LM Studio.
 
 Implementate: `bifrost`, solo sulle rotte passthrough
 ([ADR-0018](../adr/0018-bifrost-rotte-passthrough.md)): Anthropic per completamento e inoltro
@@ -47,7 +49,10 @@ Esempi: redazione PII, guardrail, template di prompt, cache esatta, cache semant
 ## `RoutingStrategy`
 
 Dato un modello logico, la richiesta e lo stato di salute, restituisce una lista ordinata di
-deployment candidati.
+deployment candidati. Per gli embedding il nucleo filtra i candidati prima della strategia:
+solo i deployment con la capacità `embeddings` e lo stesso modello del provider del primo
+([regola 2](canonical-model.md#embedding)), così nessuna strategia può cambiare lo spazio
+vettoriale.
 
 Strategie del primo rilascio: priorità con fallback (implementata nella fase 5: priorità
 crescente, poi peso decrescente; i bersagli non sani vanno in fondo invece di sparire),

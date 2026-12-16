@@ -15,6 +15,8 @@ a qualunque backend. Niente di tutto questo sta nel percorso sincrono della rich
   `gen_ai.usage.output_tokens` ed `error.type` con la categoria canonica. Attributi nostri:
   `lgw.request.id`, `lgw.deployment.id`, `lgw.model`. Un fallback produce due span, il primo
   in errore.
+- Con la 6.5e gli embedding hanno lo span `embeddings {modello del provider}`, con
+  `gen_ai.operation.name = embeddings` e i soli token di ingresso.
 - L'export è attivo solo se è impostata la variabile standard `OTEL_EXPORTER_OTLP_ENDPOINT`
   (OTLP su HTTP). In sviluppo il profilo `observability` del compose avvia Jaeger.
 - Uno span per richiesta con figli per filtri, routing e chiamata al provider; la
@@ -35,7 +37,7 @@ stesso dell'intestazione `x-gateway-request-id` e dell'attributo `lgw.request.id
 | --- | --- |
 | Identità | id evento, id richiesta, timestamp |
 | Tenant | organizzazione, progetto, chiave, utente se presente |
-| Modello | modello logico, deployment, provider |
+| Modello | modello logico, deployment, provider, dialetto (`embeddings` dalla 0.1.3) |
 | Usage | token input, output, cache read, cache write, reasoning, unità non testuali |
 | Costo | costo calcolato dal listino della versione di configurazione attiva |
 | Esito | successo o categoria di errore, fallback eseguiti, traduzione (`translated`, dalla 0.1.2) |
@@ -46,6 +48,9 @@ deployment che non parla il dialetto del client, la stessa condizione dell'heade
 `x-gateway-translated`. Il ledger la conta negli aggregati e i Consumi mostrano quante
 richieste sono state tradotte. Un campo nuovo nello schema richiede di aggiornare il piano di
 controllo prima dei nodi: il ledger rifiuta gli eventi con campi che non conosce.
+
+Un evento di embedding (dialetto `embeddings`, dalla 0.1.3) ha `stream` falso, nessun
+motivo di arresto e solo token di ingresso: il costo usa il prezzo di ingresso del listino.
 
 Il costo (`cost`, dalla 0.1.1) lo calcola il nodo con la voce di listino in vigore per il
 deployment quando la richiesta è stata ammessa: token di input, letti e scritti in cache e di
@@ -95,7 +100,9 @@ richiesta e della risposta nel dialetto del client (al più 1 MiB per lato), lo 
 politica lo chiede e lo manda come CloudEvent `lgw.payload.captured` a
 `POST /distribution/v1/payloads` da un buffer su disco separato; il piano di controllo lo
 cifra con la chiave dati dell'organizzazione e lo cancella alla scadenza
-([ADR-0025](adr/0025-cattura-e-archivio-dei-payload.md)).
+([ADR-0025](adr/0025-cattura-e-archivio-dei-payload.md)). Di una risposta di embedding si
+salvano solo quanti vettori e di quante dimensioni, mai i vettori (`omitted: ["vectors"]`,
+schema 0.1.1 del payload; scelta di Michele del 2026-12-16).
 
 ## Audit log
 

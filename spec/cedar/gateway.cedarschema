@@ -31,7 +31,7 @@ namespace Lgw {
     principal: [ApiKey],
     resource: [Deployment],
     context: {
-      // Dialetto del client: chat_completions, messages, responses.
+      // Dialetto del client: chat_completions, messages, responses, embeddings.
       "dialect": String,
       "stream": Bool,
       // La richiesta dichiara strumenti (tool).
