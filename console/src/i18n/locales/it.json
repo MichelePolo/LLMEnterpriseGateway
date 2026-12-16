@@ -149,6 +149,8 @@
     "providers": "Provider",
     "providersHealthy_one": "{{count}} operativo",
     "providersHealthy_other": "{{count}} operativi",
+    "providersTroubled_one": "{{count}} con problemi",
+    "providersTroubled_other": "{{count}} con problemi",
     "models": "Modelli",
     "modelsEnabled_one": "{{count}} attivo",
     "modelsEnabled_other": "{{count}} attivi",
@@ -260,7 +262,29 @@
     "traffic": {
       "bifrost": "via Bifrost"
     },
-    "bifrostNote": "Indirizzo e chiave del fornitore stanno in Bifrost: URL, credenziale e header aggiuntivi salvati qui non arrivano ai nodi. Se le richieste vengono rifiutate, controlla le chiavi nell'interfaccia di Bifrost."
+    "bifrostNote": "Indirizzo e chiave del fornitore stanno in Bifrost: URL, credenziale e header aggiuntivi salvati qui non arrivano ai nodi. Se le richieste vengono rifiutate, controlla le chiavi nell'interfaccia di Bifrost.",
+    "health": {
+      "none": "Nessun tentativo negli ultimi {{minutes}} minuti",
+      "attempts_one": "{{count}} tentativo negli ultimi {{minutes}} minuti",
+      "attempts_other": "{{count}} tentativi negli ultimi {{minutes}} minuti",
+      "attemptsShort_one": "{{count}} tentativo",
+      "attemptsShort_other": "{{count}} tentativi",
+      "failures_one": "{{count}} fallito",
+      "failures_other": "{{count}} falliti",
+      "limited_one": "{{count}} frenato dal provider",
+      "limited_other": "{{count}} frenati dal provider",
+      "lastFailure": "Ultimo fallimento: {{category}}",
+      "lastSuccess": "Ultima risposta riuscita {{when}}",
+      "hint": "Calcolato dalle richieste vere. Non contano gli errori causati dalla richiesta o dal gateway.",
+      "category": {
+        "provider_error": "errore del provider",
+        "provider_overloaded": "provider sovraccarico",
+        "timeout": "timeout o connessione non riuscita",
+        "authentication": "credenziale rifiutata",
+        "permission": "accesso negato",
+        "not_found": "modello non trovato"
+      }
+    }
   },
   "deployments": {
     "title": "Deployment",

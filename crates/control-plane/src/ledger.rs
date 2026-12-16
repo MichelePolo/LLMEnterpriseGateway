@@ -62,6 +62,8 @@ struct Row {
     error_category: Option<String>,
     http_status: Option<i32>,
     attempts: i32,
+    /// The attempts as they arrived, for provider health (ADR-0028).
+    attempt_details: Option<Value>,
     input_tokens: i64,
     cached_input_tokens: i64,
     cache_write_tokens: i64,
@@ -138,6 +140,7 @@ fn parse_event(e: &Value, now: OffsetDateTime) -> Result<Row, String> {
         attempts: d["attempts"]
             .as_array()
             .map_or(0, |a| i32::try_from(a.len()).unwrap_or(i32::MAX)),
+        attempt_details: d["attempts"].is_array().then(|| d["attempts"].clone()),
         input_tokens: n(&u["input_tokens"]),
         cached_input_tokens: n(&u["cache_read_tokens"]),
         cache_write_tokens: n(&u["cache_write_tokens"]),
@@ -307,10 +310,10 @@ async fn store(pool: &PgPool, rows: &[Row]) -> ApiResult<(usize, usize)> {
                 provider_family, upstream_model, dialect, stream, status, stop_reason,
                 error_category, http_status, attempts, input_tokens, cached_input_tokens,
                 cache_write_tokens, output_tokens, reasoning_tokens, usage_source, cost, currency,
-                price_list_id, duration_ms, time_to_first_token_ms, translated)
+                price_list_id, duration_ms, time_to_first_token_ms, translated, attempt_details)
              VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17,
                 $18, $19, $20, $21, $22, $23, $24, $25, $26, $27::numeric, $28, $29, $30, $31,
-                $32)",
+                $32, $33)",
         )
         .bind(&r.event_id)
         .bind(&r.request_id)
@@ -344,6 +347,7 @@ async fn store(pool: &PgPool, rows: &[Row]) -> ApiResult<(usize, usize)> {
         .bind(r.duration_ms)
         .bind(r.time_to_first_token_ms)
         .bind(r.translated)
+        .bind(&r.attempt_details)
         .execute(&mut *tx)
         .await?;
         // A refusal by an access policy is an audit fact (ADR-0026), written once: only

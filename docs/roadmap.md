@@ -456,6 +456,17 @@ sua pull request:
 3. **Metriche del nodo.** `gen_ai.client.operation.duration` e `gen_ai.client.token.usage`
    via OTLP, con `error.type` sui tentativi falliti.
 
+Passo 2 (2026-12-16): la colonna `attempt_details` del ledger conserva l'elenco dei
+tentativi come arriva dal nodo. `GET /providers` e `GET /providers/{id}` lo leggono per
+l'organizzazione con una sola query sugli ultimi 15 minuti, attraverso i deployment: un
+tentativo prende l'ora del suo evento e, dentro l'evento, l'ordine dell'elenco. La
+classificazione e lo stato stanno in `control-plane/src/health.rs`, separati dalla query,
+con i casi dell'ADR come test. L'errore di connessione arriva come `provider_error` (con
+`connect_error` nel dettaglio), quindi un server spento conta come guasto. La console mostra
+i numeri sotto lo stato nell'elenco, il riassunto con l'ultimo fallimento e l'ultima
+risposta riuscita nella pagina del provider, e quanti provider hanno problemi nella
+panoramica.
+
 **Criterio di uscita:** sul PC, con Ollama spento e qualche richiesta a un modello logico
 che lo usa (anche con il fallback su Claude), il provider Ollama risulta «Non
 raggiungibile» in console entro un minuto; riacceso, torna «Operativo» dopo le richieste

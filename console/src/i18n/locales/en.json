@@ -149,6 +149,8 @@
     "providers": "Providers",
     "providersHealthy_one": "{{count}} healthy",
     "providersHealthy_other": "{{count}} healthy",
+    "providersTroubled_one": "{{count}} with problems",
+    "providersTroubled_other": "{{count}} with problems",
     "models": "Models",
     "modelsEnabled_one": "{{count}} enabled",
     "modelsEnabled_other": "{{count}} enabled",
@@ -260,7 +262,29 @@
     "traffic": {
       "bifrost": "via Bifrost"
     },
-    "bifrostNote": "The vendor's address and key live in Bifrost: the URL, credential and extra headers saved here do not reach the nodes. If requests are refused, check the keys in the Bifrost interface."
+    "bifrostNote": "The vendor's address and key live in Bifrost: the URL, credential and extra headers saved here do not reach the nodes. If requests are refused, check the keys in the Bifrost interface.",
+    "health": {
+      "none": "No attempt in the last {{minutes}} minutes",
+      "attempts_one": "{{count}} attempt in the last {{minutes}} minutes",
+      "attempts_other": "{{count}} attempts in the last {{minutes}} minutes",
+      "attemptsShort_one": "{{count}} attempt",
+      "attemptsShort_other": "{{count}} attempts",
+      "failures_one": "{{count}} failed",
+      "failures_other": "{{count}} failed",
+      "limited_one": "{{count}} rate limited",
+      "limited_other": "{{count}} rate limited",
+      "lastFailure": "Last failure: {{category}}",
+      "lastSuccess": "Last successful answer {{when}}",
+      "hint": "Computed from real requests. Errors caused by the request or by the gateway do not count.",
+      "category": {
+        "provider_error": "provider error",
+        "provider_overloaded": "provider overloaded",
+        "timeout": "timeout or failed connection",
+        "authentication": "credential refused",
+        "permission": "access denied",
+        "not_found": "model not found"
+      }
+    }
   },
   "deployments": {
     "title": "Deployments",
