@@ -289,4 +289,42 @@ async fn catalog_defaults_traffic_and_provider_test() {
             .context_window,
         None
     );
+
+    // Embedding deployments: a route serves embeddings from one vector space (rule 2 of
+    // the embeddings), and a warning names the targets that never serve one.
+    let mut embed = Vec::new();
+    for model in ["nomic-embed-text", "all-minilm"] {
+        let r = call(
+            "POST",
+            format!("{base}/providers/{ollama}/deployments"),
+            Some(json!({"name": model, "upstream_model": model,
+                "capabilities": {"chat": false, "embeddings": true}})),
+        )
+        .await;
+        assert_eq!(r.status, 201, "{}", r.body);
+        embed.push(r.body["id"].as_str().unwrap().to_string());
+    }
+    let r = call(
+        "POST",
+        format!("{base}/models"),
+        Some(json!({
+            "name": "embed-mixed",
+            "route": {"strategy": "priority", "targets": [
+                {"deployment_id": deployments[0], "priority": 0},
+                {"deployment_id": embed[1], "priority": 2},
+                {"deployment_id": embed[0], "priority": 1},
+            ]},
+            "allow_multiple_choices": true,
+        })),
+    )
+    .await;
+    assert_eq!(r.status, 201, "{}", r.body);
+    // gpt-5.4-nano has supports_n from its family: no warning about n.
+    let warnings = r.body["warnings"].as_array().unwrap();
+    assert_eq!(warnings.len(), 1, "{}", r.body);
+    let w = warnings[0].as_str().unwrap();
+    assert!(
+        w.contains("nomic-embed-text") && w.contains(&embed[1]) && !w.contains(&embed[0]),
+        "{w}"
+    );
 }

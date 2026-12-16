@@ -12,6 +12,7 @@ use serde_json::{Value, json};
 use sqlx::postgres::PgRow;
 use sqlx::{PgConnection, Row};
 
+use crate::api::providers::Capabilities;
 use crate::audit::{self, Change, Event};
 use crate::auth::{OrgRole, Principal};
 use crate::crypto::new_id;
@@ -195,31 +196,63 @@ impl ModelInput {
 }
 
 /// Configuration warnings shown with the model (not errors: the model still saves).
+/// Capabilities are the effective ones (family defaults merged with overrides).
 async fn warnings(conn: &mut PgConnection, m: &ModelInput) -> ApiResult<Vec<String>> {
     let mut out = Vec::new();
     let mut any_n = false;
+    // Usable embedding targets and their upstream model, as the snapshot will have them.
+    let mut embedding: Vec<(&Target, String)> = Vec::new();
     for t in &m.route.targets {
         let row = sqlx::query(
-            "SELECT d.enabled AND p.enabled AS usable, coalesce((d.capability_overrides->>'supports_n')::boolean, false) AS n
+            "SELECT d.enabled AND p.enabled AS usable, d.capability_overrides, p.family, d.upstream_model
              FROM deployments d JOIN providers p ON p.id = d.provider_id WHERE d.id = $1",
         )
         .bind(&t.deployment_id)
         .fetch_optional(&mut *conn)
         .await?;
-        match row {
-            Some(r) => {
-                if !r.try_get::<bool, _>("usable")? {
-                    out.push(format!("target {} is disabled", t.deployment_id));
-                }
-                any_n |= r.try_get::<bool, _>("n")?;
-            }
-            None => out.push(format!("target {} no longer exists", t.deployment_id)),
+        let Some(r) = row else {
+            out.push(format!("target {} no longer exists", t.deployment_id));
+            continue;
+        };
+        let usable: bool = r.try_get("usable")?;
+        if !usable {
+            out.push(format!("target {} is disabled", t.deployment_id));
+        }
+        let overrides: Capabilities = serde_json::from_value(r.try_get("capability_overrides")?)
+            .map_err(|_| ApiError::internal())?;
+        let caps = overrides.effective(&r.try_get::<String, _>("family")?, None);
+        any_n |= caps.supports_n == Some(true);
+        if usable && caps.embeddings == Some(true) {
+            embedding.push((t, r.try_get("upstream_model")?));
         }
     }
     if m.allow_multiple_choices && !any_n {
         out.push("allow_multiple_choices is set but no target has supports_n".into());
     }
+    if let Some(w) = mixed_embedding_models(embedding) {
+        out.push(w);
+    }
     Ok(out)
+}
+
+/// Rule 2 of the embeddings (docs/spec/canonical-model.md#embedding): the node serves them
+/// only from the targets with the upstream model of the first one in route order (lowest
+/// priority, then highest weight, then list order). The others never serve one.
+fn mixed_embedding_models(mut embedding: Vec<(&Target, String)>) -> Option<String> {
+    // A stable sort: equal keys keep the route order, as on the node.
+    embedding.sort_by_key(|(t, _)| (t.priority, std::cmp::Reverse(t.weight)));
+    let (_, reference) = embedding.first()?;
+    let others: Vec<&str> = embedding
+        .iter()
+        .filter(|(_, model)| model != reference)
+        .map(|(t, _)| t.deployment_id.as_str())
+        .collect();
+    (!others.is_empty()).then(|| {
+        format!(
+            "embeddings use only the targets with {reference}, the upstream model of the first embedding target: {} never serve embeddings",
+            others.join(", ")
+        )
+    })
 }
 
 fn input_of(r: &PgRow) -> ApiResult<ModelInput> {

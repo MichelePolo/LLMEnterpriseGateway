@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { ArrowDown, ArrowUp, Plus, X } from 'lucide-react'
+import { ArrowDown, ArrowUp, Plus, TriangleAlert, X } from 'lucide-react'
 import { useRef, useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
@@ -8,6 +8,7 @@ import { ApiError, adminApi, call, etagOf, idempotencyKey, type Schemas } from '
 import { keys, useAllDeployments, useProjects, type LogicalModel } from '@/api/queries'
 import { Field } from '@/components/app/field'
 import { ProblemAlert } from '@/components/app/problem-alert'
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -239,6 +240,20 @@ function ModelForm({ orgId, model, onDone }: { orgId: string; model?: LogicalMod
           </Button>
         </div>
         {err?.field('/route/targets') && <p className="text-destructive text-xs">{err.field('/route/targets')}</p>}
+        {model?.warnings && model.warnings.length > 0 && (
+          <Alert variant="warning">
+            <TriangleAlert aria-hidden />
+            <AlertTitle>{t('models.warnings')}</AlertTitle>
+            <AlertDescription>
+              <p>{t('models.form.warningsHint')}</p>
+              <ul className="list-disc pl-4">
+                {model.warnings.map((w) => (
+                  <li key={w}>{w}</li>
+                ))}
+              </ul>
+            </AlertDescription>
+          </Alert>
+        )}
         <p className="text-muted-foreground text-xs">
           {t('models.form.missingDeployment')}{' '}
           <Link className="text-primary underline-offset-4 hover:underline" to="/providers">

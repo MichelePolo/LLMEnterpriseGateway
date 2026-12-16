@@ -36,6 +36,16 @@ export function bodyText(b: Body): string {
   return b.encoding === 'json' ? JSON.stringify(b.content, null, 2) : String(b.content ?? '')
 }
 
+/** What the size line of a body says besides the size: cut, vectors left out. */
+// oxlint-disable-next-line react/only-export-components
+export function bodyNotes(t: TFunction, b: Body): string[] {
+  const notes: string[] = []
+  if (b.truncated) notes.push(t('payloads.dialog.truncated'))
+  // An embeddings response is stored without its vectors (docs/spec/canonical-model.md#embedding).
+  if (b.omitted?.includes('vectors')) notes.push(t('payloads.dialog.vectorsOmitted'))
+  return notes
+}
+
 function statusTone(s: Summary['status']) {
   return s === 'success' ? 'success' : s === 'error' ? 'destructive' : 'warning'
 }
@@ -203,16 +213,17 @@ function PayloadDialog({ summary, onOpenChange }: { summary: Summary; onOpenChan
 
 function BodyView({ label, body }: { label: string; body: Body }) {
   const { t } = useTranslation()
+  const vectorsOmitted = body.omitted?.includes('vectors') ?? false
   return (
     <section className="grid gap-1.5" aria-label={label}>
       <div className="flex items-baseline justify-between gap-2">
         <h3 className="font-medium">{label}</h3>
         <span className="text-muted-foreground text-xs">
-          {sizeLabel(body.size_bytes)}
-          {body.truncated && ` · ${t('payloads.dialog.truncated')}`}
+          {[sizeLabel(body.size_bytes), ...bodyNotes(t, body)].join(' · ')}
         </span>
       </div>
       <pre className="bg-muted max-h-80 overflow-auto rounded-md border p-3 font-mono text-xs break-words whitespace-pre-wrap">{bodyText(body)}</pre>
+      {vectorsOmitted && <p className="text-muted-foreground text-xs">{t('payloads.dialog.vectorsOmittedHint')}</p>}
     </section>
   )
 }

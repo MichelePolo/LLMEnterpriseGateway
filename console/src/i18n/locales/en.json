@@ -378,7 +378,8 @@
       "fallbackOn": "Move to the next one on",
       "freeformHint": "What to do with free-form tools when no deployment supports them.",
       "projects": "Projects that see the model",
-      "projectsHint": "No selection means every project."
+      "projectsHint": "No selection means every project.",
+      "warningsHint": "Computed at the last save."
     },
     "freeform": {
       "translate": "Translate to JSON tools",
@@ -1095,7 +1096,9 @@
       "response": "Response",
       "noResponse": "No response: the request failed before.",
       "truncated": "cut at 1 MB",
-      "audited": "This read is recorded in the audit log."
+      "audited": "This read is recorded in the audit log.",
+      "vectorsOmitted": "vectors omitted",
+      "vectorsOmittedHint": "The response is stored without its vectors: each item of data keeps only index and dimensions."
     }
   },
   "policies": {
