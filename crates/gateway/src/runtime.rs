@@ -6,13 +6,12 @@ use std::sync::Arc;
 use lgw_adapter_bifrost::{BifrostAdapter, BifrostConfig};
 use lgw_adapter_common::CONNECT_ERROR;
 use lgw_adapter_openai_compatible::OpenAiCompatibleAdapter;
-use lgw_canonical::{
-    CanonicalError, CanonicalRequest, ErrorCategory, ProviderFamily as CanonicalFamily,
-};
-use lgw_config::{AdapterKind, FallbackOn, LogicalModel, ProviderFamily, Snapshot};
+use lgw_canonical::{CanonicalError, ErrorCategory, ProviderFamily as CanonicalFamily};
+use lgw_config::{AdapterKind, FallbackOn, LogicalModel, ProviderFamily, RouteTarget, Snapshot};
 use lgw_policy::{Engine, EngineError, Principal, RequestContext};
 use lgw_spi::{
-    Candidate, Deployment, DeploymentHints, Health, ProviderAdapter, RoutingStrategy, Timeouts,
+    Candidate, Deployment, DeploymentHints, Health, ProviderAdapter, RouteRequest, RoutingStrategy,
+    Timeouts,
 };
 
 /// A deployment ready to call.
@@ -65,7 +64,7 @@ impl RoutingStrategy for PriorityStrategy {
         "priority"
     }
 
-    fn rank(&self, _request: &CanonicalRequest, candidates: &[Candidate]) -> Vec<String> {
+    fn rank(&self, _request: RouteRequest<'_>, candidates: &[Candidate]) -> Vec<String> {
         let mut c: Vec<&Candidate> = candidates.iter().collect();
         c.sort_by_key(|c| {
             (
@@ -149,39 +148,16 @@ impl Runtime {
     pub fn plan(
         &self,
         model: &LogicalModel,
-        request: &CanonicalRequest,
+        request: RouteRequest<'_>,
         gate: &Gate<'_>,
         denied_by: &mut Vec<String>,
     ) -> Result<Vec<Target>, CanonicalError> {
-        let n = request.generation.as_ref().and_then(|g| g.n).unwrap_or(1);
-        if n > 1 {
-            if !model.allow_multiple_choices {
-                return Err(no_target(
-                    format!("Il modello logico {} non consente n > 1", model.name),
-                    Some("n"),
-                ));
-            }
-            if n > model.max_n.unwrap_or(4) {
-                return Err(no_target(
-                    format!(
-                        "Il modello logico {} consente al massimo n = {}",
-                        model.name,
-                        model.max_n.unwrap_or(4)
-                    ),
-                    Some("n"),
-                ));
-            }
-        }
-        let wants_tools = request.tools.as_ref().is_some_and(|t| !t.is_empty());
-        let candidates: Vec<Candidate> = model
-            .route
-            .targets
-            .iter()
-            .filter(|t| {
-                self.snapshot.deployment(&t.deployment_id).is_some_and(|d| {
-                    (n <= 1 || d.capabilities.supports_n) && (!wants_tools || d.capabilities.tools)
-                })
-            })
+        let targets = match request {
+            RouteRequest::Chat(req) => self.chat_targets(model, req)?,
+            RouteRequest::Embeddings(_) => self.embedding_targets(model)?,
+        };
+        let candidates: Vec<Candidate> = targets
+            .into_iter()
             .map(|t| Candidate {
                 deployment_id: t.deployment_id.clone(),
                 priority: t.priority,
@@ -218,6 +194,102 @@ impl Runtime {
             .take(model.route.max_attempts as usize)
             .collect())
     }
+}
+
+impl Runtime {
+    /// Route targets that can serve a conversation: chat deployments, with `n` and tools
+    /// when the request asks for them.
+    fn chat_targets<'m>(
+        &self,
+        model: &'m LogicalModel,
+        request: &lgw_canonical::CanonicalRequest,
+    ) -> Result<Vec<&'m RouteTarget>, CanonicalError> {
+        let n = request.generation.as_ref().and_then(|g| g.n).unwrap_or(1);
+        if n > 1 {
+            if !model.allow_multiple_choices {
+                return Err(no_target(
+                    format!("Il modello logico {} non consente n > 1", model.name),
+                    Some("n"),
+                ));
+            }
+            if n > model.max_n.unwrap_or(4) {
+                return Err(no_target(
+                    format!(
+                        "Il modello logico {} consente al massimo n = {}",
+                        model.name,
+                        model.max_n.unwrap_or(4)
+                    ),
+                    Some("n"),
+                ));
+            }
+        }
+        let wants_tools = request.tools.as_ref().is_some_and(|t| !t.is_empty());
+        Ok(model
+            .route
+            .targets
+            .iter()
+            .filter(|t| {
+                self.snapshot.deployment(&t.deployment_id).is_some_and(|d| {
+                    d.capabilities.chat
+                        && (n <= 1 || d.capabilities.supports_n)
+                        && (!wants_tools || d.capabilities.tools)
+                })
+            })
+            .collect())
+    }
+
+    /// Route targets that can serve an embedding request: deployments with the
+    /// `embeddings` capability, then only those in the vector space of the route (rule 2
+    /// of `docs/spec/canonical-model.md#embedding`).
+    fn embedding_targets<'m>(
+        &self,
+        model: &'m LogicalModel,
+    ) -> Result<Vec<&'m RouteTarget>, CanonicalError> {
+        let embedding: Vec<(&RouteTarget, &str)> = model
+            .route
+            .targets
+            .iter()
+            .filter_map(|t| {
+                self.snapshot
+                    .deployment(&t.deployment_id)
+                    .filter(|d| d.capabilities.embeddings)
+                    .map(|d| (t, d.upstream_model.as_str()))
+            })
+            .collect();
+        if embedding.is_empty() {
+            return Err(no_target(
+                format!(
+                    "Il modello logico {} non ha deployment di embedding",
+                    model.name
+                ),
+                Some("model"),
+            ));
+        }
+        Ok(same_vector_space(&embedding))
+    }
+}
+
+/// Rule 2 of embeddings: one vector space per route. The reference is the upstream model
+/// of the first target in route order (lowest `priority`, then highest `weight`): the
+/// configuration fixes it, never health, so a vector is always comparable with the ones
+/// stored before it. Keeps the targets with that same upstream model, compared by name, in
+/// their route order; the routing strategy ranks them afterwards.
+///
+/// `targets` is never empty: each item is a route target with the `embeddings`
+/// capability and the upstream model of its deployment.
+fn same_vector_space<'m>(targets: &[(&'m RouteTarget, &str)]) -> Vec<&'m RouteTarget> {
+    // `min_by_key` returns the first of equal minima: a tie goes to the route order.
+    let Some((_, reference)) = targets
+        .iter()
+        .min_by_key(|(t, _)| (t.priority, std::cmp::Reverse(t.weight)))
+    else {
+        return Vec::new();
+    };
+    targets
+        .iter()
+        .filter(|(_, model)| model == reference)
+        .map(|(t, _)| *t)
+        .collect()
 }
 
 impl Runtime {
@@ -310,9 +382,9 @@ mod tests {
             weight,
             health,
         };
-        let req: CanonicalRequest = serde_json::from_str(include_str!("../../../spec/fixtures/canonical/0.2/01-text-simple/canonical.request.chat_completions.json")).unwrap();
+        let req: lgw_canonical::CanonicalRequest = serde_json::from_str(include_str!("../../../spec/fixtures/canonical/0.2/01-text-simple/canonical.request.chat_completions.json")).unwrap();
         let ranked = PriorityStrategy.rank(
-            &req,
+            RouteRequest::Chat(&req),
             &[
                 c("a", 1, 1, Health::Healthy),
                 c("b", 0, 1, Health::Unhealthy),
@@ -321,6 +393,42 @@ mod tests {
             ],
         );
         assert_eq!(ranked, ["d", "c", "a", "b"]);
+    }
+
+    fn route_target(id: &str, priority: u32, weight: u32) -> RouteTarget {
+        RouteTarget {
+            deployment_id: id.into(),
+            priority,
+            weight,
+        }
+    }
+
+    fn ids(targets: &[&RouteTarget]) -> Vec<String> {
+        targets.iter().map(|t| t.deployment_id.clone()).collect()
+    }
+
+    #[test]
+    fn the_best_target_fixes_the_vector_space() {
+        let (a, b, c, d) = (
+            route_target("a", 1, 1),
+            route_target("b", 0, 1),
+            route_target("c", 0, 5),
+            route_target("d", 2, 1),
+        );
+        // c is first in route order (priority 0, the higher weight): its model wins, even
+        // though b has the same priority and a comes first in the list.
+        let kept =
+            same_vector_space(&[(&a, "nomic"), (&b, "minilm"), (&c, "nomic"), (&d, "nomic")]);
+        assert_eq!(ids(&kept), ["a", "c", "d"]);
+        // A single target is its own vector space.
+        assert_eq!(ids(&same_vector_space(&[(&b, "minilm")])), ["b"]);
+    }
+
+    #[test]
+    fn a_tie_goes_to_the_first_target_of_the_route() {
+        let (a, b) = (route_target("a", 0, 1), route_target("b", 0, 1));
+        assert_eq!(ids(&same_vector_space(&[(&a, "m1"), (&b, "m2")])), ["a"]);
+        assert_eq!(ids(&same_vector_space(&[(&b, "m2"), (&a, "m1")])), ["b"]);
     }
 
     #[test]

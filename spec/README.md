@@ -15,9 +15,9 @@ poi questi file, nello stesso commit.
 | [openapi/admin.yaml](openapi/admin.yaml) | OpenAPI 3.1 dell'Admin API ([prosa](../docs/spec/admin-api.md)) |
 | [openapi/distribution.yaml](openapi/distribution.yaml) | OpenAPI 3.1 della distribuzione degli snapshot ai nodi ([prosa](../docs/spec/configuration.md#protocollo-di-distribuzione)) |
 | [tools/check_openapi.py](tools/check_openapi.py) | Controllo strutturale dei file OpenAPI e dei casi dei dialetti contro i loro schemi |
-| [schemas/snapshot/0.4/](schemas/snapshot/0.4/snapshot.schema.json) | JSON Schema dello snapshot di configurazione dei nodi ([prosa](../docs/spec/configuration.md#snapshot)) |
+| [schemas/snapshot/0.5/](schemas/snapshot/0.5/snapshot.schema.json) | JSON Schema dello snapshot di configurazione dei nodi ([prosa](../docs/spec/configuration.md#snapshot)) |
 | [schemas/events/0.1/](schemas/events/0.1/usage.schema.json) | JSON Schema dell'evento di consumo `lgw.usage.recorded` ([prosa](../docs/observability.md#eventi-di-consumo)) |
-| [fixtures/snapshot/0.4/](fixtures/snapshot/0.4/example.json), [fixtures/events/0.1/](fixtures/events/0.1/) | Esempi validi dei due schemi |
+| [fixtures/snapshot/0.5/](fixtures/snapshot/0.5/example.json), [fixtures/events/0.1/](fixtures/events/0.1/) | Esempi validi dei due schemi |
 | [tools/validate_documents.py](tools/validate_documents.py) | Valida snapshot ed eventi di consumo, compresi gli eventi attesi dei casi canonici |
 
 ## Schemi del modello canonico

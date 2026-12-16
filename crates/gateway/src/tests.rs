@@ -37,8 +37,46 @@ async fn serve(app: Router) -> String {
     format!("http://{addr}")
 }
 
+/// Embeddings of the fake Ollama. The request of contract case 12 gets the response of the
+/// case; any other gets vectors of `0.25 * (index + 1)`. `all-minilm` stands for another
+/// vector space: its 9.0 must never reach a client of a `nomic-embed-text` route. Asked
+/// for 3 dimensions, it returns 4, as a model that ignores `dimensions` would.
+async fn fake_embeddings(Json(body): Json<Value>) -> Response {
+    assert_eq!(body["encoding_format"], "base64");
+    let case: Value = serde_json::from_str(include_str!(
+        "../../../spec/fixtures/canonical/0.2/12-embeddings/embeddings.provider-request.json"
+    ))
+    .unwrap();
+    if body == case {
+        return (
+            [(header::CONTENT_TYPE, "application/json")],
+            include_str!(
+                "../../../spec/fixtures/canonical/0.2/12-embeddings/embeddings.provider-response.json"
+            ),
+        )
+            .into_response();
+    }
+    let n = body["input"].as_array().unwrap().len();
+    let model = body["model"].as_str().unwrap();
+    let asked = body["dimensions"].as_u64().unwrap_or(4) as usize;
+    let (value, len) = match (model, asked) {
+        ("all-minilm", _) => (9.0, asked),
+        (_, 3) => (0.25, 4),
+        _ => (0.25, asked),
+    };
+    let data: Vec<Value> = (0..n)
+        .map(|i| {
+            let v = vec![value * (i as f32 + 1.0); len];
+            json!({"object": "embedding", "index": i, "embedding": lgw_dialect_embeddings::encode_vector(&v)})
+        })
+        .collect();
+    Json(json!({"object": "list", "data": data, "model": model,
+        "usage": {"prompt_tokens": 3 * n, "total_tokens": 3 * n}}))
+    .into_response()
+}
+
 async fn fake_ollama() -> String {
-    serve(Router::new().route(
+    serve(Router::new().route("/v1/embeddings", post(fake_embeddings)).route(
         "/v1/chat/completions",
         post(|Json(body): Json<Value>| async move {
             assert_eq!(body["model"], "nimble:latest");
@@ -147,7 +185,7 @@ async fn node_with(
 
 /// The example snapshot pointed at the fake providers, changed by `edit`.
 async fn snapshot_with(ollama_url: &str, edit: impl FnOnce(&mut Value)) -> Snapshot {
-    let raw = include_str!("../../../spec/fixtures/snapshot/0.4/example.json")
+    let raw = include_str!("../../../spec/fixtures/snapshot/0.5/example.json")
         .replace(
             "sha256:0000000000000000000000000000000000000000000000000000000000000000",
             &lgw_config::hash_api_key(KEY),
@@ -1157,4 +1195,263 @@ async fn access_policies_filter_targets_and_refuse_with_403() {
     })
     .await;
     assert!(Runtime::new(bad).is_err());
+}
+
+/// Embedding deployments: `nomic-embed-text` on the fake Ollama and on a server that is
+/// down, `all-minilm` on the fake Ollama. `embed-local` serves nomic first;
+/// `embed-failover` starts on the server that is down and has all-minilm, with a higher
+/// weight, before the working nomic. `local-chat` gets the working nomic first.
+fn with_embeddings(doc: &mut Value) {
+    let mut down = doc["providers"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["id"] == "prv_ollama0001")
+        .unwrap()
+        .clone();
+    down["id"] = json!("prv_ollamadown");
+    down["base_url"] = json!("http://127.0.0.1:9");
+    doc["providers"].as_array_mut().unwrap().push(down);
+    for (id, provider, model) in [
+        ("dep_ollamanomic", "prv_ollama0001", "nomic-embed-text"),
+        ("dep_nomicdown01", "prv_ollamadown", "nomic-embed-text"),
+        ("dep_ollamaminilm", "prv_ollama0001", "all-minilm"),
+    ] {
+        doc["deployments"].as_array_mut().unwrap().push(json!({
+            "id": id, "organization_id": "org_default01", "provider_id": provider,
+            "upstream_model": model, "capabilities": {"embeddings": true},
+        }));
+    }
+    let route = |targets: Value| {
+        json!({"strategy": "priority", "targets": targets,
+            "fallback_on": ["connect_error", "server_error"], "max_attempts": 3})
+    };
+    for (name, targets) in [
+        (
+            "embed-local",
+            json!([
+                {"deployment_id": "dep_ollamanomic", "priority": 0, "weight": 1},
+                {"deployment_id": "dep_ollamaminilm", "priority": 1, "weight": 1},
+            ]),
+        ),
+        (
+            "embed-failover",
+            json!([
+                {"deployment_id": "dep_ollamanomic", "priority": 2, "weight": 1},
+                {"deployment_id": "dep_ollamaminilm", "priority": 1, "weight": 5},
+                {"deployment_id": "dep_nomicdown01", "priority": 0, "weight": 1},
+            ]),
+        ),
+    ] {
+        doc["models"].as_array_mut().unwrap().push(json!({
+            "name": name, "organization_id": "org_default01", "route": route(targets),
+        }));
+    }
+    let local = doc["models"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|m| m["name"] == "local-chat")
+        .unwrap();
+    local["route"]["targets"].as_array_mut().unwrap().insert(
+        0,
+        json!({"deployment_id": "dep_ollamanomic", "priority": 0, "weight": 9}),
+    );
+}
+
+fn case12(file: &str) -> Value {
+    let p = format!(
+        "{}/../../spec/fixtures/canonical/0.2/12-embeddings/{file}",
+        env!("CARGO_MANIFEST_DIR")
+    );
+    serde_json::from_str(&std::fs::read_to_string(p).unwrap()).unwrap()
+}
+
+async fn embed(state: &Arc<AppState>, body: Value) -> (StatusCode, HeaderMap, Value) {
+    let (status, headers, out) =
+        call_at(state, "/v1/embeddings", body.to_string(), Some(KEY), &[]).await;
+    let v = serde_json::from_str(&out).unwrap_or_else(|_| panic!("{out}"));
+    (status, headers, v)
+}
+
+#[tokio::test]
+async fn embeddings_through_ollama_follow_the_contract() {
+    let (state, sink) = node_with(&fake_ollama().await, with_embeddings).await;
+    let (status, headers, out) = embed(&state, case12("embeddings.request.json")).await;
+    assert_eq!(status, StatusCode::OK, "{out}");
+    assert_eq!(headers[header::CONTENT_TYPE], "application/json");
+    assert_eq!(out, case12("embeddings.response.json"));
+
+    let ev = events(&sink, 1).await;
+    let expected = case12("expected-usage-event.json")["data"].clone();
+    for field in [
+        "model",
+        "dialect",
+        "stream",
+        "usage",
+        "deployment",
+        "attempts",
+    ] {
+        assert_eq!(ev[0].data[field], expected[field], "{field}");
+    }
+    let schema: Value = serde_json::from_str(include_str!(
+        "../../../spec/schemas/events/0.1/usage.schema.json"
+    ))
+    .unwrap();
+    let doc = serde_json::to_value(&ev[0]).unwrap();
+    assert!(jsonschema::validator_for(&schema).unwrap().is_valid(&doc));
+
+    // Without encoding_format the client gets numbers; one string is one input.
+    let (status, _, out) = embed(&state, json!({"model": "embed-local", "input": "ciao"})).await;
+    assert_eq!(status, StatusCode::OK, "{out}");
+    assert_eq!(out["data"][0]["embedding"], json!([0.25, 0.25, 0.25, 0.25]));
+    assert_eq!(out["usage"], json!({"prompt_tokens": 3, "total_tokens": 3}));
+}
+
+#[tokio::test]
+async fn embedding_fallback_stays_in_one_vector_space() {
+    let (state, sink) = node_with(&fake_ollama().await, with_embeddings).await;
+    let (status, _, out) = embed(
+        &state,
+        json!({"model": "embed-failover", "input": ["uno", "due"]}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{out}");
+    assert_eq!(out["data"][1]["embedding"], json!([0.5, 0.5, 0.5, 0.5]));
+    let ev = events(&sink, 1).await;
+    assert_eq!(
+        ev[0].data["attempts"],
+        json!([
+            {"deployment_id": "dep_nomicdown01", "status": "error", "error_category": "provider_error"},
+            {"deployment_id": "dep_ollamanomic", "status": "success"},
+        ])
+    );
+}
+
+#[tokio::test]
+async fn chat_and_embeddings_keep_to_their_deployments() {
+    let (state, sink) = node_with(&fake_ollama().await, with_embeddings).await;
+    // local-chat has the embedding deployment first: chat skips it.
+    let (status, _, out) = call(&state, chat("local-chat", false), Some(KEY)).await;
+    assert_eq!(status, StatusCode::OK, "{out}");
+    // ...and embeddings use only it.
+    let (status, _, out) = embed(&state, json!({"model": "local-chat", "input": "x"})).await;
+    assert_eq!(status, StatusCode::OK, "{out}");
+    // A model without embedding deployments.
+    let (status, _, out) = embed(&state, json!({"model": "claude-fast", "input": "x"})).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let expected: Value = serde_json::from_str(
+        &case12("embeddings.error.no-embedding-deployment.json")
+            .to_string()
+            .replace("chat-fast", "claude-fast"),
+    )
+    .unwrap();
+    assert_eq!(out, expected);
+
+    let ev = events(&sink, 3).await;
+    assert_eq!(
+        ev[0].data["attempts"][0]["deployment_id"],
+        "dep_ollamanimble"
+    );
+    assert_eq!(ev[0].data["dialect"], "chat_completions");
+    assert_eq!(
+        ev[1].data["attempts"][0]["deployment_id"],
+        "dep_ollamanomic"
+    );
+    assert_eq!(
+        ev[2].data["outcome"]["error_category"],
+        "unsupported_feature"
+    );
+}
+
+#[tokio::test]
+async fn vectors_of_another_length_are_refused_without_fallback() {
+    let (state, sink) = node_with(&fake_ollama().await, with_embeddings).await;
+    let (status, _, out) = embed(
+        &state,
+        json!({"model": "embed-local", "input": "x", "dimensions": 3}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(out["error"]["code"], "unsupported_feature");
+    assert_eq!(out["error"]["param"], "dimensions");
+    let ev = events(&sink, 1).await;
+    assert_eq!(ev[0].data["attempts"].as_array().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn embedding_payloads_keep_no_vectors() {
+    let snapshot = snapshot_with(&fake_ollama().await, |doc| {
+        with_embeddings(doc);
+        doc["keys"][0]["logging"] =
+            json!({"mode": "full", "sample_percent": 0, "retention_days": 7, "redaction": false});
+    })
+    .await;
+    let payload_sink = Arc::new(MemorySink::default());
+    let metering = Metering::start(
+        "/gateway/test".into(),
+        vec![Arc::new(MemorySink::default())],
+    )
+    .with_payloads(capture::Payloads::start(
+        "/gateway/test".into(),
+        payload_sink.clone(),
+    ));
+    let state = Arc::new(AppState::new(
+        Some(Runtime::new(snapshot).unwrap()),
+        metering,
+    ));
+    let request = case12("embeddings.request.json");
+    let (status, _, sent) = call_at(
+        &state,
+        "/v1/embeddings",
+        request.to_string(),
+        Some(KEY),
+        &[],
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+
+    let got = events(&payload_sink, 1).await;
+    let data = &got[0].data;
+    assert_eq!(data["dialect"], "embeddings");
+    assert_eq!(data["request"]["content"], request);
+    assert_eq!(
+        data["response"],
+        json!({
+            "encoding": "json",
+            "content": {
+                "object": "list",
+                "data": [
+                    {"object": "embedding", "index": 0, "dimensions": 4},
+                    {"object": "embedding", "index": 1, "dimensions": 4},
+                ],
+                "model": "embed-local",
+                "usage": {"prompt_tokens": 17, "total_tokens": 17},
+            },
+            "size_bytes": sent.len(),
+            "truncated": false,
+            "omitted": ["vectors"],
+        })
+    );
+    let schema: Value = serde_json::from_str(include_str!(
+        "../../../spec/schemas/events/0.1/payload.schema.json"
+    ))
+    .unwrap();
+    let doc = serde_json::to_value(&got[0]).unwrap();
+    assert!(jsonschema::validator_for(&schema).unwrap().is_valid(&doc));
+}
+
+#[tokio::test]
+async fn access_policies_see_the_embeddings_dialect() {
+    let (state, _) = node_with(&fake_ollama().await, |doc| {
+        with_embeddings(doc);
+        doc["policies"][0]["source"] = json!(
+            "forbid (principal, action, resource) when { context.dialect == \"embeddings\" && !context.tools && !context.images };"
+        );
+    })
+    .await;
+    let (status, _, out) = embed(&state, json!({"model": "embed-local", "input": "x"})).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{out}");
+    let (status, _, _) = call(&state, chat("local-chat", false), Some(KEY)).await;
+    assert_eq!(status, StatusCode::OK);
 }

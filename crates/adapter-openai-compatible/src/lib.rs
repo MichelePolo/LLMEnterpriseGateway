@@ -3,8 +3,10 @@
 //! Local models do not go through Bifrost (ADR-0018): this adapter calls
 //! `{base_url}/v1/chat/completions` directly and translates with `lgw-dialect-chat`.
 //! What a server does not support (for example `n > 1` on Ollama) is declared in the
-//! deployment's capabilities and refused before the call. The [`chat`] module is shared
-//! with the Bifrost adapter, which sends the same format to OpenAI.
+//! deployment's capabilities and refused before the call. Embeddings go to
+//! `{base_url}/v1/embeddings` with `lgw-dialect-embeddings`. The [`chat`] and
+//! [`embeddings`] modules are shared with the Bifrost adapter, which sends the same
+//! formats to OpenAI.
 
 use std::time::Duration;
 
@@ -12,8 +14,8 @@ use async_trait::async_trait;
 use futures::StreamExt;
 use lgw_adapter_common::{HttpClients, json_body, send, sse};
 use lgw_canonical::{
-    CanonicalError, CanonicalRequest, CanonicalResponse, ProviderFamily, ProviderOrigin,
-    StreamEvent, Warning,
+    CanonicalError, CanonicalRequest, CanonicalResponse, EmbeddingRequest, EmbeddingResponse,
+    ProviderFamily, ProviderOrigin, StreamEvent, Warning,
 };
 use lgw_dialect_chat::egress::{self, StreamParser, Target};
 use lgw_spi::{AdapterDescriptor, Deployment, EventStream, Health, ProviderAdapter};
@@ -45,7 +47,7 @@ impl ProviderAdapter for OpenAiCompatibleAdapter {
             name: "openai_compatible".into(),
             families: vec![ProviderFamily::OpenaiCompatible],
             supports_streaming: true,
-            supports_embeddings: false,
+            supports_embeddings: true,
         }
     }
 
@@ -83,6 +85,23 @@ impl ProviderAdapter for OpenAiCompatibleAdapter {
         .await
     }
 
+    async fn embed(
+        &self,
+        d: &Deployment,
+        request: EmbeddingRequest,
+    ) -> Result<EmbeddingResponse, CanonicalError> {
+        let url = Self::url(d, "/v1/embeddings")?;
+        embeddings::embed(
+            &self.clients,
+            d,
+            request,
+            &url,
+            &d.upstream_model,
+            ProviderFamily::OpenaiCompatible,
+        )
+        .await
+    }
+
     async fn health(&self, d: &Deployment) -> Health {
         let Ok(url) = Self::url(d, "/v1/models") else {
             return Health::Unhealthy;
@@ -95,18 +114,42 @@ impl ProviderAdapter for OpenAiCompatibleAdapter {
     }
 }
 
+fn origin(d: &Deployment, family: ProviderFamily) -> ProviderOrigin {
+    ProviderOrigin {
+        family,
+        deployment: d.id.clone(),
+        model: Some(d.upstream_model.clone()),
+    }
+}
+
+/// One embeddings call, translated with `lgw-dialect-embeddings`. Shared with the Bifrost
+/// adapter, which sends the same format to `/openai_passthrough/v1/embeddings`.
+pub mod embeddings {
+    use super::*;
+    use lgw_dialect_embeddings::egress;
+
+    /// Call to `url` for `model`, the name the server knows; `family` labels errors and the
+    /// response origin. Vectors are asked in base64 and come back as numbers.
+    pub async fn embed(
+        clients: &HttpClients,
+        d: &Deployment,
+        request: EmbeddingRequest,
+        url: &str,
+        model: &str,
+        family: ProviderFamily,
+    ) -> Result<EmbeddingResponse, CanonicalError> {
+        let out = egress::build_request(&request, model);
+        let rb = clients.get(d.timeouts.connect_ms).post(url).json(&out);
+        let resp = send(rb, Duration::from_millis(d.timeouts.first_byte_ms), family).await?;
+        let body = json_body(resp, Duration::from_millis(d.timeouts.total_ms), family).await?;
+        egress::parse_response(&body, &request, request.id.clone(), origin(d, family))
+    }
+}
+
 /// One Chat Completions call, translated with `lgw-dialect-chat`. Shared with the Bifrost
 /// adapter, which sends the same format to `/openai_passthrough/v1/chat/completions`.
 pub mod chat {
     use super::*;
-
-    fn origin(d: &Deployment, family: ProviderFamily) -> ProviderOrigin {
-        ProviderOrigin {
-            family,
-            deployment: d.id.clone(),
-            model: Some(d.upstream_model.clone()),
-        }
-    }
 
     /// What each family takes on Chat Completions, beyond the deployment's capabilities
     /// (docs/spec/bifrost.md, rules 11 and 12).
@@ -394,5 +437,67 @@ data: [DONE]\n\n";
             err.provider.unwrap().code.as_deref(),
             Some(lgw_adapter_common::CONNECT_ERROR)
         );
+    }
+
+    fn embedding_request(model: &str) -> EmbeddingRequest {
+        serde_json::from_value(serde_json::json!({
+            "id": "req_e1",
+            "model": model,
+            "inputs": [{"type": "text", "text": "uno"}, {"type": "text", "text": "due"}],
+            "dimensions": 2,
+            "client": {"dialect": "embeddings", "api_key_id": "key_1"},
+        }))
+        .unwrap()
+    }
+
+    #[tokio::test]
+    async fn embeddings_ask_base64_and_come_back_as_numbers() {
+        let app = Router::new().route(
+            "/v1/embeddings",
+            post(
+                |axum::Json(body): axum::Json<serde_json::Value>| async move {
+                    assert_eq!(
+                        body,
+                        serde_json::json!({
+                            "model": "tiny",
+                            "input": ["uno", "due"],
+                            "dimensions": 2,
+                            "encoding_format": "base64",
+                        })
+                    );
+                    // 1.0, 0.5 and -2.0, 0.25 as little-endian float32.
+                    axum::Json(serde_json::json!({
+                        "object": "list",
+                        "data": [
+                            {"object": "embedding", "index": 1, "embedding": "AAAAwAAAgD4="},
+                            {"object": "embedding", "index": 0, "embedding": "AACAPwAAAD8="},
+                        ],
+                        "usage": {"prompt_tokens": 2, "total_tokens": 2},
+                    }))
+                },
+            ),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+
+        let adapter = OpenAiCompatibleAdapter::new();
+        assert!(adapter.descriptor().supports_embeddings);
+        let resp = adapter
+            .embed(
+                &deployment(format!("http://{addr}")),
+                embedding_request("embed-local"),
+            )
+            .await
+            .unwrap();
+        let vectors: Vec<&[f32]> = resp
+            .embeddings
+            .iter()
+            .map(|e| e.vector.as_slice())
+            .collect();
+        assert_eq!(vectors, [&[1.0, 0.5][..], &[-2.0, 0.25][..]]);
+        assert_eq!(resp.model, "embed-local");
+        assert_eq!(resp.usage.input_tokens, 2);
+        assert_eq!(resp.deployment.unwrap().deployment, "dep_test0001");
     }
 }

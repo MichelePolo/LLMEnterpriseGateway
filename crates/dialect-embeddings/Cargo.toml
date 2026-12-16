@@ -1,0 +1,20 @@
+[package]
+name = "lgw-dialect-embeddings"
+description = "OpenAI embeddings <-> canonical model, in both directions: client dialect at the front door and wire format of OpenAI-compatible servers."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+lgw-canonical.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+base64.workspace = true
+
+[dev-dependencies]
+pretty_assertions = "1"
+
+[lints]
+workspace = true

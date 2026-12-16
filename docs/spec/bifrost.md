@@ -218,13 +218,16 @@ blocchi `redacted_thinking`.
     codice di xAI. La tabella delle correzioni sta in
     `lgw-adapter-openai-compatible::chat::target`.
 
-**Stato dell'adattatore (2026-12-15).** Con traduzione dal modello canonico: Anthropic verso
+**Stato dell'adattatore (2026-12-16).** Con traduzione dal modello canonico: Anthropic verso
 `/anthropic_passthrough/v1/messages` e OpenAI verso
 `/openai_passthrough/v1/chat/completions` (lo stesso codice di traduzione dell'adattatore
 `openai-compatible`), o verso `/openai_passthrough/v1/responses` quando la richiesta ha
 ragionamento e strumenti (regola 11). xAI e Google verso la rotta unificata
 `/v1/chat/completions`, con la stessa traduzione e le correzioni della regola 12. In inoltro
-fedele: Messages verso Anthropic e Responses verso OpenAI.
+fedele: Messages verso Anthropic e Responses verso OpenAI. Embedding solo verso OpenAI, su
+`/openai_passthrough/v1/embeddings`, con la traduzione dell'adattatore `openai-compatible`
+e i vettori chiesti in base64 ([regole](canonical-model.md#embedding)); per xAI e Google
+l'adattatore risponde `unsupported_feature`.
 
 ## Ripetere la verifica
 

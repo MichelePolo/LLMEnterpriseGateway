@@ -12,6 +12,7 @@ lgw-canonical.workspace = true
 lgw-spi.workspace = true
 lgw-adapter-common.workspace = true
 lgw-dialect-chat.workspace = true
+lgw-dialect-embeddings.workspace = true
 async-trait.workspace = true
 futures.workspace = true
 reqwest.workspace = true

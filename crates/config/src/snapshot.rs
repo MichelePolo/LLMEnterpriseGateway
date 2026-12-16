@@ -1,4 +1,4 @@
-//! Configuration snapshot of the data plane (schema `spec/schemas/snapshot/0.4`).
+//! Configuration snapshot of the data plane (schema `spec/schemas/snapshot/0.5`).
 //!
 //! A node keeps one [`Snapshot`] in memory and serves every request from it, without
 //! touching a database (invariant 4). Loading validates the document against the JSON
@@ -13,10 +13,10 @@ use time::OffsetDateTime;
 /// JSON Schema of the snapshot, compiled into the binary so that a node never accepts a
 /// document the control plane could not have produced.
 pub const SNAPSHOT_SCHEMA: &str =
-    include_str!("../../../spec/schemas/snapshot/0.4/snapshot.schema.json");
+    include_str!("../../../spec/schemas/snapshot/0.5/snapshot.schema.json");
 
 /// Supported `schema_version`.
-pub const SNAPSHOT_SCHEMA_VERSION: &str = "0.4.0";
+pub const SNAPSHOT_SCHEMA_VERSION: &str = "0.5.0";
 
 /// Why a snapshot was refused.
 #[derive(Debug, thiserror::Error)]
@@ -113,6 +113,8 @@ pub struct Capabilities {
     pub prompt_caching: bool,
     pub supports_n: bool,
     pub supports_freeform_tools: bool,
+    /// Serves `/v1/embeddings` (snapshot 0.5).
+    pub embeddings: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub max_output_tokens: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -722,7 +724,7 @@ impl Snapshot {
 mod tests {
     use super::*;
 
-    const EXAMPLE: &str = include_str!("../../../spec/fixtures/snapshot/0.4/example.json");
+    const EXAMPLE: &str = include_str!("../../../spec/fixtures/snapshot/0.5/example.json");
 
     fn with_key(key: &str) -> Vec<u8> {
         EXAMPLE

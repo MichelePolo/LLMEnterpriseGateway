@@ -7,9 +7,11 @@ use axum::http::HeaderValue;
 use axum::response::Response;
 use bytes::Bytes;
 use lgw_canonical::{
-    CanonicalError, CanonicalRequest, Dialect, ErrorCategory, StopReason, StreamEvent, Usage,
+    CanonicalError, CanonicalRequest, Dialect, EmbeddingRequest, ErrorCategory, StopReason,
+    StreamEvent, Usage,
 };
 use lgw_config::{ApiKey, FallbackOn};
+use lgw_spi::RouteRequest;
 use tracing::{Span, field};
 
 use crate::capture::Capture;
@@ -91,16 +93,50 @@ pub fn new_record(
     request: &CanonicalRequest,
     dialect: Dialect,
 ) -> UsageRecord {
+    blank_record(
+        runtime,
+        key,
+        &request.id,
+        &request.model,
+        dialect,
+        request.stream,
+    )
+}
+
+/// The same for an embedding request, which never streams.
+pub fn new_embedding_record(
+    runtime: &Runtime,
+    key: &ApiKey,
+    request: &EmbeddingRequest,
+) -> UsageRecord {
+    blank_record(
+        runtime,
+        key,
+        &request.id,
+        &request.model,
+        Dialect::Embeddings,
+        false,
+    )
+}
+
+fn blank_record(
+    runtime: &Runtime,
+    key: &ApiKey,
+    request_id: &str,
+    model: &str,
+    dialect: Dialect,
+    stream: bool,
+) -> UsageRecord {
     UsageRecord {
-        request_id: request.id.clone(),
+        request_id: request_id.to_string(),
         config_version: runtime.snapshot.version(),
         organization_id: key.organization_id.clone(),
         project_id: key.project_id.clone(),
         api_key_id: key.id.clone(),
-        model: request.model.clone(),
+        model: model.to_string(),
         deployment: None,
         dialect,
-        stream: request.stream,
+        stream,
         translated: false,
         usage: None,
         status: Status::Error,
@@ -147,14 +183,56 @@ pub fn admit(
     request: &CanonicalRequest,
     record: &mut UsageRecord,
 ) -> Result<(Vec<Target>, Vec<FallbackOn>), CanonicalError> {
+    let context = policy_context(request, record.dialect);
+    admit_route(
+        runtime,
+        key,
+        &request.model,
+        RouteRequest::Chat(request),
+        context,
+        record,
+    )
+}
+
+/// The same for an embedding request: the policies see the `embeddings` dialect, with no
+/// tools, images or output tokens.
+pub fn admit_embeddings(
+    runtime: &Runtime,
+    key: &ApiKey,
+    request: &EmbeddingRequest,
+    record: &mut UsageRecord,
+) -> Result<(Vec<Target>, Vec<FallbackOn>), CanonicalError> {
+    let context = lgw_policy::RequestContext {
+        dialect: wire_name(Dialect::Embeddings),
+        ..Default::default()
+    }
+    .at_unix(crate::unix_now_i64());
+    admit_route(
+        runtime,
+        key,
+        &request.model,
+        RouteRequest::Embeddings(request),
+        context,
+        record,
+    )
+}
+
+fn admit_route(
+    runtime: &Runtime,
+    key: &ApiKey,
+    model_name: &str,
+    request: RouteRequest<'_>,
+    context: lgw_policy::RequestContext,
+    record: &mut UsageRecord,
+) -> Result<(Vec<Target>, Vec<FallbackOn>), CanonicalError> {
     let model = runtime
         .snapshot
-        .model(&key.organization_id, &request.model)
+        .model(&key.organization_id, model_name)
         .filter(|m| m.visible_to(&key.project_id))
         .ok_or_else(|| {
             simple(
                 ErrorCategory::NotFound,
-                format!("Il modello {} non esiste", request.model),
+                format!("Il modello {model_name} non esiste"),
                 Some("model"),
             )
         })?;
@@ -171,7 +249,7 @@ pub fn admit(
             project_id: &key.project_id,
             api_key_id: &key.id,
         },
-        context: policy_context(request, record.dialect),
+        context,
     };
     Ok((
         runtime.plan(model, request, &gate, &mut record.denied_by)?,
@@ -254,6 +332,26 @@ pub fn provider_span(t: &Target, req: &CanonicalRequest) -> Span {
         lgw.deployment.id = %t.deployment.id,
         lgw.model = %req.model,
         lgw.faithful = field::Empty,
+    )
+}
+
+/// Span of one embedding call to a provider (GenAI operation `embeddings`).
+pub fn embedding_span(t: &Target, req: &EmbeddingRequest) -> Span {
+    tracing::info_span!(
+        "embeddings",
+        otel.name = %format!("embeddings {}", t.deployment.upstream_model),
+        otel.kind = "client",
+        otel.status_code = field::Empty,
+        gen_ai.operation.name = "embeddings",
+        gen_ai.provider.name = t.provider_family.as_str(),
+        gen_ai.request.model = %t.deployment.upstream_model,
+        gen_ai.embeddings.dimension.count = req.dimensions,
+        gen_ai.response.model = field::Empty,
+        gen_ai.usage.input_tokens = field::Empty,
+        error.type = field::Empty,
+        lgw.request.id = %req.id,
+        lgw.deployment.id = %t.deployment.id,
+        lgw.model = %req.model,
     )
 }
 
