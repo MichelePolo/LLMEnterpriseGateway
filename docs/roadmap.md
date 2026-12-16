@@ -476,7 +476,7 @@ con il fallback: alla prima lettura Ollama era «Non raggiungibile» (4 tentativ
 l'elenco dei provider in console mostrava lo stesso, con «4 tentativi · 4 falliti» sotto lo
 stato di Ollama.
 Riacceso Ollama, tre embedding riusciti lo hanno portato a «Degradato» (7 tentativi, 4
-falliti). Scelta di Michele: dopo un guasto il provider resta «Degradato» finché i
+falliti), anche in console. Scelta di Michele: dopo un guasto il provider resta «Degradato» finché i
 fallimenti non escono dalla finestra, invece di tornare subito «Operativo»; il criterio di
 uscita è corretto di conseguenza. Resta il passo 3, le metriche del nodo.
 
