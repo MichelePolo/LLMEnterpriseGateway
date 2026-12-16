@@ -283,6 +283,20 @@
         "authentication": "credential refused",
         "permission": "access denied",
         "not_found": "model not found"
+      },
+      "history": {
+        "title": "Last {{hours}} hours, one block per hour",
+        "start": "{{hours}} hours ago",
+        "now": "now",
+        "noAttempts": "no attempts",
+        "healthy_one": "{{count}} hour healthy",
+        "healthy_other": "{{count}} hours healthy",
+        "degraded_one": "{{count}} hour degraded",
+        "degraded_other": "{{count}} hours degraded",
+        "down_one": "{{count}} hour down",
+        "down_other": "{{count}} hours down",
+        "unknown_one": "{{count}} hour without traffic",
+        "unknown_other": "{{count}} hours without traffic"
       }
     }
   },

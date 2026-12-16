@@ -1,6 +1,7 @@
 //! Provider health, computed when a provider is read from the attempts the ledger
-//! recorded in the last [`WINDOW_SECONDS`] (ADR-0028). No probe, no background task, no
-//! OpenTelemetry: the real traffic measures the provider. Never sent to the nodes.
+//! recorded in the last [`WINDOW_SECONDS`] (ADR-0028), and the same computation on each
+//! hour of the last day for the uptime bar of the console. No probe, no background task,
+//! no OpenTelemetry: the real traffic measures the provider. Never sent to the nodes.
 
 use std::collections::HashMap;
 
@@ -9,10 +10,14 @@ use sqlx::{PgPool, Row};
 use time::OffsetDateTime;
 
 use crate::error::ApiResult;
-use crate::http::ts_opt;
+use crate::http::{ts, ts_opt};
 
 /// Length of the window the state is computed on.
 pub const WINDOW_SECONDS: i64 = 15 * 60;
+/// Length of a bucket of the history (UTC hours).
+pub const BUCKET_SECONDS: i64 = 3600;
+/// Buckets of the history: the current hour and the 23 before it.
+pub const BUCKETS: usize = 24;
 
 /// What one attempt says about its provider.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -89,13 +94,8 @@ pub struct Health {
 }
 
 impl Health {
-    /// No counted attempt in the window.
-    pub fn unknown() -> Self {
-        assess(&[])
-    }
-
-    /// The `ProviderHealth` of the Admin API.
-    pub fn to_json(&self) -> Value {
+    /// The current state of the `ProviderHealth` of the Admin API, without the history.
+    fn to_json(&self) -> Value {
         json!({
             "status": self.status,
             "checked_at": ts_opt(self.checked_at),
@@ -145,8 +145,88 @@ pub fn assess(window: &[Attempt]) -> Health {
     }
 }
 
-/// Health of the providers of an organization (of one, with `provider_id`) at `now`.
-/// Providers without attempts in the window are missing: they are `unknown`.
+/// The current state of one provider and its history, hour by hour.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Report {
+    pub current: Health,
+    pub history_start: OffsetDateTime,
+    /// [`BUCKETS`] states, oldest first.
+    pub history: Vec<Health>,
+}
+
+impl Report {
+    /// The `ProviderHealth` of the Admin API.
+    pub fn to_json(&self) -> Value {
+        let mut v = self.current.to_json();
+        let buckets: Vec<Value> = (0_i64..)
+            .zip(&self.history)
+            .map(|(i, h)| {
+                json!({
+                    "start": ts(self.history_start + time::Duration::seconds(i * BUCKET_SECONDS)),
+                    "status": h.status,
+                    "attempts": h.attempts,
+                    "failures": h.failures,
+                    "limited": h.limited,
+                })
+            })
+            .collect();
+        v["history"] = json!({"bucket_seconds": BUCKET_SECONDS, "buckets": buckets});
+        v
+    }
+}
+
+/// Start of the oldest bucket: the UTC hour of `now`, minus the other buckets.
+fn history_start(now: OffsetDateTime) -> OffsetDateTime {
+    let t = now.unix_timestamp();
+    let hour = t - t.rem_euclid(BUCKET_SECONDS);
+    OffsetDateTime::from_unix_timestamp(hour - (BUCKETS as i64 - 1) * BUCKET_SECONDS)
+        .expect("a time near now")
+}
+
+/// State and history at `now` from the attempts of one provider, oldest first, none
+/// older than the history. Every slice is cut from the same sorted list; an attempt from
+/// a node whose clock runs ahead lands in the current hour.
+pub fn report(attempts: &[Attempt], now: OffsetDateTime) -> Report {
+    let since = |t: OffsetDateTime| attempts.partition_point(|a| a.at < t);
+    let window_start = now - time::Duration::seconds(WINDOW_SECONDS);
+    let current = &attempts[attempts.partition_point(|a| a.at <= window_start)..];
+    let start = history_start(now);
+    let edge = |i: usize| start + time::Duration::seconds(i as i64 * BUCKET_SECONDS);
+    let history = (0..BUCKETS)
+        .map(|i| {
+            let to = if i + 1 == BUCKETS {
+                attempts.len()
+            } else {
+                since(edge(i + 1))
+            };
+            assess(&attempts[since(edge(i))..to])
+        })
+        .collect();
+    Report {
+        current: assess(current),
+        history_start: start,
+        history,
+    }
+}
+
+/// Health of the providers of an organization at one moment.
+pub struct Reports {
+    now: OffsetDateTime,
+    by_provider: HashMap<String, Report>,
+}
+
+impl Reports {
+    /// The `ProviderHealth` of a provider: `unknown` everywhere without attempts.
+    pub fn json(&self, provider_id: &str) -> Value {
+        match self.by_provider.get(provider_id) {
+            Some(r) => r.to_json(),
+            None => report(&[], self.now).to_json(),
+        }
+    }
+}
+
+/// Health of the providers of an organization (of one, with `provider_id`) at `now`,
+/// from the attempts of the history ([`BUCKETS`] hours), which covers the window too.
 ///
 /// An attempt has no time of its own: it takes the time of its event, and within an
 /// event the order of the list. Attempts of deleted deployments are lost with them.
@@ -155,7 +235,7 @@ pub async fn for_org(
     org_id: &str,
     provider_id: Option<&str>,
     now: OffsetDateTime,
-) -> ApiResult<HashMap<String, Health>> {
+) -> ApiResult<Reports> {
     let rows = sqlx::query(
         "SELECT d.provider_id, e.occurred_at, a.item->>'status' AS status,
                 a.item->>'error_category' AS category
@@ -163,13 +243,13 @@ pub async fn for_org(
            CROSS JOIN LATERAL jsonb_array_elements(e.attempt_details) WITH ORDINALITY AS a(item, n)
            JOIN deployments d ON d.id = a.item->>'deployment_id' AND d.organization_id = e.organization_id
           WHERE e.organization_id = $1
-            AND e.occurred_at > $2
+            AND e.occurred_at >= $2
             AND e.attempt_details IS NOT NULL
             AND ($3::text IS NULL OR d.provider_id = $3)
           ORDER BY e.occurred_at, e.event_id, a.n",
     )
     .bind(org_id)
-    .bind(now - time::Duration::seconds(WINDOW_SECONDS))
+    .bind(history_start(now))
     .bind(provider_id)
     .fetch_all(pool)
     .await?;
@@ -186,10 +266,13 @@ pub async fn for_org(
                 category,
             });
     }
-    Ok(by_provider
-        .into_iter()
-        .map(|(id, attempts)| (id, assess(&attempts)))
-        .collect())
+    Ok(Reports {
+        now,
+        by_provider: by_provider
+            .into_iter()
+            .map(|(id, attempts)| (id, report(&attempts, now)))
+            .collect(),
+    })
 }
 
 #[cfg(test)]
@@ -278,6 +361,46 @@ mod tests {
         assert_eq!(h.checked_at, Some(t(3)));
         assert_eq!(h.last_failure_category.as_deref(), Some("timeout"));
         assert_eq!(h.last_success_at, Some(t(2)));
-        assert_eq!(Health::unknown().to_json()["checked_at"], Value::Null);
+        assert_eq!(assess(&[]).to_json()["checked_at"], Value::Null);
+    }
+
+    #[test]
+    fn the_history_cuts_the_day_in_utc_hours() {
+        // 1_800_000_000 is a whole UTC hour (08:00): 40 minutes past it, the history
+        // starts at 09:00 of the day before.
+        let now = OffsetDateTime::from_unix_timestamp(1_800_000_000 + 40 * 60).unwrap();
+        let at = |min_ago: i64, class| Attempt {
+            at: now - time::Duration::minutes(min_ago),
+            class,
+            category: None,
+        };
+        let attempts = [
+            at(24 * 60, F),      // before the history: out
+            at(23 * 60 + 39, F), // first bucket
+            at(90, F),           // 07:10, the hour before the current one
+            at(50, F),           // 07:50
+            at(30, S),           // 08:10, current hour, outside the window
+            at(10, F),           // 08:30, in the window
+            at(-5, S),           // a node clock ahead: current hour
+        ];
+        let r = report(&attempts[1..], now);
+        assert_eq!(r.history.len(), BUCKETS);
+        assert_eq!(r.history_start, now - time::Duration::minutes(23 * 60 + 40));
+        let counts: Vec<usize> = r.history.iter().map(|h| h.attempts).collect();
+        assert_eq!((counts[0], counts[22], counts[23]), (1, 2, 3), "{counts:?}");
+        assert_eq!(counts.iter().sum::<usize>(), 6);
+        assert_eq!(
+            (
+                r.history[22].status,
+                r.history[23].status,
+                r.history[1].status
+            ),
+            ("degraded", "degraded", "unknown")
+        );
+        assert_eq!((r.current.attempts, r.current.failures), (2, 1));
+        let v = r.to_json();
+        assert_eq!(v["history"]["buckets"].as_array().unwrap().len(), 24);
+        assert_eq!(v["history"]["bucket_seconds"], 3600);
+        assert_eq!(v["history"]["buckets"][23]["attempts"], 3);
     }
 }

@@ -185,6 +185,23 @@ async fn health_comes_from_the_attempts_of_the_last_minutes() {
         (Some("healthy"), Some(1)),
         "{o}"
     );
+    // The failures of 20 minutes ago are out of the window but in the hourly history.
+    let buckets = o["history"]["buckets"].as_array().unwrap();
+    assert_eq!(
+        (buckets.len(), o["history"]["bucket_seconds"].as_i64()),
+        (24, Some(3600))
+    );
+    let sum = |field: &str| {
+        buckets
+            .iter()
+            .map(|b| b[field].as_i64().unwrap())
+            .sum::<i64>()
+    };
+    assert_eq!((sum("attempts"), sum("failures")), (4, 3), "{o}");
+    assert!(
+        buckets.iter().take(21).all(|b| b["status"] == "unknown"),
+        "{o}"
+    );
     let g = health(&ids[2]);
     assert_eq!(
         (g["status"].as_str(), g["checked_at"].clone()),

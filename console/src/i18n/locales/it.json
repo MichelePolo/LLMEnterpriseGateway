@@ -283,6 +283,20 @@
         "authentication": "credenziale rifiutata",
         "permission": "accesso negato",
         "not_found": "modello non trovato"
+      },
+      "history": {
+        "title": "Ultime {{hours}} ore, un blocco per ora",
+        "start": "{{hours}} ore fa",
+        "now": "adesso",
+        "noAttempts": "nessun tentativo",
+        "healthy_one": "{{count}} ora operativa",
+        "healthy_other": "{{count}} ore operative",
+        "degraded_one": "{{count}} ora degradata",
+        "degraded_other": "{{count}} ore degradate",
+        "down_one": "{{count}} ora non raggiungibile",
+        "down_other": "{{count}} ore non raggiungibili",
+        "unknown_one": "{{count}} ora senza traffico",
+        "unknown_other": "{{count}} ore senza traffico"
       }
     }
   },

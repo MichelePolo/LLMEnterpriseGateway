@@ -3526,6 +3526,41 @@ components:
           oneOf:
             - $ref: '#/components/schemas/Timestamp'
             - type: 'null'
+        history:
+          type: object
+          description: |
+            The same computation on the attempts of each hour of the last day, for an
+            uptime bar: every bucket gets its state from the rules of `status`, applied to
+            its own attempts only. Hours are UTC; the last bucket is the current hour, still
+            in progress.
+          required: [bucket_seconds, buckets]
+          properties:
+            bucket_seconds:
+              type: integer
+              minimum: 1
+              description: Length of a bucket.
+            buckets:
+              type: array
+              description: Oldest first, always the same number (24), empty hours included as `unknown`.
+              items: {$ref: '#/components/schemas/ProviderHealthBucket'}
+    ProviderHealthBucket:
+      type: object
+      readOnly: true
+      required: [start, status, attempts, failures, limited]
+      properties:
+        start: {$ref: '#/components/schemas/Timestamp'}
+        status:
+          type: string
+          enum: [healthy, degraded, down, unknown]
+        attempts:
+          type: integer
+          minimum: 0
+        failures:
+          type: integer
+          minimum: 0
+        limited:
+          type: integer
+          minimum: 0
     ProviderTestResult:
       type: object
       required: [ok]
