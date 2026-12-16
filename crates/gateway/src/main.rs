@@ -10,6 +10,7 @@ mod faithful;
 mod limits;
 mod messages;
 mod metering;
+mod metrics;
 mod pipeline;
 mod redact;
 mod responses;

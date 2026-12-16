@@ -1,6 +1,7 @@
 # ADR-0028: Stato di salute dei provider calcolato dal ledger
 
-- **Stato:** Accettato
+- **Stato:** Accettato; punto 7 superato da [ADR-0029](0029-metriche-del-nodo-convenzioni-genai.md)
+  (i nomi delle metriche seguono le convenzioni GenAI correnti)
 - **Data:** 2026-12-16
 - **Decisori:** Michele Polo
 

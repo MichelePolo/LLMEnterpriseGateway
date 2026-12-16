@@ -54,18 +54,19 @@ pub async fn responses(
         state: &state,
         request_id: format!("req_{}", uuid::Uuid::now_v7().simple()),
         started: Instant::now(),
+        dialect: Dialect::Responses,
         render: error_response,
     };
     let rid = ctx.request_id.as_str();
     let Some(runtime) = state.runtime() else {
-        return error_response(rid, &no_snapshot());
+        return ctx.reject(&no_snapshot());
     };
     let key = match authenticate(&runtime, &headers) {
         Ok(k) => k.clone(),
-        Err(e) => return error_response(rid, &e),
+        Err(e) => return ctx.reject(&e),
     };
     let Ok(json) = serde_json::from_slice::<Value>(&body) else {
-        return error_response(rid, &invalid("the body is not valid JSON"));
+        return ctx.reject(&invalid("the body is not valid JSON"));
     };
     let forwarded: BTreeMap<String, String> = FORWARDED
         .iter()
@@ -99,7 +100,7 @@ pub async fn responses(
         &origin,
     ) {
         Ok(p) => p,
-        Err(e) => return error_response(rid, &e),
+        Err(e) => return ctx.reject(&e),
     };
     if !parsed.dropped_fields.is_empty() {
         tracing::debug!(request_id = rid, fields = ?parsed.dropped_fields, "fields outside the canonical model, forwarded unchanged");

@@ -5,7 +5,7 @@
 //! and counted in the logs; the disk spool of ADR-0013 replaces this in a later phase.
 
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
 use lgw_canonical::{Dialect, StopReason, Usage, UsageSource};
@@ -30,6 +30,11 @@ pub enum Status {
 pub struct Attempt {
     pub deployment_id: String,
     pub error_category: Option<String>,
+    /// `gen_ai.provider.name` and the provider's model, for the metrics.
+    pub provider: &'static str,
+    pub upstream_model: String,
+    /// How long a failed attempt took. The attempt that answered ends with the request.
+    pub duration: Option<Duration>,
 }
 
 /// Everything known about a finished request.
@@ -65,6 +70,12 @@ pub struct UsageRecord {
     pub capture: Option<Box<crate::capture::Capture>>,
     /// Access policies that refused the request (ADR-0026).
     pub denied_by: Vec<String>,
+    /// Logical model the request resolved to; `None` until admission finds it.
+    pub logical_model: Option<String>,
+    /// Start of the current provider attempt, and the first chunk with content of its
+    /// stream, for the metrics.
+    pub attempt_started: Option<Instant>,
+    pub first_chunk: Option<Instant>,
 }
 
 fn snake<T: serde::Serialize>(v: T) -> Value {
@@ -262,6 +273,7 @@ impl Metering {
 
     /// Queues a record, and its payload if one was captured; never waits.
     pub fn record(&self, record: &mut UsageRecord) {
+        crate::metrics::get().record(record);
         if let Some(c) = record.capture.take()
             && let Some(p) = &self.payloads
         {
@@ -308,6 +320,9 @@ pub(crate) mod tests {
             attempts: vec![Attempt {
                 deployment_id: "dep_ollamanimble".into(),
                 error_category: None,
+                provider: "ollama",
+                upstream_model: "nimble:latest".into(),
+                duration: None,
             }],
             time_to_first_token_ms: Some(10),
             duration_ms: 20,
@@ -315,6 +330,9 @@ pub(crate) mod tests {
             admission: None,
             capture: None,
             denied_by: vec![],
+            logical_model: None,
+            attempt_started: None,
+            first_chunk: None,
         }
     }
 

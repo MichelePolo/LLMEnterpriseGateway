@@ -28,8 +28,8 @@ use tracing::Instrument;
 use crate::chat::sse_response;
 use crate::metering::{Status, UsageRecord};
 use crate::pipeline::{
-    Ctx, StreamMeter, admit, disclose_deployment, invalid, limit, new_record, provider_span,
-    record_failure, record_success, simple, span_error, span_success,
+    Ctx, StreamMeter, admit, begin_attempt, disclose_deployment, invalid, limit, new_record,
+    provider_span, record_failure, record_success, simple, span_error, span_success,
 };
 use crate::runtime::{Runtime, Target, should_fall_back};
 use crate::translated::{self, Failed, Translated};
@@ -331,6 +331,7 @@ pub async fn serve(
     };
     for (i, t) in targets.iter().enumerate() {
         let span = provider_span(t, request);
+        begin_attempt(&mut record);
         let last = i + 1 == targets.len();
         let translate = d
             .translated

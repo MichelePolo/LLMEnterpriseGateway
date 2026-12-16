@@ -48,6 +48,7 @@ regex.workspace = true
 tower.workspace = true
 jsonschema.workspace = true
 http-body-util = "0.1"
+opentelemetry_sdk = { workspace = true, features = ["testing"] }
 
 [lints]
 workspace = true

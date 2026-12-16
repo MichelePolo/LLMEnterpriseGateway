@@ -117,9 +117,13 @@ pub async fn run(state: Arc<AppState>, src: Source) {
         .build()
         .expect("static client configuration");
     let mut backoff = Duration::from_secs(1);
+    crate::metrics::sync_started();
     loop {
         match poll(&state, &src, &client).await {
-            Ok(_) => backoff = Duration::from_secs(1),
+            Ok(_) => {
+                crate::metrics::config_synced();
+                backoff = Duration::from_secs(1);
+            }
             Err(e) => {
                 tracing::warn!(error = %e, retry_in_s = backoff.as_secs(), "snapshot pull failed: serving with the current snapshot");
                 tokio::time::sleep(backoff).await;

@@ -13,7 +13,7 @@ lavoro esplorativo dichiarato.
 | 4. Scheletro del repository | Workspace Cargo con un crate per componente, app React, docker compose con Bifrost sidecar, CI; verifica di Bifrost e sua mappatura | Build e test verdi in CI | Fatto (verifica di Bifrost in [spec/bifrost.md](spec/bifrost.md)) |
 | 5. Proof of concept verticale | Una chiave, Chat Completions in streaming via Bifrost verso Ollama e Anthropic, evento di consumo, traccia OpenTelemetry | Demo ripetibile con docker compose; misure di overhead | Fatto (Anthropic via passthrough di Bifrost e Ollama con l'adattatore nativo, come da [ADR-0018](adr/0018-bifrost-rotte-passthrough.md); [prova](development.md#prova-del-poc)) |
 | 5b. CLI di coding | Claude Code via Messages con inoltro fedele, Codex CLI via Responses, una CLI Chat Completions | Sessioni reali registrate funzionanti ([clients.md](clients.md#criteri-di-accettazione)) | Fatto (Codex e Aider verificati in sessioni reali; la prova reale di Claude Code è rinviata a quando ci sarà credito API pagato, scelta di Michele del 2026-12-13) |
-| 6. MVP | Tutte le funzioni del perimetro del primo rilascio ([vision.md](vision.md#perimetro)), in sei sotto-fasi | Un criterio per sotto-fase (sotto) | In corso: 6.1, 6.2, 6.3, 6.4 e 6.5 fatte (6.3 provata con Google, 6.4 provata sul PC il 2026-12-14, 6.5 il 2026-12-16; xAI solo con un provider finto); 6.6 in corso (stato di salute dal ledger provato sul PC; mancano le metriche del nodo) |
+| 6. MVP | Tutte le funzioni del perimetro del primo rilascio ([vision.md](vision.md#perimetro)), in sei sotto-fasi | Un criterio per sotto-fase (sotto) | In corso: 6.1, 6.2, 6.3, 6.4 e 6.5 fatte (6.3 provata con Google, 6.4 provata sul PC il 2026-12-14, 6.5 il 2026-12-16; xAI solo con un provider finto); 6.6 in corso (stato di salute dal ledger e metriche del nodo provati sul PC il 2026-12-16; manca la chiusura) |
 
 ## Prossimo passo consigliato
 
@@ -453,8 +453,9 @@ sua pull request:
 2. **Ledger e console.** Il ledger conserva l'elenco dei tentativi di ogni evento;
    l'Admin API calcola lo stato sugli ultimi 15 minuti; la console mostra stato e numeri
    nell'elenco dei provider, nella loro pagina e nella panoramica.
-3. **Metriche del nodo.** `gen_ai.client.operation.duration` e `gen_ai.client.token.usage`
-   via OTLP, con `error.type` sui tentativi falliti.
+3. **Metriche del nodo.** Le metriche GenAI correnti via OTLP, con `error.type` sui
+   tentativi falliti, più `lgw.requests` e `lgw.config.sync.age`
+   ([ADR-0029](adr/0029-metriche-del-nodo-convenzioni-genai.md)).
 
 Passo 2 (2026-12-16): la colonna `attempt_details` del ledger conserva l'elenco dei
 tentativi come arriva dal nodo. `GET /providers` e `GET /providers/{id}` lo leggono per
@@ -483,10 +484,34 @@ uscita è corretto di conseguenza. Resta il passo 3, le metriche del nodo.
 Aggiunta chiesta da Michele dopo la prova: una barra di uptime sotto lo stato, nell'elenco e
 nella pagina del provider. `ProviderHealth.history` porta 24 blocchi da un'ora (ore UTC,
 l'ultimo è l'ora in corso), ognuno con lo stato calcolato dalle regole dell'ADR-0028 sui
-soli tentativi di quell'ora; le ore senza traffico sono «Sconosciuto». La stessa query
+soli tentativi di quell'ora; le ore senza traffico sono «Sconosciuto», grigie con il bordo
+verde. La stessa query
 legge le ultime 24 ore e da quella lista ordinata escono sia lo stato degli ultimi 15
 minuti sia i blocchi. Con la regola dell'ADR un errore isolato tra molti successi lascia
 il blocco verde, come la pill: scelta di Michele, preferita al «peggior segnale».
+
+Passo 3 (2026-12-16): passando al codice, i nomi del punto 7 dell'ADR-0028 risultavano già
+sostituiti. Le convenzioni GenAI sono uscite in un repository a parte, e la loro v0.1.0 ha
+metriche distinte per inferenza ed embedding e i token in due istogrammi. Scelta di Michele:
+seguire i nomi correnti, con [ADR-0029](adr/0029-metriche-del-nodo-convenzioni-genai.md)
+che supera quel punto, e aggiungere `lgw.requests` e `lgw.config.sync.age`
+([observability.md](observability.md#metriche-del-nodo)). Il nodo registra tutto in un punto
+solo, quando scrive l'evento di consumo (`gateway/src/metrics.rs`). Ogni tentativo porta
+nel record il suo provider, il modello e, se è fallito, la durata. Il tentativo che risponde
+dura fino alla fine della risposta o dello stream. Le richieste rifiutate prima di avere un
+record (snapshot assente, chiave, corpo) entrano solo in `lgw.requests`, con
+`lgw.model=_OTHER`. Anche gli span usano ora i valori noti di `gen_ai.provider.name`
+(`x_ai`, `gcp.gemini`). Il profilo `observability` del compose avvia un collector
+OpenTelemetry (contrib 0.167.0): le tracce vanno a Jaeger, le metriche si leggono su
+`http://localhost:8889/metrics`.
+
+Provato sul PC lo stesso giorno, con un nodo del branch e il collector di sviluppo. Due chat
+a `local-chat` su Ollama, una in streaming, hanno prodotto durata, token e tempo al primo
+frammento con `gen_ai.provider.name="ollama"`. `lgw.requests` ha contato le due richieste
+riuscite, un modello inesistente (`not_found`, `_OTHER`) e una chiave sbagliata su Messages
+(`authentication`). Un secondo nodo, con il piano di controllo irraggiungibile e la sola
+`OTEL_EXPORTER_OTLP_METRICS_ENDPOINT`, ha esportato `lgw.config.sync.age` in crescita (12 e
+poi 18 secondi). Le tracce sono arrivate a Jaeger passando dal collector.
 
 **Criterio di uscita:** sul PC, con Ollama spento e qualche richiesta a un modello logico
 che lo usa (anche con il fallback su Claude), il provider Ollama risulta «Non

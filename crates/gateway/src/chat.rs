@@ -18,8 +18,8 @@ use tracing::Instrument;
 
 use crate::metering::Status;
 use crate::pipeline::{
-    Ctx, StreamMeter, admit, disclose_deployment, invalid, limit, new_record, no_snapshot,
-    provider_span, record_failure, record_success, simple, span_error, span_success,
+    Ctx, StreamMeter, admit, begin_attempt, disclose_deployment, invalid, limit, new_record,
+    no_snapshot, provider_span, record_failure, record_success, simple, span_error, span_success,
 };
 use crate::runtime::should_fall_back;
 use crate::{AppState, REQUEST_ID_HEADER, authenticate, unix_now};
@@ -51,18 +51,19 @@ pub async fn chat_completions(
         state: &state,
         request_id: format!("req_{}", uuid::Uuid::now_v7().simple()),
         started: Instant::now(),
+        dialect: Dialect::ChatCompletions,
         render: error_response,
     };
     let request_id = ctx.request_id.clone();
     let Some(runtime) = state.runtime() else {
-        return error_response(&request_id, &no_snapshot());
+        return ctx.reject(&no_snapshot());
     };
     let key = match authenticate(&runtime, &headers) {
         Ok(k) => k.clone(),
-        Err(e) => return error_response(&request_id, &e),
+        Err(e) => return ctx.reject(&e),
     };
     let Ok(json) = serde_json::from_slice::<Value>(&body) else {
-        return error_response(&request_id, &invalid("the body is not valid JSON"));
+        return ctx.reject(&invalid("the body is not valid JSON"));
     };
     let client = ClientContext {
         dialect: Dialect::ChatCompletions,
@@ -81,7 +82,7 @@ pub async fn chat_completions(
     };
     let (request, options) = match ingress::parse_request(&json, request_id.clone(), client) {
         Ok(r) => r,
-        Err(e) => return error_response(&request_id, &e),
+        Err(e) => return ctx.reject(&e),
     };
     if !options.dropped_fields.is_empty() {
         tracing::info!(request_id, fields = ?options.dropped_fields, "fields not understood by the gateway were not forwarded");
@@ -97,6 +98,7 @@ pub async fn chat_completions(
 
     for (i, t) in targets.iter().enumerate() {
         let span = provider_span(t, &request);
+        begin_attempt(&mut record);
         let last = i + 1 == targets.len();
         let e: CanonicalError = if request.stream {
             match t
