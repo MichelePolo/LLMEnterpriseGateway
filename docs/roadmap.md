@@ -13,7 +13,7 @@ lavoro esplorativo dichiarato.
 | 4. Scheletro del repository | Workspace Cargo con un crate per componente, app React, docker compose con Bifrost sidecar, CI; verifica di Bifrost e sua mappatura | Build e test verdi in CI | Fatto (verifica di Bifrost in [spec/bifrost.md](spec/bifrost.md)) |
 | 5. Proof of concept verticale | Una chiave, Chat Completions in streaming via Bifrost verso Ollama e Anthropic, evento di consumo, traccia OpenTelemetry | Demo ripetibile con docker compose; misure di overhead | Fatto (Anthropic via passthrough di Bifrost e Ollama con l'adattatore nativo, come da [ADR-0018](adr/0018-bifrost-rotte-passthrough.md); [prova](development.md#prova-del-poc)) |
 | 5b. CLI di coding | Claude Code via Messages con inoltro fedele, Codex CLI via Responses, una CLI Chat Completions | Sessioni reali registrate funzionanti ([clients.md](clients.md#criteri-di-accettazione)) | Fatto (Codex e Aider verificati in sessioni reali; la prova reale di Claude Code è rinviata a quando ci sarà credito API pagato, scelta di Michele del 2026-12-13) |
-| 6. MVP | Tutte le funzioni del perimetro del primo rilascio ([vision.md](vision.md#perimetro)), in cinque sotto-fasi | Un criterio per sotto-fase (sotto) | In corso: 6.1, 6.2, 6.3 e 6.4 fatte (6.3 provata con Google, 6.4 provata sul PC il 2026-12-14); 6.5 in corso (6.5a fatta, 6.5b provata sul PC con gemma, 6.5c provata sul PC con Codex e Claude Code, 6.5d fatta e provata sul PC con Gemini e Claude Code, xAI solo con un provider finto; 6.5e fatta: nodo provato sul PC con Ollama e OpenAI, console con avvisi e payload senza vettori) |
+| 6. MVP | Tutte le funzioni del perimetro del primo rilascio ([vision.md](vision.md#perimetro)), in sei sotto-fasi | Un criterio per sotto-fase (sotto) | In corso: 6.1, 6.2, 6.3 e 6.4 fatte (6.3 provata con Google, 6.4 provata sul PC il 2026-12-14); 6.5 in corso (6.5a fatta, 6.5b provata sul PC con gemma, 6.5c provata sul PC con Codex e Claude Code, 6.5d fatta e provata sul PC con Gemini e Claude Code, xAI solo con un provider finto; 6.5e fatta: nodo provato sul PC con Ollama e OpenAI, console con avvisi e payload senza vettori) |
 
 ## Prossimo passo consigliato
 
@@ -32,6 +32,8 @@ ognuna con il suo criterio di uscita:
 5. **Traduzione tra dialetti** (Messages e Responses verso provider di altre famiglie),
    provider xAI e Google, `/v1/embeddings`, più un catalogo che dica il vero (capacità per
    famiglia, scoperta dei modelli locali).
+6. **Stato di salute dei provider** dal ledger, con le metriche OpenTelemetry del nodo per
+   il monitoraggio esterno ([ADR-0028](adr/0028-salute-dei-provider-dal-ledger.md)).
 
 Rinviato dalla fase 5b: la prova reale di Claude Code. Con il credito API c'è dal
 2026-12-15 una prima risposta con costo esatto ([daily-use.md](daily-use.md)); la sessione
@@ -430,3 +432,23 @@ modello logico, con le capacità effettive e solo i bersagli utilizzabili, come 
 la console lo mostra nell'elenco e ora anche nel modulo di modifica. Lo stesso calcolo
 corregge l'avviso su «più risposte», che guardava solo le capacità impostate a mano e non
 quelle della famiglia. Il visualizzatore dei payload segnala «vettori omessi».
+
+### Fase 6.6: stato di salute dei provider (da fare)
+
+Scelta di Michele del 2026-12-16, dopo la 6.5: lo stato che la console mostra si calcola
+dagli esiti dei tentativi nel ledger; OpenTelemetry resta per il monitoraggio di chi
+installa ([ADR-0028](adr/0028-salute-dei-provider-dal-ledger.md)). Tre passi, ognuno con la
+sua pull request:
+
+1. **ADR e contratto.** L'ADR-0028 e i numeri di `ProviderHealth` nell'Admin API.
+2. **Ledger e console.** Il ledger conserva l'elenco dei tentativi di ogni evento;
+   l'Admin API calcola lo stato sugli ultimi 15 minuti; la console mostra stato e numeri
+   nell'elenco dei provider, nella loro pagina e nella panoramica.
+3. **Metriche del nodo.** `gen_ai.client.operation.duration` e `gen_ai.client.token.usage`
+   via OTLP, con `error.type` sui tentativi falliti.
+
+**Criterio di uscita:** sul PC, con Ollama spento e qualche richiesta a un modello logico
+che lo usa (anche con il fallback su Claude), il provider Ollama risulta «Non
+raggiungibile» in console entro un minuto; riacceso, torna «Operativo» dopo le richieste
+successive; un provider senza traffico resta «Sconosciuto» con la sua spiegazione. Con
+`OTEL_EXPORTER_OTLP_ENDPOINT` impostata le metriche arrivano al collector.

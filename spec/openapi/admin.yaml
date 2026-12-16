@@ -3473,17 +3473,59 @@ components:
     ProviderHealth:
       type: object
       readOnly: true
+      description: |
+        Computed by the control plane when the provider is read, from the outcome of every
+        attempt the ledger recorded for its deployments in the last `window_seconds`
+        (ADR-0028). Only attempts that say something about the provider count: an error
+        caused by the request (`invalid_request`, `unsupported_feature`,
+        `context_exceeded`, `content_filter`) or by the gateway (`internal`) does not.
+        Failures are `provider_error`, `provider_overloaded`, `timeout` (the provider does
+        not answer, or answers badly) and `authentication`, `permission`, `not_found` (it
+        answers but cannot serve us). Never sent to the nodes.
       required: [status]
       properties:
         status:
           type: string
           enum: [healthy, degraded, down, unknown]
+          description: |
+            `unknown`: no counted attempt in the window. `down`: the last three counted
+            attempts failed, or none succeeded and at least three failed. `degraded`: at
+            least one failure in ten attempts, or at least one `rate_limited` or
+            `quota_exceeded`. `healthy`: otherwise.
         checked_at:
+          description: Time of the most recent counted attempt; null when `unknown`.
           oneOf:
             - $ref: '#/components/schemas/Timestamp'
             - type: 'null'
         detail:
           type: string
+          description: Summary in English for API clients; the console builds its own text from the numbers.
+        window_seconds:
+          type: integer
+          minimum: 1
+          description: Length of the window the numbers cover.
+        attempts:
+          type: integer
+          minimum: 0
+          description: Counted attempts in the window.
+        failures:
+          type: integer
+          minimum: 0
+          description: Counted attempts that failed.
+        limited:
+          type: integer
+          minimum: 0
+          description: Counted attempts refused with `rate_limited` or `quota_exceeded`.
+        last_failure_category:
+          description: Canonical error category of the most recent failure in the window.
+          oneOf:
+            - type: string
+            - type: 'null'
+        last_success_at:
+          description: Time of the most recent successful attempt in the window.
+          oneOf:
+            - $ref: '#/components/schemas/Timestamp'
+            - type: 'null'
     ProviderTestResult:
       type: object
       required: [ok]

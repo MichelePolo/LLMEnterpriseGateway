@@ -24,6 +24,11 @@ a qualunque backend. Niente di tutto questo sta nel percorso sincrono della rich
 - Metriche principali: richieste, errori per categoria, latenza al primo token, durata
   totale, token al secondo, fallback eseguiti, circuit breaker aperti, età dello snapshot.
 - Export via OTLP verso un collector; il backend è scelta di chi installa.
+- Le metriche servono al monitoraggio di chi installa: la console e il piano di controllo
+  non le leggono. Lo stato di salute dei provider in console si calcola dal ledger
+  ([ADR-0028](adr/0028-salute-dei-provider-dal-ledger.md)); con la fase 6.6 il nodo esporta
+  `gen_ai.client.operation.duration` e `gen_ai.client.token.usage`, con `error.type` sui
+  tentativi falliti.
 
 ## Eventi di consumo
 
