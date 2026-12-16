@@ -480,6 +480,14 @@ falliti), anche in console. Scelta di Michele: dopo un guasto il provider resta 
 fallimenti non escono dalla finestra, invece di tornare subito «Operativo»; il criterio di
 uscita è corretto di conseguenza. Resta il passo 3, le metriche del nodo.
 
+Aggiunta chiesta da Michele dopo la prova: una barra di uptime sotto lo stato, nell'elenco e
+nella pagina del provider. `ProviderHealth.history` porta 24 blocchi da un'ora (ore UTC,
+l'ultimo è l'ora in corso), ognuno con lo stato calcolato dalle regole dell'ADR-0028 sui
+soli tentativi di quell'ora; le ore senza traffico sono «Sconosciuto». La stessa query
+legge le ultime 24 ore e da quella lista ordinata escono sia lo stato degli ultimi 15
+minuti sia i blocchi. Con la regola dell'ADR un errore isolato tra molti successi lascia
+il blocco verde, come la pill: scelta di Michele, preferita al «peggior segnale».
+
 **Criterio di uscita:** sul PC, con Ollama spento e qualche richiesta a un modello logico
 che lo usa (anche con il fallback su Claude), il provider Ollama risulta «Non
 raggiungibile» in console entro un minuto; riacceso, passa a «Degradato» con le richieste
