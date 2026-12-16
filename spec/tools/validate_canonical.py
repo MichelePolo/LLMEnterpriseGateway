@@ -1,7 +1,7 @@
 """Valida i casi in spec/fixtures/canonical contro lo schema canonico e controlla le invarianti degli stream.
-Uso: python3 spec/tools/validate_canonical.py spec/schemas/canonical/0.1 spec/fixtures/canonical/0.1
+Uso: python3 spec/tools/validate_canonical.py spec/schemas/canonical/0.2 spec/fixtures/canonical/0.2
 Richiede: jsonschema >= 4.18 (con referencing)."""
-import json, os, sys, glob, re
+import base64, json, os, struct, sys, glob, re
 from jsonschema import Draft202012Validator
 from referencing import Registry, Resource
 SCH, FIX = sys.argv[1], sys.argv[2]
@@ -11,8 +11,26 @@ for f in glob.glob(os.path.join(SCH, "*.schema.json")):
     s = json.load(open(f)); reg = reg.with_resource(s["$id"], Resource.from_contents(s)); schemas[os.path.basename(f)] = s
 def v(name): return Draft202012Validator(schemas[name], registry=reg, format_checker=Draft202012Validator.FORMAT_CHECKER)
 VAL = {"request": v("request.schema.json"), "response": v("response.schema.json"),
-       "stream": v("stream.schema.json"), "error": v("error.schema.json")}
+       "stream": v("stream.schema.json"), "error": v("error.schema.json"),
+       "embedding-request": v("embedding-request.schema.json"),
+       "embedding-response": v("embedding-response.schema.json")}
 errors = 0; checked = 0
+SUPPORTED_CASE_VERSIONS = ("0.1.0", "0.2.0")
+def embedding_vectors(d):
+    """The base64 vectors of the provider and of the client decode to the canonical float32 numbers."""
+    canon = os.path.join(d, "canonical.embedding-response.json")
+    if not os.path.exists(canon): return
+    vectors = {e["index"]: e["vector"] for e in json.load(open(canon))["embeddings"]}
+    for name in ("embeddings.provider-response.json", "embeddings.response.json"):
+        f = os.path.join(d, name)
+        if not os.path.exists(f): continue
+        for item in json.load(open(f))["data"]:
+            got = item["embedding"]
+            if isinstance(got, str):
+                raw = base64.b64decode(got)
+                got = list(struct.unpack(f"<{len(raw) // 4}f", raw))
+            if got != vectors.get(item["index"]):
+                fail(os.path.relpath(f, FIX), f"il vettore {item['index']} non corrisponde a quello canonico")
 def fail(f, msg):
     global errors; errors += 1; print(f"ERRORE {f}: {msg}")
 def stream_invariants(f, ev, aborted):
@@ -53,7 +71,7 @@ for f in sorted(glob.glob(os.path.join(FIX, "*", "*"))):
     if base.endswith(".json"):
         try: obj = json.load(open(f))
         except Exception as e: fail(rel, f"JSON non valido: {e}"); continue
-        m = re.match(r"canonical\.(request|response|stream|error)", base)
+        m = re.match(r"canonical\.(embedding-request|embedding-response|request|response|stream|error)", base)
         if m:
             for err in VAL[m.group(1)].iter_errors(obj):
                 fail(rel, f"{list(err.absolute_path)}: {err.message[:200]}")
@@ -62,7 +80,9 @@ for f in sorted(glob.glob(os.path.join(FIX, "*", "*"))):
                 stream_invariants(rel, obj, aborted=rel.startswith("09-"))
         if base == "case.json":
             d = os.path.dirname(f)
-            if obj.get("schema_version") != "0.1.0": fail(rel, "schema_version mancante o diversa")
+            # A case written for an earlier minor version stays valid: minors only add.
+            if obj.get("schema_version") not in SUPPORTED_CASE_VERSIONS: fail(rel, "schema_version mancante o diversa")
+            embedding_vectors(d)
     elif base.endswith(".sse"):
         for i, line in enumerate(open(f).read().splitlines()):
             if line.startswith("data: "):

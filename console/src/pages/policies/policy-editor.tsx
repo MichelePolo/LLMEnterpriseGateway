@@ -26,7 +26,7 @@ type Diagnostic = Schemas['PolicyDiagnostic']
 type Evaluation = Schemas['PolicyEvaluation']
 type Dialect = NonNullable<Schemas['PolicyEvaluationInput']['dialect']>
 
-const DIALECTS: Dialect[] = ['chat_completions', 'messages', 'responses']
+const DIALECTS: Dialect[] = ['chat_completions', 'messages', 'responses', 'embeddings']
 const VALIDATE_DELAY_MS = 400
 
 // oxlint-disable-next-line react/only-export-components

@@ -392,11 +392,11 @@ pub async fn evaluate(
     let input: EvaluateInput = parse_body(body)?;
     if !matches!(
         input.dialect.as_str(),
-        "chat_completions" | "messages" | "responses"
+        "chat_completions" | "messages" | "responses" | "embeddings"
     ) {
         return Err(ApiError::validation(
             "/dialect",
-            "chat_completions, messages or responses",
+            "chat_completions, messages, responses or embeddings",
         ));
     }
     let at = match &input.at {

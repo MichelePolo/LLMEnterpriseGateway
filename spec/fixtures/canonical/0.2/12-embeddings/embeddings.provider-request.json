@@ -1,0 +1,9 @@
+{
+  "model": "nomic-embed-text",
+  "input": [
+    "Il gatto dorme sul divano.",
+    "Domani piove a Milano."
+  ],
+  "dimensions": 4,
+  "encoding_format": "base64"
+}

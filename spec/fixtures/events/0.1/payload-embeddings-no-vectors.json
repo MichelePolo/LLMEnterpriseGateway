@@ -1,0 +1,39 @@
+{
+  "specversion": "1.0",
+  "id": "evt_0193c7a2b1f84c4e9d2a7b6c5d4e3f99",
+  "source": "/gateway/node-1",
+  "type": "lgw.payload.captured",
+  "time": "2026-12-16T09:00:00.120Z",
+  "datacontenttype": "application/json",
+  "dataschema": "https://github.com/MichelePolo/LLMEnterpriseGateway/spec/schemas/events/0.1/payload.schema.json",
+  "subject": "req_01JF3Z7Q4V9E",
+  "data": {
+    "request_id": "req_01JF3Z7Q4V9E",
+    "tenant": { "organization_id": "org_default01", "project_id": "prj_default01", "api_key_id": "key_example0001" },
+    "model": "embed-local",
+    "dialect": "embeddings",
+    "stream": false,
+    "status": "success",
+    "http_status": 200,
+    "retention_days": 30,
+    "redacted": false,
+    "request": {
+      "encoding": "json",
+      "content": { "model": "embed-local", "input": ["Il gatto dorme sul divano.", "Domani piove a Milano."], "encoding_format": "base64", "dimensions": 4 },
+      "size_bytes": 121,
+      "truncated": false
+    },
+    "response": {
+      "encoding": "json",
+      "content": {
+        "object": "list",
+        "data": [{ "object": "embedding", "index": 0, "dimensions": 4 }, { "object": "embedding", "index": 1, "dimensions": 4 }],
+        "model": "embed-local",
+        "usage": { "prompt_tokens": 17, "total_tokens": 17 }
+      },
+      "size_bytes": 231,
+      "truncated": false,
+      "omitted": ["vectors"]
+    }
+  }
+}

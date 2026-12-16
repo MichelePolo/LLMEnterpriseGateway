@@ -76,6 +76,8 @@ pub enum Dialect {
     ChatCompletions,
     Messages,
     Responses,
+    /// OpenAI embeddings (`POST /v1/embeddings`), since canonical model 0.2.
+    Embeddings,
 }
 
 /// Who is calling and how; filled by the gateway, never by the client.

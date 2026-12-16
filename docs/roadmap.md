@@ -13,7 +13,7 @@ lavoro esplorativo dichiarato.
 | 4. Scheletro del repository | Workspace Cargo con un crate per componente, app React, docker compose con Bifrost sidecar, CI; verifica di Bifrost e sua mappatura | Build e test verdi in CI | Fatto (verifica di Bifrost in [spec/bifrost.md](spec/bifrost.md)) |
 | 5. Proof of concept verticale | Una chiave, Chat Completions in streaming via Bifrost verso Ollama e Anthropic, evento di consumo, traccia OpenTelemetry | Demo ripetibile con docker compose; misure di overhead | Fatto (Anthropic via passthrough di Bifrost e Ollama con l'adattatore nativo, come da [ADR-0018](adr/0018-bifrost-rotte-passthrough.md); [prova](development.md#prova-del-poc)) |
 | 5b. CLI di coding | Claude Code via Messages con inoltro fedele, Codex CLI via Responses, una CLI Chat Completions | Sessioni reali registrate funzionanti ([clients.md](clients.md#criteri-di-accettazione)) | Fatto (Codex e Aider verificati in sessioni reali; la prova reale di Claude Code è rinviata a quando ci sarà credito API pagato, scelta di Michele del 2026-12-13) |
-| 6. MVP | Tutte le funzioni del perimetro del primo rilascio ([vision.md](vision.md#perimetro)), in cinque sotto-fasi | Un criterio per sotto-fase (sotto) | In corso: 6.1, 6.2, 6.3 e 6.4 fatte (6.3 provata con Google, 6.4 provata sul PC il 2026-12-14); 6.5 in corso (6.5a fatta, 6.5b provata sul PC con gemma, 6.5c provata sul PC con Codex e Claude Code, 6.5d fatta e provata sul PC con Gemini e Claude Code, xAI solo con un provider finto) |
+| 6. MVP | Tutte le funzioni del perimetro del primo rilascio ([vision.md](vision.md#perimetro)), in cinque sotto-fasi | Un criterio per sotto-fase (sotto) | In corso: 6.1, 6.2, 6.3 e 6.4 fatte (6.3 provata con Google, 6.4 provata sul PC il 2026-12-14); 6.5 in corso (6.5a fatta, 6.5b provata sul PC con gemma, 6.5c provata sul PC con Codex e Claude Code, 6.5d fatta e provata sul PC con Gemini e Claude Code, xAI solo con un provider finto; 6.5e: contratto in revisione) |
 
 ## Prossimo passo consigliato
 
@@ -396,3 +396,16 @@ ledger con il costo del listino: la parte del criterio di uscita che tocca la 6.
 soddisfatta. Con la chiave del piano gratuito `gemini-4-neon` risponde 429, perché Google
 gli dà quota zero ([domanda aperta](open-questions.md#inference-api)). Resta, quando ci sarà
 una chiave, la prova vera di xAI.
+
+6.5e parte dal contratto (2026-12-16). Il modello canonico passa alla 0.2, che aggiunge
+richiesta e risposta di embedding e il dialetto `embeddings`: schemi e casi si spostano da
+`0.1` a `0.2`, come era successo per lo snapshot, e i casi della 0.1 restano validi. Due
+scelte di Michele: il fallback di una rotta di embedding resta sullo stesso modello del
+provider del primo bersaglio, perché vettori di modelli diversi non si confrontano; i
+payload registrati tengono i testi in ingresso ma non i vettori. Le altre regole stanno nel
+[modello canonico](spec/canonical-model.md#embedding): vettori sempre float32 dentro il
+gateway e base64 chiesto ai provider, `dimensions` verificato sulla risposta, token passati
+come sono. La prova su Ollama 0.40.22 ha mostrato che rifiuta i token e che `dimensions`
+taglia il vettore anche per i modelli che non lo prevedono
+([mappature](spec/canonical-mappings.md#embedding)). Poi il codice: il nodo, gli adattatori
+`openai-compatible` e `bifrost`, il ledger e la console.

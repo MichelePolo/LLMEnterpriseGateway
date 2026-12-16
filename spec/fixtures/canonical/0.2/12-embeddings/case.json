@@ -1,0 +1,29 @@
+{
+  "schema_version": "0.2.0",
+  "case": "12-embeddings",
+  "description": "Due testi in un'unica richiesta di embedding, con vettori in base64 e dimensioni ridotte; ingresso a token; modello logico senza deployment di embedding.",
+  "dialects": [
+    "embeddings"
+  ],
+  "files": {
+    "embeddings.request.json": "richiesta del client (base64, dimensions)",
+    "canonical.embedding-request.json": "forma canonica: un ingresso per testo, encoding e dimensions",
+    "embeddings.provider-request.json": "richiesta al server OpenAI-compatibile: base64 chiesto sempre, qualunque sia la scelta del client",
+    "embeddings.provider-response.json": "risposta del server, vettori in base64",
+    "canonical.embedding-response.json": "risposta canonica: vettori come numeri float32",
+    "embeddings.response.json": "risposta verso il client, in base64 come l'ha chiesta",
+    "embeddings.request.tokens.json": "richiesta con un ingresso a token",
+    "canonical.embedding-request.tokens.json": "forma canonica dell'ingresso a token",
+    "canonical.error.no-embedding-deployment.json": "errore canonico se nessun bersaglio della rotta ha la capacità embeddings",
+    "embeddings.error.no-embedding-deployment.json": "errore verso il client (HTTP 400)",
+    "expected-usage-event.json": "evento di consumo: solo token di ingresso"
+  },
+  "expectations": [
+    "Ingresso: embeddings.request.json -> canonical.embedding-request.json; una stringa sola diventa un ingresso solo.",
+    "L'adattatore chiede sempre base64 al server e lo decodifica: i numeri float32 arrivano intatti nel modello canonico.",
+    "Uscita: canonical.embedding-response.json -> embeddings.response.json; il base64 verso il client è float32 little-endian, come quello di OpenAI.",
+    "Con dimensions, ogni vettore restituito deve avere quella lunghezza, altrimenti errore.",
+    "Il router considera solo i bersagli con la capacità embeddings e, tra questi, solo quelli con lo stesso modello del provider del primo nell'ordine della rotta.",
+    "L'usage ha solo token di ingresso; output_tokens è 0."
+  ]
+}

@@ -1,9 +1,9 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/MichelePolo/LLMEnterpriseGateway/spec/schemas/canonical/0.1/canonical.schema.json",
-  "title": "Modello canonico LLM Enterprise Gateway v0.1",
+  "$id": "https://github.com/MichelePolo/LLMEnterpriseGateway/spec/schemas/canonical/0.2/canonical.schema.json",
+  "title": "Modello canonico LLM Enterprise Gateway v0.2",
   "description": "Definizioni condivise del modello canonico. Specifica: docs/spec/canonical-model.md. Gli schemi di ingresso (request, response, stream-event, error) fanno riferimento a queste definizioni.",
-  "$comment": "schema_version 0.1.0",
+  "$comment": "schema_version 0.2.0. La 0.2 aggiunge gli embedding (EmbeddingRequest, EmbeddingResponse) e il dialetto embeddings; tutto ciò che è valido nella 0.1 lo è anche nella 0.2.",
   "$defs": {
     "Id": {
       "type": "string",
@@ -83,7 +83,7 @@
       "type": "object",
       "required": ["dialect", "api_key_id"],
       "properties": {
-        "dialect": { "type": "string", "enum": ["chat_completions", "messages", "responses"] },
+        "dialect": { "type": "string", "enum": ["chat_completions", "messages", "responses", "embeddings"] },
         "api_key_id": { "$ref": "#/$defs/Id" },
         "tenant": {
           "type": "object",
@@ -760,6 +760,79 @@
             "body": { "description": "Corpo originale dell'errore del provider." }
           },
           "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "EmbeddingRequest": {
+      "description": "Richiesta di embedding (dalla 0.2): un vettore per ogni elemento di inputs, nello stesso ordine.",
+      "type": "object",
+      "required": ["id", "model", "inputs", "client"],
+      "properties": {
+        "id": { "$ref": "#/$defs/Id" },
+        "model": { "type": "string", "minLength": 1 },
+        "inputs": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/EmbeddingInput" } },
+        "dimensions": {
+          "description": "Lunghezza dei vettori chiesta dal client. Cambia il significato: un deployment che restituisce un'altra lunghezza produce un errore, mai vettori diversi in silenzio.",
+          "type": "integer",
+          "minimum": 1
+        },
+        "encoding": {
+          "description": "Come il client vuole ricevere i vettori. Riguarda solo il bordo verso il client: dentro il gateway i vettori sono numeri. Assente vale float.",
+          "enum": ["float", "base64"]
+        },
+        "client": { "$ref": "#/$defs/ClientContext" },
+        "ext": { "$ref": "#/$defs/Extensions" }
+      },
+      "additionalProperties": false
+    },
+    "EmbeddingInput": {
+      "oneOf": [
+        {
+          "type": "object",
+          "required": ["type", "text"],
+          "properties": {
+            "type": { "const": "text" },
+            "text": { "type": "string" }
+          },
+          "additionalProperties": false
+        },
+        {
+          "description": "Token già calcolati dal client: hanno senso solo con il tokenizer del modello di destinazione, e il gateway non li converte.",
+          "type": "object",
+          "required": ["type", "tokens"],
+          "properties": {
+            "type": { "const": "tokens" },
+            "tokens": { "type": "array", "minItems": 1, "items": { "type": "integer", "minimum": 0 } }
+          },
+          "additionalProperties": false
+        }
+      ]
+    },
+    "EmbeddingResponse": {
+      "type": "object",
+      "required": ["id", "model", "embeddings", "usage"],
+      "properties": {
+        "id": { "$ref": "#/$defs/Id" },
+        "model": { "description": "Modello logico richiesto.", "type": "string" },
+        "deployment": { "$ref": "#/$defs/ProviderOrigin" },
+        "embeddings": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/Embedding" } },
+        "usage": { "$ref": "#/$defs/Usage" },
+        "warnings": { "type": "array", "items": { "$ref": "#/$defs/Warning" } },
+        "ext": { "$ref": "#/$defs/Extensions" }
+      },
+      "additionalProperties": false
+    },
+    "Embedding": {
+      "type": "object",
+      "required": ["index", "vector"],
+      "properties": {
+        "index": { "description": "Posizione dell'ingresso in inputs.", "type": "integer", "minimum": 0 },
+        "vector": {
+          "description": "Numeri a 32 bit (float32), come li producono i provider.",
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "number" }
         }
       },
       "additionalProperties": false

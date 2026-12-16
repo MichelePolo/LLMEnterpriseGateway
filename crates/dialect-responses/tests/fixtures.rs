@@ -9,7 +9,7 @@ use serde_json::Value;
 fn case(name: &str, file: &str) -> String {
     let p: PathBuf = [
         env!("CARGO_MANIFEST_DIR"),
-        "../../spec/fixtures/canonical/0.1",
+        "../../spec/fixtures/canonical/0.2",
         name,
         file,
     ]

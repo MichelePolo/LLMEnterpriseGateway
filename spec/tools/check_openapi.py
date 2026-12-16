@@ -16,7 +16,7 @@ Checks:
     and response schemas of the inference API (--fixtures DIR).
 
 Usage:
-  check_openapi.py spec/openapi/inference.yaml [--fixtures spec/fixtures/canonical/0.1]
+  check_openapi.py spec/openapi/inference.yaml [--fixtures spec/fixtures/canonical/0.2]
 """
 import argparse
 import json
@@ -39,6 +39,12 @@ FIXTURE_SCHEMAS = {
     "messages.response.json": "Message",
     "responses.request.json": "ResponseRequest",
     "responses.response.json": "ResponseObject",
+    "embeddings.request.json": "EmbeddingRequest",
+    "embeddings.request.tokens.json": "EmbeddingRequest",
+    "embeddings.provider-request.json": "EmbeddingRequest",
+    "embeddings.response.json": "EmbeddingResponse",
+    "embeddings.provider-response.json": "EmbeddingResponse",
+    "embeddings.error.no-embedding-deployment.json": "OpenAIErrorResponse",
 }
 
 

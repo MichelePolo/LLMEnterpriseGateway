@@ -1,4 +1,4 @@
-# Specifica: mappature del modello canonico (v0.1)
+# Specifica: mappature del modello canonico (v0.2)
 
 Tabelle di traduzione tra il [modello canonico](canonical-model.md) e i tre dialetti di
 ingresso. Legenda: **=** corrispondenza diretta, **~** approssimazione documentata,
@@ -308,6 +308,48 @@ In modalità di inoltro fedele il corpo dell'errore del provider dovrebbe arriva
 senza modifiche, come richiesto da Claude Code. Oggi il gateway conserva stato HTTP e tipo
 dell'errore ma riscrive il messaggio ([clients.md](../clients.md#claude-code)).
 
+## Embedding
+
+Un solo dialetto, `POST /v1/embeddings` di OpenAI ([modello canonico](canonical-model.md#embedding)).
+OpenAI, Ollama e vLLM parlano lo stesso formato, quindi verso il provider la richiesta
+cambia poco: il nome del modello e la codifica dei vettori.
+
+| Canonico | Dal client | Verso il provider |
+| --- | --- | --- |
+| `model` | `model` = (modello logico) | `model` = modello del provider del deployment |
+| `inputs` di tipo `text` | `input`, stringa o lista di stringhe = | `input`, sempre lista di stringhe |
+| `inputs` di tipo `tokens` | `input`, lista di interi o lista di liste = | `input`, lista di liste di interi, invariata |
+| `dimensions` | `dimensions` = | `dimensions` = |
+| `encoding` | `encoding_format` = (assente vale `float`) | `encoding_format: base64`, sempre |
+| - | `user` | Ignorato, come in Chat Completions |
+
+Una richiesta OpenAI non mescola testi e token, quindi un misto non arriva mai al provider.
+Gli SDK di OpenAI chiedono `base64` quando il programma non sceglie la codifica.
+
+| Canonico | Verso il client | Dal provider |
+| --- | --- | --- |
+| `embeddings[].index` | `data[].index` = | `data[].index` = |
+| `embeddings[].vector` | `data[].embedding`: numeri, oppure base64 di float32 little-endian se il client l'ha chiesto | `data[].embedding` in base64, decodificato, o numeri |
+| `model` | `model` = modello logico | Ignorato |
+| `usage.input_tokens` | `usage.prompt_tokens` e `usage.total_tokens` | `usage.prompt_tokens` |
+
+Comportamento di Ollama 0.40.22, verificato il 2026-12-16 con `nomic-embed-text` e
+`all-minilm`:
+
+| Richiesta | Risposta di Ollama |
+| --- | --- |
+| Stringa o lista di stringhe | Vettori nello stesso ordine, con `usage.prompt_tokens` |
+| Token (lista di interi o di liste) | 400 `invalid input type` |
+| `encoding_format: base64` | Base64 di float32 little-endian |
+| `dimensions` | Taglia il vettore alla lunghezza chiesta, anche per un modello non addestrato a farlo (`all-minilm`): la qualità del risultato è responsabilità di chi configura |
+| Lista vuota | 400 `invalid input` |
+| Modello di chat | Errore `This server does not support embeddings` |
+
+OpenAI tramite Bifrost e vLLM si verificano con l'adattatore; dalla loro documentazione
+accettano token, `base64` e, solo per i modelli che lo prevedono, `dimensions`.
+
+Gli errori seguono la tabella di Chat Completions ([Errori](#errori)).
+
 ## Casi di round-trip da scrivere
 
 | Caso | Dialetti |
@@ -322,4 +364,5 @@ dell'errore ma riscrive il messaggio ([clients.md](../clients.md#claude-code)).
 | `n = 3` in streaming su un deployment che lo supporta; `n = 3` su una rotta che non lo consente (errore) | Chat Completions |
 | Interruzione del client a metà stream | tutti |
 | `pause_turn` e ripresa | Messages |
+| Embedding di due testi in base64 con `dimensions`; ingresso a token; modello logico senza deployment di embedding (errore) | Embeddings |
 | Sessione registrata reale di Claude Code e di Codex | Messages, Responses |

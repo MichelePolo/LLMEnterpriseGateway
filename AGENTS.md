@@ -88,9 +88,9 @@ Violare uno di questi punti richiede un nuovo ADR approvato, non una modifica al
 ## Comandi
 
 - Validare schema e casi del modello canonico (richiede `jsonschema` >= 4.18):
-  `python3 spec/tools/validate_canonical.py spec/schemas/canonical/0.1 spec/fixtures/canonical/0.1`
+  `python3 spec/tools/validate_canonical.py spec/schemas/canonical/0.2 spec/fixtures/canonical/0.2`
 - Controllare i file OpenAPI e i casi dei dialetti (richiede anche PyYAML):
-  `python3 spec/tools/check_openapi.py spec/openapi/inference.yaml --fixtures spec/fixtures/canonical/0.1`
+  `python3 spec/tools/check_openapi.py spec/openapi/inference.yaml --fixtures spec/fixtures/canonical/0.2`
   e `python3 spec/tools/check_openapi.py spec/openapi/admin.yaml` (idem per `distribution.yaml`)
 - Validare snapshot ed eventi di consumo: `python3 spec/tools/validate_documents.py`
 - Linter OpenAPI standard: `npx @redocly/cli@2 lint spec/openapi/*.yaml`

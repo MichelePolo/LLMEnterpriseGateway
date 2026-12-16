@@ -1,0 +1,6 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/MichelePolo/LLMEnterpriseGateway/spec/schemas/canonical/0.2/request.schema.json",
+  "title": "CanonicalRequest (modello canonico v0.2)",
+  "$ref": "canonical.schema.json#/$defs/CanonicalRequest"
+}

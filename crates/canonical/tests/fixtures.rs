@@ -1,5 +1,5 @@
-//! Contract tests: every canonical fixture in `spec/fixtures/canonical/0.1` must
-//! (1) validate against the JSON Schema in `spec/schemas/canonical/0.1` and
+//! Contract tests: every canonical fixture in `spec/fixtures/canonical/0.2` must
+//! (1) validate against the JSON Schema in `spec/schemas/canonical/0.2` and
 //! (2) round-trip through the Rust types without losing or adding anything.
 //! Streams are also checked for the ordering invariants of the canonical model.
 //! This is the Rust counterpart of `spec/tools/validate_canonical.py`.
@@ -9,7 +9,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use lgw_canonical::{
-    CanonicalError, CanonicalRequest, CanonicalResponse, ContentBlock, StreamEvent,
+    CanonicalError, CanonicalRequest, CanonicalResponse, ContentBlock, EmbeddingRequest,
+    EmbeddingResponse, StreamEvent,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -26,7 +27,7 @@ fn read_json(path: &Path) -> Value {
 
 /// Canonical fixture files, with the schema kind taken from the file name.
 fn canonical_fixtures() -> Vec<(String, PathBuf)> {
-    let dir = repo_root().join("spec/fixtures/canonical/0.1");
+    let dir = repo_root().join("spec/fixtures/canonical/0.2");
     let mut out = Vec::new();
     for case in fs::read_dir(&dir).expect("fixtures dir") {
         let case = case.unwrap().path();
@@ -54,7 +55,7 @@ fn canonical_fixtures() -> Vec<(String, PathBuf)> {
 }
 
 fn validators() -> BTreeMap<&'static str, jsonschema::Validator> {
-    let dir = repo_root().join("spec/schemas/canonical/0.1");
+    let dir = repo_root().join("spec/schemas/canonical/0.2");
     let mut registry = jsonschema::Registry::new();
     let mut by_file = BTreeMap::new();
     for entry in fs::read_dir(&dir).unwrap() {
@@ -77,6 +78,11 @@ fn validators() -> BTreeMap<&'static str, jsonschema::Validator> {
         ("response", build("response.schema.json")),
         ("stream", build("stream.schema.json")),
         ("error", build("error.schema.json")),
+        ("embedding-request", build("embedding-request.schema.json")),
+        (
+            "embedding-response",
+            build("embedding-response.schema.json"),
+        ),
     ])
 }
 
@@ -121,6 +127,8 @@ fn fixtures_round_trip_through_rust_types() {
             "response" => round_trip::<CanonicalResponse>(&doc),
             "stream" => round_trip::<Vec<StreamEvent>>(&doc),
             "error" => round_trip::<CanonicalError>(&doc),
+            "embedding-request" => round_trip::<EmbeddingRequest>(&doc),
+            "embedding-response" => round_trip::<EmbeddingResponse>(&doc),
             other => Err(format!("unknown fixture kind {other}")),
         };
         if let Err(e) = result {

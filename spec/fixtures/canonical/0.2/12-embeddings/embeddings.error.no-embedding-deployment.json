@@ -1,0 +1,8 @@
+{
+  "error": {
+    "message": "Il modello logico chat-fast non ha deployment di embedding",
+    "type": "invalid_request_error",
+    "param": "model",
+    "code": "unsupported_feature"
+  }
+}

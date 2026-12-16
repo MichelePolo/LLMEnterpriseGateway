@@ -1,0 +1,20 @@
+{
+  "object": "list",
+  "data": [
+    {
+      "object": "embedding",
+      "index": 0,
+      "embedding": "AAAAPwAAgL4AAAA+AABAPw=="
+    },
+    {
+      "object": "embedding",
+      "index": 1,
+      "embedding": "AAAAvwAAwD4AAIA9AAAgvw=="
+    }
+  ],
+  "model": "embed-local",
+  "usage": {
+    "prompt_tokens": 17,
+    "total_tokens": 17
+  }
+}
