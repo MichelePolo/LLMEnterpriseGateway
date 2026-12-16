@@ -112,7 +112,9 @@ falso.
 
 All'avvio il piano di controllo ricompila lo snapshot salvato se ha un'altra
 `schema_version`: dopo un aggiornamento i nodi, che accettano solo la propria, non restano
-senza uno snapshot valido in attesa della prossima modifica.
+senza uno snapshot valido in attesa della prossima modifica. Fino a quella ricompilazione un nodo
+aggiornato non ha uno snapshot che può usare: rifiuta la propria copia su disco, che ha la
+versione precedente, e resta non pronto ([domanda aperta](../open-questions.md#admin-api)).
 
 Il nodo valida lo snapshot contro lo schema e controlla i riferimenti interni (ogni
 deployment punta a un provider esistente della stessa organizzazione, ogni bersaglio a un
