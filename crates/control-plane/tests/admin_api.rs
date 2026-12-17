@@ -458,6 +458,61 @@ async fn nodes_pull_and_propagation_counts_them() {
 }
 
 #[tokio::test]
+async fn a_stopping_control_plane_ends_the_long_polls() {
+    let Some(h) = harness().await else { return };
+    let (token, _, _, _) = configured(&h).await;
+    let r = h
+        .call(
+            "POST",
+            "/admin/v1/installation/nodes",
+            &token,
+            &[],
+            Some(json!({"name": "node-1"})),
+        )
+        .await;
+    assert_eq!(r.status, 201, "{}", r.body);
+    let node_token = r.body["token"].as_str().unwrap().to_string();
+    h.settled().await;
+    let etag = h
+        .etag("/distribution/v1/snapshot?wait=0", &node_token)
+        .await;
+    let poll = |h: &Harness| {
+        let app = h.app.clone();
+        let (t, e) = (node_token.clone(), etag.clone());
+        async move {
+            let req = Request::get("/distribution/v1/snapshot?wait=30")
+                .header("authorization", format!("Bearer {t}"))
+                .header("if-none-match", e)
+                .body(Body::empty())
+                .unwrap();
+            let started = std::time::Instant::now();
+            let res = app.oneshot(req).await.unwrap();
+            (res.status(), started.elapsed())
+        }
+    };
+
+    // A node waiting on an unchanged snapshot gets its 304 as soon as the stop begins,
+    // not at the 30 s deadline that would hold the graceful shutdown.
+    let waiting = tokio::spawn(poll(&h));
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    h.stop.send_replace(true);
+    let (status, elapsed) = waiting.await.unwrap();
+    assert_eq!(status, 304);
+    assert!(
+        elapsed < Duration::from_secs(5),
+        "long poll took {elapsed:?}"
+    );
+
+    // One that arrives during the shutdown does not wait at all.
+    let (status, elapsed) = poll(&h).await;
+    assert_eq!(status, 304);
+    assert!(
+        elapsed < Duration::from_secs(5),
+        "long poll took {elapsed:?}"
+    );
+}
+
+#[tokio::test]
 async fn tenants_and_tokens_are_isolated() {
     let Some(h) = harness().await else { return };
     let (token, org, _, _) = configured(&h).await;

@@ -34,6 +34,7 @@ async fn main() -> anyhow::Result<()> {
         tracing::warn!(setup_token = %token, "first-run setup pending: POST /admin/v1/setup with this bearer token");
     }
     let (publish, published) = watch::channel(compiler::latest(&pool).await?.map(Arc::new));
+    let (stop, shutdown) = watch::channel(false);
     let state = Arc::new(AppState {
         pool,
         vault,
@@ -44,6 +45,7 @@ async fn main() -> anyhow::Result<()> {
             .unwrap_or_else(|| "http://127.0.0.1:8090".into()),
         public_url: boot.public_url.clone(),
         oidc: Default::default(),
+        shutdown,
     });
     tokio::spawn(compiler::run(state.clone(), publish));
     tokio::spawn(lgw_control_plane::ledger::run_retention(state.pool.clone()));
@@ -57,9 +59,29 @@ async fn main() -> anyhow::Result<()> {
         listener,
         app(state).into_make_service_with_connect_info::<SocketAddr>(),
     )
-    .with_graceful_shutdown(async {
-        tokio::signal::ctrl_c().await.ok();
+    .with_graceful_shutdown(async move {
+        shutdown_signal().await;
+        // The long polls of the nodes end now instead of holding the shutdown up to 30 s.
+        stop.send_replace(true);
     })
     .await?;
     Ok(())
+}
+
+/// SIGINT (the systemd units, Ctrl-C) or SIGTERM (containers): stop accepting connections
+/// and finish the requests in progress.
+async fn shutdown_signal() {
+    let terminate = async {
+        match tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
+            Ok(mut s) => {
+                s.recv().await;
+            }
+            Err(_) => std::future::pending::<()>().await,
+        }
+    };
+    tokio::select! {
+        _ = tokio::signal::ctrl_c() => {}
+        () = terminate => {}
+    }
+    tracing::info!("shutting down: finishing the requests in progress");
 }

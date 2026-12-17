@@ -14,12 +14,12 @@ lavoro esplorativo dichiarato.
 | 5. Proof of concept verticale | Una chiave, Chat Completions in streaming via Bifrost verso Ollama e Anthropic, evento di consumo, traccia OpenTelemetry | Demo ripetibile con docker compose; misure di overhead | Fatto (Anthropic via passthrough di Bifrost e Ollama con l'adattatore nativo, come da [ADR-0018](adr/0018-bifrost-rotte-passthrough.md); [prova](development.md#prova-del-poc)) |
 | 5b. CLI di coding | Claude Code via Messages con inoltro fedele, Codex CLI via Responses, una CLI Chat Completions | Sessioni reali registrate funzionanti ([clients.md](clients.md#criteri-di-accettazione)) | Fatto (Codex e Aider verificati in sessioni reali; la prova reale di Claude Code è rinviata a quando ci sarà credito API pagato, scelta di Michele del 2026-12-13) |
 | 6. MVP | Tutte le funzioni del perimetro del primo rilascio ([vision.md](vision.md#perimetro)), in sei sotto-fasi | Un criterio per sotto-fase (sotto) | Fatto il 2026-12-16 (6.3 provata con Google, 6.4 sul PC il 2026-12-14, 6.5 e 6.6 il 2026-12-16; xAI solo con un provider finto, la prova vera passa alla 7.6) |
-| 7. Primo rilascio | Aggiornamenti senza fermare il traffico, credenziali dall'Admin API, sicurezza, più nodi, pacchetto e guida d'installazione per agenti ([ADR-0030](adr/0030-installazione-eseguibile-da-un-agente.md)), misure finali | Un criterio per sotto-fase (sotto); il primo rilascio pubblico chiude la fase | In corso: piano scritto il 2026-12-16 |
+| 7. Primo rilascio | Aggiornamenti senza fermare il traffico, credenziali dall'Admin API, sicurezza, più nodi, pacchetto e guida d'installazione per agenti ([ADR-0030](adr/0030-installazione-eseguibile-da-un-agente.md)), misure finali | Un criterio per sotto-fase (sotto); il primo rilascio pubblico chiude la fase | In corso: piano scritto il 2026-12-16, 7.1 fatta il 2026-12-17 |
 
 ## Prossimo passo consigliato
 
-**Fase 7.1** (aggiornamenti senza fermare il traffico), la prima del primo rilascio; il
-piano della fase 7 è [sotto](#fase-7-primo-rilascio-in-corso). Scelta di Michele del
+**Fase 7.2** (credenziali e raggiungibilità dei provider): la 7.1 è fatta e provata sul PC
+il 2026-12-17. Il piano della fase 7 è [sotto](#fase-7-primo-rilascio-in-corso). Scelta di Michele del
 2026-12-16, alla chiusura della fase 6: la fase 7 completa, con chi installa che con ogni
 probabilità è un agente, e istruzioni d'installazione precise, in Markdown, di prima classe
 e a strati ([ADR-0030](adr/0030-installazione-eseguibile-da-un-agente.md)).
@@ -549,7 +549,7 @@ della guida perché, senza, l'agente dovrebbe aprire l'interfaccia web di Bifros
 la fase escono rilasci 0.x di prova, che servono anche al criterio della 7.5; il primo
 rilascio pubblico chiude la fase.
 
-### Fase 7.1: aggiornamenti senza fermare il traffico
+### Fase 7.1: aggiornamenti senza fermare il traffico (fatta)
 
 **Dentro:**
 
@@ -577,6 +577,22 @@ contatto in `<copia>.contact`, e da lì conta anche `lgw.config.sync.age`
 **Criterio di uscita:** sul PC, un aggiornamento che porta una nuova versione minore dello
 schema, fatto con il piano di controllo spento, lascia il nodo in servizio sulla copia su
 disco. Riacceso il piano di controllo, il nodo passa al nuovo schema senza risposte 503.
+
+Soddisfatto il 2026-12-17, sull'installazione quotidiana dopo il merge della 0.6. Con il
+piano di controllo spento, il nodo nuovo è ripartito dalla copia 0.5 su disco con l'avviso
+nel log. In 20 secondi ha risposto 200 a `/readyz` e a `/v1/models` in 92 campioni su 93:
+l'unico mancato è il primo, un rifiuto di connessione mentre il processo ripartiva. Anche
+una chat a `local-chat` ha risposto. Riacceso il piano di controllo, che ha pubblicato la
+versione 46 in schema 0.6, il nodo l'ha applicata al tentativo successivo, 25 secondi dopo
+per l'attesa crescente. Nessuna risposta diversa da 200 su 181 campioni. Il nodo va
+riavviato con `systemctl --user restart --job-mode=ignore-dependencies lgw-gateway`: la
+sua unit vuole il piano di controllo e lo riaccende.
+
+La prova ha mostrato anche che lo spegnimento ordinato del piano di controllo aspettava il
+long poll dei nodi, fino a 30 secondi, oltre i 20 di `TimeoutStopSec`: una volta systemd lo
+ha chiuso con SIGKILL. Ora il long poll risponde subito `304` quando il piano di controllo
+si ferma, e i due binari fanno lo spegnimento ordinato anche con SIGTERM, il segnale dei
+container, oltre che con SIGINT.
 
 ### Fase 7.2: credenziali e raggiungibilità dei provider
 

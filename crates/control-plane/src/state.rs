@@ -32,12 +32,25 @@ pub struct AppState {
     pub public_url: String,
     /// OpenID provider metadata and keys, by issuer.
     pub oidc: crate::oidc::Cache,
+    /// Turns true when the process starts shutting down; see [`AppState::stopping`].
+    pub shutdown: watch::Receiver<bool>,
 }
 
 impl AppState {
     /// Asks the compiler for a new snapshot. Cheap; repeated calls coalesce.
     pub fn config_changed(&self) {
         self.compile.notify_one();
+    }
+
+    /// Resolves once the process starts shutting down, at once if it already has. The
+    /// graceful shutdown waits for the requests in progress, so a long poll must end here
+    /// rather than at its deadline. Never resolves when nobody can stop the process (the
+    /// sender is gone, as in tests that do not keep it).
+    pub async fn stopping(&self) {
+        let mut rx = self.shutdown.clone();
+        if rx.wait_for(|stopping| *stopping).await.is_err() {
+            std::future::pending::<()>().await;
+        }
     }
 
     /// Callback URL to register at every identity provider.
