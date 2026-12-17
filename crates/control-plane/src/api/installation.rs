@@ -1,5 +1,6 @@
 //! Installation-level resources: egress allowlist, data plane nodes, snapshot signing
-//! key (ADR-0020). Installation administrator only.
+//! key (ADR-0020). Installation administrator only, except the client access that every
+//! signed-in user reads (ADR-0033).
 
 use std::sync::Arc;
 
@@ -54,8 +55,8 @@ pub async fn put_settings(
     Json(body): Json<Value>,
 ) -> ApiResult<Response> {
     who.require_installation_admin()?;
-    let settings: InstallationSettings = parse_body(body)?;
-    settings.validate()?;
+    let mut settings: InstallationSettings = parse_body(body)?;
+    settings.validate_and_normalize()?;
     let mut tx = state.pool.begin().await?;
     let revision: i64 = sqlx::query_scalar("SELECT settings_revision FROM installation FOR UPDATE")
         .fetch_one(&mut *tx)
@@ -77,6 +78,16 @@ pub async fn put_settings(
     // The limit without contact and the egress rules reach the nodes in the snapshot.
     state.config_changed();
     Ok(resource(StatusCode::OK, revision + 1, None, None, value))
+}
+
+/// `GET /installation/client-access`: the address clients call, for every signed-in user
+/// to configure CLIs and applications (ADR-0033).
+pub async fn get_client_access(
+    State(state): State<Arc<AppState>>,
+    _who: Principal,
+) -> ApiResult<Json<Value>> {
+    let settings = load_settings(&state).await?;
+    Ok(Json(json!({ "gateway_url": settings.gateway_url })))
 }
 
 pub async fn load_settings(state: &AppState) -> ApiResult<InstallationSettings> {

@@ -298,12 +298,23 @@ segue la lingua scelta. Per aggiungere una lingua: un file in `locales/`, una ri
 | Cartella | Cosa | Regola |
 | --- | --- | --- |
 | `src/components/ui` | Primitive shadcn/ui (`button`, `card`, `sidebar`, `dialog`...) | Generate con `npx shadcn@latest add <nome>`; si modificano poco, solo per allinearle alla palette. `dialog`, `alert-dialog`, `alert`, `label`, `switch`, `checkbox`, `textarea` e `native-select` sono state scritte sullo stesso modello (stile `radix-nova`) da un ambiente senza accesso al registro: rigenerarle con la CLI è sicuro |
-| `src/components/app` | Componenti riusabili del prodotto: `AppShell`, `PageHeader`, `EmptyState`, `StatCard`, `StatusBadge`, `ThemeToggle`, `LanguageSwitcher`, `Field`, `SecretOnce`, `ConfirmDialog`, `ProblemAlert`, `QueryState`, `CopyButton`, `OrganizationSwitcher`, `UserMenu` | Nessun testo fisso: le etichette arrivano già tradotte dalle props o da `t()` |
+| `src/components/app` | Componenti riusabili del prodotto: `AppShell`, `PageHeader`, `EmptyState`, `StatCard`, `StatusBadge`, `ThemeToggle`, `LanguageSwitcher`, `Field`, `SecretOnce`, `ConfirmDialog`, `ProblemAlert`, `QueryState`, `CopyButton`, `Address`, `MissingGatewayUrl`, `OrganizationSwitcher`, `UserMenu` | Nessun testo fisso: le etichette arrivano già tradotte dalle props o da `t()` |
 | `src/pages` | Una pagina per area della console | Compongono i componenti di `app`; chiamano l'Admin API solo tramite `src/api/client.ts` |
 
 **Client dell'Admin API.** `npm run gen:api` genera `src/api/admin.d.ts` da
 `spec/openapi/admin.yaml` (file non versionato, rigenerato da `build` e `typecheck`). Se un
 endpoint cambia nella specifica, il compilatore segnala ogni chiamata da correggere.
+Genera anche `src/api/inference.d.ts` da `spec/openapi/inference.yaml`: la console non
+chiama l'API di inferenza, ma il catalogo della pagina Endpoint (`src/lib/endpoints.ts`) usa
+quei tipi, così un percorso, un metodo o un `operationId` che il contratto non ha non compila.
+
+**Guide d'uso.** Stanno in `src/docs/<lingua>/<guida>.md`, una per voce di `DOC_SLUGS`
+(`src/lib/docs.ts`), e la pagina Documentazione le mostra con mdlib-pure, che produce
+elementi React senza HTML grezzo ([ADR-0033](adr/0033-endpoint-e-documentazione-nella-console.md)).
+`{{gateway_url}}` diventa l'URL del gateway e va scritto solo dentro il codice; i
+collegamenti interni puntano a pagine della console (`/keys`) o ad altre guide
+(`/docs/codex`). `src/test/docs.test.ts` controlla le tre regole e che ogni guida esista in
+ogni lingua.
 
 **Dati e scritture.** Le letture passano da TanStack Query (`src/api/queries.ts`); le chiavi
 della cache iniziano con `['org', orgId, ...]`, così una scrittura rinfresca tutto ciò che

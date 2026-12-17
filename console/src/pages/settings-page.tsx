@@ -37,6 +37,7 @@ export function SettingsPage() {
   return (
     <>
       <PageHeader title={t('nav.settings')} description={t('settings.description')} />
+      <GatewayUrlCard />
       <EgressCard />
       <NodesCard />
       <NodeLimitCard />
@@ -91,6 +92,7 @@ function useSaveSettings(hint: string, onSaved: () => void) {
     onSuccess: () => {
       onSaved()
       void queryClient.invalidateQueries({ queryKey: keys.installationSettings })
+      void queryClient.invalidateQueries({ queryKey: keys.clientAccess })
       toast.success(t('save.saved'), { description: hint })
     },
   })
@@ -192,6 +194,66 @@ function EgressCard() {
 }
 
 /** Optional limit after which a node without contact stops serving (ADR-0031). */
+/**
+ * The address clients call (ADR-0033): the Endpoint page, the documentation and the
+ * key dialog show it. Saved in normal form (lower-case host, no trailing slash).
+ */
+function GatewayUrlCard() {
+  const { t } = useTranslation()
+  const settings = useSettings()
+  const [url, setUrl] = useState<string | null>(null)
+  const current = url ?? settings.data?.data.gateway_url ?? ''
+  const save = useSaveSettings(t('settings.gatewayUrl.savedHint'), () => setUrl(null))
+  const err = save.error instanceof ApiError ? save.error : undefined
+  const fieldError = err?.field('/gateway_url')
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>{t('settings.gatewayUrl.title')}</CardTitle>
+        <CardDescription>{t('settings.gatewayUrl.description')}</CardDescription>
+      </CardHeader>
+      <CardContent>
+        <QueryState query={settings} rows={1}>
+          {() => (
+            <form
+              className="grid gap-3"
+              onSubmit={(e) => {
+                e.preventDefault()
+                save.mutate({ gateway_url: current.trim() || null })
+              }}
+            >
+              <Field id="gateway-url" label={t('settings.gatewayUrl.label')} hint={t('settings.gatewayUrl.hint')} error={fieldError}>
+                <Input
+                  {...describedBy('gateway-url', fieldError)}
+                  type="url"
+                  inputMode="url"
+                  autoComplete="off"
+                  spellCheck={false}
+                  className="font-mono"
+                  placeholder="https://llm.example.com"
+                  value={current}
+                  onChange={(e) => setUrl(e.target.value)}
+                />
+              </Field>
+              <ProblemAlert error={save.error} />
+              <div className="flex justify-end gap-2">
+                {url !== null && (
+                  <Button type="button" variant="ghost" onClick={() => setUrl(null)}>
+                    {t('common.cancel')}
+                  </Button>
+                )}
+                <Button type="submit" disabled={url === null || save.isPending}>
+                  {t('common.save')}
+                </Button>
+              </div>
+            </form>
+          )}
+        </QueryState>
+      </CardContent>
+    </Card>
+  )
+}
+
 function NodeLimitCard() {
   const { t } = useTranslation()
   const settings = useSettings()

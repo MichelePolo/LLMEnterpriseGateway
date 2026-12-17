@@ -3,7 +3,8 @@
 
 Run by `lgw-local install` once, right after the control plane prints its setup token.
 It creates the administrator (whose email must match the Google account used to log in),
-the Anthropic, OpenAI and Ollama providers, logical models named after the provider
+sets the address clients call (shown by the console, ADR-0033), the Anthropic, OpenAI and
+Ollama providers, logical models named after the provider
 models (Claude Code and Codex pick request parameters from the model name), the USD
 price list of the Claude models, a monthly budget, one key per client and the node token.
 
@@ -74,6 +75,7 @@ class Admin:
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--control-plane", default="http://127.0.0.1:9081")
+    ap.add_argument("--gateway-url", default="http://127.0.0.1:9088", help="the node, as clients call it")
     ap.add_argument("--setup-token-file", required=True)
     ap.add_argument("--email", required=True, help="administrator, the same email as the Google account")
     ap.add_argument("--out", default=str(pathlib.Path.home() / ".config/lgw"))
@@ -100,7 +102,7 @@ def main():
                   etag_of=f"/organizations/{org}")
 
     ollama = urllib.parse.urlsplit(args.ollama_url)
-    admin.replace("/installation/settings", {"egress_allowlist": [
+    admin.replace("/installation/settings", {"gateway_url": args.gateway_url, "egress_allowlist": [
         {"cidr_or_host": ollama.hostname, "ports": [ollama.port or 80], "note": "Ollama sul PC"}]})
 
     def provider(name, family, **extra):

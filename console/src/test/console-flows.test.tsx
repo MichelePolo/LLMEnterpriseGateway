@@ -252,6 +252,7 @@ describe('keys', () => {
       'GET /organizations/org_0000000001/projects/prj_0000000001/keys': () => ({
         body: { data: created ? [key] : [], next_cursor: null },
       }),
+      'GET /installation/client-access': () => ({ body: { gateway_url: 'https://llm.example.com' } }),
       'POST /organizations/org_0000000001/projects/prj_0000000001/keys': () => {
         created = true
         return { status: 201, body: { ...key, secret: 'lgw_ab12_full_secret_wxyz' }, headers: { 'x-gateway-config-version': '7' } }
@@ -265,6 +266,10 @@ describe('keys', () => {
     fireEvent.change(await screen.findByLabelText('Nome'), { target: { value: 'claude-code' } })
     fireEvent.click(screen.getByRole('button', { name: 'Crea chiave' }))
     expect((await screen.findByTestId('secret-value')).textContent).toBe('lgw_ab12_full_secret_wxyz')
+    // Where to point the clients, next to the key; the link keeps the key on screen.
+    expect(screen.getByText('https://llm.example.com')).toBeTruthy()
+    expect(screen.getAllByText('https://llm.example.com/v1')).toHaveLength(2)
+    expect(screen.getByRole('link', { name: /Tutti gli endpoint e le guide/ }).getAttribute('target')).toBe('_blank')
     const post = calls.find((c) => c.method === 'POST')
     expect(post?.body).toEqual({ name: 'claude-code', expires_at: null, allowed_models: [] })
     await waitFor(() => expect(screen.getByText('lgw_ab12…wxyz')).toBeTruthy())
@@ -831,5 +836,90 @@ describe('usage', () => {
     const cells = (name: RegExp) => within(screen.getByRole('row', { name })).getAllByRole('cell').map((c) => c.textContent)
     expect(cells(/local-chat/)[column]).toBe('3')
     expect(cells(/claude-haiku/)[column]).toBe('0')
+  })
+})
+
+describe('endpoints and documentation', () => {
+  const routes = (gatewayUrl: string | null, me: unknown = ME) => ({
+    'GET /setup': () => ({ body: { required: false } }),
+    'GET /me': () => ({ body: me }),
+    ...ORG_READS,
+    'GET /installation/client-access': () => ({ body: { gateway_url: gatewayUrl } }),
+  })
+
+  it('lists the endpoints by use case, each with its full URL to copy', async () => {
+    tokenStore.set(ACCESS, false)
+    const writeText = vi.fn(async () => {})
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+    mockAdminApi(routes('https://llm.example.com/gw'))
+    await renderApp('/endpoints')
+    const anthropic = (await screen.findByRole('heading', { name: 'Claude Code e SDK Anthropic' })).closest('[data-slot="card"]') as HTMLElement
+    // Claude Code takes the URL without /v1, every endpoint is written out in full.
+    expect(within(anthropic).getByText('https://llm.example.com/gw')).toBeTruthy()
+    expect(within(anthropic).getByText('https://llm.example.com/gw/v1/messages')).toBeTruthy()
+    expect(within(anthropic).getByText('https://llm.example.com/gw/v1/messages/count_tokens')).toBeTruthy()
+    expect(screen.getByText('https://llm.example.com/gw/v1/models/{model}')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: "Copia l'URL di POST /v1/responses" }))
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith('https://llm.example.com/gw/v1/responses'))
+    expect(screen.getByRole('link', { name: 'Codex' }).getAttribute('href')).toBe('/docs/codex')
+    expect(screen.getByRole('link', { name: 'Documentazione' }).getAttribute('href')).toBe('/docs')
+    Reflect.deleteProperty(navigator, 'clipboard')
+  })
+
+  it('says whom to ask while the gateway URL is not set', async () => {
+    tokenStore.set(ACCESS, false)
+    mockAdminApi(routes(null, { ...ME, installation_admin: false }))
+    await renderApp('/endpoints')
+    expect(await screen.findByText('URL del gateway non impostato')).toBeTruthy()
+    expect(screen.getByText("Chiedi all'amministratore dell'installazione di impostarlo.")).toBeTruthy()
+    expect(screen.getByText('<URL-del-gateway>/v1/messages')).toBeTruthy()
+    expect(screen.queryByRole('link', { name: 'Installazione' })).toBeNull()
+  })
+
+  it('saves the gateway URL with the other installation settings', async () => {
+    tokenStore.set(ACCESS, false)
+    const egress = [{ cidr_or_host: '10.0.0.0/8' }]
+    const { calls } = mockAdminApi({
+      ...routes(null),
+      'GET /installation/settings': () => ({ body: { egress_allowlist: egress }, headers: { etag: '"1"' } }),
+      'GET /installation/nodes': () => ({ body: { data: [], next_cursor: null } }),
+      'PUT /installation/settings': (_req, body) => ({ body, headers: { etag: '"2"' } }),
+    })
+    await renderApp('/settings')
+    const input = await screen.findByLabelText('URL')
+    fireEvent.change(input, { target: { value: ' https://llm.example.com ' } })
+    fireEvent.click(within(input.closest('form') as HTMLElement).getByRole('button', { name: 'Salva' }))
+    await waitFor(() =>
+      expect(calls.find((c) => c.method === 'PUT')?.body).toEqual({ egress_allowlist: egress, gateway_url: 'https://llm.example.com' }),
+    )
+  })
+
+  it('fills the guides with the gateway URL and moves between them without a reload', async () => {
+    tokenStore.set(ACCESS, false)
+    vi.stubGlobal('scrollTo', vi.fn())
+    mockAdminApi(routes('https://llm.example.com'))
+    await renderApp('/docs')
+    expect(await screen.findByRole('heading', { level: 1, name: 'Introduzione' })).toBeTruthy()
+    fireEvent.click(within(screen.getByRole('article')).getByRole('link', { name: 'Codex' }))
+    expect(await screen.findByRole('heading', { level: 1, name: 'Codex' })).toBeTruthy()
+    expect(screen.getByText(/base_url = "https:\/\/llm\.example\.com\/v1"/)).toBeTruthy()
+    // The alerts speak the reader's language; every example has its copy button.
+    expect(screen.getByText('Suggerimento')).toBeTruthy()
+    expect(screen.getAllByRole('button', { name: 'Copia il codice' }).length).toBeGreaterThan(1)
+  })
+
+  it('shows a placeholder in the guides while the gateway URL is not set', async () => {
+    tokenStore.set(ACCESS, false)
+    mockAdminApi(routes(null))
+    await renderApp('/docs/claude-code')
+    expect(await screen.findByText('Negli esempi compare <URL-del-gateway> al suo posto.')).toBeTruthy()
+    expect(screen.getByText(/ANTHROPIC_BASE_URL=<URL-del-gateway> /)).toBeTruthy()
+  })
+
+  it('does not know a guide that does not exist', async () => {
+    tokenStore.set(ACCESS, false)
+    mockAdminApi(routes(null))
+    await renderApp('/docs/nope')
+    expect(await screen.findByText('Pagina non trovata')).toBeTruthy()
   })
 })

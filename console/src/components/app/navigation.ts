@@ -4,6 +4,7 @@ import {
   ChartColumn,
   KeyRound,
   LayoutDashboard,
+  Plug,
   ScrollText,
   Server,
   Settings,
@@ -18,6 +19,7 @@ export type NavKey =
   | 'organizations'
   | 'access'
   | 'keys'
+  | 'endpoints'
   | 'providers'
   | 'models'
   | 'policies'
@@ -47,6 +49,7 @@ export const NAV_SECTIONS: { key: 'gateway' | 'governance'; items: NavItem[] }[]
       { key: 'providers', path: '/providers', icon: Server, requires: 'orgAdmin' },
       { key: 'models', path: '/models', icon: Boxes, requires: 'reader' },
       { key: 'keys', path: '/keys', icon: KeyRound, requires: 'reader' },
+      { key: 'endpoints', path: '/endpoints', icon: Plug },
       { key: 'usage', path: '/usage', icon: ChartColumn, requires: 'reader' },
     ],
   },

@@ -19,6 +19,11 @@ Stato delle informazioni: dicembre 2026, da ricontrollare a ogni rilascio delle 
 | Applicazioni con SDK Anthropic | Anthropic Messages | `/v1/messages` | `base_url` dell'SDK | Primo rilascio |
 | Google Antigravity, Gemini CLI | Da verificare | Da verificare | Da verificare | Da valutare |
 
+Per chi usa il gateway, la configurazione di ciascun client è nelle guide della console
+(`console/src/docs`, [ADR-0033](adr/0033-endpoint-e-documentazione-nella-console.md)): se
+questo documento cambia quello che un client deve impostare, le guide cambiano nello stesso
+commit.
+
 Analogia: è come un listener che deve accettare sia client SQL*Net sia JDBC thin. Il
 motore è uno, ma ogni protocollo va parlato alla perfezione, compresi i dettagli che il
 client dà per scontati.

@@ -23,6 +23,7 @@ export type Invitation = Schemas['Invitation']
 export type IdentityProvider = Schemas['IdentityProvider']
 export type PriceList = Schemas['PriceList']
 export type UsageReport = Schemas['UsageReport']
+export type ClientAccess = Schemas['ClientAccess']
 
 export const keys = {
   organizations: ['organizations'] as const,
@@ -42,6 +43,7 @@ export const keys = {
   propagation: (org: string) => ['org', org, 'config', 'propagation'] as const,
   accessTokens: ['me', 'access-tokens'] as const,
   installationSettings: ['installation', 'settings'] as const,
+  clientAccess: ['installation', 'client-access'] as const,
   nodes: ['installation', 'nodes'] as const,
   signingKey: ['installation', 'signing-key'] as const,
 }
@@ -238,5 +240,14 @@ export function usePriceLists(org: string, enabled = true) {
           }),
         ),
       ),
+  })
+}
+
+/** The address clients call (ADR-0033), readable by every signed-in user; null until set. */
+export function useClientAccess() {
+  return useQuery({
+    queryKey: keys.clientAccess,
+    queryFn: async () => (await call(adminApi.GET('/installation/client-access'))).data,
+    staleTime: 5 * 60_000,
   })
 }

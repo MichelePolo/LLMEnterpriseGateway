@@ -55,7 +55,8 @@ Lo script genera i segreti in `~/.config/lgw` (permessi 600), compila `main` in 
 worktree separato (`~/.cache/lgw/src`), copia binari e console in `~/.local/share/lgw`,
 avvia PostgreSQL, Bifrost e la console con Compose e piano di controllo e nodo come servizi
 systemd utente. Poi completa il setup con l'Admin API (`deploy/local/configure.py`)
-leggendo il token monouso dal log del piano di controllo. Alla fine mette in
+leggendo il token monouso dal log del piano di controllo, e imposta l'URL del gateway che
+la console mostra ai client. Alla fine mette in
 `~/.local/bin` i comandi `lgw-local`, `claude-gw`, `codex-gw` e `aider-gw`.
 
 Opzioni: `--ref` (un altro commit o branch), `--monthly-budget`, `--google-client-id` e
@@ -104,6 +105,13 @@ claude-gw            # Claude Code, configurazione in ~/.config/lgw/claude-code
 codex-gw             # Codex, CODEX_HOME in ~/.config/lgw/codex
 aider-gw             # Aider su Chat Completions (LGW_AIDER_MODEL, default claude-sonnet-5-5)
 ```
+
+Gli indirizzi da dare agli altri client sono nella pagina **Endpoint** della console,
+raggruppati per caso d'uso e pronti da copiare; le guide d'uso, con gli esempi già
+completati, sono nella documentazione (icona del libro in alto a destra). L'indirizzo che
+mostrano è l'URL del gateway, un'impostazione dell'installazione: `lgw-local install` la
+imposta a `http://127.0.0.1:9088`. Su un'installazione precedente si imposta una volta
+dalla console, in Installazione › URL del gateway.
 
 I wrapper usano una configurazione separata da quella abituale: con la propria, Claude
 Code manderebbe il token del login claude.ai al posto della chiave del gateway, e Codex
