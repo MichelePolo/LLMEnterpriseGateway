@@ -71,8 +71,15 @@ destinazione della rotta; un rifiuto dà `403` e una voce di audit `inference.de
 
 - Custoditi dietro il Secret Vault Port: implementazione iniziale cifrata nel DB con la
   chiave master (envelope encryption), poi Vault, KMS cloud, secret Kubernetes.
-- Il piano dati e il sidecar Bifrost li ricevono cifrati e a tempo, mai in chiaro nella
-  configurazione o nei log.
+- I nodi li ricevono nello snapshot dentro `secrets`, un JWE con un destinatario per ogni
+  nodo attivo e la chiave di ciascun nodo derivata dal suo token
+  ([ADR-0032](adr/0032-credenziali-dei-provider-iniettate-dal-nodo.md)). Su disco restano
+  cifrati: chi ha la copia dello snapshot senza il token non li legge. In chiaro esistono
+  solo nella memoria del nodo, che li manda al provider a ogni richiesta; Bifrost non ne
+  conserva (chiavi dirette). Mai nei log.
+- Un nodo revocato non è più destinatario degli snapshot successivi, ma le credenziali che
+  ha già ricevuto restano leggibili con il suo token: se il nodo può essere compromesso,
+  dopo la revoca si ruotano anche le credenziali dei provider.
 - Mai inclusi negli export di configurazione.
 - Gli errori dei provider non arrivano al client così come sono: possono nominare l'account
   del gateway presso il vendor (limiti di frequenza, credenziali rifiutate) o indirizzi

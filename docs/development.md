@@ -32,7 +32,7 @@ un trait di `lgw-spi` ([ADR-0016](adr/0016-plugin-compilati-nel-binario.md)).
 ## Prerequisiti
 
 Rust stable (versione fissata da `rust-toolchain.toml`), Node.js 22, Docker con Compose,
-Python 3 con `jsonschema` e `pyyaml` per gli script dei contratti.
+Python 3 con `jsonschema`, `pyyaml` e `cryptography` per gli script dei contratti.
 
 ## Avvio in locale
 

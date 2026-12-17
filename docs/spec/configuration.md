@@ -1,8 +1,9 @@
 # Specifica: configurazione, snapshot e primo avvio
 
-**Stato: snapshot v0.6 e protocollo di distribuzione definiti**
-([JSON Schema](../../spec/schemas/snapshot/0.6/snapshot.schema.json),
-[esempio](../../spec/fixtures/snapshot/0.6/example.json),
+**Stato: snapshot v0.7 e protocollo di distribuzione definiti; i nodi leggono la v0.6 finché
+non arriva il codice della 7.2**
+([JSON Schema](../../spec/schemas/snapshot/0.7/snapshot.schema.json),
+[esempio](../../spec/fixtures/snapshot/0.7/example.json),
 [contratto della distribuzione](../../spec/openapi/distribution.yaml)). Da specificare:
 schema dell'export della configurazione.
 
@@ -117,6 +118,12 @@ massimo senza contatto con il piano di controllo (minimo 300 secondi,
 limite, cioè il comportamento della 0.5. Si imposta in `PUT /installation/settings`, e
 salvarlo ricompila lo snapshot.
 
+La versione 0.7 aggiunge, facoltativi, le credenziali dei provider in `secrets`, cifrate per
+ogni nodo attivo ([sotto](#credenziali-dei-provider)), e gli header statici di ogni
+provider in `providers[].extra_headers`, in chiaro perché l'Admin API li definisce non
+segreti ([ADR-0032](../adr/0032-credenziali-dei-provider-iniettate-dal-nodo.md)). Assenti
+valgono il comportamento della 0.6: il nodo non manda chiavi né header in più.
+
 ### Compatibilità tra versioni
 
 Regole di [ADR-0031](../adr/0031-compatibilita-snapshot-ed-eta-massima.md):
@@ -148,6 +155,36 @@ All'avvio il nodo legge la sua copia su disco da `GATEWAY_SNAPSHOT_PATH` e la fi
 minore precedente viene usata con un avviso nel log. Poi chiede al piano di controllo lo
 snapshot corrente. Senza piano di controllo, in sviluppo, il file
 lo genera `deploy/dev/make_snapshot.py` ([sviluppo](../development.md#prova-del-poc)).
+
+### Credenziali dei provider
+
+Regole di [ADR-0032](../adr/0032-credenziali-dei-provider-iniettate-dal-nodo.md);
+implementazione di riferimento in
+[`spec/tools/snapshot_secrets.py`](../../spec/tools/snapshot_secrets.py).
+
+- `secrets` è un JWE (RFC 7516) in serializzazione JSON generale. L'header protetto è
+  `{"enc":"A256GCM","cty":"application/json"}`. Il contenuto, cifrato una volta sola con
+  una chiave del contenuto di 256 bit, segue
+  [secrets.schema.json](../../spec/schemas/snapshot/0.7/secrets.schema.json): la credenziale
+  di ogni provider dello snapshot che ne ha una, per id del provider.
+- Ogni nodo attivo è un destinatario, con `alg: A256KW` e `kid` uguale all'id del nodo: la
+  chiave del contenuto avvolta con la chiave del nodo.
+- La chiave del nodo è HKDF-SHA256 (RFC 5869) sul token del nodo, con salt
+  `lgw-node-secrets-v1`, `info` `A256KW` e 32 byte di uscita. Il piano di controllo la
+  calcola quando crea il nodo e la conserva cifrata con la chiave master; il nodo la calcola
+  da `GATEWAY_NODE_TOKEN`. Il nodo non conosce il proprio id: trova la sua voce provando i
+  destinatari, perché A256KW verifica l'integrità e con un'altra chiave fallisce.
+- Il nodo apre `secrets` quando carica lo snapshot, dal disco o dal piano di controllo, e
+  tiene le credenziali solo in memoria. Uno snapshot di cui non riesce ad aprire `secrets`
+  viene applicato lo stesso: i provider con credenziale rispondono `provider_not_configured`
+  su quel nodo, e il nodo lo scrive nel log.
+- La chiave del contenuto cambia solo quando cambiano credenziali o destinatari. Registrare o
+  revocare un nodo ricompila lo snapshot; un nodo revocato non è più tra i destinatari.
+- I nodi registrati prima della 0.7 non hanno la chiave derivata: vanno registrati di
+  nuovo, con un token nuovo.
+
+Come il nodo usa la credenziale verso Bifrost (chiavi dirette) e verso un server ospitato in
+casa è scritto in [bifrost.md](bifrost.md#regole-per-ladattatore-bifrost).
 
 ### Protocollo di distribuzione
 
@@ -191,7 +228,8 @@ Cosa entra nello snapshot compilato:
   resta fuori;
 - chiavi attive o in rotazione, non scadute, di progetti attivi; i modelli ammessi passano
   da id a nomi, e un modello sparito non ammette nulla (fail closed);
-- mai segreti: le credenziali dei provider restano cifrate nel database.
+- le credenziali dei provider solo dentro `secrets`, cifrate per i nodi attivi; nel
+  database restano cifrate con la chiave master.
 
 Ogni elemento si controlla da solo contro lo schema dello snapshot: un elemento che non
 passa resta fuori con un avviso nel log, senza bloccare lo snapshot di tutti i tenant.

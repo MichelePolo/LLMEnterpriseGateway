@@ -607,6 +607,20 @@ container, oltre che con SIGINT.
 - La prova di connessione vede quello che vede il nodo, anche quando il server è
   raggiungibile solo dalla rete dei nodi.
 
+Passo 1 (2026-12-17): le regole sono in
+[ADR-0032](adr/0032-credenziali-dei-provider-iniettate-dal-nodo.md). Scelte di Michele:
+- il nodo inietta la credenziale a ogni richiesta, con le chiavi dirette di Bifrost e senza
+  chiavi memorizzate in Bifrost;
+- le credenziali viaggiano nello snapshot 0.7 in un JWE con un destinatario per nodo, e la
+  chiave di ogni nodo deriva dal suo token.
+
+Prima della scelta una prova gratuita, con un server finto dietro un Bifrost v2.9.1, ha
+mostrato che le chiavi dirette valgono su tutte le rotte del gateway. Ha mostrato anche che
+con le chiavi dirette spente Bifrost usa la sua chiave senza dirlo: l'adattatore lo
+riconosce da `x-bifrost-routing-info-key`. La prova è diventata
+`spec/tools/probe_bifrost_direct_keys.py`. Il prossimo passo è il codice: compilazione di
+`secrets`, chiave derivata dei nodi, adattatori e prova di connessione.
+
 **Criterio di uscita:** su un'installazione nuova, le chiavi di Anthropic e OpenAI inserite
 solo dall'Admin API servono richieste vere, senza aprire l'interfaccia di Bifrost. Un
 provider ospitato in casa con una chiave risponde.

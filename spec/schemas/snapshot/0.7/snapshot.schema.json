@@ -1,0 +1,764 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/MichelePolo/LLMEnterpriseGateway/spec/schemas/snapshot/0.7/snapshot.schema.json",
+  "title": "Snapshot di configurazione del piano dati v0.7",
+  "description": "Ciò che un nodo gateway tiene in memoria per servire il traffico senza leggere il database. Generato dal Config Distributor dallo stato desiderato: limiti e politiche sono già risolti. Le credenziali dei provider viaggiano solo cifrate per i nodi destinatari (secrets, ADR-0032); le chiavi dei client compaiono solo come hash. Specifica: docs/spec/configuration.md#snapshot.",
+  "$comment": "schema_version 0.7.0. Aggiunge alla 0.6 le credenziali dei provider cifrate per ogni nodo (secrets, un JWE) e gli header statici dei provider (Provider.extra_headers), facoltativi: assenti valgono nessuna chiave inviata dal nodo e nessun header in più, come nella 0.6 (ADR-0032). La 0.6 aveva aggiunto alla 0.5 le impostazioni dell'installazione applicate dai nodi (installation), facoltative: assenti valgono nessuna età massima senza contatto, come nella 0.5 (ADR-0031). La 0.5 aveva aggiunto alla 0.4 la capacità embeddings dei deployment (6.5e): un deployment senza non serve /v1/embeddings. La 0.4 aveva aggiunto alla 0.3 le impostazioni delle organizzazioni che servono al percorso caldo (organizations), facoltative: un nodo 0.4 tratta un'organizzazione assente come con i valori predefiniti (nessun header del deployment). La 0.3 aveva aggiunto listini (prices), limiti e budget a cascata (limits), politica di logging effettiva per chiave (ApiKey.logging) e policy Cedar (policies), anch'essi facoltativi.",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "version",
+    "generated_at",
+    "providers",
+    "deployments",
+    "models",
+    "keys"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "const": "0.7.0"
+    },
+    "version": {
+      "description": "Versione della configurazione da cui è generato (ConfigVersion dell'Admin API).",
+      "type": "integer",
+      "minimum": 1
+    },
+    "generated_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "sidecars": {
+      "description": "Indirizzi locali dei sidecar, uguali su ogni nodo.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "bifrost": {
+          "type": "object",
+          "required": [
+            "base_url"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "base_url": {
+              "$ref": "#/$defs/HttpUrl"
+            }
+          }
+        }
+      }
+    },
+    "installation": {
+      "description": "Impostazioni dell'installazione che i nodi applicano (0.6). Assente vale nessun limite, come nella 0.5.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "node_max_disconnected_seconds": {
+          "description": "Secondi senza un contatto riuscito con il piano di controllo oltre i quali il nodo smette di servire le richieste di inferenza (ADR-0031). Assente: nessun limite.",
+          "type": "integer",
+          "minimum": 300
+        }
+      }
+    },
+    "secrets": {
+      "description": "Credenziali dei provider cifrate per i nodi attivi (0.7, ADR-0032): un JWE (RFC 7516) in serializzazione JSON generale, con contenuto A256GCM e un destinatario A256KW per nodo, kid uguale all'id del nodo. Il contenuto in chiaro segue secrets.schema.json. Assente: i provider non hanno credenziali dal nodo, come nella 0.6.",
+      "$ref": "#/$defs/Jwe"
+    },
+    "providers": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Provider"
+      }
+    },
+    "deployments": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Deployment"
+      }
+    },
+    "models": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/LogicalModel"
+      }
+    },
+    "keys": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/ApiKey"
+      }
+    },
+    "prices": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Price"
+      }
+    },
+    "limits": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/LimitSet"
+      }
+    },
+    "policies": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Policy"
+      }
+    },
+    "organizations": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Organization"
+      }
+    }
+  },
+  "$defs": {
+    "Id": {
+      "description": "Identificatore opaco con prefisso di tipo, come nell'Admin API.",
+      "type": "string",
+      "pattern": "^[a-z]{2,5}_[A-Za-z0-9]{8,40}$"
+    },
+    "HttpUrl": {
+      "type": "string",
+      "pattern": "^https?://[^\\s/]+(/[^\\s]*)?$"
+    },
+    "ProviderFamily": {
+      "type": "string",
+      "enum": [
+        "anthropic",
+        "openai",
+        "xai",
+        "google",
+        "openai_compatible",
+        "ollama",
+        "vllm",
+        "lmstudio"
+      ]
+    },
+    "Provider": {
+      "type": "object",
+      "required": [
+        "id",
+        "organization_id",
+        "family",
+        "adapter",
+        "timeouts"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "organization_id": {
+          "$ref": "#/$defs/Id",
+          "description": "Organization that owns the entity (ADR-0004)."
+        },
+        "family": {
+          "$ref": "#/$defs/ProviderFamily"
+        },
+        "adapter": {
+          "description": "ProviderAdapter che serve il provider, scelto dal distributore secondo ADR-0018: bifrost per i provider remoti, openai_compatible per i modelli locali.",
+          "type": "string",
+          "enum": [
+            "bifrost",
+            "openai_compatible"
+          ]
+        },
+        "base_url": {
+          "description": "Indirizzo del server per l'adattatore openai_compatible (senza /v1). Con bifrost non serve: si usa il sidecar.",
+          "$ref": "#/$defs/HttpUrl"
+        },
+        "timeouts": {
+          "$ref": "#/$defs/Timeouts"
+        },
+        "extra_headers": {
+          "description": "Header statici mandati al provider a ogni richiesta (0.7), per esempio l'header di tenant di un proxy. Non sono segreti (Admin API). Assente: nessun header in più.",
+          "type": "object",
+          "propertyNames": {
+            "pattern": "^[A-Za-z0-9-]{1,100}$"
+          },
+          "additionalProperties": {
+            "type": "string",
+            "maxLength": 4096
+          }
+        }
+      }
+    },
+    "Timeouts": {
+      "type": "object",
+      "required": [
+        "connect_ms",
+        "first_byte_ms",
+        "stream_idle_ms",
+        "total_ms"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "connect_ms": {
+          "type": "integer",
+          "minimum": 100
+        },
+        "first_byte_ms": {
+          "type": "integer",
+          "minimum": 100
+        },
+        "stream_idle_ms": {
+          "type": "integer",
+          "minimum": 1000
+        },
+        "total_ms": {
+          "type": "integer",
+          "minimum": 1000
+        }
+      }
+    },
+    "Capabilities": {
+      "description": "Capacità effettive (default della famiglia più override), con gli stessi nomi dell'Admin API. Un valore assente vale false.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "chat": {
+          "type": "boolean"
+        },
+        "tools": {
+          "type": "boolean"
+        },
+        "parallel_tool_calls": {
+          "type": "boolean"
+        },
+        "vision": {
+          "type": "boolean"
+        },
+        "reasoning": {
+          "type": "boolean"
+        },
+        "opaque_reasoning": {
+          "type": "boolean"
+        },
+        "structured_output": {
+          "type": "boolean"
+        },
+        "prompt_caching": {
+          "type": "boolean"
+        },
+        "supports_n": {
+          "type": "boolean"
+        },
+        "supports_freeform_tools": {
+          "type": "boolean"
+        },
+        "embeddings": {
+          "type": "boolean"
+        },
+        "max_output_tokens": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "context_window": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "Deployment": {
+      "type": "object",
+      "required": [
+        "id",
+        "organization_id",
+        "provider_id",
+        "upstream_model",
+        "capabilities"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "organization_id": {
+          "$ref": "#/$defs/Id",
+          "description": "Organization that owns the entity (ADR-0004)."
+        },
+        "provider_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "upstream_model": {
+          "type": "string",
+          "minLength": 1
+        },
+        "capabilities": {
+          "$ref": "#/$defs/Capabilities"
+        }
+      }
+    },
+    "FallbackOn": {
+      "type": "string",
+      "enum": [
+        "connect_error",
+        "timeout",
+        "rate_limited",
+        "overloaded",
+        "server_error"
+      ]
+    },
+    "Route": {
+      "type": "object",
+      "required": [
+        "strategy",
+        "targets",
+        "fallback_on",
+        "max_attempts"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "strategy": {
+          "type": "string",
+          "minLength": 1
+        },
+        "targets": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": [
+              "deployment_id",
+              "priority",
+              "weight"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "deployment_id": {
+                "$ref": "#/$defs/Id"
+              },
+              "priority": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "weight": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
+          }
+        },
+        "fallback_on": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FallbackOn"
+          },
+          "uniqueItems": true
+        },
+        "max_attempts": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "LogicalModel": {
+      "type": "object",
+      "required": [
+        "name",
+        "organization_id",
+        "route"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$",
+          "description": "Model name clients use. Unique within its organization."
+        },
+        "organization_id": {
+          "$ref": "#/$defs/Id",
+          "description": "Organization that owns the entity (ADR-0004)."
+        },
+        "display_name": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "allow_multiple_choices": {
+          "type": "boolean"
+        },
+        "max_n": {
+          "type": "integer",
+          "minimum": 2,
+          "maximum": 128
+        },
+        "freeform_fallback": {
+          "type": "string",
+          "enum": [
+            "translate",
+            "reject"
+          ]
+        },
+        "project_ids": {
+          "description": "Progetti che vedono il modello; assente = tutti.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Id"
+          }
+        },
+        "route": {
+          "$ref": "#/$defs/Route"
+        }
+      }
+    },
+    "ApiKey": {
+      "type": "object",
+      "required": [
+        "id",
+        "hash",
+        "organization_id",
+        "project_id",
+        "status"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "hash": {
+          "description": "SHA-256 della chiave completa, in esadecimale minuscolo con prefisso. Le chiavi hanno entropia alta, quindi un hash veloce basta (docs/security.md#chiavi-per-i-software-esterni).",
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        "organization_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "project_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "active",
+            "expiring",
+            "expired",
+            "revoked"
+          ]
+        },
+        "expires_at": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time"
+        },
+        "allowed_models": {
+          "description": "Nomi dei modelli logici ammessi, già risolti; assente = tutti quelli visibili al progetto.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "logging": {
+          "$ref": "#/$defs/LoggingPolicy"
+        }
+      }
+    },
+    "Decimal": {
+      "description": "Decimale non negativo come stringa, per evitare errori di virgola mobile.",
+      "type": "string",
+      "pattern": "^[0-9]+(\\.[0-9]{1,10})?$"
+    },
+    "Currency": {
+      "description": "Codice ISO 4217.",
+      "type": "string",
+      "pattern": "^[A-Z]{3}$"
+    },
+    "Price": {
+      "description": "Prezzo di un deployment da un listino. Il nodo usa, per ogni deployment, la voce con effective_from più recente non successiva all'istante della richiesta: un listino futuro entra in vigore senza un nuovo snapshot.",
+      "type": "object",
+      "required": [
+        "deployment_id",
+        "organization_id",
+        "price_list_id",
+        "currency",
+        "effective_from"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "deployment_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "organization_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "price_list_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "currency": {
+          "$ref": "#/$defs/Currency"
+        },
+        "effective_from": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "input_per_mtok": {
+          "$ref": "#/$defs/Decimal"
+        },
+        "cached_input_per_mtok": {
+          "$ref": "#/$defs/Decimal"
+        },
+        "cache_write_per_mtok": {
+          "$ref": "#/$defs/Decimal"
+        },
+        "output_per_mtok": {
+          "$ref": "#/$defs/Decimal"
+        },
+        "per_request": {
+          "$ref": "#/$defs/Decimal"
+        }
+      }
+    },
+    "Budget": {
+      "type": "object",
+      "required": [
+        "amount",
+        "currency",
+        "period"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "amount": {
+          "$ref": "#/$defs/Decimal"
+        },
+        "currency": {
+          "$ref": "#/$defs/Currency"
+        },
+        "period": {
+          "type": "string",
+          "enum": [
+            "day",
+            "week",
+            "month"
+          ]
+        },
+        "on_exhausted": {
+          "type": "string",
+          "enum": [
+            "block",
+            "alert_only"
+          ],
+          "default": "block"
+        },
+        "alert_thresholds": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          }
+        }
+      }
+    },
+    "RateLimit": {
+      "type": "object",
+      "required": [
+        "metric",
+        "limit",
+        "window_seconds"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "metric": {
+          "type": "string",
+          "enum": [
+            "requests",
+            "input_tokens",
+            "output_tokens",
+            "total_tokens",
+            "concurrent_requests"
+          ]
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "window_seconds": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "LimitSet": {
+      "description": "Limiti impostati su un livello. Il nodo applica quelli di ogni livello della catena della chiave (chiave, progetto, organizzazione): il budget di un'organizzazione è condiviso da tutte le sue chiavi.",
+      "type": "object",
+      "required": [
+        "level",
+        "id",
+        "organization_id"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "level": {
+          "type": "string",
+          "enum": [
+            "organization",
+            "project",
+            "key"
+          ]
+        },
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "organization_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "budget": {
+          "$ref": "#/$defs/Budget"
+        },
+        "rate_limits": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/RateLimit"
+          }
+        }
+      }
+    },
+    "LoggingPolicy": {
+      "description": "Politica di logging dei payload effettiva per la chiave, già risolta lungo la catena (ADR-0005).",
+      "type": "object",
+      "required": [
+        "mode",
+        "sample_percent",
+        "retention_days",
+        "redaction"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "mode": {
+          "type": "string",
+          "enum": [
+            "full",
+            "sampled",
+            "metadata_only"
+          ]
+        },
+        "sample_percent": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "retention_days": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "redaction": {
+          "type": "boolean"
+        }
+      }
+    },
+    "Policy": {
+      "description": "Policy di accesso Cedar abilitata di un'organizzazione, già validata dal piano di controllo contro lo schema Cedar del gateway (spec/cedar/gateway.cedarschema): solo regole forbid (ADR-0015, ADR-0026).",
+      "type": "object",
+      "required": [
+        "id",
+        "organization_id",
+        "source"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "organization_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "name": {
+          "type": "string"
+        },
+        "source": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "Organization": {
+      "description": "Impostazioni di un'organizzazione attiva lette dal percorso caldo. Solo quelle che il nodo applica: valuta, interruttori dell'Admin API e simili restano nel piano di controllo.",
+      "type": "object",
+      "required": [
+        "id"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "disclose_deployment_header": {
+          "type": "boolean",
+          "default": false,
+          "description": "Il nodo aggiunge x-gateway-deployment, con l'id del deployment che ha servito la richiesta, alle risposte di inferenza delle chiavi di questa organizzazione (OrganizationSettings.disclose_deployment_header dell'Admin API)."
+        }
+      }
+    },
+    "Jwe": {
+      "description": "JWE in serializzazione JSON generale (RFC 7516, sezione 7.2.1) con i soli membri usati dal gateway.",
+      "type": "object",
+      "required": [
+        "protected",
+        "recipients",
+        "iv",
+        "ciphertext",
+        "tag"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "protected": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]+$",
+          "description": "Header protetto in base64url: {\"enc\":\"A256GCM\",\"cty\":\"application/json\"}."
+        },
+        "recipients": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": [
+              "header",
+              "encrypted_key"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "header": {
+                "type": "object",
+                "required": [
+                  "alg",
+                  "kid"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "alg": {
+                    "const": "A256KW"
+                  },
+                  "kid": {
+                    "description": "Id del nodo destinatario.",
+                    "$ref": "#/$defs/Id"
+                  }
+                }
+              },
+              "encrypted_key": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_-]+$",
+                "description": "Chiave del contenuto avvolta con la chiave del nodo (A256KW)."
+              }
+            }
+          }
+        },
+        "iv": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]+$"
+        },
+        "ciphertext": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]+$"
+        },
+        "tag": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]+$"
+        }
+      }
+    }
+  }
+}
