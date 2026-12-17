@@ -25,6 +25,11 @@ use crate::state::AppState;
 
 pub const NODE_TOKEN_PREFIX: &str = "lgw_node_";
 
+/// Vault context of a node's key for the snapshot `secrets` (ADR-0032).
+pub fn node_key_context(node_id: &str) -> String {
+    format!("node-secrets-key:{node_id}")
+}
+
 pub async fn get_settings(
     State(state): State<Arc<AppState>>,
     who: Principal,
@@ -91,6 +96,7 @@ fn node_json(r: &PgRow) -> ApiResult<Value> {
         "revoked": r.try_get::<Option<time::OffsetDateTime>, _>("revoked_at")?.is_some(),
         "last_seen_at": ts_opt(r.try_get("last_seen_at")?),
         "applied_snapshot_version": r.try_get::<Option<i64>, _>("applied_snapshot_version")?,
+        "reads_credentials": r.try_get::<Option<Vec<u8>>, _>("secrets_key_enc")?.is_some(),
     }))
 }
 
@@ -133,14 +139,19 @@ pub async fn create_node(
         }
         let t = new_token(NODE_TOKEN_PREFIX);
         let id = new_id("node");
+        // The token is never stored: the key derived from it is, sealed.
+        let key = lgw_config::secrets::NodeKey::from_token(&t.secret);
+        let sealed_key = state.vault.seal(&node_key_context(&id), &key.to_bytes());
         let mut tx = state.pool.begin().await?;
         let row = sqlx::query(
-            "INSERT INTO nodes (id, name, token_hash, prefix) VALUES ($1, $2, $3, $4) RETURNING *",
+            "INSERT INTO nodes (id, name, token_hash, prefix, secrets_key_enc)
+             VALUES ($1, $2, $3, $4, $5) RETURNING *",
         )
         .bind(&id)
         .bind(input.name.trim())
         .bind(&t.hash)
         .bind(&t.prefix)
+        .bind(&sealed_key)
         .fetch_one(&mut *tx)
         .await?;
         audit::write(
@@ -150,6 +161,8 @@ pub async fn create_node(
         )
         .await?;
         tx.commit().await?;
+        // The new node is a recipient of the provider credentials.
+        state.config_changed();
         let mut body = node_json(&row)?;
         body["token"] = Value::String(t.secret);
         Ok(resource(
@@ -185,6 +198,8 @@ pub async fn revoke_node(
     )
     .await?;
     tx.commit().await?;
+    // The next snapshots no longer carry the credentials for this node.
+    state.config_changed();
     Ok(no_content(None))
 }
 

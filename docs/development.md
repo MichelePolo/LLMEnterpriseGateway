@@ -58,6 +58,12 @@ trovano con `GATEWAY_COUNTER_STORE_URL=redis://127.0.0.1:6379`.
 Le chiavi dei provider si inseriscono dall'interfaccia di Bifrost su
 http://localhost:8090 (*Model Providers*): restano nel volume `bifrost-data`, fuori dal
 repository. Per lo sviluppo va spento l'obbligo di chiavi virtuali per l'inferenza.
+Con il piano di controllo, una chiave salvata nel provider arriva da sola al nodo, che la
+manda a Bifrost come chiave diretta
+([ADR-0032](adr/0032-credenziali-dei-provider-iniettate-dal-nodo.md)): serve
+«Allow Direct API Keys» acceso nelle impostazioni del client di Bifrost, altrimenti il nodo
+risponde `bifrost_direct_keys_disabled`. Lo snapshot scritto da `make_snapshot.py` non
+porta chiavi: con quello valgono le chiavi di Bifrost.
 Dalla v2.9 l'interfaccia chiede `BIFROST_SETUP_TOKEN`: si imposta in
 `deploy/dev/compose.override.yaml`, file locale ignorato da git:
 

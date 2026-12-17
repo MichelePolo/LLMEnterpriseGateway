@@ -22,6 +22,8 @@
 //!   `openai-compatible` adapter serves them.
 //! - response headers from Bifrost and the provider never reach the client: only bodies
 //!   leave `lgw-adapter-common`.
+//! - a provider with a credential sends it as a Bifrost direct key, and the response must
+//!   say that Bifrost used it (rule 13, ADR-0032; [`upstream`]).
 
 use std::time::Duration;
 
@@ -30,7 +32,7 @@ mod responses;
 
 use async_trait::async_trait;
 use futures::StreamExt;
-use lgw_adapter_common::{HttpClients, json_body, raw_body, send, sse};
+use lgw_adapter_common::{HttpClients, Upstream, json_body, raw_body, send, sse};
 use lgw_adapter_openai_compatible::{chat, embeddings};
 use lgw_canonical::{
     CanonicalError, CanonicalRequest, CanonicalResponse, Dialect, EmbeddingRequest,
@@ -41,6 +43,47 @@ use lgw_spi::{
     AdapterDescriptor, Deployment, EventStream, Health, ProviderAdapter, RawRequest, RawResponse,
     unsupported,
 };
+
+/// Response header in which Bifrost names the key it used: `header-provided` for a direct key.
+const ROUTING_KEY_HEADER: &str = "x-bifrost-routing-info-key";
+
+/// Error code when Bifrost answered with a key of its own instead of the direct key.
+pub const DIRECT_KEYS_DISABLED: &str = "bifrost_direct_keys_disabled";
+
+/// The headers that carry `key` to Bifrost as a direct key for `family` (rule 13):
+/// `x-bf-direct-key` and the family's own key header. Bifrost does not pass the `x-bf-*`
+/// headers on to the provider. The control plane's connection test uses
+/// [`catalog::direct_key_headers`].
+pub(crate) fn direct_key_headers(family: ProviderFamily, key: &str) -> [(&'static str, String); 2] {
+    let header = match family {
+        ProviderFamily::Anthropic => ("x-api-key", key.to_string()),
+        ProviderFamily::Google => ("x-goog-api-key", key.to_string()),
+        _ => ("authorization", format!("Bearer {key}")),
+    };
+    [("x-bf-direct-key", "true".to_string()), header]
+}
+
+/// What every inference request to `d` carries: its credential as a direct key, and the
+/// requirement that Bifrost says it used that key; a response served with one of Bifrost's
+/// own keys is refused before its body is read. Without a credential nothing is added and
+/// Bifrost uses its own keys, if it has any.
+fn upstream(d: &Deployment) -> Result<Upstream, CanonicalError> {
+    let mut up = Upstream::new(d.family);
+    let Some(c) = &d.credential else {
+        return Ok(up);
+    };
+    for (name, value) in direct_key_headers(d.family, c.expose()) {
+        up = up.header(name, &value, name != "x-bf-direct-key")?;
+    }
+    Ok(up.require(
+        ROUTING_KEY_HEADER,
+        "header-provided",
+        DIRECT_KEYS_DISABLED,
+        "the gateway's Bifrost sidecar answered with a key of its own instead of the provider \
+         key sent by the gateway (direct keys disabled in Bifrost?): a gateway configuration \
+         problem",
+    ))
+}
 
 /// Client headers that may be forwarded to Anthropic (Claude Code needs the beta list).
 const FORWARDED_HEADERS: &[&str] = &["anthropic-beta", "openai-beta"];
@@ -161,13 +204,14 @@ impl BifrostAdapter {
         {
             rb = rb.header(k, v);
         }
-        send(
-            rb,
-            Duration::from_millis(d.timeouts.first_byte_ms),
-            ProviderFamily::Anthropic,
-        )
-        .await
-        .map_err(name_bifrost_error)
+        upstream(d)?
+            .send(
+                rb,
+                Duration::from_millis(d.timeouts.first_byte_ms),
+                ProviderFamily::Anthropic,
+            )
+            .await
+            .map_err(name_bifrost_error)
     }
 }
 
@@ -236,22 +280,38 @@ impl ProviderAdapter for BifrostAdapter {
         Self::check_family(d)?;
         if let Some(model) = Self::unified_model(d) {
             let url = self.url("v1/chat/completions");
-            return chat::complete(&self.clients, d, request, &url, &model, d.family)
-                .await
-                .map_err(name_bifrost_error);
+            return chat::complete(
+                &self.clients,
+                &upstream(d)?,
+                d,
+                request,
+                &url,
+                &model,
+                d.family,
+            )
+            .await
+            .map_err(name_bifrost_error);
         }
         if d.family == ProviderFamily::Openai {
             if Self::wants_responses(d, &request) {
                 let url = self.openai_url("responses");
-                return responses::complete(&self.clients, d, request, &url)
+                return responses::complete(&self.clients, &upstream(d)?, d, request, &url)
                     .await
                     .map_err(name_bifrost_error);
             }
             let url = self.openai_url("chat/completions");
             let model = &d.upstream_model;
-            return chat::complete(&self.clients, d, request, &url, model, d.family)
-                .await
-                .map_err(name_bifrost_error);
+            return chat::complete(
+                &self.clients,
+                &upstream(d)?,
+                d,
+                request,
+                &url,
+                model,
+                d.family,
+            )
+            .await
+            .map_err(name_bifrost_error);
         }
         let mut req = request;
         req.stream = false;
@@ -282,22 +342,38 @@ impl ProviderAdapter for BifrostAdapter {
         Self::check_family(d)?;
         if let Some(model) = Self::unified_model(d) {
             let url = self.url("v1/chat/completions");
-            return chat::stream(&self.clients, d, request, &url, &model, d.family)
-                .await
-                .map_err(name_bifrost_error);
+            return chat::stream(
+                &self.clients,
+                &upstream(d)?,
+                d,
+                request,
+                &url,
+                &model,
+                d.family,
+            )
+            .await
+            .map_err(name_bifrost_error);
         }
         if d.family == ProviderFamily::Openai {
             if Self::wants_responses(d, &request) {
                 let url = self.openai_url("responses");
-                return responses::stream(&self.clients, d, request, &url)
+                return responses::stream(&self.clients, &upstream(d)?, d, request, &url)
                     .await
                     .map_err(name_bifrost_error);
             }
             let url = self.openai_url("chat/completions");
             let model = &d.upstream_model;
-            return chat::stream(&self.clients, d, request, &url, model, d.family)
-                .await
-                .map_err(name_bifrost_error);
+            return chat::stream(
+                &self.clients,
+                &upstream(d)?,
+                d,
+                request,
+                &url,
+                model,
+                d.family,
+            )
+            .await
+            .map_err(name_bifrost_error);
         }
         let mut req = request;
         req.stream = true;
@@ -374,9 +450,18 @@ impl ProviderAdapter for BifrostAdapter {
             )));
         }
         let url = self.openai_url("embeddings");
-        embeddings::embed(&self.clients, d, request, &url, &d.upstream_model, d.family)
-            .await
-            .map_err(name_bifrost_error)
+        let up = upstream(d)?;
+        embeddings::embed(
+            &self.clients,
+            &up,
+            d,
+            request,
+            &url,
+            &d.upstream_model,
+            d.family,
+        )
+        .await
+        .map_err(name_bifrost_error)
     }
 
     async fn health(&self, d: &Deployment) -> Health {
@@ -436,13 +521,14 @@ impl ProviderAdapter for BifrostAdapter {
         {
             rb = rb.header(k, v);
         }
-        let resp = send(
-            rb,
-            Duration::from_millis(d.timeouts.first_byte_ms),
-            d.family,
-        )
-        .await
-        .map_err(name_bifrost_error)?;
+        let resp = upstream(d)?
+            .send(
+                rb,
+                Duration::from_millis(d.timeouts.first_byte_ms),
+                d.family,
+            )
+            .await
+            .map_err(name_bifrost_error)?;
         raw_body(
             resp,
             Duration::from_millis(d.timeouts.stream_idle_ms),
@@ -521,6 +607,8 @@ event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n";
                 supports_n: false,
                 max_output_tokens: Some(1000),
             },
+            credential: None,
+            extra_headers: Default::default(),
         }
     }
 
@@ -1081,5 +1169,80 @@ data: [DONE]\n\n";
         d.family = ProviderFamily::Google;
         let err = adapter.embed(&d, request()).await.unwrap_err();
         assert_eq!(err.category, ErrorCategory::UnsupportedFeature);
+    }
+
+    /// A Bifrost that records the request headers and names `used` as the key it used.
+    async fn keyed_bifrost(used: &'static str) -> (String, Arc<Mutex<Vec<HeaderMap>>>) {
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let reply = move |seen: Arc<Mutex<Vec<HeaderMap>>>, body: &'static str| {
+            move |h: HeaderMap| async move {
+                seen.lock().unwrap().push(h);
+                (
+                    [
+                        ("content-type", "application/json"),
+                        (ROUTING_KEY_HEADER, used),
+                    ],
+                    body,
+                )
+                    .into_response()
+            }
+        };
+        let app = Router::new()
+            .route(
+                "/anthropic_passthrough/v1/messages",
+                post(reply(seen.clone(), r#"{"id":"msg_1","content":[{"type":"text","text":"ok"}],"stop_reason":"end_turn","usage":{"input_tokens":1,"output_tokens":1}}"#)),
+            )
+            .route(
+                "/v1/chat/completions",
+                post(reply(seen.clone(), r#"{"id":"c","choices":[{"index":0,"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}],"usage":{"prompt_tokens":1,"completion_tokens":1,"total_tokens":2}}"#)),
+            );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        (format!("http://{addr}"), seen)
+    }
+
+    #[tokio::test]
+    async fn a_credential_goes_as_a_direct_key_that_bifrost_must_use() {
+        let (base, seen) = keyed_bifrost("header-provided").await;
+        let adapter = BifrostAdapter::new(BifrostConfig { base_url: base });
+        let mut anthropic = deployment();
+        anthropic.credential = Some(lgw_spi::Credential::new("sk-ant-direct"));
+        adapter.complete(&anthropic, request()).await.unwrap();
+        let mut google = deployment();
+        google.family = ProviderFamily::Google;
+        google.upstream_model = "gemini-x".into();
+        google.credential = Some(lgw_spi::Credential::new("goog-direct"));
+        adapter.complete(&google, request()).await.unwrap();
+        adapter.complete(&deployment(), request()).await.unwrap();
+        {
+            let seen = seen.lock().unwrap();
+            assert_eq!(seen[0]["x-bf-direct-key"], "true");
+            assert_eq!(seen[0]["x-api-key"], "sk-ant-direct");
+            assert_eq!(seen[1]["x-bf-direct-key"], "true");
+            assert_eq!(seen[1]["x-goog-api-key"], "goog-direct");
+            assert!(seen[1].get("authorization").is_none());
+            // Without a credential no key goes to Bifrost.
+            assert!(seen[2].get("x-bf-direct-key").is_none());
+            assert!(seen[2].get("x-api-key").is_none());
+        }
+        assert_eq!(
+            direct_key_headers(ProviderFamily::Xai, "k")[1],
+            ("authorization", "Bearer k".to_string())
+        );
+
+        // Bifrost answered with a key of its own: refused before the body, streams too.
+        let (base, _) = keyed_bifrost("stored-anthropic").await;
+        let adapter = BifrostAdapter::new(BifrostConfig { base_url: base });
+        let code = |e: CanonicalError| e.provider.and_then(|p| p.code);
+        let err = adapter.complete(&anthropic, request()).await.unwrap_err();
+        assert_eq!(err.category, ErrorCategory::ProviderError);
+        assert_eq!(code(err).as_deref(), Some(DIRECT_KEYS_DISABLED));
+        let err = adapter.stream(&anthropic, request()).await.err().unwrap();
+        assert_eq!(code(err).as_deref(), Some(DIRECT_KEYS_DISABLED));
+        let err = adapter.complete(&google, request()).await.unwrap_err();
+        assert_eq!(code(err).as_deref(), Some(DIRECT_KEYS_DISABLED));
+        // A provider without a credential uses Bifrost's keys by design.
+        adapter.complete(&deployment(), request()).await.unwrap();
     }
 }

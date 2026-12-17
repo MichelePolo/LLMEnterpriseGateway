@@ -154,7 +154,7 @@ fn yes() -> bool {
     true
 }
 
-fn credential_context(provider_id: &str) -> String {
+pub(crate) fn credential_context(provider_id: &str) -> String {
     format!("provider-credential:{provider_id}")
 }
 
@@ -516,7 +516,8 @@ pub async fn patch(
 
 /// `POST .../providers/{id}/test`: lists the models a provider offers with what the
 /// server declares about them ([`crate::provider_test`]): a self-hosted server directly,
-/// a vendor family through Bifrost. Always 200, failures included.
+/// a vendor family through Bifrost, with the saved credential, as the nodes send it.
+/// Always 200, failures included.
 pub async fn test(
     State(state): State<Arc<AppState>>,
     who: Principal,
@@ -541,12 +542,28 @@ pub async fn test(
     };
     let timeouts: Timeouts =
         serde_json::from_value(row.try_get("timeouts")?).map_err(|_| ApiError::internal())?;
+    let saved = match row.try_get::<Option<Vec<u8>>, _>("credential_enc")? {
+        Some(sealed) => Some(
+            String::from_utf8(
+                state
+                    .vault
+                    .open(&credential_context(&provider_id), &sealed)
+                    .map_err(|_| ApiError::internal())?,
+            )
+            .map_err(|_| ApiError::internal())?,
+        ),
+        None => None,
+    };
+    let extra_headers: BTreeMap<String, String> =
+        serde_json::from_value(row.try_get("extra_headers")?).map_err(|_| ApiError::internal())?;
     let settings = load_settings(&state).await?;
     let target = crate::provider_test::Target {
         org_id: &org_id,
         family: &family,
         via,
         connect_ms: timeouts.connect_ms,
+        credential: saved.as_deref(),
+        extra_headers: &extra_headers,
     };
     Ok(Json(crate::provider_test::run(&settings, target).await))
 }

@@ -1183,9 +1183,9 @@ paths:
         Lists the models the provider offers, from the control plane. A self-hosted
         provider is called at its `base_url` (`/api/tags` and `/api/show` for Ollama,
         `/v1/models` for the others), with the egress rules checked again and the resolved
-        addresses pinned. A vendor family is listed by Bifrost (`GATEWAY_BIFROST_URL`),
-        which holds its key. In both cases: no redirects, a size limit, and only the parsed
-        fields come back.
+        addresses pinned. A vendor family is listed by Bifrost (`GATEWAY_BIFROST_URL`). The
+        test sends the saved credential as the nodes do (ADR-0032). In both cases: no
+        redirects, a size limit, and only the parsed fields come back.
       x-required-role: org_admin
       responses:
         '200':
@@ -2850,6 +2850,12 @@ components:
             applied_snapshot_version:
               description: Snapshot version the node last reported as applied.
               type: [integer, 'null']
+            reads_credentials:
+              type: boolean
+              description: |
+                The node is a recipient of the provider credentials in the snapshot
+                (ADR-0032). False for nodes registered before snapshot 0.7: register them
+                again, with a new token, so that they can call providers with a credential.
     NodeWithToken:
       allOf:
         - $ref: '#/components/schemas/Node'
@@ -3370,10 +3376,19 @@ components:
           format: uri
           description: Required for self-hosted families (`openai_compatible`, `ollama`, `vllm`, `lmstudio`); defaults to the vendor URL otherwise.
         credential:
-          $ref: '#/components/schemas/SecretInput'
+          allOf:
+            - $ref: '#/components/schemas/SecretInput'
+          description: |
+            The provider's key, or the Bearer token of a self-hosted server. Nodes send it with
+            every request (ADR-0032): as a Bifrost direct key for the vendor families, as
+            `Authorization: Bearer` to a self-hosted server. Without it a vendor family uses
+            the keys Bifrost holds, shared by the whole installation.
         extra_headers:
           type: object
-          description: Static headers sent to the provider (for example a tenant header of a proxy). Values are not secrets.
+          description: |
+            Static headers sent to a self-hosted provider with every request (for example a
+            tenant header of a proxy); they cannot replace the credential. Values are not
+            secrets. Vendor families go through Bifrost, which does not pass them on.
           additionalProperties:
             type: string
         default_context_window:
@@ -3440,9 +3455,8 @@ components:
               allOf:
                 - $ref: '#/components/schemas/SecretStatus'
               description: |
-                For families served through Bifrost the credential is stored but nodes do not
-                use it yet: Bifrost adds the key entered in its own interface
-                (docs/open-questions.md).
+                Nodes send the credential with every request (ADR-0032). Not configured: a
+                vendor family uses the keys Bifrost holds, if any.
             traffic: {$ref: '#/components/schemas/ProviderTraffic'}
             capability_defaults:
               allOf:

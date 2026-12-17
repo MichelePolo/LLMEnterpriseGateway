@@ -8,11 +8,15 @@
 //! surface: the egress rules are checked again, the checked addresses are pinned (no
 //! second DNS resolution), redirects are not followed, bodies are capped, and only parsed
 //! fields go back to the caller, never the remote body or its error text. Like the node,
-//! the test sends no credential and no extra header: the snapshot does not carry them.
+//! the test sends the provider's credential (ADR-0032): to a self-hosted server as
+//! `Authorization: Bearer` with the static headers, to Bifrost as a direct key.
 //! Bifrost's address comes from the installation (`GATEWAY_BIFROST_URL`), not from an
 //! admin, so it is not an egress destination; the other limits apply to it too.
 
+use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
+
+use reqwest::header::{HeaderMap, HeaderName, HeaderValue};
 
 use serde_json::{Map, Value, json};
 
@@ -42,6 +46,10 @@ pub struct Target<'a> {
     pub family: &'a str,
     pub via: Via<'a>,
     pub connect_ms: u64,
+    /// The credential to send, as the nodes do.
+    pub credential: Option<&'a str>,
+    /// Static headers of a self-hosted provider.
+    pub extra_headers: &'a BTreeMap<String, String>,
 }
 
 /// Failure codes of `ProviderTestResult.error.code` in admin.yaml.
@@ -75,7 +83,7 @@ impl Failure {
 
     /// Fixed messages: our own words, never the server's (Bifrost's refusal reason is a
     /// token of the installation's own sidecar).
-    fn message(&self, via_bifrost: bool) -> String {
+    fn message(&self, via_bifrost: bool, credential: bool) -> String {
         match self {
             Self::Unreachable if via_bifrost => {
                 "The control plane does not reach Bifrost at GATEWAY_BIFROST_URL.".into()
@@ -83,12 +91,15 @@ impl Failure {
             Self::Unreachable => "The server does not accept connections.".into(),
             Self::Dns => "The host name does not resolve.".into(),
             Self::Tls => "The TLS handshake failed.".into(),
+            Self::Unauthorized if credential => "The provider refused the credential.".into(),
             Self::Unauthorized if via_bifrost => {
-                "The provider refused the key that Bifrost holds for it.".into()
+                "The provider refused the key that Bifrost holds for it: save the provider's credential.".into()
             }
             Self::Unauthorized => {
-                "The server asks for credentials; nodes do not send any to self-hosted providers."
-                    .into()
+                "The server asks for credentials: save the provider's credential.".into()
+            }
+            Self::Refused(reason) if reason == "provider_not_configured" => {
+                "Bifrost has no key for this provider: save the provider's credential.".into()
             }
             Self::Refused(reason) => format!(
                 "Bifrost refused the listing before the provider ({reason}): check its governance settings, for example its virtual keys."
@@ -119,14 +130,52 @@ fn classify(e: &reqwest::Error) -> Failure {
     Failure::Unexpected("the connection broke")
 }
 
-/// One HTTP client (pinned to the checked addresses for a direct call), plus the latency
-/// of the first call.
+/// One HTTP client (pinned to the checked addresses for a direct call), the headers every
+/// call carries, plus the latency of the first call.
 struct Probe {
     client: reqwest::Client,
     base: String,
     bifrost: bool,
+    headers: HeaderMap,
     started: Instant,
     first_ms: Option<u64>,
+}
+
+/// The headers of every call: the credential in the form the node sends it, and the static
+/// headers of a self-hosted server. Values that HTTP does not allow are never quoted.
+fn headers(t: &Target<'_>) -> Result<HeaderMap, Failure> {
+    let mut pairs: Vec<(&str, String, bool)> = Vec::new();
+    match (&t.via, t.credential) {
+        (Via::Direct { .. }, credential) => {
+            pairs.extend(
+                t.extra_headers
+                    .iter()
+                    .map(|(k, v)| (k.as_str(), v.clone(), false)),
+            );
+            if let Some(c) = credential {
+                pairs.push(("authorization", format!("Bearer {c}"), true));
+            }
+        }
+        (Via::Bifrost { .. }, Some(c)) => {
+            for (k, v) in bifrost::direct_key_headers(t.family, c)
+                .into_iter()
+                .flatten()
+            {
+                pairs.push((k, v, k != "x-bf-direct-key"));
+            }
+        }
+        (Via::Bifrost { .. }, None) => {}
+    }
+    let mut out = HeaderMap::new();
+    for (name, value, secret) in pairs {
+        let name = HeaderName::from_bytes(name.as_bytes())
+            .map_err(|_| Failure::Unexpected("a static header name that HTTP does not allow"))?;
+        let mut value = HeaderValue::from_str(&value)
+            .map_err(|_| Failure::Unexpected("a header value that HTTP does not allow"))?;
+        value.set_sensitive(secret);
+        out.insert(name, value);
+    }
+    Ok(out)
 }
 
 impl Probe {
@@ -156,6 +205,7 @@ impl Probe {
             client,
             base: base.trim_end_matches('/').to_string(),
             bifrost,
+            headers: headers(t)?,
             started: Instant::now(),
             first_ms: None,
         })
@@ -172,6 +222,7 @@ impl Probe {
     }
 
     async fn send(&mut self, request: reqwest::RequestBuilder) -> Result<Value, Failure> {
+        let request = request.headers(self.headers.clone());
         let mut resp = request.send().await.map_err(|e| classify(&e))?;
         self.first_ms
             .get_or_insert(self.started.elapsed().as_millis() as u64);
@@ -226,7 +277,8 @@ pub async fn run(settings: &InstallationSettings, t: Target<'_>) -> Value {
         }
         Err(f) => {
             let via_bifrost = matches!(t.via, Via::Bifrost { .. });
-            json!({"ok": false, "error": {"code": f.code(), "message": f.message(via_bifrost)}})
+            let message = f.message(via_bifrost, t.credential.is_some());
+            json!({"ok": false, "error": {"code": f.code(), "message": message}})
         }
     };
     if let Some(ms) = latency {
@@ -574,6 +626,34 @@ mod tests {
                         "extra_fields": {"error_type": "policy_access_denied"}})))
                 }),
             )
+            .route(
+                "/keyed/v1/models",
+                get(|h: axum::http::HeaderMap| async move {
+                    let ok = h.get("authorization").is_some_and(|v| v == "Bearer vllm-token")
+                        && h.get("x-tenant").is_some_and(|v| v == "acme");
+                    if ok {
+                        Json(json!({"object": "list", "data": [{"id": "keyed", "object": "model"}]}))
+                            .into_response()
+                    } else {
+                        StatusCode::UNAUTHORIZED.into_response()
+                    }
+                }),
+            )
+            .route(
+                "/direct/v1/models",
+                get(|h: axum::http::HeaderMap| async move {
+                    // Bifrost without stored keys: only a direct key lists the models.
+                    if h.get("x-bf-direct-key").is_some_and(|v| v == "true")
+                        && h.get("authorization").is_some_and(|v| v == "Bearer sk-direct")
+                    {
+                        Json(json!({"data": [{"id": "openai/gpt-5.4-nano"}]})).into_response()
+                    } else {
+                        (StatusCode::BAD_REQUEST, Json(json!({"type": "no_key_supports_model",
+                            "error": {"type": "no_key_supports_model", "message": "no keys found"},
+                            "extra_fields": {"provider": "openai"}}))).into_response()
+                    }
+                }),
+            )
             .layer(axum::middleware::from_fn(count));
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
@@ -599,6 +679,8 @@ mod tests {
             family,
             via: Via::Direct { base_url },
             connect_ms: 1_000,
+            credential: None,
+            extra_headers: &BTreeMap::new(),
         };
         run(settings, t).await
     }
@@ -774,14 +856,63 @@ mod tests {
     }
 
     async fn via_bifrost(address: &str) -> Value {
+        via_bifrost_with(address, None).await
+    }
+
+    async fn via_bifrost_with(address: &str, credential: Option<&str>) -> Value {
         let t = Target {
             org_id: "org_1",
             family: "openai",
             via: Via::Bifrost { address },
             connect_ms: 1_000,
+            credential,
+            extra_headers: &BTreeMap::new(),
         };
         // No egress entry: Bifrost's address is the installation's, not an admin's.
         run(&InstallationSettings::default(), t).await
+    }
+
+    #[tokio::test]
+    async fn the_test_sends_the_credential_as_the_node_does() {
+        let base = server(Arc::default()).await;
+        let headers = BTreeMap::from([("x-tenant".to_string(), "acme".to_string())]);
+        let url = format!("{base}/keyed");
+        let keyed = |credential| Target {
+            org_id: "org_1",
+            family: "vllm",
+            via: Via::Direct { base_url: &url },
+            connect_ms: 1_000,
+            credential,
+            extra_headers: &headers,
+        };
+        let out = run(&allow_loopback(), keyed(Some("vllm-token"))).await;
+        assert_eq!(out["models"], json!(["keyed"]), "{out}");
+        let out = run(&allow_loopback(), keyed(Some("wrong"))).await;
+        assert_eq!(out["error"]["code"], json!("unauthorized"), "{out}");
+        assert_eq!(
+            out["error"]["message"],
+            json!("The provider refused the credential.")
+        );
+        let out = run(&allow_loopback(), keyed(None)).await;
+        assert!(
+            out["error"]["message"]
+                .as_str()
+                .unwrap()
+                .contains("save the provider's credential"),
+            "{out}"
+        );
+
+        let out = via_bifrost_with(&format!("{base}/direct"), Some("sk-direct")).await;
+        assert_eq!(out["models"], json!(["gpt-5.4-nano"]), "{out}");
+        let out = via_bifrost(&format!("{base}/direct")).await;
+        assert_eq!(out["error"]["code"], json!("unauthorized"), "{out}");
+        assert!(
+            out["error"]["message"]
+                .as_str()
+                .unwrap()
+                .contains("Bifrost has no key"),
+            "{out}"
+        );
     }
 
     #[tokio::test]

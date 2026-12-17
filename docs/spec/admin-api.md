@@ -103,10 +103,13 @@ Note sull'implementazione:
   del deployment per precompilarlo. Per Ollama legge anche i modelli caricati e ne deduce
   il contesto predefinito del server, da copiare sul provider
   ([finestra di contesto](inference-api.md#finestra-di-contesto)). La chiamata
-  parte dal piano di controllo: verso un server ospitato in casa con le regole di uscita
-  ricontrollate e gli indirizzi risolti fissati per la connessione (niente DNS rebinding);
-  per le famiglie dei fornitori verso Bifrost, che ha le chiavi e restituisce nomi,
-  finestra di contesto e output massimo ([regola 10](bifrost.md#regole-per-ladattatore-bifrost)).
+  parte dal piano di controllo con la credenziale del provider, mandata come la mandano i
+  nodi ([ADR-0032](../adr/0032-credenziali-dei-provider-iniettate-dal-nodo.md)): verso un
+  server ospitato in casa come `Authorization: Bearer`, con gli header statici, le regole
+  di uscita ricontrollate e gli indirizzi risolti fissati per la connessione (niente DNS
+  rebinding); per le famiglie dei fornitori verso Bifrost come chiave diretta, e Bifrost
+  restituisce nomi, finestra di contesto e output massimo
+  ([regola 10](bifrost.md#regole-per-ladattatore-bifrost)).
   Sempre senza redirect, con un limite alla dimensione della risposta e restituendo solo i
   campi letti, mai il corpo.
 - **Rotazione** di una chiave con periodo di sovrapposizione (default 24 ore): la vecchia

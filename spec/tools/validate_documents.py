@@ -2,8 +2,7 @@
 
 Uso: python3 spec/tools/validate_documents.py
 
-Controlla gli esempi dello snapshot contro il loro schema (spec/fixtures/snapshot/0.6 e
-0.7: la 0.6 resta finché il nodo non legge la 0.7), ogni evento
+Controlla gli esempi dello snapshot contro il loro schema (spec/fixtures/snapshot/0.7), ogni evento
 di consumo (spec/fixtures/events/0.1/usage-*.json e gli expected-usage-event.json dei casi
 del modello canonico) contro lo schema degli eventi di consumo e ogni payload registrato
 (spec/fixtures/events/0.1/payload-*.json) contro il suo schema. Esce con codice 1 se trova
@@ -25,7 +24,6 @@ from snapshot_secrets import FIXTURE_NODES, open_secrets  # noqa: E402
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 SETS = [
-    ("spec/schemas/snapshot/0.6/snapshot.schema.json", ["spec/fixtures/snapshot/0.6/*.json"]),
     ("spec/schemas/snapshot/0.7/snapshot.schema.json", ["spec/fixtures/snapshot/0.7/*.json"]),
     ("spec/schemas/events/0.1/usage.schema.json", ["spec/fixtures/events/0.1/usage-*.json", "spec/fixtures/canonical/0.2/*/expected-usage-event.json"]),
     ("spec/schemas/events/0.1/payload.schema.json", ["spec/fixtures/events/0.1/payload-*.json"]),

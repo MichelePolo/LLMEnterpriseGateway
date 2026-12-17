@@ -457,6 +457,109 @@ async fn nodes_pull_and_propagation_counts_them() {
     assert_eq!(r.status, 401);
 }
 
+/// The snapshot published after `before`, once the compiler has run.
+async fn published_after(h: &Harness, before: i64) -> lgw_config::Snapshot {
+    for _ in 0..100 {
+        if h.version() > before {
+            return h.settled().await;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    panic!("no snapshot after version {before}");
+}
+
+async fn new_node(h: &Harness, token: &str, name: &str) -> (String, String) {
+    let r = h
+        .call(
+            "POST",
+            "/admin/v1/installation/nodes",
+            token,
+            &[],
+            Some(json!({"name": name})),
+        )
+        .await;
+    assert_eq!(r.status, 201, "{}", r.body);
+    assert_eq!(r.body["reads_credentials"], true);
+    (
+        r.body["id"].as_str().unwrap().to_string(),
+        r.body["token"].as_str().unwrap().to_string(),
+    )
+}
+
+/// Provider credentials travel in the snapshot sealed for the active nodes (ADR-0032).
+#[tokio::test]
+async fn provider_credentials_reach_only_the_active_nodes() {
+    use lgw_config::secrets::{NodeKey, SecretsError};
+    let Some(h) = harness().await else { return };
+    let (token, org, _, prv) = configured(&h).await;
+    let snap = h.settled().await;
+    let (node1, token1) = new_node(&h, &token, "node-1").await;
+    // Without credentials there is nothing to seal: the recompiled snapshot is the same.
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(h.version(), snap.version() as i64);
+    assert!(snap.document.secrets.is_none());
+
+    let path = format!("/admin/v1/organizations/{org}/providers/{prv}");
+    let etag = h.etag(&path, &token).await;
+    let r = h
+        .call(
+            "PATCH",
+            &path,
+            &token,
+            &[("if-match", &etag)],
+            Some(json!({"credential": "vllm-token", "extra_headers": {"x-tenant": "acme"}})),
+        )
+        .await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    let snap = published_after(&h, snap.version() as i64).await;
+    let provider = &snap.document.providers[0];
+    assert!(provider.has_credential);
+    assert_eq!(provider.extra_headers["x-tenant"], "acme");
+    let jwe = snap.document.secrets.clone().unwrap();
+    assert_eq!(jwe.kids().collect::<Vec<_>>(), [node1.as_str()]);
+    let opened = jwe.open(&NodeKey::from_token(&token1)).unwrap();
+    assert_eq!(
+        (opened.kid.as_str(), opened.content.credential(&prv)),
+        (node1.as_str(), Some("vllm-token"))
+    );
+    assert!(
+        !String::from_utf8_lossy(&h.state.published.borrow().clone().unwrap().body)
+            .contains("vllm-token")
+    );
+
+    // Compiling again without changes publishes nothing new.
+    let version = h.version();
+    h.state.config_changed();
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(h.version(), version);
+
+    // A second node is a recipient too; a revoked node no longer is.
+    let (node2, token2) = new_node(&h, &token, "node-2").await;
+    let snap = published_after(&h, version).await;
+    let jwe = snap.document.secrets.clone().unwrap();
+    let mut kids = vec![node1.clone(), node2.clone()];
+    kids.sort();
+    assert_eq!(jwe.kids().collect::<Vec<_>>(), kids);
+    assert_eq!(jwe.open(&NodeKey::from_token(&token2)).unwrap().kid, node2);
+    let r = h
+        .call(
+            "DELETE",
+            &format!("/admin/v1/installation/nodes/{node1}"),
+            &token,
+            &[],
+            None,
+        )
+        .await;
+    assert_eq!(r.status, 204);
+    let snap = published_after(&h, snap.version() as i64).await;
+    let jwe = snap.document.secrets.clone().unwrap();
+    assert_eq!(jwe.kids().collect::<Vec<_>>(), [node2.as_str()]);
+    assert!(matches!(
+        jwe.open(&NodeKey::from_token(&token1)),
+        Err(SecretsError::NotRecipient)
+    ));
+}
+
 #[tokio::test]
 async fn a_stopping_control_plane_ends_the_long_polls() {
     let Some(h) = harness().await else { return };

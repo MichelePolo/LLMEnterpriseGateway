@@ -244,8 +244,8 @@
       "urlVendor": "Non usato dai nodi: passano da Bifrost, che conosce l'indirizzo del fornitore.",
       "credentialKeep": "Configurata (termina con {{last}}). Lascia vuoto per non cambiarla.",
       "credentialRequiredOnUrl": "Hai cambiato l'URL: serve di nuovo la credenziale, perché non viene mai spedita a un indirizzo diverso.",
-      "credentialSelfHosted": "Viene salvata cifrata, ma oggi i nodi non la mandano al server.",
-      "credentialVendor": "Facoltativa: oggi i nodi usano la chiave inserita nell'interfaccia di Bifrost.",
+      "credentialSelfHosted": "I nodi la mandano al server come Authorization: Bearer, a ogni richiesta.",
+      "credentialVendor": "I nodi la mandano a Bifrost come chiave diretta. Senza, usano le chiavi salvate in Bifrost, condivise da tutta l'installazione.",
       "advanced": "Timeout e header",
       "headersHint": "Uno per riga, nel formato Nome: valore. Non sono segreti.",
       "contextHint": "Il contesto che il server dà ai modelli senza un num_ctx proprio (Ollama: OLLAMA_CONTEXT_LENGTH, o un valore scelto in base alla memoria). Lo usano i deployment senza un valore proprio. Vuoto: sconosciuto.",
@@ -262,7 +262,7 @@
     "traffic": {
       "bifrost": "via Bifrost"
     },
-    "bifrostNote": "Indirizzo e chiave del fornitore stanno in Bifrost: URL, credenziale e header aggiuntivi salvati qui non arrivano ai nodi. Se le richieste vengono rifiutate, controlla le chiavi nell'interfaccia di Bifrost.",
+    "bifrostNote": "Le richieste passano da Bifrost, che conosce l'indirizzo del fornitore: i nodi gli mandano la credenziale salvata qui. URL e header aggiuntivi non arrivano al fornitore.",
     "health": {
       "none": "Nessun tentativo negli ultimi {{minutes}} minuti",
       "attempts_one": "{{count}} tentativo negli ultimi {{minutes}} minuti",
@@ -298,7 +298,8 @@
         "unknown_one": "{{count}} ora senza traffico",
         "unknown_other": "{{count}} ore senza traffico"
       }
-    }
+    },
+    "bifrostNoCredential": "Questo provider non ha una credenziale: i nodi usano le chiavi salvate in Bifrost, condivise da tutta l'installazione, e senza quelle il fornitore risponde non configurato. Salva qui la chiave del fornitore."
   },
   "deployments": {
     "title": "Deployment",
@@ -342,13 +343,13 @@
         "unreachable": "Il server non accetta connessioni dal piano di controllo.",
         "dns_error": "Il nome del server non si risolve.",
         "tls_error": "La connessione TLS con il server non riesce.",
-        "unauthorized": "Il server chiede una credenziale, che i nodi non mandano ai server ospitati in casa.",
+        "unauthorized": "Il server rifiuta la credenziale, o ne chiede una: salvala nel provider.",
         "not_found": "A questo indirizzo non c'è un elenco di modelli.",
         "timeout": "Il server non ha risposto in tempo.",
         "egress_denied": "Le regole di uscita dell'installazione non consentono più questo indirizzo.",
         "unexpected_response": "Il server ha dato una risposta inattesa.",
         "unreachable_bifrost": "Il piano di controllo non raggiunge Bifrost (GATEWAY_BIFROST_URL): scrivi il nome del modello a mano.",
-        "unauthorized_bifrost": "Bifrost o il fornitore rifiutano la richiesta: controlla nell'interfaccia di Bifrost la chiave del fornitore e l'obbligo di chiavi virtuali."
+        "unauthorized_bifrost": "Il fornitore o Bifrost rifiutano la richiesta: controlla la credenziale del provider (senza, Bifrost usa le chiavi sue, se ne ha) e che Bifrost non chieda chiavi virtuali."
       },
       "hintBifrost": "Modelli letti da Bifrost, che ha le chiavi del fornitore: scegline uno per compilare il modulo. Strumenti e immagini restano sui valori della famiglia.",
       "loading": "Lettura dei modelli…",
@@ -540,7 +541,9 @@
       "revoked": "Nodo revocato",
       "revokeFor": "Revoca {{name}}",
       "revokeTitle": "Revocare {{name}}?",
-      "revokeDescription": "Il nodo non riceve più snapshot; continua a servire con l'ultimo che ha."
+      "revokeDescription": "Il nodo non riceve più snapshot; continua a servire con l'ultimo che ha.",
+      "noCredentials": "Da registrare di nuovo",
+      "noCredentialsHint": "Registrato prima della versione che porta le credenziali nello snapshot: non le legge. Registralo di nuovo, con un token nuovo, poi revoca questo."
     },
     "nodeLimit": {
       "title": "Limite senza contatto",

@@ -5,7 +5,7 @@
 use std::time::Duration;
 
 use futures::StreamExt;
-use lgw_adapter_common::{HttpClients, json_body, send, sse};
+use lgw_adapter_common::{HttpClients, Upstream, json_body, sse};
 use lgw_canonical::{
     CanonicalError, CanonicalRequest, CanonicalResponse, ErrorCategory, ProviderFamily, StreamEvent,
 };
@@ -24,17 +24,20 @@ fn target(d: &Deployment) -> Target {
 
 async fn post(
     clients: &HttpClients,
+    up: &Upstream,
     d: &Deployment,
     url: &str,
     body: &serde_json::Value,
 ) -> Result<reqwest::Response, CanonicalError> {
     let rb = clients.get(d.timeouts.connect_ms).post(url).json(body);
-    send(rb, Duration::from_millis(d.timeouts.first_byte_ms), FAMILY).await
+    up.send(rb, Duration::from_millis(d.timeouts.first_byte_ms), FAMILY)
+        .await
 }
 
 /// Non-streaming call.
 pub(crate) async fn complete(
     clients: &HttpClients,
+    up: &Upstream,
     d: &Deployment,
     request: CanonicalRequest,
     url: &str,
@@ -42,7 +45,7 @@ pub(crate) async fn complete(
     let mut req = request;
     req.stream = false;
     let out = egress::build_request(&req, &d.upstream_model, target(d))?;
-    let resp = post(clients, d, url, &out.body).await?;
+    let resp = post(clients, up, d, url, &out.body).await?;
     let body = json_body(resp, Duration::from_millis(d.timeouts.total_ms), FAMILY).await?;
     let mut parsed = egress::parse_response(
         &body,
@@ -57,6 +60,7 @@ pub(crate) async fn complete(
 /// Streaming call.
 pub(crate) async fn stream(
     clients: &HttpClients,
+    up: &Upstream,
     d: &Deployment,
     request: CanonicalRequest,
     url: &str,
@@ -64,7 +68,7 @@ pub(crate) async fn stream(
     let mut req = request;
     req.stream = true;
     let out = egress::build_request(&req, &d.upstream_model, target(d))?;
-    let resp = post(clients, d, url, &out.body).await?;
+    let resp = post(clients, up, d, url, &out.body).await?;
     let mut parser =
         StreamParser::new(req.id.clone(), req.model.clone(), BifrostAdapter::origin(d));
     let mut warnings = Some(out.warnings);

@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 use bytes::Bytes;
 use ed25519_dalek::SigningKey;
+use lgw_config::secrets::{Jwe, MAX_CREDENTIAL_CHARS, NodeKey, ProviderSecret, SecretsContent};
 use lgw_config::{
     AdapterKind, ApiKey, Capabilities, Deployment, Installation, KeyStatus, LogicalModel, Price,
     Provider, Route, RouteTarget, SidecarAddress, Sidecars, Snapshot, SnapshotDocument,
@@ -16,6 +17,7 @@ use sqlx::{PgPool, Row};
 use time::OffsetDateTime;
 use tokio::sync::watch;
 
+use crate::api::installation::node_key_context;
 use crate::api::models::ModelInput;
 use crate::api::pricing::PriceEntry;
 use crate::api::providers::{self, Capabilities as AdminCaps};
@@ -216,6 +218,79 @@ fn snapshot_caps(c: &AdminCaps, family: &str, default_context_window: Option<u32
     }
 }
 
+/// The credential of a provider, opened with the master key; `None`, with the reason in the
+/// log, if it cannot travel in the snapshot. Its provider keeps `has_credential`, so nodes
+/// answer `provider_not_configured` rather than call it without its key.
+fn provider_credential(vault: &Vault, id: &str, sealed: &[u8]) -> Option<String> {
+    let Ok(plain) = vault.open(&providers::credential_context(id), sealed) else {
+        tracing::error!(provider = %id, "provider credential does not decrypt: wrong GATEWAY_MASTER_KEY?");
+        return None;
+    };
+    match String::from_utf8(plain) {
+        Ok(c) if !c.is_empty() && c.chars().count() <= MAX_CREDENTIAL_CHARS => Some(c),
+        _ => {
+            tracing::error!(provider = %id, "provider credential left out of the snapshot: empty, not UTF-8 or longer than {MAX_CREDENTIAL_CHARS} characters");
+            None
+        }
+    }
+}
+
+/// The keys of the active nodes that can read credentials, by node id. A node whose key
+/// does not open is left out, with an error in the log.
+async fn recipients(
+    conn: &mut sqlx::PgConnection,
+    vault: &Vault,
+) -> anyhow::Result<Vec<(String, NodeKey)>> {
+    let mut out = Vec::new();
+    for r in sqlx::query(
+        "SELECT id, secrets_key_enc FROM nodes
+         WHERE revoked_at IS NULL AND secrets_key_enc IS NOT NULL",
+    )
+    .fetch_all(conn)
+    .await?
+    {
+        let id: String = r.try_get("id")?;
+        let sealed: Vec<u8> = r.try_get("secrets_key_enc")?;
+        match vault
+            .open(&node_key_context(&id), &sealed)
+            .ok()
+            .and_then(|k| <[u8; 32]>::try_from(k).ok())
+        {
+            Some(k) => out.push((id, NodeKey::from_bytes(k))),
+            None => {
+                tracing::error!(node = %id, "node key does not decrypt: the node cannot read credentials")
+            }
+        }
+    }
+    out.sort_by(|a, b| a.0.cmp(&b.0));
+    Ok(out)
+}
+
+/// `secrets` for `recipients`: the previous one when it holds the same credentials for the
+/// same nodes, else a new one. The content key changes only when credentials or recipients
+/// change (ADR-0032), so compiling again without changes publishes nothing new.
+fn seal_secrets(
+    previous: Option<Jwe>,
+    content: &SecretsContent,
+    recipients: &[(String, NodeKey)],
+) -> Option<Jwe> {
+    if content.providers.is_empty() || recipients.is_empty() {
+        return None;
+    }
+    if let Some(prev) = previous {
+        let same_nodes = prev.kids().eq(recipients.iter().map(|(id, _)| id.as_str()));
+        let same_content = || {
+            prev.open(&recipients[0].1)
+                .is_ok_and(|o| o.content == *content)
+        };
+        if same_nodes && same_content() {
+            return Some(prev);
+        }
+    }
+    let keys: Vec<(&str, &NodeKey)> = recipients.iter().map(|(id, k)| (id.as_str(), k)).collect();
+    Some(Jwe::seal(content, &keys))
+}
+
 /// The same content, whatever the version and the compile time.
 fn same_content(a: &Value, b: &Value) -> bool {
     let strip = |v: &Value| {
@@ -258,6 +333,7 @@ async fn compile(state: &AppState, only_if_changed: bool) -> anyhow::Result<Opti
     // Providers of active organizations; a destination that the current egress rules no
     // longer allow is left out (the rules may have changed after the provider was saved).
     let mut providers_out = Vec::new();
+    let mut credentials = SecretsContent::default();
     for r in sqlx::query(
         "SELECT p.* FROM providers p JOIN organizations o ON o.id = p.organization_id
          WHERE p.enabled AND o.status = 'active' ORDER BY p.id",
@@ -276,6 +352,13 @@ async fn compile(state: &AppState, only_if_changed: bool) -> anyhow::Result<Opti
             continue;
         }
         let self_hosted = providers::self_hosted(&family);
+        let sealed: Option<Vec<u8>> = r.try_get("credential_enc")?;
+        let extra_headers: std::collections::BTreeMap<String, String> = if self_hosted {
+            serde_json::from_value(r.try_get("extra_headers")?)?
+        } else {
+            // Bifrost does not pass them on to the vendor.
+            Default::default()
+        };
         let item = Provider {
             id: id.clone(),
             organization_id: org,
@@ -288,8 +371,15 @@ async fn compile(state: &AppState, only_if_changed: bool) -> anyhow::Result<Opti
             // Vendor families go through Bifrost, which holds their endpoint and keys.
             base_url: if self_hosted { base_url } else { None },
             timeouts: serde_json::from_value(r.try_get("timeouts")?)?,
+            extra_headers,
+            has_credential: sealed.is_some(),
         };
         if fits(&schemas.provider, "provider", &id, &item) {
+            if let Some(c) = sealed.and_then(|s| provider_credential(&state.vault, &id, &s)) {
+                credentials
+                    .providers
+                    .insert(id.clone(), ProviderSecret { credential: c });
+            }
             providers_out.push(item);
         }
     }
@@ -493,6 +583,16 @@ async fn compile(state: &AppState, only_if_changed: bool) -> anyhow::Result<Opti
     let bifrost = providers_out
         .iter()
         .any(|p| p.adapter == AdapterKind::Bifrost);
+    let stored: Option<Value> =
+        sqlx::query_scalar::<_, Vec<u8>>("SELECT body FROM snapshots WHERE version = $1")
+            .bind(version - 1)
+            .fetch_optional(&mut *tx)
+            .await?
+            .and_then(|b| serde_json::from_slice(&b).ok());
+    let previous_secrets = stored
+        .as_ref()
+        .and_then(|s| serde_json::from_value::<Jwe>(s.get("secrets")?.clone()).ok());
+    let recipients = recipients(&mut tx, &state.vault).await?;
     let doc = SnapshotDocument {
         schema_version: lgw_config::SNAPSHOT_SCHEMA_VERSION.into(),
         version: u64::try_from(version)?,
@@ -505,6 +605,7 @@ async fn compile(state: &AppState, only_if_changed: bool) -> anyhow::Result<Opti
         installation: Installation {
             node_max_disconnected_seconds: settings.node_max_disconnected_seconds,
         },
+        secrets: seal_secrets(previous_secrets, &credentials, &recipients),
         providers: providers_out,
         deployments: deployments_out,
         models: models_out,
@@ -518,16 +619,8 @@ async fn compile(state: &AppState, only_if_changed: bool) -> anyhow::Result<Opti
     lgw_policy::Engine::build(&doc.policies)?;
     let mut value = serde_json::to_value(&doc)?;
     strip_nulls(&mut value);
-    if only_if_changed {
-        let stored: Option<Vec<u8>> =
-            sqlx::query_scalar("SELECT body FROM snapshots WHERE version = $1")
-                .bind(version - 1)
-                .fetch_optional(&mut *tx)
-                .await?;
-        let stored = stored.and_then(|b| serde_json::from_slice::<Value>(&b).ok());
-        if stored.is_some_and(|s| same_content(&s, &value)) {
-            return Ok(None);
-        }
+    if only_if_changed && stored.is_some_and(|s| same_content(&s, &value)) {
+        return Ok(None);
     }
     let body = serde_json::to_vec(&value)?;
     // The same checks a node runs: schema and references.
@@ -636,6 +729,48 @@ mod tests {
         // A new release with other defaults compiles the same configuration differently.
         again["deployments"][0]["capabilities"]["tools"] = true.into();
         assert!(!same_content(&stored, &again));
+    }
+
+    #[test]
+    fn secrets_change_only_with_the_credentials_or_the_recipients() {
+        let content = |c: &str| SecretsContent {
+            providers: [(
+                "prv_openai0001".to_string(),
+                ProviderSecret {
+                    credential: c.into(),
+                },
+            )]
+            .into(),
+        };
+        let nodes = |ids: &[&str]| -> Vec<(String, NodeKey)> {
+            ids.iter()
+                .map(|id| (id.to_string(), NodeKey::from_token(id)))
+                .collect()
+        };
+        let one = nodes(&["node_a0000001"]);
+        let first = seal_secrets(None, &content("k1"), &one).unwrap();
+        // Compiling again without changes keeps the same JWE, so no new snapshot.
+        assert_eq!(
+            seal_secrets(Some(first.clone()), &content("k1"), &one),
+            Some(first.clone())
+        );
+        assert_ne!(
+            seal_secrets(Some(first.clone()), &content("k2"), &one),
+            Some(first.clone())
+        );
+        let two = nodes(&["node_a0000001", "node_b0000001"]);
+        let second = seal_secrets(Some(first.clone()), &content("k1"), &two).unwrap();
+        assert_ne!(second, first);
+        assert_eq!(
+            second.kids().collect::<Vec<_>>(),
+            ["node_a0000001", "node_b0000001"]
+        );
+        // No credential, or no node to read them: no secrets.
+        assert_eq!(
+            seal_secrets(Some(first), &SecretsContent::default(), &one),
+            None
+        );
+        assert_eq!(seal_secrets(None, &content("k1"), &[]), None);
     }
 
     #[test]

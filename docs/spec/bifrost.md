@@ -173,8 +173,10 @@ richieste chiavi dirette `direct-*` con `x-bf-direct-key: true`.
 
 - Gli header `x-bf-*` non arrivano al fornitore.
 - Sulle rotte di inferenza la risposta porta `x-bifrost-routing-info-key: header-provided`
-  con la chiave diretta, il nome della chiave memorizzata altrimenti. L'elenco dei modelli
-  non manda quell'header.
+  con la chiave diretta, il nome della chiave memorizzata altrimenti. Vale anche per gli
+  stream (verificato il 2026-12-17 sulle sei rotte di inferenza con `stream: true`):
+  l'header arriva con la risposta, prima del primo evento. L'elenco dei modelli non manda
+  quell'header.
 - Senza `x-bf-direct-key` Bifrost usa una chiave memorizzata; se non ne ha risponde
   `400` con `type: no_key_supports_model`.
 - Con `allow_direct_keys` spento e chiavi memorizzate Bifrost **ignora la chiave diretta e
@@ -261,7 +263,7 @@ richieste chiavi dirette `direct-*` con `x-bf-direct-key: true`.
       di usare una chiave condivisa da tutta l'installazione.
     - Un provider senza credenziale non manda chiavi e usa quelle di Bifrost, se ce ne sono.
 
-**Stato dell'adattatore (2026-12-16).** Con traduzione dal modello canonico: Anthropic verso
+**Stato dell'adattatore (2026-12-17).** Con traduzione dal modello canonico: Anthropic verso
 `/anthropic_passthrough/v1/messages` e OpenAI verso
 `/openai_passthrough/v1/chat/completions` (lo stesso codice di traduzione dell'adattatore
 `openai-compatible`), o verso `/openai_passthrough/v1/responses` quando la richiesta ha
@@ -270,7 +272,9 @@ ragionamento e strumenti (regola 11). xAI e Google verso la rotta unificata
 fedele: Messages verso Anthropic e Responses verso OpenAI. Embedding solo verso OpenAI, su
 `/openai_passthrough/v1/embeddings`, con la traduzione dell'adattatore `openai-compatible`
 e i vettori chiesti in base64 ([regole](canonical-model.md#embedding)), provati con
-`text-embedding-3-small`; per xAI e Google l'adattatore risponde `unsupported_feature`.
+`text-embedding-3-small`; per xAI e Google l'adattatore risponde `unsupported_feature`. Su
+tutte le rotte la credenziale del provider viaggia come chiave diretta (regola 13), e il
+controllo di `x-bifrost-routing-info-key` vale anche per l'inoltro fedele e gli stream.
 
 ## Ripetere la verifica
 
@@ -281,9 +285,10 @@ della versione del compose di sviluppo e un server finto (serve Docker):
 python3 spec/tools/probe_bifrost_direct_keys.py
 ```
 
-Lo script fallisce se una rotta non usa la chiave diretta, se un header `x-bf-*` arriva al
-fornitore, se Bifrost smette di segnalare la chiave usata sulle rotte di inferenza o se
-comincia a segnalarla sull'elenco dei modelli (un cambio da recepire nell'adattatore).
+Lo script fallisce se una rotta, anche in streaming, non usa la chiave diretta, se un
+header `x-bf-*` arriva al fornitore, se Bifrost smette di segnalare la chiave usata sulle
+rotte di inferenza o se comincia a segnalarla sull'elenco dei modelli (un cambio da
+recepire nell'adattatore). Va ripetuto prima di cambiare la versione di Bifrost.
 
 Per la fedeltà delle rotte con i modelli veri:
 

@@ -244,8 +244,8 @@
       "urlVendor": "Not used by the nodes: they go through Bifrost, which knows the vendor's address.",
       "credentialKeep": "Configured (ends with {{last}}). Leave empty to keep it.",
       "credentialRequiredOnUrl": "You changed the URL: the credential is needed again, because it is never sent to a different address.",
-      "credentialSelfHosted": "It is stored encrypted, but today the nodes do not send it to the server.",
-      "credentialVendor": "Optional: today the nodes use the key entered in the Bifrost interface.",
+      "credentialSelfHosted": "Nodes send it to the server as Authorization: Bearer, with every request.",
+      "credentialVendor": "Nodes send it to Bifrost as a direct key. Without it they use the keys stored in Bifrost, shared by the whole installation.",
       "advanced": "Timeouts and headers",
       "headersHint": "One per line, as Name: value. They are not secrets.",
       "contextHint": "The context the server gives models without their own num_ctx (Ollama: OLLAMA_CONTEXT_LENGTH, or a value it picks from the memory it has). Deployments without their own value use it. Empty: unknown.",
@@ -262,7 +262,7 @@
     "traffic": {
       "bifrost": "via Bifrost"
     },
-    "bifrostNote": "The vendor's address and key live in Bifrost: the URL, credential and extra headers saved here do not reach the nodes. If requests are refused, check the keys in the Bifrost interface.",
+    "bifrostNote": "Requests go through Bifrost, which knows the vendor's address: nodes send it the credential saved here. The URL and extra headers do not reach the vendor.",
     "health": {
       "none": "No attempt in the last {{minutes}} minutes",
       "attempts_one": "{{count}} attempt in the last {{minutes}} minutes",
@@ -298,7 +298,8 @@
         "unknown_one": "{{count}} hour without traffic",
         "unknown_other": "{{count}} hours without traffic"
       }
-    }
+    },
+    "bifrostNoCredential": "This provider has no credential: nodes use the keys stored in Bifrost, shared by the whole installation, and without those the vendor answers not configured. Save the vendor's key here."
   },
   "deployments": {
     "title": "Deployments",
@@ -342,13 +343,13 @@
         "unreachable": "The server does not accept connections from the control plane.",
         "dns_error": "The server name does not resolve.",
         "tls_error": "The TLS connection to the server fails.",
-        "unauthorized": "The server asks for a credential, which nodes do not send to self-hosted servers.",
+        "unauthorized": "The server refuses the credential, or asks for one: save it in the provider.",
         "not_found": "There is no model list at this address.",
         "timeout": "The server did not answer in time.",
         "egress_denied": "The installation egress rules no longer allow this address.",
         "unexpected_response": "The server gave an unexpected answer.",
         "unreachable_bifrost": "The control plane does not reach Bifrost (GATEWAY_BIFROST_URL): type the model name by hand.",
-        "unauthorized_bifrost": "Bifrost or the vendor refuses the request: check the vendor key and the virtual key requirement in the Bifrost interface."
+        "unauthorized_bifrost": "The vendor or Bifrost refuses the request: check the provider's credential (without one, Bifrost uses its own keys, if any) and that Bifrost does not require virtual keys."
       },
       "hintBifrost": "Models read from Bifrost, which holds the vendor key: pick one to fill in the form. Tools and images keep the family values.",
       "loading": "Reading the models…",
@@ -540,7 +541,9 @@
       "revoked": "Node revoked",
       "revokeFor": "Revoke {{name}}",
       "revokeTitle": "Revoke {{name}}?",
-      "revokeDescription": "The node gets no more snapshots; it keeps serving with the last one it has."
+      "revokeDescription": "The node gets no more snapshots; it keeps serving with the last one it has.",
+      "noCredentials": "Register again",
+      "noCredentialsHint": "Registered before the release that carries credentials in the snapshot: it does not read them. Register it again, with a new token, then revoke this one."
     },
     "nodeLimit": {
       "title": "Limit without contact",

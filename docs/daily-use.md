@@ -82,7 +82,9 @@ lo scarichi. Su questo PC (Ollama 0.40.22, circa 109 GiB di memoria per la GPU, 
    `LGW_BIFROST_SETUP_TOKEN` in `~/.config/lgw/compose.env`) inserisci in *Model
    Providers* la chiave API di Anthropic e, se usi Codex, quella di OpenAI, e spegni
    l'obbligo di chiavi virtuali come in [development.md](development.md#bifrost-in-locale).
-   Le chiavi restano nel volume di Bifrost, mai nel gateway.
+   Le chiavi restano nel volume di Bifrost, mai nel gateway. Dalla 7.2 la chiave si può
+   salvare invece nel provider, dalla console: vedi
+   [sotto](#chiavi-dei-provider-dal-gateway-72).
 2. **Login con Google.** In Google Cloud, nel client OAuth, aggiungi l'URL di
    reindirizzamento `http://localhost:9173/admin/v1/auth/callback`. Poi nella console,
    in **Utenti e accessi**, aggiungi un identity provider Google con client ID e segreto
@@ -153,6 +155,25 @@ un ripristino recupera i dati ma non i segreti (per esempio quello del client Go
 
 `lgw-local reset` serve solo se la prima installazione si è fermata a metà: svuota il
 database e cancella i token emessi, lasciando Bifrost con le sue chiavi.
+
+### Chiavi dei provider dal gateway (7.2)
+
+Dalla 7.2 il nodo manda a ogni richiesta la chiave salvata nel provider, come chiave diretta
+di Bifrost ([ADR-0032](adr/0032-credenziali-dei-provider-iniettate-dal-nodo.md)). Dopo il
+`promote` tutto funziona come prima: i provider senza chiave salvata usano ancora quelle di
+Bifrost. Il passaggio si fa in quest'ordine, perché ogni passo lascia il gateway funzionante:
+
+1. **Registra di nuovo il nodo.** Il nodo registrato prima della 7.2 non legge le chiavi:
+   la console lo segna «Da registrare di nuovo». Registra un nodo nuovo (Impostazioni ›
+   Nodi), metti il suo token in `GATEWAY_NODE_TOKEN` di `~/.config/lgw/gateway.env`,
+   riavvia il nodo e revoca quello vecchio.
+2. **Accendi le chiavi dirette in Bifrost** (http://localhost:9090, impostazioni del
+   client, «Allow Direct API Keys»). Prima di questo passo una chiave salvata nel provider
+   farebbe rifiutare le richieste: Bifrost userebbe la sua e il nodo risponderebbe
+   `bifrost_direct_keys_disabled`.
+3. **Salva le chiavi nei provider** dalla console (Provider › Modifica › Credenziale).
+4. **Togli le chiavi da Bifrost.** Da qui un provider senza chiave salvata risponde
+   `provider_not_configured` invece di usare una chiave condivisa.
 
 Verificato il 2026-12-14 da zero sul PC: installazione in meno di due minuti, quasi tutti di
 build; servizi attivi, nodo pronto su 9088, console su 9173 con login a token personale

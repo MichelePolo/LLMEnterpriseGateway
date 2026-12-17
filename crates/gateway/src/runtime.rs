@@ -1,17 +1,25 @@
 //! What a node serves from: the snapshot plus the adapters it needs, and the routing
-//! decisions taken on it. Everything here is in memory (invariant 4).
+//! decisions taken on it. Everything here is in memory (invariant 4), the provider
+//! credentials too: the node opens them from the snapshot and never writes them down.
 
+use std::collections::HashMap;
 use std::sync::Arc;
+
+use async_trait::async_trait;
 
 use lgw_adapter_bifrost::{BifrostAdapter, BifrostConfig};
 use lgw_adapter_common::CONNECT_ERROR;
 use lgw_adapter_openai_compatible::OpenAiCompatibleAdapter;
-use lgw_canonical::{CanonicalError, ErrorCategory, ProviderFamily as CanonicalFamily};
+use lgw_canonical::{
+    CanonicalError, CanonicalRequest, CanonicalResponse, Dialect, EmbeddingRequest,
+    EmbeddingResponse, ErrorCategory, ProviderErrorDetail, ProviderFamily as CanonicalFamily,
+};
+use lgw_config::secrets::NodeKey;
 use lgw_config::{AdapterKind, FallbackOn, LogicalModel, ProviderFamily, RouteTarget, Snapshot};
 use lgw_policy::{Engine, EngineError, Principal, RequestContext};
 use lgw_spi::{
-    Candidate, Deployment, DeploymentHints, Health, ProviderAdapter, RouteRequest, RoutingStrategy,
-    Timeouts,
+    AdapterDescriptor, Candidate, Credential, Deployment, DeploymentHints, EventStream, Health,
+    ProviderAdapter, RawRequest, RawResponse, RouteRequest, RoutingStrategy, Timeouts,
 };
 
 /// A deployment ready to call.
@@ -33,6 +41,8 @@ pub struct Runtime {
     strategies: Vec<Box<dyn RoutingStrategy>>,
     /// Access policies of the snapshot, compiled once (ADR-0026).
     policies: Engine,
+    /// Provider credentials from the snapshot `secrets`, by provider id (ADR-0032).
+    credentials: HashMap<String, Credential>,
 }
 
 /// Who sends a request and what the access policies can read about it.
@@ -89,11 +99,120 @@ fn no_target(message: impl Into<String>, field: Option<&str>) -> CanonicalError 
     }
 }
 
+/// The provider credentials of `snapshot`, opened with the key of this node. A node that
+/// cannot open them still serves the snapshot: the providers that have a credential then
+/// answer `provider_not_configured` ([`Unconfigured`]), and the log says why at every
+/// snapshot (ADR-0032).
+fn credentials(snapshot: &Snapshot, key: Option<&NodeKey>) -> HashMap<String, Credential> {
+    let Some(jwe) = &snapshot.document.secrets else {
+        return HashMap::new();
+    };
+    let Some(key) = key else {
+        tracing::error!(
+            "the snapshot carries provider credentials but this node has no GATEWAY_NODE_TOKEN \
+             to open them: providers with a credential answer provider_not_configured"
+        );
+        return HashMap::new();
+    };
+    match jwe.open(key) {
+        Ok(opened) => {
+            tracing::info!(node = %opened.kid, providers = opened.content.providers.len(), "provider credentials opened");
+            opened
+                .content
+                .providers
+                .into_iter()
+                .map(|(id, s)| (id, Credential::new(s.credential)))
+                .collect()
+        }
+        Err(e) => {
+            tracing::error!(error = %e, "cannot open the provider credentials of the snapshot: providers with a credential answer provider_not_configured");
+            HashMap::new()
+        }
+    }
+}
+
+/// Stands in for the adapter of a provider whose credential this node cannot read: every
+/// call fails with the provider error `provider_not_configured`, so the route falls back,
+/// and the provider is never called without its key.
+struct Unconfigured {
+    inner: Arc<dyn ProviderAdapter>,
+    family: CanonicalFamily,
+    provider_id: String,
+}
+
+impl Unconfigured {
+    fn error(&self) -> CanonicalError {
+        CanonicalError {
+            category: ErrorCategory::ProviderError,
+            retryable: false,
+            retry_after: None,
+            message: format!(
+                "this gateway node cannot read the credential of provider {}: a gateway \
+                 configuration problem",
+                self.provider_id
+            ),
+            field: None,
+            provider: Some(Box::new(ProviderErrorDetail {
+                family: Some(self.family),
+                http_status: None,
+                code: Some("provider_not_configured".into()),
+                body: None,
+            })),
+        }
+    }
+}
+
+#[async_trait]
+impl ProviderAdapter for Unconfigured {
+    fn descriptor(&self) -> AdapterDescriptor {
+        self.inner.descriptor()
+    }
+
+    async fn complete(
+        &self,
+        _: &Deployment,
+        _: CanonicalRequest,
+    ) -> Result<CanonicalResponse, CanonicalError> {
+        Err(self.error())
+    }
+
+    async fn stream(
+        &self,
+        _: &Deployment,
+        _: CanonicalRequest,
+    ) -> Result<EventStream, CanonicalError> {
+        Err(self.error())
+    }
+
+    async fn health(&self, _: &Deployment) -> Health {
+        Health::Unhealthy
+    }
+
+    async fn embed(
+        &self,
+        _: &Deployment,
+        _: EmbeddingRequest,
+    ) -> Result<EmbeddingResponse, CanonicalError> {
+        Err(self.error())
+    }
+
+    fn can_forward(&self, d: &Deployment, dialect: Dialect) -> bool {
+        self.inner.can_forward(d, dialect)
+    }
+
+    async fn forward(&self, _: &Deployment, _: RawRequest) -> Result<RawResponse, CanonicalError> {
+        Err(self.error())
+    }
+}
+
 impl Runtime {
     /// Fails if a policy of the snapshot does not compile against the schema of this node:
-    /// the snapshot is then refused and the node keeps the one in use.
-    pub fn new(snapshot: Snapshot) -> Result<Self, EngineError> {
+    /// the snapshot is then refused and the node keeps the one in use. `key` opens the
+    /// provider credentials (`GATEWAY_NODE_TOKEN`); without it, or if it does not open
+    /// them, the snapshot is served anyway.
+    pub fn new(snapshot: Snapshot, key: Option<&NodeKey>) -> Result<Self, EngineError> {
         let policies = Engine::build(&snapshot.document.policies)?;
+        let credentials = credentials(&snapshot, key);
         let bifrost = snapshot.document.sidecars.bifrost.as_ref().map(|s| {
             Arc::new(BifrostAdapter::new(BifrostConfig {
                 base_url: s.base_url.clone(),
@@ -105,16 +224,25 @@ impl Runtime {
             bifrost,
             strategies: vec![Box::new(PriorityStrategy)],
             policies,
+            credentials,
         })
     }
 
     fn target(&self, deployment_id: &str) -> Option<Target> {
         let d = self.snapshot.deployment(deployment_id)?;
         let p = self.snapshot.provider(&d.provider_id)?;
-        let adapter: Arc<dyn ProviderAdapter> = match p.adapter {
+        let mut adapter: Arc<dyn ProviderAdapter> = match p.adapter {
             AdapterKind::OpenaiCompatible => self.openai_compatible.clone(),
             AdapterKind::Bifrost => self.bifrost.clone()?,
         };
+        let credential = self.credentials.get(&p.id).cloned();
+        if p.has_credential && credential.is_none() {
+            adapter = Arc::new(Unconfigured {
+                inner: adapter,
+                family: canonical_family(p.family),
+                provider_id: p.id.clone(),
+            });
+        }
         Some(Target {
             deployment: Deployment {
                 id: d.id.clone(),
@@ -132,6 +260,8 @@ impl Runtime {
                     supports_n: d.capabilities.supports_n,
                     max_output_tokens: d.capabilities.max_output_tokens,
                 },
+                credential,
+                extra_headers: p.extra_headers.clone(),
             },
             provider_family: p.family,
             adapter,
@@ -372,7 +502,6 @@ pub fn should_fall_back(err: &CanonicalError, fallback_on: &[FallbackOn]) -> boo
 #[cfg(test)]
 mod tests {
     use super::*;
-    use lgw_canonical::ProviderErrorDetail;
 
     #[test]
     fn priority_then_weight_unhealthy_last() {

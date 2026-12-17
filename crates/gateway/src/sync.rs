@@ -8,6 +8,7 @@ use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::time::Duration;
 
 use ed25519_dalek::VerifyingKey;
+use lgw_config::secrets::NodeKey;
 use lgw_config::signing::{self, APPLIED_VERSION_HEADER, SIGNATURE_HEADER};
 use lgw_config::{GatewayBootstrap, Secret, Snapshot};
 use reqwest::StatusCode;
@@ -22,6 +23,8 @@ pub struct Source {
     pub token: Secret,
     pub key: VerifyingKey,
     pub path: Option<PathBuf>,
+    /// Opens the provider credentials of the snapshots (ADR-0032), derived from the token.
+    pub node_key: NodeKey,
 }
 
 impl Source {
@@ -48,6 +51,7 @@ impl Source {
         }
         Ok(Some(Self {
             url: format!("{base}/distribution/v1/snapshot?wait=30"),
+            node_key: NodeKey::from_token(token.expose()),
             token,
             key: signing::parse_public_key(key)?,
             path: boot.snapshot_path.clone(),
@@ -263,7 +267,7 @@ async fn poll(state: &AppState, src: &Source, client: &reqwest::Client) -> anyho
     }
     // Compile the policies before anything else changes: a snapshot this node cannot
     // enforce is refused whole, and never becomes the copy a restart starts from.
-    let runtime = Runtime::new(snapshot)?;
+    let runtime = Runtime::new(snapshot, Some(&src.node_key))?;
     let s = &runtime.snapshot;
     tracing::info!(version = s.version(), hash = %s.hash, counts = ?s.summary(), "snapshot applied");
     if let Some(path) = &src.path

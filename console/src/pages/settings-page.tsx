@@ -297,7 +297,14 @@ function NodesCard() {
                 <TableBody>
                   {list.map((n) => (
                     <TableRow key={n.id}>
-                      <TableCell className="font-medium">{n.name}</TableCell>
+                      <TableCell className="font-medium">
+                        {n.name}
+                        {!n.revoked && n.reads_credentials === false && (
+                          <StatusBadge tone="warning" className="ml-2" title={t('settings.nodes.noCredentialsHint')}>
+                            {t('settings.nodes.noCredentials')}
+                          </StatusBadge>
+                        )}
+                      </TableCell>
                       <TableCell className="font-mono text-xs">{n.prefix}…</TableCell>
                       <TableCell title={fmt.dateTime(n.last_seen_at)}>
                         {n.revoked ? <StatusBadge tone="destructive">{t('settings.nodes.revokedBadge')}</StatusBadge> : fmt.relative(n.last_seen_at)}

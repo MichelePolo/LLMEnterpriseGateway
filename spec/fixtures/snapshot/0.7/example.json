@@ -18,19 +18,19 @@
           "alg": "A256KW",
           "kid": "node_fixture0001"
         },
-        "encrypted_key": "d3WzXm6lzKeIXRvRRM4k7hMS3AhIk-pjFnxJjFbrlhmMhA936wb1dg"
+        "encrypted_key": "RqM4zheDlFSwK9L1QZQcQOoejrvwDHE1ilMGeWOMpFom-X1XIfZyVQ"
       },
       {
         "header": {
           "alg": "A256KW",
           "kid": "node_fixture0002"
         },
-        "encrypted_key": "JQH6f0rPambtPMGsdsNv5-2wXaUdkSZSqDw6b98v_HqA6lkdMHMqRw"
+        "encrypted_key": "ULZGRSIkeztKq6-Hpk8xI3lG9hIv9Odosa6SPCIjgtAEWEwvAXvkOg"
       }
     ],
-    "iv": "ye3lgWiPbETUU8MV",
-    "ciphertext": "u-EKLmUpi_JhbAf_jYQihD3tktfirYl3y6oI0pM0i_g3ZZxWhgtkevXRDy4BjBPiC0KR7H1M_vCCpCtwUKMgxGb0ofTOpCbqaDNrcs3l8i1uICs-EPVtDhqBmabsSuSipwrxyCTrlVwMpnTfPqq9p5Sb5ocsXBkrZp5z6Mlj9o47GIEgm8lsTVmjVZkvTvzF",
-    "tag": "-_C07UBFNv21R7RufrbbZg"
+    "iv": "tj1qfzBuKuLDgjZx",
+    "ciphertext": "9eOUszXa1Lr0LphcJu_kfQACCH_h-TvH2qe8RDgjAVfAC_6VrqfNOOnULDoK2AWn1UZr0mHkZv3ylRZIo_cl8bYqstw9xfdqFAQnBVmPHdS9V_QM4fq8_giIRhzbw-Im0M_e6xkaZvTnHFo5S1btNDuSL_2SObecEki20xvWzZ2u9L_iNIxHmH6xTm6sYwcx",
+    "tag": "miby2dHzN9SWB8I3vwptyQ"
   },
   "providers": [
     {
@@ -43,7 +43,8 @@
         "first_byte_ms": 60000,
         "stream_idle_ms": 300000,
         "total_ms": 900000
-      }
+      },
+      "has_credential": true
     },
     {
       "id": "prv_ollama0001",
@@ -59,7 +60,8 @@
       },
       "extra_headers": {
         "x-tenant": "fixture"
-      }
+      },
+      "has_credential": true
     }
   ],
   "deployments": [

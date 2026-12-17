@@ -7,6 +7,7 @@ use std::net::SocketAddr;
 use serde::{Deserialize, Serialize};
 
 pub mod money;
+pub mod secrets;
 pub mod signing;
 mod snapshot;
 pub use snapshot::*;

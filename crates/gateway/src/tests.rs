@@ -16,6 +16,40 @@ use super::*;
 
 const KEY: &str = "lgw_test_key_value";
 
+/// Key of the fixture's first node, which opens the fixture's `secrets` (ADR-0032).
+fn node_key() -> lgw_config::secrets::NodeKey {
+    lgw_config::secrets::NodeKey::from_token("lgw_node_fixture-not-a-secret-0001")
+}
+
+/// The fixture's self-hosted provider has a credential and a static header: every request
+/// to the fake Ollama must carry both.
+async fn ollama_credentials(req: Request<Body>, next: axum::middleware::Next) -> Response {
+    let h = req.headers();
+    assert_eq!(h["authorization"], "Bearer fixture-vllm-token-not-a-secret");
+    assert_eq!(h["x-tenant"], "fixture");
+    next.run(req).await
+}
+
+/// Bifrost with direct keys on (ADR-0032): the fixture's Anthropic credential arrives as a
+/// direct key and the response says so; without one Bifrost names a stored key.
+async fn bifrost_direct_keys(req: Request<Body>, next: axum::middleware::Next) -> Response {
+    let direct = req.headers().get("x-bf-direct-key").is_some();
+    if direct {
+        assert_eq!(req.headers()["x-api-key"], "sk-ant-fixture-not-a-secret");
+    }
+    let mut resp = next.run(req).await;
+    let used = if direct {
+        "header-provided"
+    } else {
+        "stored-openai"
+    };
+    resp.headers_mut().insert(
+        "x-bifrost-routing-info-key",
+        axum::http::HeaderValue::from_static(used),
+    );
+    resp
+}
+
 #[derive(Default)]
 struct MemorySink(Mutex<Vec<CloudEvent>>);
 
@@ -103,7 +137,7 @@ data: {\"choices\":[],\"usage\":{\"prompt_tokens\":7,\"completion_tokens\":3,\"t
                 Json(json!({"id": "x", "choices": [{"index": 0, "message": {"role": "assistant", "content": "Ciao"}, "finish_reason": "stop"}], "usage": {"prompt_tokens": 7, "completion_tokens": 3, "total_tokens": 10}})).into_response()
             }
         }),
-    ))
+    ).layer(axum::middleware::from_fn(ollama_credentials)))
     .await
 }
 
@@ -157,7 +191,8 @@ async fn fake_bifrost() -> String {
                         Json(json!({"id": "resp_1", "object": "response", "status": "completed", "output": [{"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": "Da GPT"}]}], "usage": {"input_tokens": 30, "input_tokens_details": {"cached_tokens": 10}, "output_tokens": 6, "output_tokens_details": {"reasoning_tokens": 2}}})).into_response()
                     }
                 }),
-            ),
+            )
+            .layer(axum::middleware::from_fn(bifrost_direct_keys)),
     )
     .await
 }
@@ -176,7 +211,7 @@ async fn node_with(
     let metering = Metering::start("/gateway/test".into(), vec![sink.clone()]);
     (
         Arc::new(AppState::new(
-            Some(Runtime::new(snapshot).unwrap()),
+            Some(Runtime::new(snapshot, Some(&node_key())).unwrap()),
             metering,
         )),
         sink,
@@ -185,7 +220,7 @@ async fn node_with(
 
 /// The example snapshot pointed at the fake providers, changed by `edit`.
 async fn snapshot_with(ollama_url: &str, edit: impl FnOnce(&mut Value)) -> Snapshot {
-    let raw = include_str!("../../../spec/fixtures/snapshot/0.6/example.json")
+    let raw = include_str!("../../../spec/fixtures/snapshot/0.7/example.json")
         .replace(
             "sha256:0000000000000000000000000000000000000000000000000000000000000000",
             &lgw_config::hash_api_key(KEY),
@@ -197,6 +232,8 @@ async fn snapshot_with(ollama_url: &str, edit: impl FnOnce(&mut Value)) -> Snaps
     let mut provider = doc["providers"][0].clone();
     provider["id"] = json!("prv_openai0001");
     provider["family"] = json!("openai");
+    // Without a credential: Bifrost uses its own key.
+    provider.as_object_mut().unwrap().remove("has_credential");
     doc["providers"].as_array_mut().unwrap().push(provider);
     let mut deployment = doc["deployments"][0].clone();
     deployment["id"] = json!("dep_gpt54nano");
@@ -306,6 +343,39 @@ async fn completion_through_ollama_records_usage() {
     assert_eq!(ev[0].data["usage"]["input_tokens"], 7);
     assert_eq!(ev[0].data["deployment"]["provider_family"], "ollama");
     assert_eq!(ev[0].data["outcome"]["status"], "success");
+}
+
+/// A node that cannot open `secrets` (not a recipient) still serves the snapshot: the
+/// providers with a credential answer `provider_not_configured` without being called, the
+/// others work (ADR-0032).
+#[tokio::test]
+async fn a_node_that_cannot_read_the_credentials_never_calls_without_them() {
+    let snapshot = snapshot_with(&fake_ollama().await, |_| {}).await;
+    let other = lgw_config::secrets::NodeKey::from_token("lgw_node_not-a-recipient");
+    for key in [None, Some(&other)] {
+        let metering = Metering::start("/gateway/test".into(), vec![]);
+        let state = Arc::new(AppState::new(
+            Some(Runtime::new(snapshot.clone(), key).unwrap()),
+            metering,
+        ));
+        // The fake Ollama would fail the request without its credential: it is not called.
+        let (status, _, body) = call(&state, chat("local-chat", false), Some(KEY)).await;
+        assert_eq!(status, StatusCode::BAD_GATEWAY, "{body}");
+        assert!(
+            body.contains("cannot read the credential of provider prv_ollama0001"),
+            "{body}"
+        );
+        // A provider without a credential still answers.
+        let (status, _, body) = call_at(
+            &state,
+            "/v1/responses",
+            codex_body("codex-fast", false),
+            Some(KEY),
+            &[],
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+    }
 }
 
 #[tokio::test]
@@ -1046,7 +1116,7 @@ async fn payloads_follow_the_logging_policy() {
         payload_sink.clone(),
     ));
     let state = Arc::new(AppState::new(
-        Some(Runtime::new(snapshot).unwrap()),
+        Some(Runtime::new(snapshot, Some(&node_key())).unwrap()),
         metering,
     ));
 
@@ -1117,7 +1187,10 @@ async fn payloads_follow_the_logging_policy() {
         "/gateway/test".into(),
         payload_sink.clone(),
     ));
-    let state = Arc::new(AppState::new(Some(Runtime::new(plain).unwrap()), metering));
+    let state = Arc::new(AppState::new(
+        Some(Runtime::new(plain, Some(&node_key())).unwrap()),
+        metering,
+    ));
     let (status, _, _) = call(&state, chat("local-chat", false), Some(KEY)).await;
     assert_eq!(status, StatusCode::OK);
     tokio::time::sleep(Duration::from_millis(100)).await;
@@ -1194,7 +1267,7 @@ async fn access_policies_filter_targets_and_refuse_with_403() {
         doc["policies"][0]["source"] = json!("permit (principal, action, resource);");
     })
     .await;
-    assert!(Runtime::new(bad).is_err());
+    assert!(Runtime::new(bad, Some(&node_key())).is_err());
 }
 
 /// Embedding deployments: `nomic-embed-text` on the fake Ollama and on a server that is
@@ -1211,6 +1284,7 @@ fn with_embeddings(doc: &mut Value) {
         .clone();
     down["id"] = json!("prv_ollamadown");
     down["base_url"] = json!("http://127.0.0.1:9");
+    down.as_object_mut().unwrap().remove("has_credential");
     doc["providers"].as_array_mut().unwrap().push(down);
     for (id, provider, model) in [
         ("dep_ollamanomic", "prv_ollama0001", "nomic-embed-text"),
@@ -1397,7 +1471,7 @@ async fn embedding_payloads_keep_no_vectors() {
         payload_sink.clone(),
     ));
     let state = Arc::new(AppState::new(
-        Some(Runtime::new(snapshot).unwrap()),
+        Some(Runtime::new(snapshot, Some(&node_key())).unwrap()),
         metering,
     ));
     let request = case12("embeddings.request.json");

@@ -695,6 +695,8 @@ describe('providers through Bifrost', () => {
     })
     await renderApp('/providers/prv_0000000002')
     expect(await screen.findByText('via Bifrost')).toBeTruthy()
+    // Without a credential the nodes depend on the keys stored in Bifrost.
+    expect(screen.getByText(/Questo provider non ha una credenziale/)).toBeTruthy()
     fireEvent.pointerDown(await screen.findByRole('button', { name: 'Azioni per haiku' }), { button: 0, ctrlKey: false })
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Modifica' }))
 
@@ -710,6 +712,36 @@ describe('providers through Bifrost', () => {
       enabled: true,
       capabilities: { reasoning: true, context_window: 1000000, max_output_tokens: 128000 },
     })
+  })
+})
+
+describe('nodes', () => {
+  it('marks the nodes that cannot read the provider credentials', async () => {
+    tokenStore.set(ACCESS, false)
+    const node = (id: string, name: string, reads: boolean) => ({
+      id,
+      created_at: '2026-12-15T08:00:00Z',
+      updated_at: '2026-12-15T08:00:00Z',
+      name,
+      prefix: 'lgw_node_ab12',
+      revoked: false,
+      last_seen_at: null,
+      applied_snapshot_version: 3,
+      reads_credentials: reads,
+    })
+    mockAdminApi({
+      'GET /setup': () => ({ body: { required: false } }),
+      'GET /me': () => ({ body: ME }),
+      ...ORG_READS,
+      'GET /installation/settings': () => ({ body: { egress_allowlist: [] }, headers: { etag: '"1"' } }),
+      'GET /installation/nodes': () => ({
+        body: { data: [node('node_0000000001', 'vecchio', false), node('node_0000000002', 'nuovo', true)], next_cursor: null },
+      }),
+    })
+    await renderApp('/settings')
+    const old = await screen.findByText('Da registrare di nuovo')
+    expect(old.closest('tr')?.textContent).toContain('vecchio')
+    expect(screen.getAllByText('Da registrare di nuovo')).toHaveLength(1)
   })
 })
 
