@@ -636,6 +636,13 @@ Passo 2 (2026-12-17): il codice.
 - La console segna i nodi da registrare di nuovo e i provider senza credenziale che
   dipendono dalle chiavi di Bifrost.
 
+Sul PC (2026-12-17) il nodo è stato registrato di nuovo e la chiave di Anthropic salvata
+dalla console. È emerso che con una chiave diretta Bifrost v2.9.1 restituisce un elenco
+dei modelli vuoto: la prova di connessione ora elenca dalla passthrough del fornitore e
+controlla che Bifrost abbia usato la chiave mandata (`direct_keys_disabled` se no). Nel
+modulo del provider una credenziale salvata si vede come `••••••••` con le ultime quattro
+cifre.
+
 Resta il Passo 3: l'installazione configura Bifrost con le chiavi dirette e senza chiavi
 memorizzate, la guida lo dice, e il passaggio sul PC
 ([daily-use.md](daily-use.md#chiavi-dei-provider-dal-gateway-72)). La prova di

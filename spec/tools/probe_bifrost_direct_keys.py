@@ -10,6 +10,11 @@ header reaches the upstream, or if `x-bifrost-routing-info-key` on the inference
 stops telling the truth (`header-provided` exactly when the direct key arrived): the adapter
 relies on it, streams included (the header comes before the first event). The model listing
 does not send that header (v2.9.1): the probe checks it stays that way, so a change shows up.
+
+Model listings (rule 10): with a direct key Bifrost's own `/v1/models?provider=` reaches the
+provider with that key but answers an empty list, while the passthroughs give the provider's
+native list, query string included, and do say `header-provided`. The probe checks both, so a
+fix in Bifrost shows up too.
 """
 import json, pathlib, re, socket, subprocess, sys, tempfile, threading, time, urllib.error, urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -72,7 +77,11 @@ class Upstream(BaseHTTPRequestHandler):
         if p.endswith("/models"):
             if "anthropic-version" in h:
                 return self._reply({"data": [{"id": "claude-x", "type": "model", "display_name": "x",
-                                              "created_at": "2026-01-01T00:00:00Z"}], "has_more": False})
+                                              "created_at": "2026-01-01T00:00:00Z", "max_input_tokens": 1000000,
+                                              "max_tokens": 128000}], "has_more": False})
+            if "x-goog-api-key" in h:
+                return self._reply({"models": [{"name": "models/gemini-x", "inputTokenLimit": 1048576,
+                                                "outputTokenLimit": 65536, "supportedGenerationMethods": ["generateContent"]}]})
             return self._reply({"object": "list", "data": [{"id": "model-x", "object": "model", "created": now, "owned_by": "x"}]})
         return self._reply({"error": {"message": f"unknown path {p}"}}, 404)
 
@@ -132,7 +141,22 @@ ROUTES = INFERENCE + [
     (f"models {f}", "GET", f"/v1/models?provider={f}", None,
      {"anthropic": {"x-api-key": "direct-anthropic"}, "gemini": {"x-goog-api-key": "direct-gemini"}}.get(f, {"authorization": f"Bearer direct-{f}"}), f)
     for f in FAMILIES
+] + [
+    ("models passthrough anthropic", "GET", "/anthropic_passthrough/v1/models?limit=1000", None,
+     {"x-api-key": "direct-anthropic", "anthropic-version": "2023-06-01"}, "anthropic"),
+    ("models passthrough openai", "GET", "/openai_passthrough/v1/models", None, {"authorization": "Bearer direct-openai"}, "openai"),
+    ("models passthrough gemini", "GET", "/genai_passthrough/v1beta/models?pageSize=1000", None, {"x-goog-api-key": "direct-gemini"}, "gemini"),
 ]
+
+
+def listed(raw):
+    """The model names in a listing, Bifrost's or a provider's native one."""
+    try:
+        body = json.loads(raw or b"{}")
+    except ValueError:
+        return None
+    items = body.get("data") if isinstance(body.get("data"), list) else body.get("models")
+    return [m.get("id") or m.get("name") for m in items] if isinstance(items, list) else None
 
 
 def call(base, method, path, body, headers):
@@ -200,21 +224,33 @@ def main():
             try:
                 if allow:
                     for rname, method, path, body, headers, fam in ROUTES:
-                        status, rk, seen, _ = check(base, rname, method, path, body, {**DK, **headers})
+                        status, rk, seen, raw = check(base, rname, method, path, body, {**DK, **headers})
                         expect(status == 200 and f"direct-{fam}" in seen["cred"] and not seen["x_bf"],
                                f"{rname}: HTTP {status}, upstream {seen['cred']!r}, x-bf {seen['x_bf']}")
                         if method == "GET":
-                            expect(rk == "", f"{rname}: nessun routing-info-key sull'elenco dei modelli (trovato {rk!r})")
+                            names = listed(raw)
+                            if "_passthrough/" in path:
+                                truthful(rk, seen, rname)
+                                query = path.partition("?")[2]
+                                expect(bool(names) and seen.get("path", "").partition("?")[2] == query,
+                                       f"{rname}: elenco nativo {names}, arrivato come {seen.get('path')!r}")
+                            else:
+                                expect(rk == "", f"{rname}: nessun routing-info-key sull'elenco di Bifrost (trovato {rk!r})")
+                                expect(names == [], f"{rname}: con la chiave diretta Bifrost svuota il suo elenco "
+                                                    f"(trovati {names}, arrivato come {seen.get('path')!r})")
                         else:
                             truthful(rk, seen, rname)
                 status, rk, seen, raw = check(base, "no flag", "POST", ROUTES[0][2], ROUTES[0][3], ROUTES[0][4])
                 if stored:
                     truthful(rk, seen, "senza x-bf-direct-key")
+                    status, _, seen, raw = check(base, "models stored", "GET", "/v1/models?provider=anthropic", None, {})
+                    expect(status == 200 and bool(listed(raw)) and "stored-" in seen["cred"],
+                           f"elenco con le chiavi memorizzate: HTTP {status}, {listed(raw)}, upstream {seen['cred']!r}")
                 else:
                     expect(status == 400 and b"no_key_supports_model" in raw, f"senza x-bf-direct-key e senza chiavi: HTTP {status}")
                 if not allow:
                     for rname, method, path, body, headers, fam in ROUTES:
-                        if method == "POST":
+                        if method == "POST" or "_passthrough/" in path:
                             status, rk, seen, _ = check(base, rname, method, path, body, {**DK, **headers})
                             truthful(rk, seen, f"chiavi dirette spente, {rname}")
             finally:

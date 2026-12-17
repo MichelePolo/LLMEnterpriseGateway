@@ -1,8 +1,9 @@
 //! Provider test (`POST .../providers/{id}/test`, docs/spec/admin-api.md#operazioni-speciali):
 //! the control plane lists the models a provider offers, with what the server declares
 //! about them, to prefill deployments. Self-hosted servers are called directly; vendor
-//! families are listed by Bifrost, which holds their keys (the knowledge of its API is in
-//! `lgw-adapter-bifrost::catalog`, invariant 2).
+//! families are listed through Bifrost: by Bifrost itself, or through the provider's
+//! passthrough when the saved credential goes as a direct key (the knowledge of its API is
+//! in `lgw-adapter-bifrost::catalog`, invariant 2).
 //!
 //! A self-hosted server is chosen by an organization admin, so the call is an SSRF
 //! surface: the egress rules are checked again, the checked addresses are pinned (no
@@ -64,6 +65,8 @@ enum Failure {
     Egress(String),
     /// Bifrost itself refused, before any provider, with its reason.
     Refused(String),
+    /// Bifrost listed with a key of its own instead of the saved credential.
+    DirectKeysDisabled,
     Unexpected(&'static str),
 }
 
@@ -77,6 +80,7 @@ impl Failure {
             Self::NotFound => "not_found",
             Self::Timeout => "timeout",
             Self::Egress(_) => "egress_denied",
+            Self::DirectKeysDisabled => "direct_keys_disabled",
             Self::Unexpected(_) => "unexpected_response",
         }
     }
@@ -104,6 +108,9 @@ impl Failure {
             Self::Refused(reason) => format!(
                 "Bifrost refused the listing before the provider ({reason}): check its governance settings, for example its virtual keys."
             ),
+            Self::DirectKeysDisabled => {
+                "Bifrost listed the models with a key of its own, not the saved credential: turn on its direct keys (Allow Direct API Keys), or the nodes will refuse its answers.".into()
+            }
             Self::NotFound => "The server has no model listing at this address.".into(),
             Self::Timeout => "The server did not answer in time.".into(),
             Self::Egress(why) => why.clone(),
@@ -212,18 +219,34 @@ impl Probe {
     }
 
     async fn get(&mut self, path: &str) -> Result<Value, Failure> {
-        let request = self.client.get(format!("{}{path}", self.base));
+        self.get_with(path, &[]).await.map(|(body, _)| body)
+    }
+
+    /// A GET with headers of its own; the response headers come back with the body.
+    async fn get_with(
+        &mut self,
+        path: &str,
+        headers: &[(&str, &str)],
+    ) -> Result<(Value, HeaderMap), Failure> {
+        let mut request = self.client.get(format!("{}{path}", self.base));
+        for (name, value) in headers {
+            request = request.header(*name, *value);
+        }
         self.send(request).await
     }
 
     async fn post(&mut self, path: &str, body: &Value) -> Result<Value, Failure> {
         let request = self.client.post(format!("{}{path}", self.base)).json(body);
-        self.send(request).await
+        self.send(request).await.map(|(body, _)| body)
     }
 
-    async fn send(&mut self, request: reqwest::RequestBuilder) -> Result<Value, Failure> {
+    async fn send(
+        &mut self,
+        request: reqwest::RequestBuilder,
+    ) -> Result<(Value, HeaderMap), Failure> {
         let request = request.headers(self.headers.clone());
         let mut resp = request.send().await.map_err(|e| classify(&e))?;
+        let headers = resp.headers().clone();
         self.first_ms
             .get_or_insert(self.started.elapsed().as_millis() as u64);
         let status = resp.status().as_u16();
@@ -251,7 +274,9 @@ impl Probe {
                 _ => Failure::Unexpected("an HTTP error status"),
             });
         }
-        parsed.map_err(|_| Failure::Unexpected("a body that is not JSON"))
+        parsed
+            .map(|body| (body, headers))
+            .map_err(|_| Failure::Unexpected("a body that is not JSON"))
     }
 }
 
@@ -309,7 +334,12 @@ async fn list(
 ) -> Result<Listing, Failure> {
     let mut probe = Probe::new(settings, t).await?;
     let result = match (&t.via, t.family) {
-        (Via::Bifrost { .. }, family) => bifrost_models(&mut probe, family).await.map(Into::into),
+        (Via::Bifrost { .. }, family) => {
+            let direct_key = t.credential.is_some();
+            bifrost_models(&mut probe, family, direct_key)
+                .await
+                .map(Into::into)
+        }
         (Via::Direct { .. }, "ollama") => ollama(&mut probe).await,
         (Via::Direct { .. }, _) => openai_models(&mut probe).await.map(Into::into),
     };
@@ -467,13 +497,26 @@ fn ollama_max_context(tag: &Value, show: &Value) -> Option<u32> {
         .map(|n| u32::try_from(n).unwrap_or(u32::MAX))
 }
 
-/// Vendor families, listed by Bifrost: names and token limits; the other capabilities
-/// keep the values of the family.
-async fn bifrost_models(probe: &mut Probe, family: &str) -> Result<Vec<Value>, Failure> {
-    let path =
-        bifrost::list_path(family).ok_or(Failure::Unexpected("a family Bifrost does not list"))?;
-    let body = probe.get(&path).await?;
-    let models = bifrost::parse(family, &body).ok_or(Failure::Unexpected("no model list"))?;
+/// Vendor families, listed through Bifrost: names and token limits; the other capabilities
+/// keep the values of the family. With the saved credential the listing must say, like an
+/// inference answer to a node, that Bifrost used it (rule 13).
+async fn bifrost_models(
+    probe: &mut Probe,
+    family: &str,
+    direct_key: bool,
+) -> Result<Vec<Value>, Failure> {
+    let listing = bifrost::listing(family, direct_key)
+        .ok_or(Failure::Unexpected("a family Bifrost does not list"))?;
+    let (body, headers) = probe.get_with(listing.path(), listing.headers()).await?;
+    if direct_key
+        && let Some((name, value)) = listing.direct_key_check()
+        && headers.get(name).and_then(|v| v.to_str().ok()) != Some(value)
+    {
+        return Err(Failure::DirectKeysDisabled);
+    }
+    let models = listing
+        .parse(&body)
+        .ok_or(Failure::Unexpected("no model list"))?;
     Ok(models
         .into_iter()
         .take(MAX_MODELS)
@@ -641,17 +684,31 @@ mod tests {
             )
             .route(
                 "/direct/v1/models",
+                get(|| async {
+                    // Bifrost without stored keys and no direct key.
+                    (StatusCode::BAD_REQUEST, Json(json!({"type": "no_key_supports_model",
+                        "error": {"type": "no_key_supports_model", "message": "no keys found"},
+                        "extra_fields": {"provider": "openai"}})))
+                }),
+            )
+            .route(
+                "/direct/openai_passthrough/v1/models",
                 get(|h: axum::http::HeaderMap| async move {
-                    // Bifrost without stored keys: only a direct key lists the models.
-                    if h.get("x-bf-direct-key").is_some_and(|v| v == "true")
-                        && h.get("authorization").is_some_and(|v| v == "Bearer sk-direct")
-                    {
-                        Json(json!({"data": [{"id": "openai/gpt-5.4-nano"}]})).into_response()
-                    } else {
-                        (StatusCode::BAD_REQUEST, Json(json!({"type": "no_key_supports_model",
-                            "error": {"type": "no_key_supports_model", "message": "no keys found"},
-                            "extra_fields": {"provider": "openai"}}))).into_response()
-                    }
+                    // With a direct key the listing goes through the passthrough, which
+                    // names the key used: `sk-ignored` plays a Bifrost with direct keys off.
+                    let direct = h.get("x-bf-direct-key").is_some_and(|v| v == "true");
+                    let used = match h.get("authorization").and_then(|v| v.to_str().ok()) {
+                        Some("Bearer sk-direct") if direct => "header-provided",
+                        Some("Bearer sk-ignored") if direct => "stored-openai",
+                        _ => return StatusCode::UNAUTHORIZED.into_response(),
+                    };
+                    (
+                        [("x-bifrost-routing-info-key", used)],
+                        Json(json!({"object": "list", "data": [
+                            {"id": "gpt-5.4-nano", "object": "model", "owned_by": "system"}
+                        ]})),
+                    )
+                        .into_response()
                 }),
             )
             .layer(axum::middleware::from_fn(count));
@@ -904,6 +961,20 @@ mod tests {
 
         let out = via_bifrost_with(&format!("{base}/direct"), Some("sk-direct")).await;
         assert_eq!(out["models"], json!(["gpt-5.4-nano"]), "{out}");
+        let out = via_bifrost_with(&format!("{base}/direct"), Some("sk-ignored")).await;
+        assert_eq!(out["error"]["code"], json!("direct_keys_disabled"), "{out}");
+        assert!(
+            out["error"]["message"]
+                .as_str()
+                .unwrap()
+                .contains("Allow Direct API Keys"),
+            "{out}"
+        );
+        let out = via_bifrost_with(&format!("{base}/direct"), Some("sk-wrong")).await;
+        assert_eq!(
+            out["error"]["message"],
+            json!("The provider refused the credential.")
+        );
         let out = via_bifrost(&format!("{base}/direct")).await;
         assert_eq!(out["error"]["code"], json!("unauthorized"), "{out}");
         assert!(

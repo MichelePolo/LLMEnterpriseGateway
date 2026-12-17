@@ -247,6 +247,10 @@ function ProviderForm({
           type="password"
           autoComplete="new-password"
           required={needsCredential}
+          // A saved credential is never sent back: the mask says it is there and stays.
+          placeholder={
+            provider?.credential.configured && !urlChanged ? `••••••••${provider.credential.last_four ?? ''}` : undefined
+          }
           value={credential}
           onChange={(e) => setCredential(e.target.value)}
         />

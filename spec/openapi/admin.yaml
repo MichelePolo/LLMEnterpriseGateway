@@ -1183,9 +1183,13 @@ paths:
         Lists the models the provider offers, from the control plane. A self-hosted
         provider is called at its `base_url` (`/api/tags` and `/api/show` for Ollama,
         `/v1/models` for the others), with the egress rules checked again and the resolved
-        addresses pinned. A vendor family is listed by Bifrost (`GATEWAY_BIFROST_URL`). The
-        test sends the saved credential as the nodes do (ADR-0032). In both cases: no
-        redirects, a size limit, and only the parsed fields come back.
+        addresses pinned. A vendor family is listed through Bifrost (`GATEWAY_BIFROST_URL`):
+        by Bifrost's own listing without a saved credential; with one, through the
+        provider's passthrough, because Bifrost answers an empty listing of its own to a
+        direct key. The passthrough answer must say that Bifrost used the key sent
+        (`direct_keys_disabled` otherwise). xAI has no passthrough: with a credential its
+        listing is empty. The test sends the saved credential as the nodes do (ADR-0032).
+        In both cases: no redirects, a size limit, and only the parsed fields come back.
       x-required-role: org_admin
       responses:
         '200':
@@ -3604,7 +3608,8 @@ components:
           description: |
             The same models with what the server says about them, to prefill a deployment:
             capabilities, the context fixed by the model file and the model's maximum from
-            Ollama, context window and maximum output from Bifrost, only the name (and the
+            Ollama, context window and maximum output from Bifrost and from the listings of
+            Anthropic and Google, only the name from OpenAI's listing, only the name (and the
             context window of vLLM) from the other OpenAI-compatible servers.
           items: {$ref: '#/components/schemas/UpstreamModel'}
         default_context_window:
@@ -3628,7 +3633,10 @@ components:
           properties:
             code:
               type: string
-              enum: [unreachable, dns_error, tls_error, unauthorized, not_found, timeout, egress_denied, unexpected_response]
+              enum: [unreachable, dns_error, tls_error, unauthorized, not_found, timeout, egress_denied, direct_keys_disabled, unexpected_response]
+              description: |
+                `direct_keys_disabled`: Bifrost listed the models with a key of its own
+                instead of the saved credential, so its direct keys are off (ADR-0032).
             message:
               type: string
     UpstreamModel:

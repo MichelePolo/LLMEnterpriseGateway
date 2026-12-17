@@ -44,8 +44,12 @@ use lgw_spi::{
     unsupported,
 };
 
-/// Response header in which Bifrost names the key it used: `header-provided` for a direct key.
-const ROUTING_KEY_HEADER: &str = "x-bifrost-routing-info-key";
+/// Response header in which Bifrost names the key it used: [`DIRECT_KEY_USED`] for a
+/// direct key.
+pub(crate) const ROUTING_KEY_HEADER: &str = "x-bifrost-routing-info-key";
+
+/// The value of [`ROUTING_KEY_HEADER`] when Bifrost used the direct key.
+pub(crate) const DIRECT_KEY_USED: &str = "header-provided";
 
 /// Error code when Bifrost answered with a key of its own instead of the direct key.
 pub const DIRECT_KEYS_DISABLED: &str = "bifrost_direct_keys_disabled";
@@ -77,7 +81,7 @@ fn upstream(d: &Deployment) -> Result<Upstream, CanonicalError> {
     }
     Ok(up.require(
         ROUTING_KEY_HEADER,
-        "header-provided",
+        DIRECT_KEY_USED,
         DIRECT_KEYS_DISABLED,
         "the gateway's Bifrost sidecar answered with a key of its own instead of the provider \
          key sent by the gateway (direct keys disabled in Bifrost?): a gateway configuration \

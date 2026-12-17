@@ -713,6 +713,49 @@ describe('providers through Bifrost', () => {
       capabilities: { reasoning: true, context_window: 1000000, max_output_tokens: 128000 },
     })
   })
+
+  it('masks a saved credential and says when Bifrost does not use it', async () => {
+    tokenStore.set(ACCESS, false)
+    const provider = {
+      id: 'prv_0000000003',
+      created_at: '2026-12-17T08:00:00Z',
+      updated_at: '2026-12-17T08:00:00Z',
+      organization_id: 'org_0000000001',
+      name: 'Anthropic',
+      family: 'anthropic',
+      base_url: 'https://api.anthropic.com',
+      credential: { configured: true, last_four: 'KAAA' },
+      timeouts: { connect_ms: 5000, first_byte_ms: 60000, stream_idle_ms: 300000, total_ms: 900000 },
+      enabled: true,
+      health: { status: 'unknown' },
+      traffic: { via: 'bifrost', address: 'http://127.0.0.1:9090' },
+      capability_defaults: { chat: true },
+    }
+    mockAdminApi({
+      'GET /setup': () => ({ body: { required: false } }),
+      'GET /me': () => ({ body: ME }),
+      ...ORG_READS,
+      'GET /organizations/org_0000000001/providers/prv_0000000003': () => ({ body: provider, headers: { etag: '"1"' } }),
+      'GET /organizations/org_0000000001/providers/prv_0000000003/deployments': () => ({
+        body: { data: [], next_cursor: null },
+      }),
+      'POST /organizations/org_0000000001/providers/prv_0000000003/test': () => ({
+        body: { ok: false, error: { code: 'direct_keys_disabled', message: 'x' } },
+      }),
+    })
+    await renderApp('/providers/prv_0000000003')
+    fireEvent.click(await screen.findByRole('button', { name: 'Modifica' }))
+    const credential = (await screen.findByLabelText(/Credenziale/)) as HTMLInputElement
+    expect(credential.value).toBe('')
+    expect(credential.placeholder).toBe('••••••••KAAA')
+    fireEvent.change(screen.getByLabelText(/URL base/), { target: { value: 'https://example.com' } })
+    // A new address needs the credential again: no mask.
+    expect(credential.placeholder).toBe('')
+    fireEvent.click(screen.getByRole('button', { name: 'Annulla' }))
+
+    fireEvent.click((await screen.findAllByRole('button', { name: /Aggiungi deployment/ }))[0])
+    expect(await screen.findByText(/accendi le chiavi dirette in Bifrost/)).toBeTruthy()
+  })
 })
 
 describe('nodes', () => {
