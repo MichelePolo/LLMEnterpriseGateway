@@ -60,11 +60,29 @@ pub fn parse(family: &str, body: &Value) -> Option<Vec<ListedModel>> {
     Some(out)
 }
 
+/// The headers that carry `key` to Bifrost as a direct key for a provider of `family`
+/// (Admin API name), as the adapter sends them (rule 13); `None` for a family that does not
+/// go through Bifrost. The model listing gets no `x-bifrost-routing-info-key` back, so
+/// nothing tells whether Bifrost used the key: without stored keys it cannot use another.
+pub fn direct_key_headers(family: &str, key: &str) -> Option<[(&'static str, String); 2]> {
+    use lgw_canonical::ProviderFamily as F;
+    let family = match family {
+        "anthropic" => F::Anthropic,
+        "openai" => F::Openai,
+        "xai" => F::Xai,
+        "google" => F::Google,
+        _ => return None,
+    };
+    Some(crate::direct_key_headers(family, key))
+}
+
 /// The reason of a refusal by Bifrost itself, before any provider (for example
 /// `virtual_key_required` when its governance asks for its virtual keys). Bifrost's own
 /// errors carry its `extra_fields` and a top-level `type`; errors of a provider passed
 /// through keep the provider's shape (`"type": "error"` or none). A family without a
-/// key in Bifrost has no `type`, only the text: it is `provider_not_configured`.
+/// key in Bifrost has no `type`, only the text, and a request without a direct key to a
+/// Bifrost without stored keys gets `no_key_supports_model`: both are
+/// `provider_not_configured`.
 pub fn refusal_reason(body: &Value) -> Option<String> {
     body.get("extra_fields").filter(|f| f.is_object())?;
     if let Some(t) = body
@@ -72,6 +90,12 @@ pub fn refusal_reason(body: &Value) -> Option<String> {
         .and_then(Value::as_str)
         .filter(|t| *t != "error")
     {
+        // No key for the family and model: the provider has no credential (rule 13).
+        let t = if t == "no_key_supports_model" {
+            "provider_not_configured"
+        } else {
+            t
+        };
         return Some(t.to_string());
     }
     let unconfigured = body
@@ -172,6 +196,15 @@ mod tests {
             "extra_fields": {"routing_info": {}, "provider": "gemini"}});
         assert_eq!(
             refusal_reason(&unconfigured).as_deref(),
+            Some("provider_not_configured")
+        );
+        // v2.9.1 without stored keys and without a direct key (HTTP 400).
+        let no_key = json!({"type": "no_key_supports_model", "is_bifrost_error": false,
+            "status_code": 400, "error": {"type": "no_key_supports_model",
+            "message": "no keys found for provider: anthropic and model: claude-x"},
+            "extra_fields": {"routing_info": {}, "provider": "anthropic"}});
+        assert_eq!(
+            refusal_reason(&no_key).as_deref(),
             Some("provider_not_configured")
         );
     }

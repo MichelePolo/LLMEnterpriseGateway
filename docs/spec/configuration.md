@@ -1,7 +1,7 @@
 # Specifica: configurazione, snapshot e primo avvio
 
-**Stato: snapshot v0.7 e protocollo di distribuzione definiti; i nodi leggono la v0.6 finché
-non arriva il codice della 7.2**
+**Stato: snapshot v0.7 e protocollo di distribuzione implementati; il nodo legge la v0.7 e,
+dalla sua copia su disco, la v0.6**
 ([JSON Schema](../../spec/schemas/snapshot/0.7/snapshot.schema.json),
 [esempio](../../spec/fixtures/snapshot/0.7/example.json),
 [contratto della distribuzione](../../spec/openapi/distribution.yaml)). Da specificare:
@@ -119,9 +119,10 @@ limite, cioè il comportamento della 0.5. Si imposta in `PUT /installation/setti
 salvarlo ricompila lo snapshot.
 
 La versione 0.7 aggiunge, facoltativi, le credenziali dei provider in `secrets`, cifrate per
-ogni nodo attivo ([sotto](#credenziali-dei-provider)), e gli header statici di ogni
+ogni nodo attivo ([sotto](#credenziali-dei-provider)), gli header statici di ogni
 provider in `providers[].extra_headers`, in chiaro perché l'Admin API li definisce non
-segreti ([ADR-0032](../adr/0032-credenziali-dei-provider-iniettate-dal-nodo.md)). Assenti
+segreti ([ADR-0032](../adr/0032-credenziali-dei-provider-iniettate-dal-nodo.md)), e
+`providers[].has_credential`, che dice quali provider hanno una credenziale. Assenti
 valgono il comportamento della 0.6: il nodo non manda chiavi né header in più.
 
 ### Compatibilità tra versioni
@@ -176,12 +177,17 @@ implementazione di riferimento in
   destinatari, perché A256KW verifica l'integrità e con un'altra chiave fallisce.
 - Il nodo apre `secrets` quando carica lo snapshot, dal disco o dal piano di controllo, e
   tiene le credenziali solo in memoria. Uno snapshot di cui non riesce ad aprire `secrets`
-  viene applicato lo stesso: i provider con credenziale rispondono `provider_not_configured`
-  su quel nodo, e il nodo lo scrive nel log.
+  viene applicato lo stesso: i provider con `has_credential` rispondono
+  `provider_not_configured` su quel nodo senza essere chiamati, gli altri funzionano, e il
+  nodo lo scrive nel log. `has_credential` esiste per questo: senza, il nodo non saprebbe
+  quali provider chiamerebbe senza chiave.
+- Gli `extra_headers` arrivano solo ai provider ospitati in casa: Bifrost non li passa al
+  fornitore, e il compilatore non li mette negli altri.
 - La chiave del contenuto cambia solo quando cambiano credenziali o destinatari. Registrare o
   revocare un nodo ricompila lo snapshot; un nodo revocato non è più tra i destinatari.
 - I nodi registrati prima della 0.7 non hanno la chiave derivata: vanno registrati di
-  nuovo, con un token nuovo.
+  nuovo, con un token nuovo. L'Admin API lo dice con `reads_credentials: false`, e la
+  console li segna nell'elenco dei nodi.
 
 Come il nodo usa la credenziale verso Bifrost (chiavi dirette) e verso un server ospitato in
 casa è scritto in [bifrost.md](bifrost.md#regole-per-ladattatore-bifrost).

@@ -52,6 +52,113 @@ impl HttpClients {
     }
 }
 
+/// What every request to one provider carries besides its body, and what its response
+/// headers must show. The adapter builds it from the deployment (the credential in the form
+/// it sends it, the static headers); the code it shares with other adapters applies it, so
+/// that code knows nothing of the credential's form. `Debug` lists header names only.
+#[derive(Clone)]
+pub struct Upstream {
+    family: ProviderFamily,
+    headers: reqwest::header::HeaderMap,
+    expect: Option<Expected>,
+}
+
+#[derive(Clone)]
+struct Expected {
+    header: &'static str,
+    value: &'static str,
+    code: &'static str,
+    message: &'static str,
+}
+
+impl std::fmt::Debug for Upstream {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Upstream")
+            .field("headers", &self.headers.keys().collect::<Vec<_>>())
+            .field("expect", &self.expect.as_ref().map(|e| e.header))
+            .finish()
+    }
+}
+
+impl Upstream {
+    /// Nothing added, nothing checked; `family` labels the errors of [`Upstream::header`].
+    pub fn new(family: ProviderFamily) -> Self {
+        Self {
+            family,
+            headers: reqwest::header::HeaderMap::new(),
+            expect: None,
+        }
+    }
+
+    /// Adds a header to every request. A `secret` value is marked sensitive, so the HTTP
+    /// stack never prints it. A name or value that HTTP does not allow is a provider
+    /// configuration error, and its value is not quoted.
+    pub fn header(mut self, name: &str, value: &str, secret: bool) -> Result<Self, CanonicalError> {
+        let invalid = || {
+            error(
+                ErrorCategory::ProviderError,
+                false,
+                format!("the provider's header {name} is not a valid HTTP header"),
+                self.family,
+            )
+        };
+        let name =
+            reqwest::header::HeaderName::from_bytes(name.as_bytes()).map_err(|_| invalid())?;
+        let mut value = reqwest::header::HeaderValue::from_str(value).map_err(|_| invalid())?;
+        value.set_sensitive(secret);
+        self.headers.insert(name, value);
+        Ok(self)
+    }
+
+    /// Requires `header: value` on every successful response. Checked on the headers, before
+    /// the body or the stream is read: a response without it is dropped and the call fails
+    /// with a provider error whose code is `code`.
+    pub fn require(
+        mut self,
+        header: &'static str,
+        value: &'static str,
+        code: &'static str,
+        message: &'static str,
+    ) -> Self {
+        self.expect = Some(Expected {
+            header,
+            value,
+            code,
+            message,
+        });
+        self
+    }
+
+    /// `rb` with the headers, which replace any of the same name.
+    pub fn apply(&self, rb: reqwest::RequestBuilder) -> reqwest::RequestBuilder {
+        rb.headers(self.headers.clone())
+    }
+
+    /// [`send`] with the headers applied and the response headers checked.
+    pub async fn send(
+        &self,
+        rb: reqwest::RequestBuilder,
+        first_byte: Duration,
+        family: ProviderFamily,
+    ) -> Result<reqwest::Response, CanonicalError> {
+        let resp = send(self.apply(rb), first_byte, family).await?;
+        let Some(e) = &self.expect else {
+            return Ok(resp);
+        };
+        let found = resp.headers().get(e.header).and_then(|v| v.to_str().ok());
+        if found == Some(e.value) {
+            return Ok(resp);
+        }
+        tracing::error!(header = e.header, found = ?found, code = e.code, "{}", e.message);
+        let mut err = error(ErrorCategory::ProviderError, false, e.message, family);
+        if let Some(p) = err.provider.as_mut() {
+            p.http_status = Some(resp.status().as_u16());
+            p.code = Some(e.code.to_string());
+        }
+        Err(err)
+    }
+}
+
 fn error(
     category: ErrorCategory,
     retryable: bool,

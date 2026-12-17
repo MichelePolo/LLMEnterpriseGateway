@@ -8,8 +8,8 @@ Bifrost holds stored keys `stored-<family>`; requests carry direct keys `direct-
 with `x-bf-direct-key: true`. Fails if a route does not use the direct key, if an `x-bf-*`
 header reaches the upstream, or if `x-bifrost-routing-info-key` on the inference routes
 stops telling the truth (`header-provided` exactly when the direct key arrived): the adapter
-relies on it. The model listing does not send that header (v2.9.1): the probe checks it
-stays that way, so a change shows up.
+relies on it, streams included (the header comes before the first event). The model listing
+does not send that header (v2.9.1): the probe checks it stays that way, so a change shows up.
 """
 import json, pathlib, re, socket, subprocess, sys, tempfile, threading, time, urllib.error, urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -31,13 +31,25 @@ class Upstream(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(raw)
 
+    def _stream(self, events):
+        raw = "".join((f"event: {e}\n" if e else "") + f"data: {json.dumps(d) if not isinstance(d, str) else d}\n\n"
+                      for e, d in events).encode()
+        self.send_response(200)
+        self.send_header("content-type", "text/event-stream")
+        self.send_header("content-length", str(len(raw)))
+        self.end_headers()
+        self.wfile.write(raw)
+
     def _any(self):
         h = {k.lower(): v for k, v in self.headers.items()}
+        body = {}
         if int(h.get("content-length", 0) or 0):
-            self.rfile.read(int(h["content-length"]))
+            body = json.loads(self.rfile.read(int(h["content-length"])) or b"{}")
         cred = next((f"{n}: {h[n]}" for n in ("authorization", "x-api-key", "x-goog-api-key") if h.get(n)), "none")
         SEEN.append({"path": self.path, "cred": cred, "x_bf": [k for k in h if k.startswith("x-bf")]})
         p, now = self.path.split("?")[0], int(time.time())
+        if body.get("stream") or ":streamGenerateContent" in p:
+            return self._stream(stream_events(p, now))
         if p.endswith("/chat/completions"):
             return self._reply({"id": "c", "object": "chat.completion", "created": now, "model": "m",
                                 "choices": [{"index": 0, "message": {"role": "assistant", "content": "ok"}, "finish_reason": "stop"}],
@@ -67,6 +79,29 @@ class Upstream(BaseHTTPRequestHandler):
     do_GET = do_POST = _any
 
 
+def stream_events(p, now):
+    """A minimal stream in the provider's format, for the route Bifrost called."""
+    if p.endswith("/chat/completions"):
+        chunk = lambda delta, finish: {"id": "c", "object": "chat.completion.chunk", "created": now, "model": "m",
+                                       "choices": [{"index": 0, "delta": delta, "finish_reason": finish}]}
+        return [(None, chunk({"role": "assistant", "content": "ok"}, None)), (None, chunk({}, "stop")), (None, "[DONE]")]
+    if p.endswith("/responses"):
+        resp = {"id": "resp_1", "object": "response", "created_at": now, "status": "completed", "model": "m", "output": [],
+                "usage": {"input_tokens": 1, "output_tokens": 1, "total_tokens": 2}}
+        return [("response.created", {"type": "response.created", "sequence_number": 0, "response": {**resp, "status": "in_progress"}}),
+                ("response.completed", {"type": "response.completed", "sequence_number": 1, "response": resp})]
+    if p.endswith("/messages"):
+        return [("message_start", {"type": "message_start", "message": {"id": "msg_1", "type": "message", "role": "assistant", "model": "m",
+                                   "content": [], "stop_reason": None, "stop_sequence": None, "usage": {"input_tokens": 1, "output_tokens": 0}}}),
+                ("content_block_start", {"type": "content_block_start", "index": 0, "content_block": {"type": "text", "text": ""}}),
+                ("content_block_delta", {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "ok"}}),
+                ("content_block_stop", {"type": "content_block_stop", "index": 0}),
+                ("message_delta", {"type": "message_delta", "delta": {"stop_reason": "end_turn", "stop_sequence": None}, "usage": {"output_tokens": 1}}),
+                ("message_stop", {"type": "message_stop"})]
+    return [(None, {"candidates": [{"content": {"role": "model", "parts": [{"text": "ok"}]}, "finishReason": "STOP", "index": 0}],
+                    "usageMetadata": {"promptTokenCount": 1, "candidatesTokenCount": 1, "totalTokenCount": 2}})]
+
+
 def free_port():
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
@@ -81,7 +116,7 @@ def bifrost_image():
 DK = {"x-bf-direct-key": "true"}
 MSG = [{"role": "user", "content": "hi"}]
 # name, method, path, body, headers, family of the expected direct key
-ROUTES = [
+INFERENCE = [
     ("openai passthrough chat", "POST", "/openai_passthrough/v1/chat/completions", {"model": "gpt-x", "messages": MSG}, {"authorization": "Bearer direct-openai"}, "openai"),
     ("openai passthrough responses", "POST", "/openai_passthrough/v1/responses", {"model": "gpt-x", "input": "hi"}, {"authorization": "Bearer direct-openai"}, "openai"),
     ("openai passthrough embeddings", "POST", "/openai_passthrough/v1/embeddings", {"model": "emb-x", "input": "hi"}, {"authorization": "Bearer direct-openai"}, "openai"),
@@ -89,6 +124,10 @@ ROUTES = [
     ("unified openai", "POST", "/v1/chat/completions", {"model": "openai/gpt-x", "messages": MSG}, {"authorization": "Bearer direct-openai"}, "openai"),
     ("unified xai", "POST", "/v1/chat/completions", {"model": "xai/grok-x", "messages": MSG}, {"authorization": "Bearer direct-xai"}, "xai"),
     ("unified gemini", "POST", "/v1/chat/completions", {"model": "gemini/gemini-x", "messages": MSG}, {"x-goog-api-key": "direct-gemini"}, "gemini"),
+]
+ROUTES = INFERENCE + [
+    (f"{name} stream", method, path, {**body, "stream": True}, headers, fam)
+    for name, method, path, body, headers, fam in INFERENCE if "embeddings" not in path
 ] + [
     (f"models {f}", "GET", f"/v1/models?provider={f}", None,
      {"anthropic": {"x-api-key": "direct-anthropic"}, "gemini": {"x-goog-api-key": "direct-gemini"}}.get(f, {"authorization": f"Bearer direct-{f}"}), f)
@@ -174,8 +213,10 @@ def main():
                 else:
                     expect(status == 400 and b"no_key_supports_model" in raw, f"senza x-bf-direct-key e senza chiavi: HTTP {status}")
                 if not allow:
-                    status, rk, seen, _ = check(base, "deny", "POST", ROUTES[0][2], ROUTES[0][3], {**DK, **ROUTES[0][4]})
-                    truthful(rk, seen, "chiavi dirette spente")
+                    for rname, method, path, body, headers, fam in ROUTES:
+                        if method == "POST":
+                            status, rk, seen, _ = check(base, rname, method, path, body, {**DK, **headers})
+                            truthful(rk, seen, f"chiavi dirette spente, {rname}")
             finally:
                 subprocess.run(["docker", "stop", container], capture_output=True)
     server.shutdown()

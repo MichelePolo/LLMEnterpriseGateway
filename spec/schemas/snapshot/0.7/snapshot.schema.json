@@ -181,6 +181,10 @@
             "type": "string",
             "maxLength": 4096
           }
+        },
+        "has_credential": {
+          "description": "Vero se il provider ha una credenziale, che viaggia in secrets (0.7). Un nodo che non riesce ad aprire secrets risponde provider_not_configured per questo provider invece di chiamarlo senza chiave. Assente: nessuna credenziale.",
+          "type": "boolean"
         }
       }
     },

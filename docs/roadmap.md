@@ -621,6 +621,26 @@ riconosce da `x-bifrost-routing-info-key`. La prova è diventata
 `spec/tools/probe_bifrost_direct_keys.py`. Il prossimo passo è il codice: compilazione di
 `secrets`, chiave derivata dei nodi, adattatori e prova di connessione.
 
+Passo 2 (2026-12-17): il codice.
+- Il piano di controllo deriva la chiave del nodo alla registrazione e compila `secrets`
+  per i nodi attivi; registrare o revocare un nodo ricompila, e il JWE resta lo stesso
+  finché non cambiano credenziali o destinatari.
+- Il nodo apre `secrets` dal disco e dal piano di controllo. Un provider con credenziale
+  che il nodo non sa leggere risponde `provider_not_configured` senza essere chiamato:
+  per questo lo snapshot 0.7 dice quali provider hanno una credenziale (`has_credential`).
+- L'adattatore Bifrost manda la chiave diretta e rifiuta una risposta servita con una
+  chiave di Bifrost. L'adattatore `openai-compatible` manda `Authorization: Bearer` e gli
+  `extra_headers`. La prova di connessione manda la credenziale salvata allo stesso modo.
+- La prova del Passo 1 ora copre anche gli stream: l'header della chiave usata arriva
+  prima del primo evento.
+- La console segna i nodi da registrare di nuovo e i provider senza credenziale che
+  dipendono dalle chiavi di Bifrost.
+
+Resta il Passo 3: l'installazione configura Bifrost con le chiavi dirette e senza chiavi
+memorizzate, la guida lo dice, e il passaggio sul PC
+([daily-use.md](daily-use.md#chiavi-dei-provider-dal-gateway-72)). La prova di
+connessione dalla rete dei nodi resta aperta.
+
 **Criterio di uscita:** su un'installazione nuova, le chiavi di Anthropic e OpenAI inserite
 solo dall'Admin API servono richieste vere, senza aprire l'interfaccia di Bifrost. Un
 provider ospitato in casa con una chiave risponde.

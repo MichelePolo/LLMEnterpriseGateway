@@ -24,7 +24,7 @@ use serde::{Deserialize, Serialize};
 
 /// Version of the SPI. Bumped on any breaking change to these traits, so that a future
 /// WebAssembly host can declare which version it implements.
-pub const SPI_VERSION: &str = "0.3.0";
+pub const SPI_VERSION: &str = "0.4.0";
 
 /// Stream of canonical events returned by an adapter. Dropping it cancels the upstream
 /// request.
@@ -54,6 +54,34 @@ pub struct Deployment {
     pub base_url: Option<String>,
     pub timeouts: Timeouts,
     pub hints: DeploymentHints,
+    /// The provider's credential, from the snapshot `secrets` (ADR-0032); `None` when the
+    /// provider has none. Never serialized.
+    #[serde(skip)]
+    pub credential: Option<Credential>,
+    /// Static headers for every request to the provider; not secrets.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub extra_headers: BTreeMap<String, String>,
+}
+
+/// A provider secret. `Debug` never prints it; adapters read it only to build the request.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Credential(String);
+
+impl Credential {
+    pub fn new(value: impl Into<String>) -> Self {
+        Self(value.into())
+    }
+
+    /// The value, for the request header only.
+    pub fn expose(&self) -> &str {
+        &self.0
+    }
+}
+
+impl std::fmt::Debug for Credential {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Credential(***)")
+    }
 }
 
 /// Timeouts towards the provider, in milliseconds.

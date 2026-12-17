@@ -3,7 +3,7 @@
 Uso: python3 deploy/dev/make_snapshot.py [--ollama-model nimble:latest] [--claude-model claude-haiku-4-5]
      [--openai-model gpt-5.4-nano]
 
-Scrive deploy/dev/snapshot.local.json (schema spec/schemas/snapshot/0.6) e, solo alla
+Scrive deploy/dev/snapshot.local.json (schema spec/schemas/snapshot/0.7) e, solo alla
 prima esecuzione, una chiave casuale in deploy/dev/gateway-key.local: entrambi i file sono
 ignorati da git. Nel repository resta solo l'hash della chiave di esempio, mai una chiave.
 
@@ -11,6 +11,9 @@ Finché il piano di controllo non distribuisce gli snapshot (ADR-0014) questo fi
 veci dello stato desiderato: `local-chat` (Ollama, con fallback su Claude), `claude-fast`
 (Claude tramite Bifrost), `codex-fast` (OpenAI tramite Bifrost, per il dialetto Responses) e
 due alias con il nome del modello del provider, per Claude Code e per Codex.
+
+Lo snapshot non porta credenziali (`secrets`, ADR-0032): i provider passano dalle chiavi
+salvate in Bifrost e Ollama non ne chiede.
 """
 import argparse, datetime, hashlib, json, os, pathlib, secrets
 
@@ -33,7 +36,12 @@ def main():
         print(f"nuova chiave scritta in {key_file}")
     key = key_file.read_text().strip()
 
-    template = json.loads((HERE.parent.parent / "spec/fixtures/snapshot/0.6/example.json").read_text())
+    template = json.loads((HERE.parent.parent / "spec/fixtures/snapshot/0.7/example.json").read_text())
+    # The example's credentials open only with the fixture's fake node tokens.
+    template.pop("secrets", None)
+    for p in template["providers"]:
+        p.pop("has_credential", None)
+        p.pop("extra_headers", None)
     template["generated_at"] = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     template["sidecars"]["bifrost"]["base_url"] = args.bifrost_url
     for p in template["providers"]:

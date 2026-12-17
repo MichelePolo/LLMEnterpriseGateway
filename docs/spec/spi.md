@@ -22,11 +22,16 @@ Traduce dal [modello canonico](canonical-model.md) a un provider (o a un proxy) 
 
 | Inoltro fedele | Opzionale ([ADR-0008](../adr/0008-client-cli-coding-e-responses.md)): `can_forward(deployment, dialetto)` dice se il deployment accetta il corpo del client senza traduzione; `forward` lo inoltra e restituisce il corpo del provider, intero o come flusso di byte. Default: non supportato |
 
-Versione dell'SPI: 0.2.0 (la 0.2 aggiunge l'inoltro fedele, con default che non rompono gli
+Versione dell'SPI: 0.4.0 (la 0.2 aggiunge l'inoltro fedele, con default che non rompono gli
 adattatori esistenti). La 0.3.0, con la 6.5e, aggiunge `embed`, anch'esso con un default, e passa alla
 `RoutingStrategy` una richiesta di chat o di embedding (`RouteRequest`) invece della sola
 richiesta canonica di chat: l'unico cambio non compatibile, accettabile finché i plugin
-sono compilati nel binario.
+sono compilati nel binario. La 0.4.0, con la 7.2, aggiunge al `Deployment` la credenziale
+del provider (`credential`, mai serializzata e mai stampata) e i suoi header statici
+(`extra_headers`), presi dallo snapshot
+([ADR-0032](../adr/0032-credenziali-dei-provider-iniettate-dal-nodo.md)): ogni adattatore
+la manda nella forma che il suo provider vuole, e un plugin compilato contro la 0.3 va
+ricompilato.
 Gli adattatori che la implementano: `bifrost` per OpenAI e `openai-compatible` per Ollama,
 vLLM e LM Studio.
 
@@ -35,7 +40,8 @@ Implementate: `bifrost`, solo sulle rotte passthrough
 fedele di Messages, OpenAI per l'inoltro fedele di Responses; `openai-compatible` nativo per
 Ollama, vLLM e LM Studio. Previste: completamento canonico verso OpenAI, `anthropic`
 nativo, `litellm` (eventuale, condizioni nell'[ADR-0027](../adr/0027-litellm-secondo-adattatore.md)). Il nucleo passa all'adattatore un `Deployment` già risolto dallo
-snapshot (famiglia, modello del provider, URL, timeout, capacità utili alla traduzione).
+snapshot (famiglia, modello del provider, URL, timeout, capacità utili alla traduzione,
+credenziale e header statici).
 
 ## `Filter`
 

@@ -6,13 +6,16 @@
 //! deployment's capabilities and refused before the call. Embeddings go to
 //! `{base_url}/v1/embeddings` with `lgw-dialect-embeddings`. The [`chat`] and
 //! [`embeddings`] modules are shared with the Bifrost adapter, which sends the same
-//! formats to OpenAI.
+//! formats to OpenAI: each adapter passes the [`Upstream`] with its own credential headers.
+//!
+//! The provider's credential goes as `Authorization: Bearer`, with the provider's static
+//! headers, on every request (ADR-0032).
 
 use std::time::Duration;
 
 use async_trait::async_trait;
 use futures::StreamExt;
-use lgw_adapter_common::{HttpClients, json_body, send, sse};
+use lgw_adapter_common::{HttpClients, Upstream, json_body, sse};
 use lgw_canonical::{
     CanonicalError, CanonicalRequest, CanonicalResponse, EmbeddingRequest, EmbeddingResponse,
     ProviderFamily, ProviderOrigin, StreamEvent, Warning,
@@ -38,6 +41,18 @@ impl OpenAiCompatibleAdapter {
             .ok_or_else(|| lgw_spi::unsupported("openai-compatible deployment without base_url"))?;
         Ok(format!("{}{path}", base.trim_end_matches('/')))
     }
+
+    /// The credential as a Bearer token and the static headers, which cannot override it.
+    fn upstream(d: &Deployment) -> Result<Upstream, CanonicalError> {
+        let mut up = Upstream::new(ProviderFamily::OpenaiCompatible);
+        for (name, value) in &d.extra_headers {
+            up = up.header(name, value, false)?;
+        }
+        if let Some(c) = &d.credential {
+            up = up.header("authorization", &format!("Bearer {}", c.expose()), true)?;
+        }
+        Ok(up)
+    }
 }
 
 #[async_trait]
@@ -59,6 +74,7 @@ impl ProviderAdapter for OpenAiCompatibleAdapter {
         let url = Self::url(d, "/v1/chat/completions")?;
         chat::complete(
             &self.clients,
+            &Self::upstream(d)?,
             d,
             request,
             &url,
@@ -76,6 +92,7 @@ impl ProviderAdapter for OpenAiCompatibleAdapter {
         let url = Self::url(d, "/v1/chat/completions")?;
         chat::stream(
             &self.clients,
+            &Self::upstream(d)?,
             d,
             request,
             &url,
@@ -93,6 +110,7 @@ impl ProviderAdapter for OpenAiCompatibleAdapter {
         let url = Self::url(d, "/v1/embeddings")?;
         embeddings::embed(
             &self.clients,
+            &Self::upstream(d)?,
             d,
             request,
             &url,
@@ -103,11 +121,14 @@ impl ProviderAdapter for OpenAiCompatibleAdapter {
     }
 
     async fn health(&self, d: &Deployment) -> Health {
-        let Ok(url) = Self::url(d, "/v1/models") else {
+        let (Ok(url), Ok(up)) = (Self::url(d, "/v1/models"), Self::upstream(d)) else {
             return Health::Unhealthy;
         };
         let rb = self.clients.get(d.timeouts.connect_ms).get(url);
-        match send(rb, Duration::from_secs(5), ProviderFamily::OpenaiCompatible).await {
+        match up
+            .send(rb, Duration::from_secs(5), ProviderFamily::OpenaiCompatible)
+            .await
+        {
             Ok(_) => Health::Healthy,
             Err(_) => Health::Unhealthy,
         }
@@ -132,6 +153,7 @@ pub mod embeddings {
     /// response origin. Vectors are asked in base64 and come back as numbers.
     pub async fn embed(
         clients: &HttpClients,
+        up: &Upstream,
         d: &Deployment,
         request: EmbeddingRequest,
         url: &str,
@@ -140,7 +162,9 @@ pub mod embeddings {
     ) -> Result<EmbeddingResponse, CanonicalError> {
         let out = egress::build_request(&request, model);
         let rb = clients.get(d.timeouts.connect_ms).post(url).json(&out);
-        let resp = send(rb, Duration::from_millis(d.timeouts.first_byte_ms), family).await?;
+        let resp = up
+            .send(rb, Duration::from_millis(d.timeouts.first_byte_ms), family)
+            .await?;
         let body = json_body(resp, Duration::from_millis(d.timeouts.total_ms), family).await?;
         egress::parse_response(&body, &request, request.id.clone(), origin(d, family))
     }
@@ -176,13 +200,15 @@ pub mod chat {
 
     async fn post(
         clients: &HttpClients,
+        up: &Upstream,
         d: &Deployment,
         url: &str,
         family: ProviderFamily,
         body: &serde_json::Value,
     ) -> Result<reqwest::Response, CanonicalError> {
         let rb = clients.get(d.timeouts.connect_ms).post(url).json(body);
-        send(rb, Duration::from_millis(d.timeouts.first_byte_ms), family).await
+        up.send(rb, Duration::from_millis(d.timeouts.first_byte_ms), family)
+            .await
     }
 
     fn with_warnings(
@@ -198,6 +224,7 @@ pub mod chat {
     /// origin.
     pub async fn complete(
         clients: &HttpClients,
+        up: &Upstream,
         d: &Deployment,
         request: CanonicalRequest,
         url: &str,
@@ -207,7 +234,7 @@ pub mod chat {
         let mut req = request;
         req.stream = false;
         let out = egress::build_request(&req, model, target(d, family))?;
-        let resp = post(clients, d, url, family, &out.body).await?;
+        let resp = post(clients, up, d, url, family, &out.body).await?;
         let body = json_body(resp, Duration::from_millis(d.timeouts.total_ms), family).await?;
         let mut parsed = egress::parse_response(
             &body,
@@ -223,6 +250,7 @@ pub mod chat {
     /// Streaming call to `url` for `model`, as [`complete`].
     pub async fn stream(
         clients: &HttpClients,
+        up: &Upstream,
         d: &Deployment,
         request: CanonicalRequest,
         url: &str,
@@ -232,7 +260,7 @@ pub mod chat {
         let mut req = request;
         req.stream = true;
         let out = egress::build_request(&req, model, target(d, family))?;
-        let resp = post(clients, d, url, family, &out.body).await?;
+        let resp = post(clients, up, d, url, family, &out.body).await?;
         let multi = req
             .generation
             .as_ref()
@@ -351,6 +379,8 @@ mod tests {
             base_url: Some(base_url),
             timeouts: Timeouts::default(),
             hints: DeploymentHints::default(),
+            credential: None,
+            extra_headers: Default::default(),
         }
     }
 
@@ -499,5 +529,65 @@ data: [DONE]\n\n";
         assert_eq!(resp.model, "embed-local");
         assert_eq!(resp.usage.input_tokens, 2);
         assert_eq!(resp.deployment.unwrap().deployment, "dep_test0001");
+    }
+
+    #[tokio::test]
+    async fn every_request_carries_the_credential_and_the_static_headers() {
+        use axum::http::HeaderMap;
+        // The static headers cannot replace the credential.
+        fn check(h: &HeaderMap) {
+            assert_eq!(h["authorization"], "Bearer vllm-token");
+            assert_eq!(h["x-tenant"], "acme");
+        }
+        let app = Router::new()
+            .route(
+                "/v1/chat/completions",
+                post(|h: HeaderMap| async move {
+                    check(&h);
+                    axum::Json(serde_json::json!({"id": "x", "choices": [{"index": 0,
+                        "message": {"role": "assistant", "content": "ok"}, "finish_reason": "stop"}],
+                        "usage": {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2}}))
+                }),
+            )
+            .route(
+                "/v1/embeddings",
+                post(|h: HeaderMap| async move {
+                    check(&h);
+                    axum::Json(serde_json::json!({"object": "list", "data": [
+                        {"object": "embedding", "index": 0, "embedding": "AACAPwAAAD8="},
+                        {"object": "embedding", "index": 1, "embedding": "AACAPwAAAD8="}],
+                        "usage": {"prompt_tokens": 2, "total_tokens": 2}}))
+                }),
+            )
+            .route(
+                "/v1/models",
+                axum::routing::get(|h: HeaderMap| async move {
+                    check(&h);
+                    axum::Json(serde_json::json!({"object": "list", "data": []}))
+                }),
+            );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+
+        let mut d = deployment(format!("http://{addr}"));
+        d.credential = Some(lgw_spi::Credential::new("vllm-token"));
+        d.extra_headers = [
+            ("x-tenant".to_string(), "acme".to_string()),
+            ("Authorization".to_string(), "Bearer not-this".to_string()),
+        ]
+        .into();
+        let adapter = OpenAiCompatibleAdapter::new();
+        adapter.complete(&d, request()).await.unwrap();
+        adapter
+            .embed(&d, embedding_request("embed-local"))
+            .await
+            .unwrap();
+        assert_eq!(adapter.health(&d).await, Health::Healthy);
+
+        d.extra_headers = [("bad header".to_string(), "x".to_string())].into();
+        let err = adapter.complete(&d, request()).await.unwrap_err();
+        assert_eq!(err.category, lgw_canonical::ErrorCategory::ProviderError);
+        assert!(!err.message.contains("vllm-token"), "{}", err.message);
     }
 }

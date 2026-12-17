@@ -293,8 +293,12 @@ async fn main() -> anyhow::Result<()> {
         _ => Metering::start(source, vec![Arc::new(StdoutSink)]),
     };
     let initial = sync::load_disk(&boot, pull.as_ref().map(|s| &s.key));
+    let node_key = boot
+        .node_token
+        .as_ref()
+        .map(|t| lgw_config::secrets::NodeKey::from_token(t.expose()));
     let state = Arc::new(AppState::new(initial.and_then(|s| {
-        Runtime::new(s)
+        Runtime::new(s, node_key.as_ref())
             .inspect_err(|e| tracing::error!(error = %e, "local snapshot refused: its access policies do not compile"))
             .ok()
     }), metering));

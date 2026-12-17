@@ -1,4 +1,4 @@
-//! Configuration snapshot of the data plane (schema `spec/schemas/snapshot/0.6`).
+//! Configuration snapshot of the data plane (schema `spec/schemas/snapshot/0.7`).
 //!
 //! A node keeps one [`Snapshot`] in memory and serves every request from it, without
 //! touching a database (invariant 4). Loading validates the document against the JSON
@@ -13,15 +13,15 @@ use time::OffsetDateTime;
 /// JSON Schema of the snapshot, compiled into the binary so that a node never accepts a
 /// document the control plane could not have produced.
 pub const SNAPSHOT_SCHEMA: &str =
-    include_str!("../../../spec/schemas/snapshot/0.6/snapshot.schema.json");
+    include_str!("../../../spec/schemas/snapshot/0.7/snapshot.schema.json");
 
 /// The `schema_version` this release reads from the control plane and compiles.
-pub const SNAPSHOT_SCHEMA_VERSION: &str = "0.6.0";
+pub const SNAPSHOT_SCHEMA_VERSION: &str = "0.7.0";
 
 /// The previous minor version, read only from a node's own disk copy (ADR-0031): a minor
 /// version only adds optional fields whose absence means the previous behaviour, so the
 /// current schema accepts it once `schema_version` is replaced.
-pub const PREVIOUS_SNAPSHOT_SCHEMA_VERSION: &str = "0.5.0";
+pub const PREVIOUS_SNAPSHOT_SCHEMA_VERSION: &str = "0.6.0";
 
 /// Why a snapshot was refused.
 #[derive(Debug, thiserror::Error)]
@@ -122,6 +122,13 @@ pub struct Provider {
     pub adapter: AdapterKind,
     pub base_url: Option<String>,
     pub timeouts: Timeouts,
+    /// Static headers sent to the provider with every request (0.7); not secrets.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub extra_headers: BTreeMap<String, String>,
+    /// The provider has a credential, carried in `secrets` (0.7). A node that cannot open
+    /// `secrets` answers `provider_not_configured` instead of calling it without a key.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub has_credential: bool,
 }
 
 /// Effective capabilities of a deployment; absent means false.
@@ -480,6 +487,9 @@ pub struct SnapshotDocument {
     pub sidecars: Sidecars,
     #[serde(default, skip_serializing_if = "Installation::is_empty")]
     pub installation: Installation,
+    /// Provider credentials encrypted for the active nodes (0.7, ADR-0032).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub secrets: Option<crate::secrets::Jwe>,
     pub providers: Vec<Provider>,
     pub deployments: Vec<Deployment>,
     pub models: Vec<LogicalModel>,
@@ -783,8 +793,8 @@ impl Snapshot {
 mod tests {
     use super::*;
 
-    const EXAMPLE: &str = include_str!("../../../spec/fixtures/snapshot/0.6/example.json");
-    const PREVIOUS: &str = include_str!("../../../spec/fixtures/snapshot/0.5/example.json");
+    const EXAMPLE: &str = include_str!("../../../spec/fixtures/snapshot/0.7/example.json");
+    const PREVIOUS: &str = include_str!("../../../spec/fixtures/snapshot/0.6/example.json");
 
     fn with_key(key: &str) -> Vec<u8> {
         EXAMPLE
@@ -799,14 +809,14 @@ mod tests {
     fn the_previous_minor_is_read_only_from_the_disk_copy() {
         let from_cp = Snapshot::from_json(PREVIOUS.as_bytes()).unwrap_err();
         assert!(
-            matches!(&from_cp, SnapshotError::Version { found, .. } if found == "0.5.0"),
+            matches!(&from_cp, SnapshotError::Version { found, .. } if found == "0.6.0"),
             "{from_cp}"
         );
         let disk = Snapshot::from_disk_copy(PREVIOUS.as_bytes()).unwrap();
-        assert_eq!(disk.document.schema_version, "0.5.0");
-        assert_eq!(disk.max_disconnected(), None, "0.5 has no limit");
+        assert_eq!(disk.document.schema_version, "0.6.0");
+        assert!(disk.document.secrets.is_none(), "0.6 has no secrets");
 
-        let older = PREVIOUS.replace("\"0.5.0\"", "\"0.4.0\"");
+        let older = PREVIOUS.replace("\"0.6.0\"", "\"0.5.0\"");
         let err = Snapshot::from_disk_copy(older.as_bytes()).unwrap_err();
         assert!(matches!(err, SnapshotError::Version { .. }), "{err}");
     }

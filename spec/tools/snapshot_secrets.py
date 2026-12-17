@@ -97,6 +97,8 @@ def make_fixture():
     for p in doc["providers"]:
         if p["id"] == "prv_ollama0001":
             p["extra_headers"] = {"x-tenant": "fixture"}
+        if p["id"] in FIXTURE_CONTENT["providers"]:
+            p["has_credential"] = True
     keys = {node_id: node_key(token) for node_id, token in FIXTURE_NODES.items()}
     out = {}
     for k, v in doc.items():

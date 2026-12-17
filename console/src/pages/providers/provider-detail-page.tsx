@@ -125,9 +125,11 @@ function ProviderDetail({ orgId, providerId }: { orgId: string; providerId: stri
               </CardContent>
             </Card>
             {p.traffic.via === 'bifrost' && (
-              <Alert variant="info">
+              <Alert variant={p.credential.configured ? 'info' : 'warning'}>
                 <Info aria-hidden />
-                <AlertDescription>{t('providers.bifrostNote')}</AlertDescription>
+                <AlertDescription>
+                  {t(p.credential.configured ? 'providers.bifrostNote' : 'providers.bifrostNoCredential')}
+                </AlertDescription>
               </Alert>
             )}
             <ProviderFormDialog orgId={orgId} provider={p} open={editProvider} onOpenChange={setEditProvider} />
