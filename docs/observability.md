@@ -61,7 +61,7 @@ Metriche nostre:
 | Metrica | Tipo, unità | Significato |
 | --- | --- | --- |
 | `lgw.requests` | contatore, `{request}` | una per richiesta di inferenza (non `count_tokens` né l'elenco dei modelli), anche quelle fermate prima del provider o rifiutate per chiave e corpo; attributi `lgw.dialect`, `lgw.outcome` (`success`, `error`, `client_aborted`), `error.type` ed `lgw.model` (`_OTHER` se la richiesta non ha risolto un modello logico) |
-| `lgw.config.sync.age` | gauge, `s` | solo sui nodi collegati a un piano di controllo: secondi dall'ultimo contatto riuscito (snapshot applicato o invariato), o dall'avvio del nodo; un valore che cresce oltre qualche intervallo di polling segnala il piano di controllo irraggiungibile |
+| `lgw.config.sync.age` | gauge, `s` | solo sui nodi collegati a un piano di controllo: secondi dall'ultimo contatto riuscito (snapshot applicato o invariato), ricordato su disco in `<copia>.contact` così un riavvio non lo azzera, altrimenti dall'ultima modifica della copia o dall'avvio; è lo stesso conteggio del limite `node_max_disconnected_seconds` ([ADR-0031](adr/0031-compatibilita-snapshot-ed-eta-massima.md)); un valore che cresce oltre qualche intervallo di polling segnala il piano di controllo irraggiungibile |
 
 Nessuna metrica porta attributi di tenant: il dettaglio per organizzazione, progetto e
 chiave sta nel ledger.

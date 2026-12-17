@@ -63,6 +63,9 @@ destinazione della rotta; un rifiuto dà `403` e una voce di audit `inference.de
   oltre `expires_at` è rifiutata anche se lo snapshot la dà ancora attiva, e una data
   illeggibile la rifiuta.
 - Rotazione con periodo di sovrapposizione; revoca propagata con lo snapshot successivo.
+  Un nodo isolato dal piano di controllo non la riceve: con `node_max_disconnected_seconds`
+  impostato smette di servire oltre quel tempo, così una revoca vale ovunque entro il limite
+  ([ADR-0031](adr/0031-compatibilita-snapshot-ed-eta-massima.md)).
 
 ## Segreti dei vendor
 

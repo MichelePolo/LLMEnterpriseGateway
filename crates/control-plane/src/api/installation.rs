@@ -69,6 +69,8 @@ pub async fn put_settings(
     )
     .await?;
     tx.commit().await?;
+    // The limit without contact and the egress rules reach the nodes in the snapshot.
+    state.config_changed();
     Ok(resource(StatusCode::OK, revision + 1, None, None, value))
 }
 

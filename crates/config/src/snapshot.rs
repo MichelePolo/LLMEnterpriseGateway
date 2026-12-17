@@ -1,4 +1,4 @@
-//! Configuration snapshot of the data plane (schema `spec/schemas/snapshot/0.5`).
+//! Configuration snapshot of the data plane (schema `spec/schemas/snapshot/0.6`).
 //!
 //! A node keeps one [`Snapshot`] in memory and serves every request from it, without
 //! touching a database (invariant 4). Loading validates the document against the JSON
@@ -13,16 +13,26 @@ use time::OffsetDateTime;
 /// JSON Schema of the snapshot, compiled into the binary so that a node never accepts a
 /// document the control plane could not have produced.
 pub const SNAPSHOT_SCHEMA: &str =
-    include_str!("../../../spec/schemas/snapshot/0.5/snapshot.schema.json");
+    include_str!("../../../spec/schemas/snapshot/0.6/snapshot.schema.json");
 
-/// Supported `schema_version`.
-pub const SNAPSHOT_SCHEMA_VERSION: &str = "0.5.0";
+/// The `schema_version` this release reads from the control plane and compiles.
+pub const SNAPSHOT_SCHEMA_VERSION: &str = "0.6.0";
+
+/// The previous minor version, read only from a node's own disk copy (ADR-0031): a minor
+/// version only adds optional fields whose absence means the previous behaviour, so the
+/// current schema accepts it once `schema_version` is replaced.
+pub const PREVIOUS_SNAPSHOT_SCHEMA_VERSION: &str = "0.5.0";
 
 /// Why a snapshot was refused.
 #[derive(Debug, thiserror::Error)]
 pub enum SnapshotError {
     #[error("snapshot is not valid JSON: {0}")]
     Json(#[from] serde_json::Error),
+    #[error(
+        "snapshot schema_version {found} is not readable by this node (it reads {expected}): \
+         the control plane and the node must run releases with the same snapshot schema"
+    )]
+    Version { found: String, expected: String },
     #[error("snapshot does not match the schema: {0}")]
     Schema(String),
     #[error("snapshot is inconsistent: {0}")]
@@ -74,6 +84,21 @@ pub struct Timeouts {
     pub first_byte_ms: u64,
     pub stream_idle_ms: u64,
     pub total_ms: u64,
+}
+
+/// Installation settings the nodes apply (0.6). Absent means the 0.5 behaviour.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Installation {
+    /// Seconds without a successful contact with the control plane after which the node
+    /// stops serving inference (ADR-0031); `None` means no limit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub node_max_disconnected_seconds: Option<u64>,
+}
+
+impl Installation {
+    fn is_empty(&self) -> bool {
+        self == &Self::default()
+    }
 }
 
 /// Local sidecars, the same on every node.
@@ -453,6 +478,8 @@ pub struct SnapshotDocument {
     pub generated_at: String,
     #[serde(default)]
     pub sidecars: Sidecars,
+    #[serde(default, skip_serializing_if = "Installation::is_empty")]
+    pub installation: Installation,
     pub providers: Vec<Provider>,
     pub deployments: Vec<Deployment>,
     pub models: Vec<LogicalModel>,
@@ -512,13 +539,37 @@ fn index<T>(
 impl Snapshot {
     /// Parses and validates a snapshot.
     pub fn from_json(raw: &[u8]) -> Result<Self, SnapshotError> {
+        Self::parse(raw, false)
+    }
+
+    /// The same for a node's own disk copy, which may also have the previous minor
+    /// `schema_version`: after an upgrade the node restarts with the snapshot it was
+    /// serving, without waiting for the control plane (ADR-0031).
+    pub fn from_disk_copy(raw: &[u8]) -> Result<Self, SnapshotError> {
+        Self::parse(raw, true)
+    }
+
+    fn parse(raw: &[u8], previous_minor: bool) -> Result<Self, SnapshotError> {
         let value: serde_json::Value = serde_json::from_slice(raw)?;
+        let found = value["schema_version"].as_str().unwrap_or_default();
+        let readable = found == SNAPSHOT_SCHEMA_VERSION
+            || previous_minor && found == PREVIOUS_SNAPSHOT_SCHEMA_VERSION;
+        if !readable {
+            return Err(SnapshotError::Version {
+                found: found.to_string(),
+                expected: SNAPSHOT_SCHEMA_VERSION.to_string(),
+            });
+        }
+        // The previous minor is checked against the current schema: it only lacks
+        // optional fields (spec/tools/validate_documents.py checks the rule in CI).
+        let mut checked = value.clone();
+        checked["schema_version"] = SNAPSHOT_SCHEMA_VERSION.into();
         let schema: serde_json::Value =
             serde_json::from_str(SNAPSHOT_SCHEMA).expect("embedded schema is valid JSON");
         let validator = jsonschema::validator_for(&schema)
             .map_err(|e| SnapshotError::Schema(format!("embedded schema: {e}")))?;
         let errors: Vec<String> = validator
-            .iter_errors(&value)
+            .iter_errors(&checked)
             .take(5)
             .map(|e| format!("{} at {}", e, e.instance_path()))
             .collect();
@@ -633,6 +684,14 @@ impl Snapshot {
     }
 
     /// Configuration version.
+    /// The limit without contact with the control plane set by the installation, if any.
+    pub fn max_disconnected(&self) -> Option<std::time::Duration> {
+        self.document
+            .installation
+            .node_max_disconnected_seconds
+            .map(std::time::Duration::from_secs)
+    }
+
     pub fn version(&self) -> u64 {
         self.document.version
     }
@@ -724,7 +783,8 @@ impl Snapshot {
 mod tests {
     use super::*;
 
-    const EXAMPLE: &str = include_str!("../../../spec/fixtures/snapshot/0.5/example.json");
+    const EXAMPLE: &str = include_str!("../../../spec/fixtures/snapshot/0.6/example.json");
+    const PREVIOUS: &str = include_str!("../../../spec/fixtures/snapshot/0.5/example.json");
 
     fn with_key(key: &str) -> Vec<u8> {
         EXAMPLE
@@ -733,6 +793,36 @@ mod tests {
                 &hash_api_key(key),
             )
             .into_bytes()
+    }
+
+    #[test]
+    fn the_previous_minor_is_read_only_from_the_disk_copy() {
+        let from_cp = Snapshot::from_json(PREVIOUS.as_bytes()).unwrap_err();
+        assert!(
+            matches!(&from_cp, SnapshotError::Version { found, .. } if found == "0.5.0"),
+            "{from_cp}"
+        );
+        let disk = Snapshot::from_disk_copy(PREVIOUS.as_bytes()).unwrap();
+        assert_eq!(disk.document.schema_version, "0.5.0");
+        assert_eq!(disk.max_disconnected(), None, "0.5 has no limit");
+
+        let older = PREVIOUS.replace("\"0.5.0\"", "\"0.4.0\"");
+        let err = Snapshot::from_disk_copy(older.as_bytes()).unwrap_err();
+        assert!(matches!(err, SnapshotError::Version { .. }), "{err}");
+    }
+
+    #[test]
+    fn the_installation_sets_the_limit_without_contact() {
+        let snap = Snapshot::from_json(EXAMPLE.as_bytes()).unwrap();
+        assert_eq!(
+            snap.max_disconnected(),
+            Some(std::time::Duration::from_secs(86400))
+        );
+        let short = EXAMPLE.replace("86400", "60");
+        assert!(matches!(
+            Snapshot::from_json(short.as_bytes()),
+            Err(SnapshotError::Schema(_))
+        ));
     }
 
     #[test]

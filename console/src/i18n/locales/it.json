@@ -542,6 +542,14 @@
       "revokeTitle": "Revocare {{name}}?",
       "revokeDescription": "Il nodo non riceve più snapshot; continua a servire con l'ultimo che ha."
     },
+    "nodeLimit": {
+      "title": "Limite senza contatto",
+      "description": "Dopo quanto tempo senza contatto con il piano di controllo un nodo smette di servire (risponde 503). Serve a far valere revoche e cambi di prezzo anche sui nodi isolati; un nodo senza piano di controllo lo ignora.",
+      "minutes": "Minuti",
+      "hint": "Almeno 5 minuti. Vuoto: nessun limite, i nodi servono con l'ultimo snapshot finché serve.",
+      "none": "Nessun limite",
+      "savedHint": "Arriva ai nodi con il prossimo snapshot."
+    },
     "signing": {
       "title": "Chiave pubblica degli snapshot",
       "description": "I nodi verificano con questa chiave la firma di ogni snapshot."

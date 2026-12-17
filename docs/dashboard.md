@@ -74,7 +74,7 @@ sola lettura, non provider, utenti e installazione.
 | Policy e logging | Politica di logging nel riquadro dell'organizzazione e nei menu di progetti e chiavi, con anteprima; «Richieste registrate» nella pagina Consumi per i lettori di payload; una risposta di embedding si mostra senza vettori, con la nota «vettori omessi». Pagina Policy: elenco, editor CodeMirror con evidenziazione di Cedar, modelli pronti e validazione mentre si scrive, pannello «Prova» che simula una richiesta destinazione per destinazione |
 | Audit | Ricerca con filtri, dal più recente; esportazione più avanti |
 | Versioni | Elenco nella panoramica; diff, rollback ed export/import più avanti |
-| Installazione | Destinazioni interne consentite, nodi, chiave pubblica degli snapshot (solo admin di installazione) |
+| Installazione | Destinazioni interne consentite, nodi, limite senza contatto dei nodi, chiave pubblica degli snapshot (solo admin di installazione) |
 
 Design system, build, routing e lingue sono decisi ([ADR-0017](adr/0017-console-shadcn-palette-semantica.md),
 [development.md](development.md#console)): shadcn/ui, Vite, React Router, italiano e inglese.

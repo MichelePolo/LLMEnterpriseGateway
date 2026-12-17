@@ -8,8 +8,8 @@ use std::sync::Arc;
 use bytes::Bytes;
 use ed25519_dalek::SigningKey;
 use lgw_config::{
-    AdapterKind, ApiKey, Capabilities, Deployment, KeyStatus, LogicalModel, Price, Provider, Route,
-    RouteTarget, SidecarAddress, Sidecars, Snapshot, SnapshotDocument,
+    AdapterKind, ApiKey, Capabilities, Deployment, Installation, KeyStatus, LogicalModel, Price,
+    Provider, Route, RouteTarget, SidecarAddress, Sidecars, Snapshot, SnapshotDocument,
 };
 use serde_json::Value;
 use sqlx::{PgPool, Row};
@@ -146,12 +146,10 @@ pub async fn run(state: Arc<AppState>, publish: watch::Sender<Option<Arc<Publish
         };
         // At start compile anyway: a new release may compile the same configuration
         // differently (new capability defaults, for example), and the nodes must get it.
-        // An identical result is not published.
-        let only_if_changed = first && !needed;
+        // The same after a change outside the organizations' versions (installation
+        // settings). An identical result is not published.
+        let only_if_changed = !needed;
         first = false;
-        if !needed && !only_if_changed {
-            continue;
-        }
         match compile(&state, only_if_changed).await {
             Ok(None) => tracing::info!("configuration compiles to the published snapshot"),
             Ok(Some(p)) => {
@@ -503,6 +501,9 @@ async fn compile(state: &AppState, only_if_changed: bool) -> anyhow::Result<Opti
             bifrost: bifrost.then(|| SidecarAddress {
                 base_url: state.bifrost_url.clone(),
             }),
+        },
+        installation: Installation {
+            node_max_disconnected_seconds: settings.node_max_disconnected_seconds,
         },
         providers: providers_out,
         deployments: deployments_out,

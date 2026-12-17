@@ -589,6 +589,7 @@ mod tests {
                 organization_ids: vec![],
                 note: None,
             }],
+            ..Default::default()
         }
     }
 

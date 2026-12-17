@@ -3,7 +3,7 @@
 Uso: python3 deploy/dev/make_snapshot.py [--ollama-model nimble:latest] [--claude-model claude-haiku-4-5]
      [--openai-model gpt-5.4-nano]
 
-Scrive deploy/dev/snapshot.local.json (schema spec/schemas/snapshot/0.5) e, solo alla
+Scrive deploy/dev/snapshot.local.json (schema spec/schemas/snapshot/0.6) e, solo alla
 prima esecuzione, una chiave casuale in deploy/dev/gateway-key.local: entrambi i file sono
 ignorati da git. Nel repository resta solo l'hash della chiave di esempio, mai una chiave.
 
@@ -33,7 +33,7 @@ def main():
         print(f"nuova chiave scritta in {key_file}")
     key = key_file.read_text().strip()
 
-    template = json.loads((HERE.parent.parent / "spec/fixtures/snapshot/0.5/example.json").read_text())
+    template = json.loads((HERE.parent.parent / "spec/fixtures/snapshot/0.6/example.json").read_text())
     template["generated_at"] = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     template["sidecars"]["bifrost"]["base_url"] = args.bifrost_url
     for p in template["providers"]:

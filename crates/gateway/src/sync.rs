@@ -4,6 +4,7 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::time::Duration;
 
 use ed25519_dalek::VerifyingKey;
@@ -82,9 +83,14 @@ pub fn load_disk(boot: &GatewayBootstrap, key: Option<&VerifyingKey>) -> Option<
             return None;
         }
     }
-    match Snapshot::from_json(&raw) {
+    match Snapshot::from_disk_copy(&raw) {
         Ok(s) => {
             tracing::info!(path = %path.display(), version = s.version(), hash = %s.hash, counts = ?s.summary(), "snapshot loaded from disk");
+            if s.document.schema_version != lgw_config::SNAPSHOT_SCHEMA_VERSION {
+                // ADR-0031: the copy written before an upgrade, served until the control
+                // plane publishes the schema of this release.
+                tracing::warn!(schema_version = %s.document.schema_version, expected = lgw_config::SNAPSHOT_SCHEMA_VERSION, "local snapshot has the previous schema: serving it until the control plane publishes the new one");
+            }
             Some(s)
         }
         Err(e) => {
@@ -105,6 +111,84 @@ fn save(path: &Path, body: &[u8], signature: &str) -> std::io::Result<()> {
     std::fs::rename(&tmp_body, path)
 }
 
+/// Last successful contact with the control plane, in unix seconds (ADR-0031): a
+/// snapshot applied, or confirmed current. Read by the serving check and by the
+/// `lgw.config.sync.age` metric; meaningful only once [`start_contact_clock`] ran.
+static LAST_CONTACT: AtomicI64 = AtomicI64::new(0);
+static SYNCING: AtomicBool = AtomicBool::new(false);
+static CONTACT_WRITE_FAILED: AtomicBool = AtomicBool::new(false);
+
+/// The file next to the disk copy where the node remembers its last contact, so that a
+/// restart does not reset the count.
+fn contact_path(snapshot: &Path) -> PathBuf {
+    let mut p = snapshot.as_os_str().to_owned();
+    p.push(".contact");
+    PathBuf::from(p)
+}
+
+/// Where the count starts: the contact remembered on disk, otherwise the time the disk
+/// copy was written, otherwise now. Never in the future.
+fn initial_contact(snapshot: Option<&Path>, now: i64) -> i64 {
+    let remembered = snapshot.and_then(|p| {
+        std::fs::read_to_string(contact_path(p))
+            .ok()
+            .and_then(|s| s.trim().parse::<i64>().ok())
+            .or_else(|| {
+                let written = std::fs::metadata(p).and_then(|m| m.modified()).ok()?;
+                let secs = written
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .ok()?
+                    .as_secs();
+                i64::try_from(secs).ok()
+            })
+    });
+    remembered.map_or(now, |t| t.min(now))
+}
+
+/// The node pulls its snapshots from a control plane: from now on the time since the last
+/// contact counts. Call it before serving.
+pub fn start_contact_clock(snapshot: Option<&Path>) {
+    let now = crate::unix_now_i64();
+    LAST_CONTACT.store(initial_contact(snapshot, now), Ordering::Relaxed);
+    SYNCING.store(true, Ordering::Relaxed);
+}
+
+fn contacted(snapshot: Option<&Path>) {
+    let now = crate::unix_now_i64();
+    LAST_CONTACT.store(now, Ordering::Relaxed);
+    let Some(path) = snapshot else { return };
+    let file = contact_path(path);
+    let tmp = file.with_extension("contact.tmp");
+    let written = std::fs::write(&tmp, now.to_string()).and_then(|()| std::fs::rename(&tmp, &file));
+    match written {
+        Ok(()) => CONTACT_WRITE_FAILED.store(false, Ordering::Relaxed),
+        Err(e) => {
+            if !CONTACT_WRITE_FAILED.swap(true, Ordering::Relaxed) {
+                tracing::warn!(path = %file.display(), error = %e, "cannot remember the last contact on disk: a restart counts from the disk copy");
+            }
+        }
+    }
+}
+
+/// Time since the last contact; `None` for a node without a control plane, which reads
+/// its snapshot from disk only.
+pub fn since_contact() -> Option<Duration> {
+    SYNCING.load(Ordering::Relaxed).then(|| {
+        let secs = crate::unix_now_i64() - LAST_CONTACT.load(Ordering::Relaxed);
+        Duration::from_secs(u64::try_from(secs).unwrap_or(0))
+    })
+}
+
+/// True when the node must stop serving: it syncs with a control plane and the last
+/// contact is older than `limit`.
+pub fn past_limit(limit: Duration) -> bool {
+    exceeded(since_contact(), limit)
+}
+
+fn exceeded(since_contact: Option<Duration>, limit: Duration) -> bool {
+    since_contact.is_some_and(|since| since > limit)
+}
+
 enum Outcome {
     Applied,
     Unchanged,
@@ -117,11 +201,10 @@ pub async fn run(state: Arc<AppState>, src: Source) {
         .build()
         .expect("static client configuration");
     let mut backoff = Duration::from_secs(1);
-    crate::metrics::sync_started();
     loop {
         match poll(&state, &src, &client).await {
             Ok(_) => {
-                crate::metrics::config_synced();
+                contacted(src.path.as_deref());
                 backoff = Duration::from_secs(1);
             }
             Err(e) => {
@@ -134,7 +217,7 @@ pub async fn run(state: Arc<AppState>, src: Source) {
 }
 
 async fn poll(state: &AppState, src: &Source, client: &reqwest::Client) -> anyhow::Result<Outcome> {
-    let current = state.runtime();
+    let current = state.current();
     let mut req = client
         .get(&src.url)
         .header(AUTHORIZATION, format!("Bearer {}", src.token.expose()));
@@ -178,16 +261,68 @@ async fn poll(state: &AppState, src: &Source, client: &reqwest::Client) -> anyho
             rt.snapshot.version()
         );
     }
+    // Compile the policies before anything else changes: a snapshot this node cannot
+    // enforce is refused whole, and never becomes the copy a restart starts from.
+    let runtime = Runtime::new(snapshot)?;
+    let s = &runtime.snapshot;
+    tracing::info!(version = s.version(), hash = %s.hash, counts = ?s.summary(), "snapshot applied");
     if let Some(path) = &src.path
         && let Err(e) = save(path, &body, &signature)
     {
         // Serving the new configuration matters more than the local copy.
         tracing::error!(path = %path.display(), error = %e, "cannot write the local snapshot copy");
     }
-    tracing::info!(version = snapshot.version(), hash = %snapshot.hash, counts = ?snapshot.summary(), "snapshot applied");
-    // Compile the policies before anything else changes: a snapshot this node cannot
-    // enforce is refused whole.
-    let runtime = Runtime::new(snapshot)?;
     state.replace(runtime);
     Ok(Outcome::Applied)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn scratch() -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("lgw-sync-{}", uuid::Uuid::now_v7().simple()));
+        std::fs::create_dir_all(&dir).unwrap();
+        dir.join("snapshot.json")
+    }
+
+    #[test]
+    fn only_a_node_with_a_control_plane_expires() {
+        let limit = Duration::from_secs(300);
+        assert!(!exceeded(None, limit), "no control plane, no limit");
+        assert!(!exceeded(Some(Duration::from_secs(300)), limit));
+        assert!(exceeded(Some(Duration::from_secs(301)), limit));
+    }
+
+    #[test]
+    fn a_restart_keeps_counting_from_the_last_contact() {
+        let snapshot = scratch();
+        let now = 1_800_000_000;
+        assert_eq!(
+            initial_contact(Some(&snapshot), now),
+            now,
+            "nothing on disk"
+        );
+        assert_eq!(initial_contact(None, now), now, "no disk copy configured");
+
+        std::fs::write(&snapshot, "{}").unwrap();
+        let written = initial_contact(Some(&snapshot), i64::MAX);
+        assert!(
+            written > 1_700_000_000,
+            "without a contact file, the copy's write time"
+        );
+
+        contacted(Some(&snapshot));
+        let remembered: i64 = std::fs::read_to_string(contact_path(&snapshot))
+            .unwrap()
+            .parse()
+            .unwrap();
+        assert_eq!(initial_contact(Some(&snapshot), i64::MAX), remembered);
+        assert_eq!(
+            initial_contact(Some(&snapshot), remembered - 10),
+            remembered - 10,
+            "never in the future"
+        );
+        std::fs::remove_dir_all(snapshot.parent().unwrap()).unwrap();
+    }
 }

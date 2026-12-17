@@ -542,6 +542,14 @@
       "revokeTitle": "Revoke {{name}}?",
       "revokeDescription": "The node gets no more snapshots; it keeps serving with the last one it has."
     },
+    "nodeLimit": {
+      "title": "Limit without contact",
+      "description": "How long a node may go without contact with the control plane before it stops serving (it answers 503). It makes revocations and price changes hold on isolated nodes too; a node without a control plane ignores it.",
+      "minutes": "Minutes",
+      "hint": "At least 5 minutes. Empty: no limit, nodes keep serving with the last snapshot.",
+      "none": "No limit",
+      "savedHint": "Reaches the nodes with the next snapshot."
+    },
     "signing": {
       "title": "Snapshot public key",
       "description": "Nodes verify the signature of every snapshot with this key."

@@ -26,10 +26,27 @@ pub struct AllowEntry {
 pub struct InstallationSettings {
     #[serde(default)]
     pub egress_allowlist: Vec<AllowEntry>,
+    /// Seconds a node may go without contact with the control plane before it stops
+    /// serving (ADR-0031); `None` means no limit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub node_max_disconnected_seconds: Option<u64>,
 }
+
+/// Shortest limit without contact: a few long polls of 30 seconds, with room for a
+/// restart of the control plane.
+pub const MIN_MAX_DISCONNECTED_SECONDS: u64 = 300;
 
 impl InstallationSettings {
     pub fn validate(&self) -> ApiResult<()> {
+        if self
+            .node_max_disconnected_seconds
+            .is_some_and(|s| s < MIN_MAX_DISCONNECTED_SECONDS)
+        {
+            return Err(ApiError::validation(
+                "/node_max_disconnected_seconds",
+                "at least 300 seconds",
+            ));
+        }
         for (i, e) in self.egress_allowlist.iter().enumerate() {
             let pointer = format!("/egress_allowlist/{i}/cidr_or_host");
             if parse_cidr(&e.cidr_or_host).is_none() && !is_hostname(&e.cidr_or_host) {
@@ -298,6 +315,7 @@ mod tests {
                     note: None,
                 },
             ],
+            ..Default::default()
         };
         for metadata in [
             "169.254.169.254",
@@ -326,6 +344,7 @@ mod tests {
                     note: None,
                 },
             ],
+            ..Default::default()
         };
         assert!(decide(&listed, "org_a", "localhost", 11434, ip("127.0.0.1")).is_ok());
         assert!(decide(&listed, "org_a", "localhost", 8080, ip("127.0.0.1")).is_err());

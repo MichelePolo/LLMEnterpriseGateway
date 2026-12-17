@@ -33,7 +33,7 @@ use crate::faithful::{
     with_model,
 };
 use crate::metering::estimate_tokens;
-use crate::pipeline::{Ctx, admit, invalid, new_record, no_snapshot, simple};
+use crate::pipeline::{Ctx, admit, invalid, new_record, simple};
 use crate::runtime::Runtime;
 use crate::translated::{Renderer, Translated};
 use crate::{AppState, REQUEST_ID_HEADER, authenticate};
@@ -123,7 +123,7 @@ fn prepare(
     headers: &HeaderMap,
     body: &Bytes,
 ) -> Result<Admitted, CanonicalError> {
-    let runtime = state.runtime().ok_or_else(no_snapshot)?;
+    let runtime = state.serving()?;
     let key = authenticate(&runtime, headers)?.clone();
     let json: Value =
         serde_json::from_slice(body).map_err(|_| invalid("the body is not valid JSON"))?;

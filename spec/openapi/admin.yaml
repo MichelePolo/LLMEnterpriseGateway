@@ -2610,6 +2610,17 @@ components:
               note:
                 type: string
             additionalProperties: false
+        node_max_disconnected_seconds:
+          description: |
+            Seconds a gateway node may go without a successful contact with the control
+            plane (a snapshot applied, or confirmed current) before it stops serving
+            inference requests and reports not ready (ADR-0031). It reaches the nodes in the
+            snapshot. Absent or null means no limit: nodes keep serving with their last
+            snapshot. Saving a new value recompiles the snapshot.
+          oneOf:
+            - type: integer
+              minimum: 300
+            - type: 'null'
       additionalProperties: false
 
     # ---------------------------------------------------------------- session

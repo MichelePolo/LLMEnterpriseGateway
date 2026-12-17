@@ -26,7 +26,8 @@ import { toast } from 'sonner'
 
 import { NotFoundPage } from './not-found-page'
 
-type EgressEntry = NonNullable<Schemas['InstallationSettings']['egress_allowlist']>[number]
+type Settings = Schemas['InstallationSettings']
+type EgressEntry = NonNullable<Settings['egress_allowlist']>[number]
 
 /** Installation-wide settings (installation administrator only). */
 export function SettingsPage() {
@@ -38,6 +39,7 @@ export function SettingsPage() {
       <PageHeader title={t('nav.settings')} description={t('settings.description')} />
       <EgressCard />
       <NodesCard />
+      <NodeLimitCard />
       <SigningKeyCard />
     </>
   )
@@ -59,47 +61,64 @@ function toRows(list: EgressEntry[] | undefined): EgressRow[] {
   }))
 }
 
-function EgressCard() {
-  const { t } = useTranslation()
-  const queryClient = useQueryClient()
-  const settings = useQuery({
+function useSettings() {
+  return useQuery({
     queryKey: keys.installationSettings,
     queryFn: async () => {
       const { data, response } = await call(adminApi.GET('/installation/settings'))
       return { data, etag: etagOf(response) }
     },
   })
-  const [rows, setRows] = useState<EgressRow[] | null>(null)
-  const current = rows ?? toRows(settings.data?.data.egress_allowlist)
+}
 
-  const save = useMutation({
-    mutationFn: () =>
+/**
+ * Saves part of the installation settings. The PUT replaces the whole document,
+ * so the fields of the other cards travel unchanged; If-Match turns a concurrent
+ * change into a 412 instead of a silent overwrite.
+ */
+function useSaveSettings(hint: string, onSaved: () => void) {
+  const { t } = useTranslation()
+  const queryClient = useQueryClient()
+  const settings = useSettings()
+  return useMutation({
+    mutationFn: (patch: Partial<Settings>) =>
       call(
         adminApi.PUT('/installation/settings', {
           params: { header: { 'If-Match': settings.data?.etag ?? '*' } },
-          body: {
-            egress_allowlist: current
-              .filter((r) => r.host.trim())
-              .map((r) => ({
-                cidr_or_host: r.host.trim(),
-                ...(r.ports.trim() && {
-                  ports: r.ports
-                    .split(/[\s,]+/)
-                    .filter(Boolean)
-                    .map(Number),
-                }),
-                ...(r.note.trim() && { note: r.note.trim() }),
-                ...(r.orgs.length > 0 && { organization_ids: r.orgs }),
-              })),
-          },
+          body: { ...settings.data?.data, ...patch },
         }),
       ),
     onSuccess: () => {
-      setRows(null)
+      onSaved()
       void queryClient.invalidateQueries({ queryKey: keys.installationSettings })
-      toast.success(t('save.saved'), { description: t('settings.egress.savedHint') })
+      toast.success(t('save.saved'), { description: hint })
     },
   })
+}
+
+function EgressCard() {
+  const { t } = useTranslation()
+  const settings = useSettings()
+  const [rows, setRows] = useState<EgressRow[] | null>(null)
+  const current = rows ?? toRows(settings.data?.data.egress_allowlist)
+
+  const save = useSaveSettings(t('settings.egress.savedHint'), () => setRows(null))
+  const submit = () =>
+    save.mutate({
+      egress_allowlist: current
+        .filter((r) => r.host.trim())
+        .map((r) => ({
+          cidr_or_host: r.host.trim(),
+          ...(r.ports.trim() && {
+            ports: r.ports
+              .split(/[\s,]+/)
+              .filter(Boolean)
+              .map(Number),
+          }),
+          ...(r.note.trim() && { note: r.note.trim() }),
+          ...(r.orgs.length > 0 && { organization_ids: r.orgs }),
+        })),
+    })
   const update = (i: number, patch: Partial<EgressRow>) => setRows(current.map((r, j) => (j === i ? { ...r, ...patch } : r)))
 
   return (
@@ -159,12 +178,70 @@ function EgressCard() {
                       {t('common.cancel')}
                     </Button>
                   )}
-                  <Button type="button" disabled={!rows || save.isPending} onClick={() => save.mutate()}>
+                  <Button type="button" disabled={!rows || save.isPending} onClick={submit}>
                     {t('common.save')}
                   </Button>
                 </div>
               </div>
             </>
+          )}
+        </QueryState>
+      </CardContent>
+    </Card>
+  )
+}
+
+/** Optional limit after which a node without contact stops serving (ADR-0031). */
+function NodeLimitCard() {
+  const { t } = useTranslation()
+  const settings = useSettings()
+  const [minutes, setMinutes] = useState<string | null>(null)
+  const saved = settings.data?.data.node_max_disconnected_seconds
+  const current = minutes ?? (saved ? String(saved / 60) : '')
+  const save = useSaveSettings(t('settings.nodeLimit.savedHint'), () => setMinutes(null))
+  const err = save.error instanceof ApiError ? save.error : undefined
+  const fieldError = err?.field('/node_max_disconnected_seconds')
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>{t('settings.nodeLimit.title')}</CardTitle>
+        <CardDescription>{t('settings.nodeLimit.description')}</CardDescription>
+      </CardHeader>
+      <CardContent>
+        <QueryState query={settings} rows={1}>
+          {() => (
+            <form
+              className="grid gap-3"
+              onSubmit={(e) => {
+                e.preventDefault()
+                save.mutate({ node_max_disconnected_seconds: current.trim() ? Math.round(Number(current) * 60) : null })
+              }}
+            >
+              <Field id="node-limit" label={t('settings.nodeLimit.minutes')} hint={t('settings.nodeLimit.hint')} error={fieldError}>
+                <Input
+                  {...describedBy('node-limit', fieldError)}
+                  type="number"
+                  inputMode="numeric"
+                  min={5}
+                  step="any"
+                  className="max-w-48 font-mono"
+                  placeholder={t('settings.nodeLimit.none')}
+                  value={current}
+                  onChange={(e) => setMinutes(e.target.value)}
+                />
+              </Field>
+              <ProblemAlert error={save.error} />
+              <div className="flex justify-end gap-2">
+                {minutes !== null && (
+                  <Button type="button" variant="ghost" onClick={() => setMinutes(null)}>
+                    {t('common.cancel')}
+                  </Button>
+                )}
+                <Button type="submit" disabled={minutes === null || save.isPending}>
+                  {t('common.save')}
+                </Button>
+              </div>
+            </form>
           )}
         </QueryState>
       </CardContent>

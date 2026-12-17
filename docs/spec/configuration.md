@@ -1,8 +1,8 @@
 # Specifica: configurazione, snapshot e primo avvio
 
-**Stato: snapshot v0.5 e protocollo di distribuzione definiti**
-([JSON Schema](../../spec/schemas/snapshot/0.5/snapshot.schema.json),
-[esempio](../../spec/fixtures/snapshot/0.5/example.json),
+**Stato: snapshot v0.6 e protocollo di distribuzione definiti**
+([JSON Schema](../../spec/schemas/snapshot/0.6/snapshot.schema.json),
+[esempio](../../spec/fixtures/snapshot/0.6/example.json),
 [contratto della distribuzione](../../spec/openapi/distribution.yaml)). Da specificare:
 schema dell'export della configurazione.
 
@@ -110,11 +110,33 @@ La versione 0.5 aggiunge alle capacità dei deployment `embeddings` (6.5e): solo
 deployment che la dichiara serve `/v1/embeddings`. Come le altre capacità, assente vale
 falso.
 
-All'avvio il piano di controllo ricompila lo snapshot salvato se ha un'altra
-`schema_version`: dopo un aggiornamento i nodi, che accettano solo la propria, non restano
-senza uno snapshot valido in attesa della prossima modifica. Fino a quella ricompilazione un nodo
-aggiornato non ha uno snapshot che può usare: rifiuta la propria copia su disco, che ha la
-versione precedente, e resta non pronto ([domanda aperta](../open-questions.md#admin-api)).
+La versione 0.6 aggiunge `installation`, facoltativo, con le impostazioni
+dell'installazione che i nodi applicano: oggi `node_max_disconnected_seconds`, il tempo
+massimo senza contatto con il piano di controllo (minimo 300 secondi,
+[ADR-0031](../adr/0031-compatibilita-snapshot-ed-eta-massima.md)). Assente vale nessun
+limite, cioè il comportamento della 0.5. Si imposta in `PUT /installation/settings`, e
+salvarlo ricompila lo snapshot.
+
+### Compatibilità tra versioni
+
+Regole di [ADR-0031](../adr/0031-compatibilita-snapshot-ed-eta-massima.md):
+
+- Una versione minore aggiunge solo campi facoltativi, e l'assenza di un campo vale
+  esattamente il comportamento della versione precedente. Ogni paragrafo qui sopra dice
+  cosa vale l'assenza dei campi che la versione aggiunge. Togliere o rinominare un campo,
+  renderne uno obbligatorio o cambiare il significato dell'assenza fa una versione
+  maggiore. `spec/tools/validate_documents.py` controlla che gli esempi della minore
+  precedente siano validi per lo schema corrente, dopo aver sostituito `schema_version`.
+- Il nodo legge la propria versione e la minore precedente, ma la precedente solo dalla
+  propria copia su disco, all'avvio: riparte con lo snapshot che serviva, senza aspettare
+  il piano di controllo. Dal piano di controllo accetta solo la propria versione; uno
+  snapshot di un'altra viene rifiutato, scritto nel log, e il nodo continua con quello che
+  ha. Una copia più vecchia di una minore, o di un'altra versione maggiore, lascia il nodo
+  non pronto finché il piano di controllo non pubblica la sua versione.
+- Si aggiorna prima il piano di controllo, poi i nodi. All'avvio il piano di controllo
+  ricompila lo snapshot salvato se ha un'altra `schema_version`, e un nodo aggiornato dopo
+  passa allo snapshot nuovo al primo contatto. Un nodo aggiornato prima resta in servizio
+  con la sua copia ma non riceve modifiche finché il piano di controllo non è aggiornato.
 
 Il nodo valida lo snapshot contro lo schema e controlla i riferimenti interni (ogni
 deployment punta a un provider esistente della stessa organizzazione, ogni bersaglio a un
@@ -122,8 +144,9 @@ deployment della stessa organizzazione): uno snapshot non
 valido viene rifiutato e il nodo resta non pronto.
 
 All'avvio il nodo legge la sua copia su disco da `GATEWAY_SNAPSHOT_PATH` e la firma in
-`<percorso>.sig`, e la riverifica: una copia senza firma valida viene ignorata. Poi chiede
-al piano di controllo lo snapshot corrente. Senza piano di controllo, in sviluppo, il file
+`<percorso>.sig`, e la riverifica: una copia senza firma valida viene ignorata, una della
+minore precedente viene usata con un avviso nel log. Poi chiede al piano di controllo lo
+snapshot corrente. Senza piano di controllo, in sviluppo, il file
 lo genera `deploy/dev/make_snapshot.py` ([sviluppo](../development.md#prova-del-poc)).
 
 ### Protocollo di distribuzione
@@ -143,6 +166,16 @@ Contratto: [spec/openapi/distribution.yaml](../../spec/openapi/distribution.yaml
    richiama subito.
 4. Se il piano di controllo non risponde o rifiuta il token, il nodo continua con lo
    snapshot che ha e riprova con attesa crescente (fino a 30 secondi).
+
+Un contatto riuscito è uno snapshot applicato o un `304`: uno snapshot rifiutato non
+conta. Il nodo scrive l'istante dell'ultimo contatto in `<percorso>.contact`, accanto alla
+copia, così un riavvio non azzera il conteggio; senza quel file conta dall'ultima modifica
+della copia, senza copia dall'avvio. Con `installation.node_max_disconnected_seconds`
+impostato, un nodo senza contatto da più di quel tempo risponde alle richieste di
+inferenza e all'elenco dei modelli come un nodo senza snapshot: errore
+`provider_overloaded` (503, 529 nel dialetto Anthropic) con `Retry-After: 30`, e `/readyz`
+risponde `503`. Riprende al primo contatto. Un nodo senza `GATEWAY_CONTROL_PLANE_URL` ignora il
+limite.
 
 Lo snapshot è uno per installazione e la sua `version` è un contatore dell'installazione.
 Il piano di controllo ne compila uno nuovo dopo ogni scrittura che cambia la configurazione
