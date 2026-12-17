@@ -22,6 +22,8 @@ pub struct Harness {
     pub app: Router,
     pub state: Arc<AppState>,
     pub setup_token: String,
+    /// What the binary sends on SIGINT or SIGTERM.
+    pub stop: watch::Sender<bool>,
 }
 
 pub async fn harness() -> Option<Harness> {
@@ -58,6 +60,7 @@ pub async fn harness_with_bifrost(bifrost_url: &str) -> Option<Harness> {
         .unwrap()
         .unwrap();
     let (publish, published) = watch::channel(None);
+    let (stop, shutdown) = watch::channel(false);
     let state = Arc::new(AppState {
         pool,
         vault,
@@ -66,12 +69,14 @@ pub async fn harness_with_bifrost(bifrost_url: &str) -> Option<Harness> {
         bifrost_url: bifrost_url.into(),
         public_url: "http://localhost:5173".into(),
         oidc: Default::default(),
+        shutdown,
     });
     tokio::spawn(compiler::run(state.clone(), publish));
     Some(Harness {
         app: app(state.clone()),
         state,
         setup_token,
+        stop,
     })
 }
 

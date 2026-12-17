@@ -160,7 +160,8 @@ Contratto: [spec/openapi/distribution.yaml](../../spec/openapi/distribution.yaml
    `x-gateway-applied-version`.
 2. Se esiste uno snapshot più nuovo riceve subito `200` con corpo, `ETag`
    (`"sha256:<hex>"`) e firma Ed25519 in `x-gateway-snapshot-signature`; altrimenti la
-   richiesta resta aperta fino a 30 secondi e si chiude con `304`.
+   richiesta resta aperta fino a 30 secondi e si chiude con `304`, subito se il piano di
+   controllo si sta fermando (il nodo richiama da solo, e lo spegnimento non aspetta).
 3. Il nodo verifica firma, hash e schema, rifiuta una versione più vecchia di quella in uso,
    scrive corpo e firma su disco e sostituisce lo snapshot in memoria in modo atomico. Poi
    richiama subito.

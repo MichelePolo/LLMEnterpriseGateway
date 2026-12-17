@@ -113,11 +113,15 @@ pub async fn snapshot(
     if known.as_deref() != Some(current.etag.as_str()) {
         return Ok(snapshot_response(&current));
     }
-    // Long poll: answer as soon as a new snapshot is published, or 304 at the deadline.
-    let changed = tokio::time::timeout(Duration::from_secs(wait), rx.changed()).await;
+    // Long poll: answer as soon as a new snapshot is published, or 304 at the deadline or
+    // when the control plane stops (the node polls again on its own).
+    let changed = tokio::select! {
+        r = tokio::time::timeout(Duration::from_secs(wait), rx.changed()) => matches!(r, Ok(Ok(()))),
+        () = state.stopping() => false,
+    };
     let latest = rx.borrow().clone();
-    match (changed, latest) {
-        (Ok(Ok(())), Some(p)) if p.etag != current.etag => Ok(snapshot_response(&p)),
+    match latest {
+        Some(p) if changed && p.etag != current.etag => Ok(snapshot_response(&p)),
         _ => Ok(not_modified(&current)),
     }
 }
