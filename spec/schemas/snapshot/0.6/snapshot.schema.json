@@ -1,9 +1,9 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/MichelePolo/LLMEnterpriseGateway/spec/schemas/snapshot/0.5/snapshot.schema.json",
-  "title": "Snapshot di configurazione del piano dati v0.5",
+  "$id": "https://github.com/MichelePolo/LLMEnterpriseGateway/spec/schemas/snapshot/0.6/snapshot.schema.json",
+  "title": "Snapshot di configurazione del piano dati v0.6",
   "description": "Ciò che un nodo gateway tiene in memoria per servire il traffico senza leggere il database. Generato dal Config Distributor dallo stato desiderato: limiti e politiche sono già risolti, i segreti non compaiono mai (solo hash delle chiavi; le chiavi dei vendor restano nel sidecar o nel vault). Specifica: docs/spec/configuration.md#snapshot.",
-  "$comment": "schema_version 0.5.0. Aggiunge alla 0.4 la capacità embeddings dei deployment (6.5e): un deployment senza non serve /v1/embeddings. La 0.4 aveva aggiunto alla 0.3 le impostazioni delle organizzazioni che servono al percorso caldo (organizations), facoltative: un nodo 0.4 tratta un'organizzazione assente come con i valori predefiniti (nessun header del deployment). La 0.3 aveva aggiunto listini (prices), limiti e budget a cascata (limits), politica di logging effettiva per chiave (ApiKey.logging) e policy Cedar (policies), anch'essi facoltativi.",
+  "$comment": "schema_version 0.6.0. Aggiunge alla 0.5 le impostazioni dell'installazione applicate dai nodi (installation), facoltative: assenti valgono nessuna età massima senza contatto, come nella 0.5 (ADR-0031). La 0.5 aveva aggiunto alla 0.4 la capacità embeddings dei deployment (6.5e): un deployment senza non serve /v1/embeddings. La 0.4 aveva aggiunto alla 0.3 le impostazioni delle organizzazioni che servono al percorso caldo (organizations), facoltative: un nodo 0.4 tratta un'organizzazione assente come con i valori predefiniti (nessun header del deployment). La 0.3 aveva aggiunto listini (prices), limiti e budget a cascata (limits), politica di logging effettiva per chiave (ApiKey.logging) e policy Cedar (policies), anch'essi facoltativi.",
   "type": "object",
   "required": [
     "schema_version",
@@ -17,7 +17,7 @@
   "additionalProperties": false,
   "properties": {
     "schema_version": {
-      "const": "0.5.0"
+      "const": "0.6.0"
     },
     "version": {
       "description": "Versione della configurazione da cui è generato (ConfigVersion dell'Admin API).",
@@ -44,6 +44,18 @@
               "$ref": "#/$defs/HttpUrl"
             }
           }
+        }
+      }
+    },
+    "installation": {
+      "description": "Impostazioni dell'installazione che i nodi applicano (0.6). Assente vale nessun limite, come nella 0.5.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "node_max_disconnected_seconds": {
+          "description": "Secondi senza un contatto riuscito con il piano di controllo oltre i quali il nodo smette di servire le richieste di inferenza (ADR-0031). Assente: nessun limite.",
+          "type": "integer",
+          "minimum": 300
         }
       }
     },

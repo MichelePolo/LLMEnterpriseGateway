@@ -730,7 +730,7 @@ pub async fn run_store(state: Arc<crate::AppState>, store: Arc<dyn CounterStore>
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     loop {
         tick.tick().await;
-        if let Some(rt) = state.runtime() {
+        if let Some(rt) = state.current() {
             limiter.watch_budgets(&rt.snapshot);
         }
         limiter.sync(store.as_ref(), crate::unix_now_i64()).await;
@@ -755,7 +755,7 @@ pub async fn run_baseline(state: Arc<crate::AppState>, url: String, token: Strin
             || (!failing
                 && last.is_some_and(|t| t.elapsed() >= Duration::from_secs(3))
                 && state
-                    .runtime()
+                    .current()
                     .is_some_and(|rt| limiter.baseline_misses(&rt.snapshot)));
         if !due {
             tokio::time::sleep(Duration::from_secs(1)).await;
@@ -800,7 +800,7 @@ mod tests {
 
     fn snapshot(limits: serde_json::Value) -> Snapshot {
         let mut doc: serde_json::Value = serde_json::from_str(include_str!(
-            "../../../spec/fixtures/snapshot/0.5/example.json"
+            "../../../spec/fixtures/snapshot/0.6/example.json"
         ))
         .unwrap();
         doc["limits"] = limits;

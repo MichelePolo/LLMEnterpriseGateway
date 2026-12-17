@@ -19,7 +19,7 @@ use tracing::Instrument;
 use crate::metering::Status;
 use crate::pipeline::{
     Ctx, StreamMeter, admit, begin_attempt, disclose_deployment, invalid, limit, new_record,
-    no_snapshot, provider_span, record_failure, record_success, simple, span_error, span_success,
+    provider_span, record_failure, record_success, simple, span_error, span_success,
 };
 use crate::runtime::should_fall_back;
 use crate::{AppState, REQUEST_ID_HEADER, authenticate, unix_now};
@@ -55,8 +55,9 @@ pub async fn chat_completions(
         render: error_response,
     };
     let request_id = ctx.request_id.clone();
-    let Some(runtime) = state.runtime() else {
-        return ctx.reject(&no_snapshot());
+    let runtime = match state.serving() {
+        Ok(rt) => rt,
+        Err(e) => return ctx.reject(&e),
     };
     let key = match authenticate(&runtime, &headers) {
         Ok(k) => k.clone(),

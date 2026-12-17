@@ -24,7 +24,7 @@ use serde_json::{Value, json};
 
 use crate::chat::error_response;
 use crate::faithful::{self, Dialectal, FullSummary, SideParser};
-use crate::pipeline::{Ctx, category_name, invalid, no_snapshot};
+use crate::pipeline::{Ctx, category_name, invalid};
 use crate::translated::{Renderer, Translated};
 use crate::{AppState, authenticate};
 
@@ -58,8 +58,9 @@ pub async fn responses(
         render: error_response,
     };
     let rid = ctx.request_id.as_str();
-    let Some(runtime) = state.runtime() else {
-        return ctx.reject(&no_snapshot());
+    let runtime = match state.serving() {
+        Ok(rt) => rt,
+        Err(e) => return ctx.reject(&e),
     };
     let key = match authenticate(&runtime, &headers) {
         Ok(k) => k.clone(),

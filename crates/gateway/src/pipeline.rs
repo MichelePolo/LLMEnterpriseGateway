@@ -62,6 +62,24 @@ pub fn no_snapshot() -> CanonicalError {
     }
 }
 
+/// The node has had no contact with the control plane for longer than the installation
+/// allows (ADR-0031): it stops serving until the contact is back.
+pub fn config_expired(limit: std::time::Duration) -> CanonicalError {
+    CanonicalError {
+        retryable: true,
+        retry_after: Some(30),
+        ..simple(
+            ErrorCategory::ProviderOverloaded,
+            format!(
+                "the node has had no contact with the control plane for more than {} s \
+                 (node_max_disconnected_seconds): it serves again when the contact is back",
+                limit.as_secs()
+            ),
+            None,
+        )
+    }
+}
+
 /// Renders an error in the client's dialect.
 pub type Render = fn(&str, &CanonicalError) -> Response;
 

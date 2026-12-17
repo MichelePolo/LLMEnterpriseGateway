@@ -4,7 +4,6 @@
 //! next to nothing.
 
 use std::sync::OnceLock;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use lgw_canonical::{CanonicalError, Dialect};
@@ -172,7 +171,7 @@ impl Metrics {
                     "Seconds since the last successful contact with the control plane",
                 )
                 .with_callback(|o| {
-                    if let Some(age) = sync_age() {
+                    if let Some(age) = crate::sync::since_contact() {
                         o.observe(age.as_secs_f64(), &[]);
                     }
                 })
@@ -259,40 +258,7 @@ pub fn get() -> &'static Metrics {
 /// Builds the instruments, so that the gauge reports from the start and not from the
 /// first request.
 pub fn init() {
-    epoch();
     get();
-}
-
-static EPOCH: OnceLock<Instant> = OnceLock::new();
-static LAST_SYNC_MS: AtomicU64 = AtomicU64::new(0);
-static SYNCING: AtomicBool = AtomicBool::new(false);
-
-fn epoch() -> Instant {
-    *EPOCH.get_or_init(Instant::now)
-}
-
-fn since_epoch_ms() -> u64 {
-    u64::try_from(epoch().elapsed().as_millis()).unwrap_or(u64::MAX)
-}
-
-/// The node pulls its snapshots from a control plane: from now on the gauge reports, and
-/// counts from here until the first contact.
-pub fn sync_started() {
-    LAST_SYNC_MS.store(since_epoch_ms(), Ordering::Relaxed);
-    SYNCING.store(true, Ordering::Relaxed);
-}
-
-/// A successful contact with the control plane (snapshot applied or unchanged).
-pub fn config_synced() {
-    LAST_SYNC_MS.store(since_epoch_ms(), Ordering::Relaxed);
-}
-
-/// Time since the last contact; `None` for a node without a control plane, which reads its
-/// snapshot from disk only.
-fn sync_age() -> Option<Duration> {
-    SYNCING.load(Ordering::Relaxed).then(|| {
-        Duration::from_millis(since_epoch_ms().saturating_sub(LAST_SYNC_MS.load(Ordering::Relaxed)))
-    })
 }
 
 #[cfg(test)]
@@ -511,14 +477,5 @@ mod tests {
                 .all(|m| !m.name().starts_with("gen_ai.client.embeddings")),
             "a chat request records no embedding metric"
         );
-    }
-
-    #[test]
-    fn the_sync_age_counts_from_the_last_contact() {
-        sync_started();
-        std::thread::sleep(Duration::from_millis(200));
-        assert!(sync_age().expect("syncing") >= Duration::from_millis(200));
-        config_synced();
-        assert!(sync_age().unwrap() < Duration::from_millis(200));
     }
 }

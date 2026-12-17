@@ -562,6 +562,18 @@ rilascio pubblico chiude la fase.
   l'avviso, oggi nel log e nella metrica `lgw.config.sync.age`, o se il nodo smette di
   servire dopo un tempo, tenendo conto dell'invariante 5.
 
+Passo 1 (2026-12-17): le regole sono in
+[ADR-0031](adr/0031-compatibilita-snapshot-ed-eta-massima.md). Una versione minore aggiunge
+solo campi la cui assenza vale il comportamento della precedente, e il nodo legge la minore
+precedente solo dalla propria copia su disco: scelta di Michele, così il ripiego serve a
+ripartire e l'ordine di aggiornamento resta uno, prima il piano di controllo. Per l'età la
+scelta è un limite facoltativo dall'Admin API, `node_max_disconnected_seconds` nelle
+impostazioni dell'installazione: di default non c'è, e con il limite un nodo senza contatto
+oltre quel tempo smette di servire finché il contatto non torna. Arriva ai nodi con lo
+snapshot 0.6; la console lo imposta nella pagina Impostazioni. Il nodo ricorda l'ultimo
+contatto in `<copia>.contact`, e da lì conta anche `lgw.config.sync.age`
+([configurazione](spec/configuration.md#compatibilità-tra-versioni)).
+
 **Criterio di uscita:** sul PC, un aggiornamento che porta una nuova versione minore dello
 schema, fatto con il piano di controllo spento, lascia il nodo in servizio sulla copia su
 disco. Riacceso il piano di controllo, il nodo passa al nuovo schema senza risposte 503.

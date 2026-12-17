@@ -63,6 +63,9 @@ destinazione della rotta; un rifiuto dà `403` e una voce di audit `inference.de
   oltre `expires_at` è rifiutata anche se lo snapshot la dà ancora attiva, e una data
   illeggibile la rifiuta.
 - Rotazione con periodo di sovrapposizione; revoca propagata con lo snapshot successivo.
+  Un nodo isolato dal piano di controllo non la riceve: con `node_max_disconnected_seconds`
+  impostato smette di servire oltre quel tempo, così una revoca vale ovunque entro il limite
+  ([ADR-0031](adr/0031-compatibilita-snapshot-ed-eta-massima.md)).
 
 ## Segreti dei vendor
 
@@ -110,4 +113,4 @@ cifrata con la chiave master ([ADR-0025](adr/0025-cattura-e-archivio-dei-payload
 | Credenziale vendor inviata a un host scelto da chi la modifica | Cambio di destinazione solo con nuova credenziale; rollback e import staccano la credenziale |
 | Identity provider ostile configurato da un admin di organizzazione | Identità per (`issuer`, `sub`), domini verificati e limitati all'organizzazione |
 | Abuso del token di setup | Monouso, valido solo prima del primo admin, invalidato dopo l'uso |
-| Snapshot falso o manomesso consegnato a un nodo | Firma Ed25519 verificata con la chiave pubblica del parametro di avvio, anche sulla copia su disco a ogni avvio; versione mai all'indietro; token per nodo revocabile ([ADR-0020](adr/0020-firma-snapshot-e-credenziale-dei-nodi.md)). La firma non impedisce a chi sta in mezzo di trattenere gli aggiornamenti: tra nodo e piano di controllo serve HTTPS fuori dallo sviluppo, e il nodo avvisa nel log se l'URL è HTTP non locale |
+| Snapshot falso o manomesso consegnato a un nodo | Firma Ed25519 verificata con la chiave pubblica del parametro di avvio, anche sulla copia su disco a ogni avvio; versione mai all'indietro; token per nodo revocabile ([ADR-0020](adr/0020-firma-snapshot-e-credenziale-dei-nodi.md)). La firma non impedisce a chi sta in mezzo di trattenere gli aggiornamenti, né di fingere contatti con un `304` e aggirare `node_max_disconnected_seconds`: tra nodo e piano di controllo serve HTTPS fuori dallo sviluppo, e il nodo avvisa nel log se l'URL è HTTP non locale ([domanda aperta](open-questions.md#admin-api)) |

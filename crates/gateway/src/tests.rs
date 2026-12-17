@@ -185,7 +185,7 @@ async fn node_with(
 
 /// The example snapshot pointed at the fake providers, changed by `edit`.
 async fn snapshot_with(ollama_url: &str, edit: impl FnOnce(&mut Value)) -> Snapshot {
-    let raw = include_str!("../../../spec/fixtures/snapshot/0.5/example.json")
+    let raw = include_str!("../../../spec/fixtures/snapshot/0.6/example.json")
         .replace(
             "sha256:0000000000000000000000000000000000000000000000000000000000000000",
             &lgw_config::hash_api_key(KEY),

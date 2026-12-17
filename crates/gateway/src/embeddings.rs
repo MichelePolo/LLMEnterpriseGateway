@@ -19,8 +19,7 @@ use crate::chat::error_response;
 use crate::metering::Status;
 use crate::pipeline::{
     Ctx, admit_embeddings, begin_attempt, disclose_deployment, embedding_span, invalid, limit,
-    new_embedding_record, no_snapshot, record_failure, record_success, simple, span_error,
-    span_success,
+    new_embedding_record, record_failure, record_success, simple, span_error, span_success,
 };
 use crate::runtime::should_fall_back;
 use crate::{AppState, REQUEST_ID_HEADER, authenticate};
@@ -38,8 +37,9 @@ pub async fn embeddings(
         render: error_response,
     };
     let request_id = ctx.request_id.clone();
-    let Some(runtime) = state.runtime() else {
-        return ctx.reject(&no_snapshot());
+    let runtime = match state.serving() {
+        Ok(rt) => rt,
+        Err(e) => return ctx.reject(&e),
     };
     let key = match authenticate(&runtime, &headers) {
         Ok(k) => k.clone(),

@@ -47,3 +47,4 @@ discussione.
 | [0028](0028-salute-dei-provider-dal-ledger.md) | Stato di salute dei provider calcolato dal ledger | Accettato, in parte superato da 0029 |
 | [0029](0029-metriche-del-nodo-convenzioni-genai.md) | Metriche del nodo con le convenzioni GenAI correnti | Accettato |
 | [0030](0030-installazione-eseguibile-da-un-agente.md) | Installazione e gestione eseguibili da un agente, con una guida in Markdown a strati | Accettato |
+| [0031](0031-compatibilita-snapshot-ed-eta-massima.md) | Compatibilità dello snapshot tra versioni ed età massima della configurazione | Accettato |

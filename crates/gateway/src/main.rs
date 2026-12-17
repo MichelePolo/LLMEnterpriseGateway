@@ -68,9 +68,20 @@ impl AppState {
         *self.runtime.write().expect("runtime lock poisoned") = Some(Arc::new(runtime));
     }
 
-    /// The snapshot in use, if any. Cheap: a read lock and an `Arc` clone.
-    pub fn runtime(&self) -> Option<Arc<Runtime>> {
+    /// The snapshot in use, if any, even past the limit without contact. Cheap: a read
+    /// lock and an `Arc` clone.
+    pub fn current(&self) -> Option<Arc<Runtime>> {
         self.runtime.read().expect("runtime lock poisoned").clone()
+    }
+
+    /// The snapshot to serve requests with, or why there is none: no snapshot yet, or no
+    /// contact with the control plane for longer than the installation allows (ADR-0031).
+    pub fn serving(&self) -> Result<Arc<Runtime>, CanonicalError> {
+        let rt = self.current().ok_or_else(no_snapshot)?;
+        match rt.snapshot.max_disconnected() {
+            Some(limit) if sync::past_limit(limit) => Err(pipeline::config_expired(limit)),
+            _ => Ok(rt),
+        }
     }
 }
 
@@ -136,9 +147,9 @@ fn app(state: Arc<AppState>) -> Router {
 /// Ready only with a snapshot: the edge must not send traffic to a node that has no
 /// configuration (and, later, whose Bifrost sidecar is down).
 async fn readyz(State(state): State<Arc<AppState>>) -> Response {
-    match state.runtime() {
-        Some(_) => (StatusCode::OK, "ready").into_response(),
-        None => (StatusCode::SERVICE_UNAVAILABLE, "no configuration snapshot").into_response(),
+    match state.serving() {
+        Ok(_) => (StatusCode::OK, "ready").into_response(),
+        Err(e) => (StatusCode::SERVICE_UNAVAILABLE, e.message).into_response(),
     }
 }
 
@@ -160,8 +171,9 @@ fn model_entry(m: &LogicalModel) -> Value {
 }
 
 async fn list_models(State(state): State<Arc<AppState>>, headers: HeaderMap) -> Response {
-    let Some(rt) = state.runtime() else {
-        return error_response("", &no_snapshot());
+    let rt = match state.serving() {
+        Ok(rt) => rt,
+        Err(e) => return error_response("", &e),
     };
     let key = match authenticate(&rt, &headers) {
         Ok(k) => k,
@@ -183,8 +195,9 @@ async fn get_model(
     headers: HeaderMap,
     Path(model): Path<String>,
 ) -> Response {
-    let Some(rt) = state.runtime() else {
-        return error_response("", &no_snapshot());
+    let rt = match state.serving() {
+        Ok(rt) => rt,
+        Err(e) => return error_response("", &e),
     };
     let key = match authenticate(&rt, &headers) {
         Ok(k) => k,
@@ -318,6 +331,7 @@ async fn main() -> anyhow::Result<()> {
                     src.token.expose().to_string(),
                 ));
             }
+            sync::start_contact_clock(src.path.as_deref());
             tokio::spawn(sync::run(state.clone(), src));
         }
         None => tracing::warn!("no control plane configured: serving the local snapshot file only"),

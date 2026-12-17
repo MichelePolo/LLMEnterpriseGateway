@@ -588,3 +588,65 @@ async fn tenants_and_tokens_are_isolated() {
         "credentials never enter the snapshot"
     );
 }
+
+/// ADR-0031: the limit without contact is an installation setting that reaches the nodes
+/// in the snapshot as soon as it is saved, with no organization change.
+#[tokio::test]
+async fn the_limit_without_contact_reaches_the_nodes() {
+    let Some(h) = harness().await else { return };
+    let (token, ..) = configured(&h).await;
+    assert_eq!(
+        h.settled().await.max_disconnected(),
+        None,
+        "no limit by default"
+    );
+    let before = h.version();
+
+    let settings = "/admin/v1/installation/settings";
+    let etag = h.etag(settings, &token).await;
+    let allow = json!([{"cidr_or_host": "127.0.0.1/32", "ports": [11434]}]);
+    let short = h
+        .call(
+            "PUT",
+            settings,
+            &token,
+            &[("if-match", &etag)],
+            Some(json!({"egress_allowlist": allow, "node_max_disconnected_seconds": 120})),
+        )
+        .await;
+    assert_eq!(
+        (short.status, short.body["code"].as_str()),
+        (StatusCode::BAD_REQUEST, Some("validation_failed")),
+        "{}",
+        short.body
+    );
+    let r = h
+        .call(
+            "PUT",
+            settings,
+            &token,
+            &[("if-match", &etag)],
+            Some(json!({"egress_allowlist": allow, "node_max_disconnected_seconds": 3600})),
+        )
+        .await;
+    assert_eq!(r.status, 200, "{}", r.body);
+
+    let mut limit = None;
+    for _ in 0..100 {
+        if h.version() > before {
+            let p = h.state.published.borrow().clone().unwrap();
+            limit = lgw_config::Snapshot::from_json(&p.body)
+                .unwrap()
+                .max_disconnected();
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert_eq!(limit, Some(Duration::from_secs(3600)));
+    let snap = h.settled().await;
+    assert_eq!(
+        snap.document.providers.len(),
+        1,
+        "the provider stays allowed"
+    );
+}

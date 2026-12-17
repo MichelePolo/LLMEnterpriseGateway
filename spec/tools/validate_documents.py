@@ -2,11 +2,15 @@
 
 Uso: python3 spec/tools/validate_documents.py
 
-Controlla spec/fixtures/snapshot/0.5/*.json contro lo schema dello snapshot, ogni evento
+Controlla spec/fixtures/snapshot/0.6/*.json contro lo schema dello snapshot, ogni evento
 di consumo (spec/fixtures/events/0.1/usage-*.json e gli expected-usage-event.json dei casi
 del modello canonico) contro lo schema degli eventi di consumo e ogni payload registrato
 (spec/fixtures/events/0.1/payload-*.json) contro il suo schema. Esce con codice 1 se trova
 errori.
+
+Controlla anche la regola delle versioni minori (ADR-0031): gli esempi della minore
+precedente (spec/fixtures/snapshot/0.5) devono essere validi per lo schema corrente una
+volta sostituita `schema_version`, cioè la nuova minore ha solo aggiunto campi facoltativi.
 """
 import json, pathlib, sys
 
@@ -14,10 +18,36 @@ from jsonschema import Draft202012Validator
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 SETS = [
-    ("spec/schemas/snapshot/0.5/snapshot.schema.json", ["spec/fixtures/snapshot/0.5/*.json"]),
+    ("spec/schemas/snapshot/0.6/snapshot.schema.json", ["spec/fixtures/snapshot/0.6/*.json"]),
     ("spec/schemas/events/0.1/usage.schema.json", ["spec/fixtures/events/0.1/usage-*.json", "spec/fixtures/canonical/0.2/*/expected-usage-event.json"]),
     ("spec/schemas/events/0.1/payload.schema.json", ["spec/fixtures/events/0.1/payload-*.json"]),
 ]
+
+# Schema corrente dello snapshot, esempi della minore precedente e la versione che li
+# sostituisce nella prova.
+SNAPSHOT_PREVIOUS_MINOR = (
+    "spec/schemas/snapshot/0.6/snapshot.schema.json",
+    "spec/fixtures/snapshot/0.5/*.json",
+    "0.6.0",
+)
+
+
+def previous_minor():
+    """Errori degli esempi della minore precedente letti con lo schema corrente."""
+    schema_path, pattern, current = SNAPSHOT_PREVIOUS_MINOR
+    validator = Draft202012Validator(json.loads((ROOT / schema_path).read_text()))
+    checked = errors = 0
+    for f in sorted(ROOT.glob(pattern)):
+        checked += 1
+        doc = json.loads(f.read_text())
+        doc["schema_version"] = current
+        for e in validator.iter_errors(doc):
+            errors += 1
+            print(f"{f.relative_to(ROOT)} (minore precedente): {'/'.join(map(str, e.absolute_path))}: {e.message}")
+    if not checked:
+        errors += 1
+        print(f"nessun esempio della minore precedente in {pattern}")
+    return checked, errors
 
 
 def main():
@@ -32,6 +62,9 @@ def main():
                 for e in validator.iter_errors(json.loads(f.read_text())):
                     errors += 1
                     print(f"{f.relative_to(ROOT)}: {'/'.join(map(str, e.absolute_path))}: {e.message}")
+    c, e = previous_minor()
+    checked += c
+    errors += e
     print(f"{checked} documenti controllati, {errors} errori")
     sys.exit(1 if errors or not checked else 0)
 
