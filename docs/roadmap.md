@@ -549,6 +549,12 @@ della guida perché, senza, l'agente dovrebbe aprire l'interfaccia web di Bifros
 la fase escono rilasci 0.x di prova, che servono anche al criterio della 7.5; il primo
 rilascio pubblico chiude la fase.
 
+Fuori dalle sotto-fasi, su richiesta di Michele del 2026-12-17: la console mostra gli
+endpoint per caso d'uso, gli indirizzi alla creazione di una chiave e una documentazione
+d'uso in italiano e inglese ([ADR-0033](adr/0033-endpoint-e-documentazione-nella-console.md)).
+L'URL del gateway diventa un'impostazione dell'installazione, letta da ogni utente con
+`GET /installation/client-access`.
+
 ### Fase 7.1: aggiornamenti senza fermare il traffico (fatta)
 
 **Dentro:**

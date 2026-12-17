@@ -808,3 +808,71 @@ async fn the_limit_without_contact_reaches_the_nodes() {
         "the provider stays allowed"
     );
 }
+
+#[tokio::test]
+async fn every_signed_in_user_reads_the_gateway_url() {
+    let Some(h) = harness().await else { return };
+    let (token, ..) = configured(&h).await;
+    let access = "/admin/v1/installation/client-access";
+    let r = h.call("GET", access, &token, &[], None).await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    assert_eq!(r.body, json!({"gateway_url": null}));
+    h.settled().await;
+    let before = h.version();
+
+    // The PUT replaces the whole document: keep the egress rule `configured` saved.
+    let settings = "/admin/v1/installation/settings";
+    let current = h.call("GET", settings, &token, &[], None).await;
+    let etag = current.headers["etag"].to_str().unwrap().to_string();
+    let with = |url: &str| {
+        let mut body = current.body.clone();
+        body["gateway_url"] = json!(url);
+        Some(body)
+    };
+    let bad = h
+        .call(
+            "PUT",
+            settings,
+            &token,
+            &[("if-match", &etag)],
+            with("https://user:pw@llm.example.com"),
+        )
+        .await;
+    assert_eq!(bad.status, StatusCode::BAD_REQUEST, "{}", bad.body);
+    let r = h
+        .call(
+            "PUT",
+            settings,
+            &token,
+            &[("if-match", &etag)],
+            with("https://LLM.example.com/gw/"),
+        )
+        .await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    assert_eq!(r.body["gateway_url"], "https://llm.example.com/gw");
+    assert_eq!(r.body["egress_allowlist"], current.body["egress_allowlist"]);
+
+    // A user without any membership reads it, and still cannot read the settings.
+    sqlx::query("INSERT INTO users (id, email, display_name) VALUES ('usr_client0001', 'dev@example.com', 'dev')")
+        .execute(&h.state.pool)
+        .await
+        .unwrap();
+    let t = lgw_control_plane::crypto::new_token("lgw_adm_");
+    sqlx::query("INSERT INTO access_tokens (id, user_id, name, token_hash, prefix, last_four, expires_at) VALUES ('tok_client0001', 'usr_client0001', 't', $1, $2, $3, now() + interval '1 day')")
+        .bind(&t.hash)
+        .bind(&t.prefix)
+        .bind(&t.last_four)
+        .execute(&h.state.pool)
+        .await
+        .unwrap();
+    let r = h.call("GET", access, &t.secret, &[], None).await;
+    assert_eq!(r.body, json!({"gateway_url": "https://llm.example.com/gw"}));
+    let r = h.call("GET", settings, &t.secret, &[], None).await;
+    assert_eq!(r.status, 403, "{}", r.body);
+    let r = h.call("GET", access, "", &[], None).await;
+    assert_eq!(r.status, 401, "{}", r.body);
+
+    // The address is not for the nodes: no new snapshot.
+    h.settled().await;
+    assert_eq!(h.version(), before);
+}

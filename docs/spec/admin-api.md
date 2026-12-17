@@ -33,7 +33,8 @@ riga prima dell'update e avvisa se qualcun altro l'ha cambiata nel frattempo.
 | Utente corrente | `/me` | (sola lettura) |
 | Token di accesso personali | `/me/access-tokens` ([ADR-0019](../adr/0019-token-di-accesso-admin-api.md)) | L'utente stesso |
 | Setup iniziale | `/setup` | Token monouso, solo prima del primo admin |
-| Impostazioni di installazione | `/installation/settings` (lista delle destinazioni interne consentite, limite senza contatto dei nodi) | Admin di installazione |
+| Impostazioni di installazione | `/installation/settings` (lista delle destinazioni interne consentite, limite senza contatto dei nodi, URL del gateway per i client) | Admin di installazione |
+| Accesso dei client | `/installation/client-access`: l'URL a cui i client chiamano il gateway, per configurare CLI e applicazioni ([ADR-0033](../adr/0033-endpoint-e-documentazione-nella-console.md)) | Ogni utente collegato |
 | Nodi del piano dati e chiave di firma degli snapshot | `/installation/nodes`, `/installation/snapshot-signing-key` ([ADR-0020](../adr/0020-firma-snapshot-e-credenziale-dei-nodi.md)) | Admin di installazione |
 | Domini email dell'organizzazione | `/organizations/{org}/email-domains`; un dominio appartiene a una sola organizzazione | Admin di installazione |
 | Organizzazioni | `/organizations` | Admin di installazione per creare ([ADR-0009](../adr/0009-admin-di-installazione.md)); admin di organizzazione per modificare |

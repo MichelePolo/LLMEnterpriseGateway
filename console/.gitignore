@@ -23,5 +23,6 @@ dist-ssr
 *.sln
 *.sw?
 
-# Generated from spec/openapi/admin.yaml by `npm run gen:api`
+# Generated from spec/openapi/admin.yaml and inference.yaml by `npm run gen:api`
 src/api/admin.d.ts
+src/api/inference.d.ts

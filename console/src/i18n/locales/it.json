@@ -12,6 +12,7 @@
     "organizations": "Organizzazioni",
     "access": "Utenti e accessi",
     "keys": "Chiavi API",
+    "endpoints": "Endpoint",
     "providers": "Provider",
     "models": "Modelli",
     "policies": "Policy",
@@ -50,6 +51,7 @@
     "enabled": "Attivo",
     "failed": "Operazione non riuscita",
     "loading": "Caricamento…",
+    "newTab": "(si apre in una nuova scheda)",
     "next": "Avanti",
     "no": "No",
     "optional": "(facoltativo)",
@@ -486,7 +488,96 @@
     "revoke": "Revoca",
     "revoked": "Chiave revocata",
     "revokeTitle": "Revocare {{name}}?",
-    "revokeDescription": "La chiave smette di funzionare entro pochi secondi. L'operazione non si annulla."
+    "revokeDescription": "La chiave smette di funzionare entro pochi secondi. L'operazione non si annulla.",
+    "clientUrls": {
+      "title": "Indirizzi per i client",
+      "claudeCode": "Claude Code e SDK Anthropic (ANTHROPIC_BASE_URL)",
+      "codex": "Codex (base_url in config.toml)",
+      "openai": "CLI e SDK OpenAI-compatibili (base_url)",
+      "copy": "Copia l'indirizzo per {{client}}",
+      "missing": "L'URL del gateway non è ancora impostato: comparirà nella pagina Endpoint quando l'amministratore dell'installazione lo imposta.",
+      "all": "Tutti gli endpoint e le guide"
+    }
+  },
+  "endpoints": {
+    "description": "Gli indirizzi che software e agenti chiamano con una chiave API del gateway, raggruppati per caso d'uso.",
+    "placeholder": "<URL-del-gateway>",
+    "base": "Indirizzo da configurare nel client",
+    "list": "Endpoint",
+    "copyBase": "Copia l'indirizzo da configurare per {{name}}",
+    "copyEndpoint": "Copia l'URL di {{endpoint}}",
+    "gateway": {
+      "title": "URL del gateway",
+      "description": "L'indirizzo comune a tutti i client: ogni endpoint qui sotto parte da qui.",
+      "copy": "Copia l'URL del gateway",
+      "auth": "Ogni richiesta porta una chiave API del gateway, in uno di questi header:",
+      "keyPlaceholder": "<chiave>"
+    },
+    "missing": {
+      "title": "URL del gateway non impostato",
+      "detail": "Finché manca, gli indirizzi mostrano {{placeholder}} al suo posto.",
+      "admin": "Puoi impostarlo nella pagina",
+      "link": "Installazione",
+      "ask": "Chiedi all'amministratore dell'installazione di impostarlo."
+    },
+    "useCase": {
+      "anthropic": {
+        "title": "Claude Code e SDK Anthropic",
+        "description": "Dialetto Anthropic Messages, inoltrato in modo fedele verso i modelli Anthropic.",
+        "base": "ANTHROPIC_BASE_URL per Claude Code, base_url per l'SDK: senza /v1, che aggiungono loro."
+      },
+      "responses": {
+        "title": "Codex e OpenAI Responses",
+        "description": "Dialetto OpenAI Responses, solo senza stato: è quello di Codex CLI.",
+        "base": "base_url del provider nel config.toml di Codex o dell'SDK OpenAI: con /v1."
+      },
+      "chat": {
+        "title": "CLI e SDK OpenAI-compatibili",
+        "description": "Dialetto OpenAI Chat Completions: Aider, OpenCode, Continue e gli SDK OpenAI.",
+        "base": "base_url dell'SDK OpenAI, OPENAI_API_BASE per Aider: con /v1."
+      },
+      "embeddings": {
+        "title": "Embeddings",
+        "description": "Vettori per la ricerca semantica e il RAG, nel dialetto OpenAI.",
+        "base": "base_url dell'SDK OpenAI: con /v1."
+      },
+      "models": {
+        "title": "Modelli",
+        "description": "I modelli logici che la chiave può usare, in un corpo valido sia per OpenAI sia per Anthropic.",
+        "base": "I client OpenAI li leggono sotto /v1; Claude Code e l'SDK Anthropic partono dall'URL del gateway."
+      }
+    },
+    "operation": {
+      "createMessage": "Un turno di conversazione, anche in streaming.",
+      "countMessageTokens": "Conta i token di una richiesta senza mandarla; verso modelli non Anthropic è una stima.",
+      "createResponse": "Un turno in dialetto Responses, anche in streaming; solo senza stato.",
+      "createChatCompletion": "Un turno di conversazione in dialetto Chat Completions, anche in streaming.",
+      "createEmbedding": "I vettori di uno o più testi.",
+      "listModels": "I modelli logici visibili alla chiave.",
+      "retrieveModel": "Un singolo modello logico."
+    }
+  },
+  "docs": {
+    "title": "Documentazione",
+    "guides": "Guide",
+    "onThisPage": "In questa pagina",
+    "copyCode": "Copia il codice",
+    "missing": "Negli esempi compare {{placeholder}} al suo posto.",
+    "guide": {
+      "index": "Introduzione",
+      "claude-code": "Claude Code",
+      "codex": "Codex",
+      "openai-compatible": "CLI e SDK OpenAI-compatibili",
+      "anthropic-sdk": "SDK Anthropic",
+      "keys-and-limits": "Modelli, chiavi e limiti"
+    },
+    "alert": {
+      "note": "Nota",
+      "tip": "Suggerimento",
+      "important": "Importante",
+      "warning": "Attenzione",
+      "caution": "Cautela"
+    }
   },
   "audit": {
     "description": "Registro immutabile delle modifiche di configurazione e degli accessi.",
@@ -515,6 +606,13 @@
   },
   "settings": {
     "description": "Impostazioni di tutta l'installazione, riservate all'amministratore di installazione.",
+    "gatewayUrl": {
+      "title": "URL del gateway",
+      "description": "L'indirizzo con cui software e agenti raggiungono il gateway: il bilanciatore davanti ai nodi o il nodo stesso. Compare nella pagina Endpoint, nella documentazione e alla creazione delle chiavi.",
+      "label": "URL",
+      "hint": "http o https, anche con un percorso; senza credenziali, query o frammento. Vuoto: non impostato.",
+      "savedHint": "Endpoint e documentazione mostrano il nuovo indirizzo."
+    },
     "egress": {
       "title": "Destinazioni interne consentite",
       "description": "Reti private e loopback che i provider possono raggiungere (Ollama, vLLM, LM Studio interni). Gli indirizzi pubblici non servono; metadati cloud e link-local restano sempre vietati.",

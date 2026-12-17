@@ -225,6 +225,7 @@ cmd_install() {
     local extra=()
     [[ -n $google_id ]] && extra+=(--google-client-id "$google_id" --google-client-secret-file "$google_secret")
     python3 "$DATA/deploy/configure.py" --control-plane "http://127.0.0.1:$ADMIN_PORT" \
+        --gateway-url "http://127.0.0.1:$GATEWAY_PORT" \
         --setup-token-file "$SETUP_TOKEN_FILE" --email "$email" --out "$CONF" \
         --monthly-budget "$budget" "${extra[@]}"
     rm -f "$SETUP_TOKEN_FILE"

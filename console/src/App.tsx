@@ -19,6 +19,8 @@ import { ThemeProvider } from '@/theme/theme-provider'
 // Section pages load on first visit; setup, login and overview are in the main bundle.
 const AccessPage = lazy(() => import('@/pages/access/access-page').then((m) => ({ default: m.AccessPage })))
 const AccountPage = lazy(() => import('@/pages/account-page').then((m) => ({ default: m.AccountPage })))
+const DocsPage = lazy(() => import('@/pages/docs/docs-page').then((m) => ({ default: m.DocsPage })))
+const EndpointsPage = lazy(() => import('@/pages/endpoints-page').then((m) => ({ default: m.EndpointsPage })))
 const AuditPage = lazy(() => import('@/pages/audit-page').then((m) => ({ default: m.AuditPage })))
 const KeysPage = lazy(() => import('@/pages/keys/keys-page').then((m) => ({ default: m.KeysPage })))
 const ModelsPage = lazy(() => import('@/pages/models/models-page').then((m) => ({ default: m.ModelsPage })))
@@ -46,6 +48,7 @@ export function AppRoutes() {
             <Route path="providers/:providerId" element={<ProviderDetailPage />} />
             <Route path="models" element={<ModelsPage />} />
             <Route path="keys" element={<KeysPage />} />
+            <Route path="endpoints" element={<EndpointsPage />} />
             <Route path="usage" element={<UsagePage />} />
             <Route path="organizations" element={<OrganizationsPage />} />
             <Route path="access" element={<AccessPage />} />
@@ -53,6 +56,8 @@ export function AppRoutes() {
             <Route path="audit" element={<AuditPage />} />
             <Route path="settings" element={<SettingsPage />} />
             <Route path="account" element={<AccountPage />} />
+            <Route path="docs" element={<DocsPage />} />
+            <Route path="docs/:slug" element={<DocsPage />} />
             <Route path="*" element={<NotFoundPage />} />
           </Route>
         </Route>

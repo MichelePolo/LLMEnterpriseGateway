@@ -1,7 +1,7 @@
-import { Waypoints } from 'lucide-react'
+import { BookOpen, Waypoints } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { Suspense } from 'react'
-import { NavLink, Outlet, useLocation } from 'react-router'
+import { Link, NavLink, Outlet, useLocation } from 'react-router'
 
 import { useMe } from '@/auth/session'
 import { LanguageSwitcher } from '@/components/app/language-switcher'
@@ -10,6 +10,7 @@ import { useOrganization } from '@/auth/organization'
 import { OrganizationSwitcher } from '@/components/app/organization-switcher'
 import { ThemeToggle } from '@/components/app/theme-toggle'
 import { UserMenu } from '@/components/app/user-menu'
+import { Button } from '@/components/ui/button'
 import { Separator } from '@/components/ui/separator'
 import { Skeleton } from '@/components/ui/skeleton'
 import {
@@ -89,6 +90,11 @@ export function AppShell() {
           <SidebarTrigger />
           <Separator orientation="vertical" className="mx-1 h-5" />
           <div className="flex-1" />
+          <Button variant="ghost" size="icon" asChild>
+            <Link to="/docs" aria-label={t('docs.title')} title={t('docs.title')}>
+              <BookOpen aria-hidden />
+            </Link>
+          </Button>
           <LanguageSwitcher />
           <ThemeToggle />
           <UserMenu />

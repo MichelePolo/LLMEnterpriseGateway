@@ -51,6 +51,10 @@ pub fn router() -> Router<Arc<AppState>> {
             get(installation::get_settings).put(installation::put_settings),
         )
         .route(
+            "/installation/client-access",
+            get(installation::get_client_access),
+        )
+        .route(
             "/installation/nodes",
             get(installation::list_nodes).post(installation::create_node),
         )

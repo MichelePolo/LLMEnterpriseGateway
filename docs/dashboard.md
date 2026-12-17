@@ -14,6 +14,7 @@ pratiche sono in [development.md](development.md#console).
 | Provider ed endpoint | Tipo di provider, URL base (anche Ollama, vLLM, LM Studio), credenziali, timeout, test di connessione, stato di salute | Admin di organizzazione |
 | Modelli e rotte | Modelli logici, deployment, pesi, fallback, prezzi per token, capacità (tool, vision, thinking, più risposte...), interruttori per modello logico come "consenti più risposte" e comportamento con strumenti a testo libero ("traduci" o "rifiuta") | Admin di organizzazione |
 | Organizzazioni, progetti, chiavi | Creazione, budget e rate limit a cascata, modelli consentiti, emissione, rotazione e revoca delle chiavi | Admin di organizzazione e di progetto |
+| Endpoint e documentazione | Gli indirizzi da dare ai client, per caso d'uso, e le guide d'uso con l'URL del gateway negli esempi ([ADR-0033](adr/0033-endpoint-e-documentazione-nella-console.md)) | Tutti i ruoli |
 | Utenti e accessi | Inviti, ruoli, IdP OIDC (Google), mappatura gruppi → ruoli, domini ammessi | Admin di organizzazione |
 | Policy e logging | Regole di accesso, politica dei payload con ereditarietà e blocchi | Admin di organizzazione e di progetto |
 | Consumi | Cruscotti per organizzazione, progetto, chiave, modello; esportazione | Tutti i ruoli, sul proprio perimetro |
@@ -28,6 +29,8 @@ pratiche sono in [development.md](development.md#console).
   l'impostazione effettiva risultante sui livelli sottostanti.
 - **Campi bloccati** dall'organizzazione appaiono in sola lettura con il motivo.
 - **Chiavi mostrate una volta sola** alla creazione; poi solo prefisso e ultimi caratteri.
+  Accanto alla chiave appena creata ci sono gli indirizzi per Claude Code, Codex e i client
+  OpenAI-compatibili, mai blocchi di configurazione con la chiave dentro.
 - **Ogni salvataggio** mostra la nuova versione e il tempo di propagazione ai nodi.
 
 ## Bifrost è invisibile
@@ -74,7 +77,9 @@ sola lettura, non provider, utenti e installazione.
 | Policy e logging | Politica di logging nel riquadro dell'organizzazione e nei menu di progetti e chiavi, con anteprima; «Richieste registrate» nella pagina Consumi per i lettori di payload; una risposta di embedding si mostra senza vettori, con la nota «vettori omessi». Pagina Policy: elenco, editor CodeMirror con evidenziazione di Cedar, modelli pronti e validazione mentre si scrive, pannello «Prova» che simula una richiesta destinazione per destinazione |
 | Audit | Ricerca con filtri, dal più recente; esportazione più avanti |
 | Versioni | Elenco nella panoramica; diff, rollback ed export/import più avanti |
-| Installazione | Destinazioni interne consentite, nodi, limite senza contatto dei nodi, chiave pubblica degli snapshot (solo admin di installazione) |
+| Installazione | URL del gateway per i client, destinazioni interne consentite, nodi, limite senza contatto dei nodi, chiave pubblica degli snapshot (solo admin di installazione) |
+| Endpoint | Fatto (2026-12-17): URL del gateway e intestazioni di autenticazione, poi un riquadro per caso d'uso (Claude Code e SDK Anthropic, Codex e Responses, CLI e SDK OpenAI-compatibili, Embeddings, Modelli) con l'indirizzo da configurare nel client, gli endpoint scritti per intero e ognuno con il suo pulsante per copiarlo, i collegamenti alle guide. I percorsi sono controllati alla compilazione contro [inference.yaml](../spec/openapi/inference.yaml). Senza URL impostato, gli indirizzi mostrano un segnaposto e un avviso dice chi lo imposta |
+| Documentazione | Fatto (2026-12-17): icona del libro in alto a destra. Sei guide in italiano e inglese (introduzione, Claude Code, Codex, CLI e SDK OpenAI-compatibili, SDK Anthropic, modelli, chiavi e limiti) scritte in Markdown in `console/src/docs`, mostrate con [mdlib-pure](https://github.com/MichelePolo/mdlib-pure) come elementi React, con l'URL del gateway negli esempi, un pulsante per copiare ogni blocco di codice e l'indice della pagina. Si caricano con la pagina, in un chunk a parte |
 
 Design system, build, routing e lingue sono decisi ([ADR-0017](adr/0017-console-shadcn-palette-semantica.md),
 [development.md](development.md#console)): shadcn/ui, Vite, React Router, italiano e inglese.

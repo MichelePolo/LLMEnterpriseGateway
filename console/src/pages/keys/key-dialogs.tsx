@@ -3,7 +3,7 @@ import { useRef, useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { ApiError, adminApi, call, etagOf, idempotencyKey } from '@/api/client'
-import { keys, useModels, type ApiKey } from '@/api/queries'
+import { keys, useClientAccess, useModels, type ApiKey } from '@/api/queries'
 import { Field } from '@/components/app/field'
 import { ProblemAlert } from '@/components/app/problem-alert'
 import { SecretOnce } from '@/components/app/secret-once'
@@ -16,6 +16,8 @@ import { NativeSelect } from '@/components/ui/native-select'
 import { describedBy } from '@/lib/field'
 import { MERGE_PATCH } from '@/lib/merge-patch'
 import { useSaveFeedback } from '@/lib/save-feedback'
+
+import { ClientUrls } from './client-urls'
 
 /** End of the chosen day in local time, as RFC 3339; null when no date is set. */
 function endOfDay(date: string): string | null {
@@ -47,6 +49,8 @@ export function KeyFormDialog({
 }) {
   const { t } = useTranslation()
   const [secret, setSecret] = useState<string | null>(null)
+  // Read while the form is filled in, so the URLs are there with the secret.
+  useClientAccess()
   const close = () => {
     setSecret(null)
     onOpenChange(false)
@@ -66,7 +70,9 @@ export function KeyFormDialog({
           <DialogDescription>{secret ? t('keys.createdDescription') : t('keys.form.description')}</DialogDescription>
         </DialogHeader>
         {secret ? (
-          <SecretOnce secret={secret} onDone={close} />
+          <SecretOnce secret={secret} onDone={close}>
+            <ClientUrls />
+          </SecretOnce>
         ) : (
           open && <KeyForm orgId={orgId} projectId={projectId} apiKey={apiKey} onCreated={setSecret} onDone={close} />
         )}

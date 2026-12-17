@@ -479,6 +479,25 @@ paths:
         '4XX': {$ref: '#/components/responses/Problem'}
         default: {$ref: '#/components/responses/Problem'}
 
+  /installation/client-access:
+    get:
+      operationId: getClientAccess
+      tags: [Installation]
+      summary: How clients reach the gateway
+      description: |
+        The address clients call (`gateway_url` of the installation settings), readable by
+        every signed-in user to configure CLIs and applications (ADR-0033). `null` until an
+        installation administrator sets it.
+      x-required-role: any
+      responses:
+        '200':
+          description: Client access.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ClientAccess'}
+        '4XX': {$ref: '#/components/responses/Problem'}
+        default: {$ref: '#/components/responses/Problem'}
+
   /installation/nodes:
     get:
       operationId: listNodes
@@ -2624,6 +2643,31 @@ components:
           oneOf:
             - type: integer
               minimum: 300
+            - type: 'null'
+        gateway_url:
+          description: |
+            The address clients call for inference (ADR-0033): a node, or the load balancer
+            in front of the nodes, with an optional path prefix. Absolute `http` or `https`,
+            without credentials, query or fragment; saved without the trailing slash. The
+            console shows it on the Endpoint page, when a key is created and in the usage
+            guides. It does not reach the nodes. Absent or null means not set.
+          oneOf:
+            - type: string
+              format: uri
+              maxLength: 2048
+              examples: ['https://llm.example.com', 'http://127.0.0.1:9088']
+            - type: 'null'
+      additionalProperties: false
+
+    ClientAccess:
+      type: object
+      required: [gateway_url]
+      properties:
+        gateway_url:
+          description: The installation's `gateway_url`; `null` when not set.
+          oneOf:
+            - type: string
+              format: uri
             - type: 'null'
       additionalProperties: false
 

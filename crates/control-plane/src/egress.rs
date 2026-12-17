@@ -30,6 +30,9 @@ pub struct InstallationSettings {
     /// serving (ADR-0031); `None` means no limit.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub node_max_disconnected_seconds: Option<u64>,
+    /// The address clients call for inference (ADR-0033). It does not reach the nodes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gateway_url: Option<String>,
 }
 
 /// Shortest limit without contact: a few long polls of 30 seconds, with room for a
@@ -37,7 +40,11 @@ pub struct InstallationSettings {
 pub const MIN_MAX_DISCONNECTED_SECONDS: u64 = 300;
 
 impl InstallationSettings {
-    pub fn validate(&self) -> ApiResult<()> {
+    /// Checks the settings, and saves `gateway_url` in its normal form.
+    pub fn validate_and_normalize(&mut self) -> ApiResult<()> {
+        if let Some(raw) = self.gateway_url.take() {
+            self.gateway_url = Some(gateway_url(&raw)?);
+        }
         if self
             .node_max_disconnected_seconds
             .is_some_and(|s| s < MIN_MAX_DISCONNECTED_SECONDS)
@@ -64,6 +71,26 @@ impl InstallationSettings {
         }
         Ok(())
     }
+}
+
+/// `gateway_url` as saved: absolute `http` or `https` with a host, without credentials,
+/// query or fragment, and without the trailing slash (paths are joined to it).
+fn gateway_url(raw: &str) -> ApiResult<String> {
+    let bad = |why: &str| ApiError::validation("/gateway_url", why);
+    if raw.len() > 2048 {
+        return Err(bad("at most 2048 characters"));
+    }
+    let url = url::Url::parse(raw).map_err(|_| bad("not a valid URL"))?;
+    if !matches!(url.scheme(), "http" | "https") || url.host().is_none() {
+        return Err(bad("an http or https URL with a host"));
+    }
+    if !url.username().is_empty() || url.password().is_some() {
+        return Err(bad("no user name or password in the URL"));
+    }
+    if url.query().is_some() || url.fragment().is_some() {
+        return Err(bad("no query or fragment"));
+    }
+    Ok(url.as_str().trim_end_matches('/').to_string())
 }
 
 fn is_hostname(s: &str) -> bool {
@@ -292,6 +319,46 @@ mod tests {
 
     fn ip(s: &str) -> IpAddr {
         s.parse().unwrap()
+    }
+
+    #[test]
+    fn the_gateway_url_is_saved_in_its_normal_form() {
+        let check = |raw: &str| {
+            let mut s = InstallationSettings {
+                gateway_url: Some(raw.into()),
+                ..Default::default()
+            };
+            s.validate_and_normalize().map(|()| s.gateway_url.unwrap())
+        };
+        assert_eq!(
+            check("http://127.0.0.1:9088").unwrap(),
+            "http://127.0.0.1:9088"
+        );
+        assert_eq!(
+            check("https://LLM.example.com/").unwrap(),
+            "https://llm.example.com"
+        );
+        assert_eq!(
+            check("https://example.com/llm/gateway/").unwrap(),
+            "https://example.com/llm/gateway"
+        );
+        for bad in [
+            "",
+            "llm.example.com",
+            "ftp://example.com",
+            "https://user:pw@example.com",
+            "https://example.com/?a=1",
+            "https://example.com/#top",
+        ] {
+            let err = check(bad).unwrap_err();
+            assert!(
+                format!("{err:?}").contains("/gateway_url"),
+                "{bad}: {err:?}"
+            );
+        }
+        let mut none = InstallationSettings::default();
+        assert!(none.validate_and_normalize().is_ok());
+        assert_eq!(none.gateway_url, None);
     }
 
     #[test]
