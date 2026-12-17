@@ -107,9 +107,13 @@ Note sull'implementazione:
   nodi ([ADR-0032](../adr/0032-credenziali-dei-provider-iniettate-dal-nodo.md)): verso un
   server ospitato in casa come `Authorization: Bearer`, con gli header statici, le regole
   di uscita ricontrollate e gli indirizzi risolti fissati per la connessione (niente DNS
-  rebinding); per le famiglie dei fornitori verso Bifrost come chiave diretta, e Bifrost
-  restituisce nomi, finestra di contesto e output massimo
-  ([regola 10](bifrost.md#regole-per-ladattatore-bifrost)).
+  rebinding); per le famiglie dei fornitori verso Bifrost come chiave diretta. Senza
+  credenziale elenca Bifrost (nomi, finestra di contesto e output massimo); con la
+  credenziale l'elenco passa dalla passthrough del fornitore, perché a una chiave diretta
+  Bifrost risponde con un elenco suo vuoto: Anthropic e Google danno nomi e limiti di
+  token, OpenAI solo i nomi, xAI non ha passthrough e l'elenco resta vuoto. Se la
+  risposta non conferma che Bifrost ha usato la chiave mandata, il test fallisce con
+  `direct_keys_disabled` ([regola 10](bifrost.md#regole-per-ladattatore-bifrost)).
   Sempre senza redirect, con un limite alla dimensione della risposta e restituendo solo i
   campi letti, mai il corpo.
 - **Rotazione** di una chiave con periodo di sovrapposizione (default 24 ore): la vecchia

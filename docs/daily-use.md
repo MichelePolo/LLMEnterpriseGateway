@@ -171,7 +171,14 @@ Bifrost. Il passaggio si fa in quest'ordine, perché ogni passo lascia il gatewa
    client, «Allow Direct API Keys»). Prima di questo passo una chiave salvata nel provider
    farebbe rifiutare le richieste: Bifrost userebbe la sua e il nodo risponderebbe
    `bifrost_direct_keys_disabled`.
-3. **Salva le chiavi nei provider** dalla console (Provider › Modifica › Credenziale).
+3. **Salva le chiavi nei provider** dalla console: Provider › nome del provider ›
+   Modifica › Credenziale. Una chiave salvata non si rilegge: il campo mostra `••••••••`
+   con le ultime quattro cifre. Per provarla apri «Aggiungi deployment» nella pagina del
+   provider: la console elenca i modelli chiedendoli al fornitore con quella chiave. Un
+   errore sulla credenziale vuol dire chiave sbagliata; `direct_keys_disabled` vuol dire
+   che il passo 2 manca, perché Bifrost ha usato una chiave sua. Con la chiave salvata
+   l'elenco di OpenAI ha solo i nomi, quello di xAI è vuoto e il nome si scrive a mano
+   ([regola 10](spec/bifrost.md#regole-per-ladattatore-bifrost)).
 4. **Togli le chiavi da Bifrost.** Da qui un provider senza chiave salvata risponde
    `provider_not_configured` invece di usare una chiave condivisa.
 

@@ -347,11 +347,12 @@
         "not_found": "A questo indirizzo non c'è un elenco di modelli.",
         "timeout": "Il server non ha risposto in tempo.",
         "egress_denied": "Le regole di uscita dell'installazione non consentono più questo indirizzo.",
+        "direct_keys_disabled": "Bifrost ha elencato i modelli con una chiave sua invece della credenziale del provider: accendi le chiavi dirette in Bifrost («Allow Direct API Keys»), altrimenti i nodi rifiutano le sue risposte.",
         "unexpected_response": "Il server ha dato una risposta inattesa.",
         "unreachable_bifrost": "Il piano di controllo non raggiunge Bifrost (GATEWAY_BIFROST_URL): scrivi il nome del modello a mano.",
         "unauthorized_bifrost": "Il fornitore o Bifrost rifiutano la richiesta: controlla la credenziale del provider (senza, Bifrost usa le chiavi sue, se ne ha) e che Bifrost non chieda chiavi virtuali."
       },
-      "hintBifrost": "Modelli letti da Bifrost, che ha le chiavi del fornitore: scegline uno per compilare il modulo. Strumenti e immagini restano sui valori della famiglia.",
+      "hintBifrost": "Modelli letti dal fornitore attraverso Bifrost: scegline uno per compilare il modulo. Strumenti e immagini restano sui valori della famiglia.",
       "loading": "Lettura dei modelli…",
       "reload": "Ricarica i modelli",
       "deprecatedTag": "deprecato",

@@ -1,6 +1,8 @@
-//! What Bifrost lists for a provider family, for the control plane to prefill deployments
-//! (docs/spec/bifrost.md, rule 10). The HTTP call is the control plane's provider test;
-//! the knowledge of Bifrost's API stays here (invariant 2).
+//! What a provider family lists through Bifrost, for the control plane to prefill
+//! deployments (docs/spec/bifrost.md, rule 10): Bifrost's own listing, or the provider's
+//! native one through its passthrough when the provider's key goes as a direct key. The
+//! HTTP call is the control plane's provider test; the knowledge of Bifrost's API stays
+//! here (invariant 2).
 //!
 //! Only names and token limits are read. Bifrost also lists prices: they stay out, because
 //! costs come from our metering and price lists, never from the proxy.
@@ -10,7 +12,8 @@ use serde_json::Value;
 /// One model Bifrost can reach for a family.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ListedModel {
-    /// The name to use as `upstream_model`, without Bifrost's `provider/` prefix.
+    /// The name to use as `upstream_model`, without Bifrost's `provider/` prefix or
+    /// Google's `models/`.
     pub id: String,
     pub context_window: Option<u32>,
     pub max_output_tokens: Option<u32>,
@@ -29,41 +32,137 @@ pub fn bifrost_provider(family: &str) -> Option<&'static str> {
     }
 }
 
-/// Path and query of the listing, relative to Bifrost's address.
-pub fn list_path(family: &str) -> Option<String> {
-    bifrost_provider(family).map(|p| format!("/v1/models?provider={p}"))
-}
-
 fn tokens(v: &Value) -> Option<u32> {
     v.as_u64()
         .filter(|n| *n > 0)
         .map(|n| u32::try_from(n).unwrap_or(u32::MAX))
 }
 
-/// The models of `family` in a listing, sorted by name; `None` if the body is not one.
-pub fn parse(family: &str, body: &Value) -> Option<Vec<ListedModel>> {
-    let prefix = format!("{}/", bifrost_provider(family)?);
-    let mut out: Vec<ListedModel> = body["data"]
-        .as_array()?
-        .iter()
-        .filter_map(|m| {
-            let id = m["id"].as_str()?.strip_prefix(&prefix)?;
-            Some(ListedModel {
-                id: id.to_string(),
-                context_window: tokens(&m["context_length"]),
-                max_output_tokens: tokens(&m["max_output_tokens"]),
-                deprecated: m["is_deprecated"].as_bool().unwrap_or(false),
+/// Where and how the control plane lists the models of a family through Bifrost.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Listing {
+    path: &'static str,
+    headers: &'static [(&'static str, &'static str)],
+    shape: Shape,
+}
+
+/// The shape of a listing: Bifrost's own (`provider/` prefix and limits from its catalog)
+/// or a provider's native one, through its passthrough.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Shape {
+    Bifrost(&'static str),
+    Anthropic,
+    OpenAi,
+    Gemini,
+}
+
+/// The listing of `family`. With the provider's key as a direct key Bifrost v2.9.1 answers
+/// an empty listing of its own, so the listing goes through the provider's passthrough;
+/// xAI has none and keeps Bifrost's, empty (rule 10). `None` for a family Bifrost does not
+/// serve.
+pub fn listing(family: &str, direct_key: bool) -> Option<Listing> {
+    let own = |provider: &'static str, path| Listing {
+        path,
+        headers: &[],
+        shape: Shape::Bifrost(provider),
+    };
+    Some(match (family, direct_key) {
+        ("anthropic", true) => Listing {
+            path: "/anthropic_passthrough/v1/models?limit=1000",
+            headers: &[("anthropic-version", "2023-06-01")],
+            shape: Shape::Anthropic,
+        },
+        ("openai", true) => Listing {
+            path: "/openai_passthrough/v1/models",
+            headers: &[],
+            shape: Shape::OpenAi,
+        },
+        ("google", true) => Listing {
+            path: "/genai_passthrough/v1beta/models?pageSize=1000",
+            headers: &[],
+            shape: Shape::Gemini,
+        },
+        ("anthropic", _) => own("anthropic", "/v1/models?provider=anthropic"),
+        ("openai", _) => own("openai", "/v1/models?provider=openai"),
+        ("xai", _) => own("xai", "/v1/models?provider=xai"),
+        ("google", _) => own("gemini", "/v1/models?provider=gemini"),
+        _ => return None,
+    })
+}
+
+impl Listing {
+    /// Path and query, relative to Bifrost's address.
+    pub fn path(&self) -> &'static str {
+        self.path
+    }
+
+    /// Headers the provider wants on the listing, besides the credential.
+    pub fn headers(&self) -> &'static [(&'static str, &'static str)] {
+        self.headers
+    }
+
+    /// The response header, and its value, by which Bifrost says it used the direct key, as
+    /// the adapter requires on inference (rule 13): the passthroughs send it, Bifrost's own
+    /// listing does not (`None`).
+    pub fn direct_key_check(&self) -> Option<(&'static str, &'static str)> {
+        (!matches!(self.shape, Shape::Bifrost(_)))
+            .then_some((crate::ROUTING_KEY_HEADER, crate::DIRECT_KEY_USED))
+    }
+
+    /// The models in the answer, sorted by name; `None` if the body is not a listing.
+    pub fn parse(&self, body: &Value) -> Option<Vec<ListedModel>> {
+        let model = |id: &str, context: &Value, output: &Value, deprecated: bool| ListedModel {
+            id: id.to_string(),
+            context_window: tokens(context),
+            max_output_tokens: tokens(output),
+            deprecated,
+        };
+        let items = match self.shape {
+            Shape::Gemini => body["models"].as_array()?,
+            _ => body["data"].as_array()?,
+        };
+        let mut out: Vec<ListedModel> = items
+            .iter()
+            .filter_map(|m| match self.shape {
+                Shape::Bifrost(provider) => {
+                    let id = m["id"]
+                        .as_str()?
+                        .strip_prefix(provider)?
+                        .strip_prefix('/')?;
+                    let deprecated = m["is_deprecated"].as_bool().unwrap_or(false);
+                    Some(model(
+                        id,
+                        &m["context_length"],
+                        &m["max_output_tokens"],
+                        deprecated,
+                    ))
+                }
+                Shape::Anthropic => {
+                    let id = m["id"].as_str()?;
+                    Some(model(id, &m["max_input_tokens"], &m["max_tokens"], false))
+                }
+                Shape::OpenAi => Some(model(m["id"].as_str()?, &Value::Null, &Value::Null, false)),
+                Shape::Gemini => {
+                    let name = m["name"].as_str()?;
+                    let id = name.strip_prefix("models/").unwrap_or(name);
+                    Some(model(
+                        id,
+                        &m["inputTokenLimit"],
+                        &m["outputTokenLimit"],
+                        false,
+                    ))
+                }
             })
-        })
-        .collect();
-    out.sort_by(|a, b| a.id.cmp(&b.id));
-    Some(out)
+            .collect();
+        out.sort_by(|a, b| a.id.cmp(&b.id));
+        Some(out)
+    }
 }
 
 /// The headers that carry `key` to Bifrost as a direct key for a provider of `family`
 /// (Admin API name), as the adapter sends them (rule 13); `None` for a family that does not
-/// go through Bifrost. The model listing gets no `x-bifrost-routing-info-key` back, so
-/// nothing tells whether Bifrost used the key: without stored keys it cannot use another.
+/// go through Bifrost. Whether Bifrost used the key shows on the passthrough listings
+/// ([`Listing::direct_key_check`]).
 pub fn direct_key_headers(family: &str, key: &str) -> Option<[(&'static str, String); 2]> {
     use lgw_canonical::ProviderFamily as F;
     let family = match family {
@@ -135,7 +234,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_listing_gives_names_and_token_limits_only() {
+    fn bifrost_lists_names_and_token_limits_without_a_direct_key() {
         // Shapes seen on Bifrost v2.9.1.
         let body = json!({"data": [
             {"id": "openai/gpt-5.4-nano", "created": 1773450870, "context_length": 272000,
@@ -143,11 +242,14 @@ mod tests {
              "pricing": {"prompt": "0.0000002000", "completion": "0.0000012500"}},
             {"id": "openai/text-embedding-3-small", "context_length": 8191},
             {"id": "openai/gpt-4-0613", "is_deprecated": true},
+            {"id": "openaix/other", "context_length": 1},
             {"id": "anthropic/claude-haiku-5-5", "context_length": 1000000}
         ], "extra_fields": {"request_type": "list_models"}});
-        let models = parse("openai", &body).unwrap();
+        let openai = listing("openai", false).unwrap();
+        assert_eq!(openai.path(), "/v1/models?provider=openai");
+        assert_eq!(openai.direct_key_check(), None);
         assert_eq!(
-            models,
+            openai.parse(&body).unwrap(),
             vec![
                 ListedModel {
                     id: "gpt-4-0613".into(),
@@ -170,11 +272,77 @@ mod tests {
             ]
         );
         assert_eq!(
-            list_path("google").as_deref(),
-            Some("/v1/models?provider=gemini")
+            listing("google", false).unwrap().path(),
+            "/v1/models?provider=gemini"
         );
-        assert_eq!(list_path("ollama"), None);
-        assert_eq!(parse("openai", &json!({"error": "x"})), None);
+        assert_eq!(listing("ollama", false), None);
+        assert_eq!(listing("ollama", true), None);
+        assert_eq!(openai.parse(&json!({"error": "x"})), None);
+    }
+
+    #[test]
+    fn a_direct_key_lists_through_the_passthrough_in_the_native_shape() {
+        let model = |id: &str, context, output| ListedModel {
+            id: id.into(),
+            context_window: context,
+            max_output_tokens: output,
+            deprecated: false,
+        };
+        // Anthropic's Models API: limits in max_input_tokens and max_tokens.
+        let anthropic = listing("anthropic", true).unwrap();
+        assert_eq!(
+            anthropic.path(),
+            "/anthropic_passthrough/v1/models?limit=1000"
+        );
+        assert_eq!(anthropic.headers(), &[("anthropic-version", "2023-06-01")]);
+        assert_eq!(
+            anthropic.direct_key_check(),
+            Some(("x-bifrost-routing-info-key", "header-provided"))
+        );
+        let body = json!({"data": [
+            {"id": "claude-sonnet-5-5", "type": "model", "display_name": "Claude Sonnet 5.5",
+             "max_input_tokens": 1000000, "max_tokens": 128000, "capabilities": {}},
+            {"id": "claude-haiku-5-5", "type": "model"}
+        ], "has_more": false});
+        assert_eq!(
+            anthropic.parse(&body).unwrap(),
+            vec![
+                model("claude-haiku-5-5", None, None),
+                model("claude-sonnet-5-5", Some(1_000_000), Some(128_000)),
+            ]
+        );
+        // OpenAI's listing has names only.
+        let openai = listing("openai", true).unwrap();
+        assert_eq!(openai.path(), "/openai_passthrough/v1/models");
+        let body = json!({"object": "list", "data": [
+            {"id": "gpt-5.4-nano", "object": "model", "created": 1, "owned_by": "system"}
+        ]});
+        assert_eq!(
+            openai.parse(&body).unwrap(),
+            vec![model("gpt-5.4-nano", None, None)]
+        );
+        // Google's listing: `models/` prefix, limits in camelCase.
+        let google = listing("google", true).unwrap();
+        assert_eq!(
+            google.path(),
+            "/genai_passthrough/v1beta/models?pageSize=1000"
+        );
+        let body = json!({"models": [
+            {"name": "models/gemini-3.5-flash-lite", "inputTokenLimit": 1048576,
+             "outputTokenLimit": 65536, "supportedGenerationMethods": ["generateContent"]}
+        ], "nextPageToken": ""});
+        assert_eq!(
+            google.parse(&body).unwrap(),
+            vec![model(
+                "gemini-3.5-flash-lite",
+                Some(1_048_576),
+                Some(65_536)
+            )]
+        );
+        // xAI has no passthrough: Bifrost's own listing, which says nothing about the key.
+        let xai = listing("xai", true).unwrap();
+        assert_eq!(xai.path(), "/v1/models?provider=xai");
+        assert_eq!(xai.direct_key_check(), None);
     }
 
     #[test]

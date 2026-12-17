@@ -169,14 +169,20 @@ richieste chiavi dirette `direct-*` con `x-bf-direct-key: true`.
 | `/anthropic_passthrough/v1/messages` | Diretta, `x-api-key` |
 | `/v1/chat/completions` con `openai/`, `xai/` | Diretta, `Authorization: Bearer` |
 | `/v1/chat/completions` con `gemini/` | Diretta, `x-goog-api-key` (anche se mandata come `Bearer`) |
-| `GET /v1/models?provider=` per le quattro famiglie | Diretta |
+| `GET /v1/models?provider=` per le quattro famiglie | Diretta, ma l'elenco restituito è **vuoto** |
+| `GET /anthropic_passthrough/v1/models`, `/openai_passthrough/v1/models`, `/genai_passthrough/v1beta/models` | Diretta, elenco nativo del fornitore con la query intatta |
 
 - Gli header `x-bf-*` non arrivano al fornitore.
 - Sulle rotte di inferenza la risposta porta `x-bifrost-routing-info-key: header-provided`
   con la chiave diretta, il nome della chiave memorizzata altrimenti. Vale anche per gli
   stream (verificato il 2026-12-17 sulle sei rotte di inferenza con `stream: true`):
-  l'header arriva con la risposta, prima del primo evento. L'elenco dei modelli non manda
-  quell'header.
+  l'header arriva con la risposta, prima del primo evento. Lo mandano anche gli elenchi
+  dalle passthrough; l'elenco di Bifrost (`/v1/models?provider=`) no.
+- Con la chiave diretta l'elenco di Bifrost chiama il fornitore con quella chiave (una
+  chiave sbagliata dà il suo `401`) ma risponde `data: []`, anche quando Bifrost ha chiavi
+  memorizzate; con le chiavi memorizzate l'elenco è pieno. Le passthrough restituiscono
+  l'elenco nativo. Verificato il 2026-12-17 anche sul Bifrost quotidiano: con la credenziale
+  salvata la prova di connessione di Anthropic dava 0 modelli invece di 14.
 - Senza `x-bf-direct-key` Bifrost usa una chiave memorizzata; se non ne ha risponde
   `400` con `type: no_key_supports_model`.
 - Con `allow_direct_keys` spento e chiavi memorizzate Bifrost **ignora la chiave diretta e
@@ -218,11 +224,22 @@ richieste chiavi dirette `direct-*` con `x-bf-direct-key: true`.
    rifiuto di Bifrost è sempre un errore del provider, mai della richiesta. Gli errori del
    provider inoltrati da Bifrost restano generici.
 10. **Elenco dei modelli solo per i nomi.** La prova di connessione del piano di controllo
-    chiede a Bifrost `GET /v1/models?provider=<nome>` (`gemini` per Google) e ne legge nome,
-    `context_length`, `max_output_tokens` e `is_deprecated`, per precompilare i deployment.
-    Percorso, nomi dei fornitori e forma della risposta stanno in
-    `lgw-adapter-bifrost::catalog`. Bifrost elenca anche i prezzi: non si leggono, perché i
-    costi vengono dai nostri listini (invariante 2).
+    legge l'elenco per precompilare i deployment. Percorsi, nomi dei fornitori e forme delle
+    risposte stanno in `lgw-adapter-bifrost::catalog`.
+    - Senza credenziale chiede a Bifrost `GET /v1/models?provider=<nome>` (`gemini` per
+      Google) e ne legge nome, `context_length`, `max_output_tokens` e `is_deprecated`.
+      Bifrost elenca anche i prezzi: non si leggono, perché i costi vengono dai nostri
+      listini (invariante 2).
+    - Con la credenziale l'elenco di Bifrost torna vuoto, quindi si usa la passthrough del
+      fornitore con la chiave diretta: `/anthropic_passthrough/v1/models?limit=1000` (con
+      `anthropic-version`; nome, `max_input_tokens`, `max_tokens`),
+      `/openai_passthrough/v1/models` (solo il nome),
+      `/genai_passthrough/v1beta/models?pageSize=1000` (nome senza `models/`,
+      `inputTokenLimit`, `outputTokenLimit`). xAI non ha passthrough: resta l'elenco di
+      Bifrost, vuoto, e il nome del modello si scrive a mano.
+    - La risposta della passthrough deve portare `x-bifrost-routing-info-key:
+      header-provided`; altrimenti Bifrost ha elencato con una chiave sua e il test
+      fallisce con `direct_keys_disabled`.
 11. **Verso OpenAI, ragionamento e strumenti su Responses.** Su `/v1/chat/completions`
     OpenAI rifiuta `reasoning_effort` insieme agli strumenti funzione sui suoi modelli di
     ragionamento (400, «use /v1/responses or set reasoning_effort to 'none'»), e Claude
@@ -257,7 +274,8 @@ richieste chiavi dirette `direct-*` con `x-bf-direct-key: true`.
       `x-bifrost-routing-info-key: header-provided`, Bifrost ha usato una chiave sua:
       l'adattatore non passa la risposta e restituisce un errore del provider con codice
       `bifrost_direct_keys_disabled`, scritto nel log. Il controllo si fa sugli header,
-      prima dello stream. L'elenco dei modelli non porta l'header e non si controlla.
+      prima dello stream. Sull'elenco dei modelli lo fa la prova di connessione
+      (regola 10).
     - Bifrost va configurato con `client.allow_direct_keys: true` e senza chiavi memorizzate
       per le famiglie servite dal gateway: così una richiesta senza chiave fallisce invece
       di usare una chiave condivisa da tutta l'installazione.

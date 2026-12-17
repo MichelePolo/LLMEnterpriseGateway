@@ -347,11 +347,12 @@
         "not_found": "There is no model list at this address.",
         "timeout": "The server did not answer in time.",
         "egress_denied": "The installation egress rules no longer allow this address.",
+        "direct_keys_disabled": "Bifrost listed the models with a key of its own instead of the provider credential: turn on direct keys in Bifrost (“Allow Direct API Keys”), or the nodes refuse its answers.",
         "unexpected_response": "The server gave an unexpected answer.",
         "unreachable_bifrost": "The control plane does not reach Bifrost (GATEWAY_BIFROST_URL): type the model name by hand.",
         "unauthorized_bifrost": "The vendor or Bifrost refuses the request: check the provider's credential (without one, Bifrost uses its own keys, if any) and that Bifrost does not require virtual keys."
       },
-      "hintBifrost": "Models read from Bifrost, which holds the vendor key: pick one to fill in the form. Tools and images keep the family values.",
+      "hintBifrost": "Models read from the vendor through Bifrost: pick one to fill in the form. Tools and images keep the family values.",
       "loading": "Reading the models…",
       "reload": "Reload models",
       "deprecatedTag": "deprecated",
