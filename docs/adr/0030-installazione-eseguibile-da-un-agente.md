@@ -1,7 +1,7 @@
 # ADR-0030: Installazione e gestione eseguibili da un agente
 
-- **Stato:** Proposto
-- **Data:** 2026-12-16
+- **Stato:** Accettato
+- **Data:** 2026-12-16 (accettato il 2026-12-17)
 - **Decisori:** Michele Polo (indicazioni del 2026-12-16, all'apertura della fase 7)
 
 ## Contesto
