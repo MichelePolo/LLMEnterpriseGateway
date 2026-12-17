@@ -170,9 +170,10 @@ implementazione di riferimento in
 - Ogni nodo attivo è un destinatario, con `alg: A256KW` e `kid` uguale all'id del nodo: la
   chiave del contenuto avvolta con la chiave del nodo.
 - La chiave del nodo è HKDF-SHA256 (RFC 5869) sul token del nodo, con salt
-  `lgw-node-secrets-v1`, `info` uguale all'id del nodo e 32 byte di uscita. Il piano di
-  controllo la calcola quando crea il nodo e la conserva cifrata con la chiave master; il
-  nodo la calcola da `GATEWAY_NODE_TOKEN`.
+  `lgw-node-secrets-v1`, `info` `A256KW` e 32 byte di uscita. Il piano di controllo la
+  calcola quando crea il nodo e la conserva cifrata con la chiave master; il nodo la calcola
+  da `GATEWAY_NODE_TOKEN`. Il nodo non conosce il proprio id: trova la sua voce provando i
+  destinatari, perché A256KW verifica l'integrità e con un'altra chiave fallisce.
 - Il nodo apre `secrets` quando carica lo snapshot, dal disco o dal piano di controllo, e
   tiene le credenziali solo in memoria. Uno snapshot di cui non riesce ad aprire `secrets`
   viene applicato lo stesso: i provider con credenziale rispondono `provider_not_configured`

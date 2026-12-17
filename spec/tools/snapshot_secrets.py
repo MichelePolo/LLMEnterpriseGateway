@@ -3,11 +3,13 @@
 The provider credentials travel as one JWE (RFC 7516, general JSON serialization): the
 content is encrypted once with A256GCM, and the content key is wrapped with A256KW for each
 active node (`kid` = node id). A node's key-wrapping key is derived from its token with
-HKDF-SHA256 (RFC 5869): salt `lgw-node-secrets-v1`, info = node id, 32 bytes.
+HKDF-SHA256 (RFC 5869): salt `lgw-node-secrets-v1`, info `A256KW`, 32 bytes. A node does not
+know its own id: it finds its entry by trying the recipients, since A256KW (RFC 3394) checks
+integrity and fails with any other key.
 
 Usage:
   python3 spec/tools/snapshot_secrets.py make-fixture   rewrite spec/fixtures/snapshot/0.7/example.json
-  python3 spec/tools/snapshot_secrets.py open FILE NODE_ID   print the content (token from LGW_NODE_TOKEN)
+  python3 spec/tools/snapshot_secrets.py open FILE   print the content (token from LGW_NODE_TOKEN)
 
 Requires `cryptography`. The fixture tokens below are fake: they open only the fixture.
 """
@@ -16,10 +18,11 @@ import base64, json, os, pathlib, sys
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
-from cryptography.hazmat.primitives.keywrap import aes_key_unwrap, aes_key_wrap
+from cryptography.hazmat.primitives.keywrap import InvalidUnwrap, aes_key_unwrap, aes_key_wrap
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 SALT = b"lgw-node-secrets-v1"
+INFO = b"A256KW"
 PROTECTED = {"enc": "A256GCM", "cty": "application/json"}
 
 # Fake nodes of the fixture: id and token. Not secrets, never valid on an installation.
@@ -43,9 +46,9 @@ def unb64u(text: str) -> bytes:
     return base64.urlsafe_b64decode(text + "=" * (-len(text) % 4))
 
 
-def node_key(token: str, node_id: str) -> bytes:
+def node_key(token: str) -> bytes:
     """The key-wrapping key of a node, derived from its token."""
-    return HKDF(algorithm=hashes.SHA256(), length=32, salt=SALT, info=node_id.encode()).derive(token.encode())
+    return HKDF(algorithm=hashes.SHA256(), length=32, salt=SALT, info=INFO).derive(token.encode())
 
 
 def seal(content: dict, recipients: dict) -> dict:
@@ -67,17 +70,23 @@ def seal(content: dict, recipients: dict) -> dict:
     }
 
 
-def open_secrets(jwe: dict, node_id: str, token: str) -> dict:
-    """Content of the JWE for one node; KeyError if the node is not a recipient."""
+def open_secrets(jwe: dict, token: str) -> tuple:
+    """(kid of the matching recipient, content) for the node holding `token`; LookupError if
+    the node is not a recipient."""
     header = json.loads(unb64u(jwe["protected"]))
     if header.get("enc") != "A256GCM":
         raise ValueError(f"unsupported enc {header.get('enc')}")
-    entry = next(r for r in jwe["recipients"] if r["header"]["kid"] == node_id)
-    if entry["header"]["alg"] != "A256KW":
-        raise ValueError(f"unsupported alg {entry['header']['alg']}")
-    cek = aes_key_unwrap(node_key(token, node_id), unb64u(entry["encrypted_key"]))
-    plain = AESGCM(cek).decrypt(unb64u(jwe["iv"]), unb64u(jwe["ciphertext"]) + unb64u(jwe["tag"]), jwe["protected"].encode("ascii"))
-    return json.loads(plain)
+    kek = node_key(token)
+    for entry in jwe["recipients"]:
+        if entry["header"]["alg"] != "A256KW":
+            continue
+        try:
+            cek = aes_key_unwrap(kek, unb64u(entry["encrypted_key"]))
+        except InvalidUnwrap:
+            continue
+        plain = AESGCM(cek).decrypt(unb64u(jwe["iv"]), unb64u(jwe["ciphertext"]) + unb64u(jwe["tag"]), jwe["protected"].encode("ascii"))
+        return entry["header"]["kid"], json.loads(plain)
+    raise LookupError("this node is not a recipient of secrets")
 
 
 def make_fixture():
@@ -88,7 +97,7 @@ def make_fixture():
     for p in doc["providers"]:
         if p["id"] == "prv_ollama0001":
             p["extra_headers"] = {"x-tenant": "fixture"}
-    keys = {node_id: node_key(token, node_id) for node_id, token in FIXTURE_NODES.items()}
+    keys = {node_id: node_key(token) for node_id, token in FIXTURE_NODES.items()}
     out = {}
     for k, v in doc.items():
         out[k] = v
@@ -102,9 +111,10 @@ def make_fixture():
 if __name__ == "__main__":
     if sys.argv[1:2] == ["make-fixture"]:
         make_fixture()
-    elif sys.argv[1:2] == ["open"] and len(sys.argv) == 4:
+    elif sys.argv[1:2] == ["open"] and len(sys.argv) == 3:
         jwe = json.loads(pathlib.Path(sys.argv[2]).read_text())["secrets"]
-        print(json.dumps(open_secrets(jwe, sys.argv[3], os.environ["LGW_NODE_TOKEN"]), indent=2))
+        kid, content = open_secrets(jwe, os.environ["LGW_NODE_TOKEN"])
+        print(json.dumps({"kid": kid, **content}, indent=2))
     else:
         print(__doc__)
         sys.exit(2)

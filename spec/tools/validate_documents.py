@@ -77,10 +77,14 @@ def secrets():
                 print(f"{f.relative_to(ROOT)}: destinatario {node_id} senza token d'esempio")
                 continue
             try:
-                content = open_secrets(jwe, node_id, token)
+                kid, content = open_secrets(jwe, token)
             except Exception as e:  # any failure to open is a broken fixture
                 errors += 1
                 print(f"{f.relative_to(ROOT)}: {node_id} non apre secrets: {e!r}")
+                continue
+            if kid != node_id:
+                errors += 1
+                print(f"{f.relative_to(ROOT)}: il token di {node_id} apre la voce di {kid}")
                 continue
             for e in validator.iter_errors(content):
                 errors += 1

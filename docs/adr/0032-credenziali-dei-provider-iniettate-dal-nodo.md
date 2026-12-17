@@ -88,10 +88,13 @@ Le chiavi dirette sono state tolte da Bifrost nella v1.5 e rimesse nella v1.5.6
    - Gli `extra_headers` vanno nello snapshot in chiaro, in `providers[].extra_headers`:
      l'Admin API li definisce come valori non segreti.
    - La chiave con cui il nodo apre il JWE deriva dal suo token: HKDF-SHA256 (RFC 5869) sul
-     token, con l'id del nodo come `info`. Il piano di controllo la calcola alla creazione del
+     token, con salt e `info` fissi. Il piano di controllo la calcola alla creazione del
      nodo, l'unico momento in cui vede il token in chiaro, e la conserva cifrata con la chiave
      master accanto all'hash del token. Il nodo la calcola da `GATEWAY_NODE_TOKEN`: nessun
      parametro di avvio nuovo.
+   - Il nodo non conosce il proprio id: trova la sua voce provando i destinatari, perché
+     A256KW (RFC 3394) verifica l'integrità e con un'altra chiave fallisce. Il `kid` serve al
+     piano di controllo e ai log.
    - Il nodo apre `secrets` quando carica lo snapshot, dal disco o dal piano di controllo, e
      tiene le credenziali solo in memoria. La copia su disco le conserva cifrate, quindi un
      riavvio senza piano di controllo serve con le credenziali.
@@ -121,6 +124,7 @@ Le chiavi dirette sono state tolte da Bifrost nella v1.5 e rimesse nella v1.5.6
 | Una chiave dell'installazione come parametro di avvio di ogni nodo | Un segreto in più per nodo; un nodo revocato che la conserva legge anche gli snapshot successivi; ruotarla tocca tutti i nodi |
 | Segreti scaricati a parte e tenuti solo in memoria | Un nodo riavviato senza piano di controllo resterebbe senza credenziali, contro l'ADR-0031 e l'invariante 5 |
 | Chiave del nodo derivata dall'hash del token, che il piano di controllo già conserva | Chi legge il database senza la chiave master potrebbe derivarla e, con una copia dello snapshot, leggere le credenziali |
+| La chiave del nodo derivata anche dal suo id | Il nodo non conosce il proprio id: dovrebbe riceverlo dal piano di controllo e ricordarlo su disco. Provare i destinatari costa pochi microsecondi |
 | Un formato di cifratura nostro | Contro l'invariante 8: JWE è lo standard per un contenuto cifrato per più destinatari |
 | Fidarsi di Bifrost senza controllare quale chiave ha usato | La verifica ha mostrato che con le chiavi dirette spente Bifrost usa la sua senza dirlo |
 
