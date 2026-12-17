@@ -13,14 +13,24 @@ lavoro esplorativo dichiarato.
 | 4. Scheletro del repository | Workspace Cargo con un crate per componente, app React, docker compose con Bifrost sidecar, CI; verifica di Bifrost e sua mappatura | Build e test verdi in CI | Fatto (verifica di Bifrost in [spec/bifrost.md](spec/bifrost.md)) |
 | 5. Proof of concept verticale | Una chiave, Chat Completions in streaming via Bifrost verso Ollama e Anthropic, evento di consumo, traccia OpenTelemetry | Demo ripetibile con docker compose; misure di overhead | Fatto (Anthropic via passthrough di Bifrost e Ollama con l'adattatore nativo, come da [ADR-0018](adr/0018-bifrost-rotte-passthrough.md); [prova](development.md#prova-del-poc)) |
 | 5b. CLI di coding | Claude Code via Messages con inoltro fedele, Codex CLI via Responses, una CLI Chat Completions | Sessioni reali registrate funzionanti ([clients.md](clients.md#criteri-di-accettazione)) | Fatto (Codex e Aider verificati in sessioni reali; la prova reale di Claude Code è rinviata a quando ci sarà credito API pagato, scelta di Michele del 2026-12-13) |
-| 6. MVP | Tutte le funzioni del perimetro del primo rilascio ([vision.md](vision.md#perimetro)), in sei sotto-fasi | Un criterio per sotto-fase (sotto) | In corso: 6.1, 6.2, 6.3, 6.4 e 6.5 fatte (6.3 provata con Google, 6.4 provata sul PC il 2026-12-14, 6.5 il 2026-12-16; xAI solo con un provider finto); 6.6 in corso (stato di salute dal ledger e metriche del nodo provati sul PC il 2026-12-16; manca la chiusura) |
+| 6. MVP | Tutte le funzioni del perimetro del primo rilascio ([vision.md](vision.md#perimetro)), in sei sotto-fasi | Un criterio per sotto-fase (sotto) | Fatto il 2026-12-16 (6.3 provata con Google, 6.4 sul PC il 2026-12-14, 6.5 e 6.6 il 2026-12-16; xAI solo con un provider finto, la prova vera passa alla 7.6) |
+| 7. Primo rilascio | Aggiornamenti senza fermare il traffico, credenziali dall'Admin API, sicurezza, più nodi, pacchetto e guida d'installazione per agenti ([ADR-0030](adr/0030-installazione-eseguibile-da-un-agente.md)), misure finali | Un criterio per sotto-fase (sotto); il primo rilascio pubblico chiude la fase | In corso: piano scritto il 2026-12-16 |
 
 ## Prossimo passo consigliato
 
-**Fase 6.6** (stato di salute dei provider dal ledger, metriche del nodo), dopo la chiusura
-della 6.5 sul PC del 2026-12-16; il piano è
-[sotto](#fase-66-stato-di-salute-dei-provider-in-corso). Le sotto-fasi della fase 6,
-ognuna con il suo criterio di uscita:
+**Fase 7.1** (aggiornamenti senza fermare il traffico), la prima del primo rilascio; il
+piano della fase 7 è [sotto](#fase-7-primo-rilascio-in-corso). Scelta di Michele del
+2026-12-16, alla chiusura della fase 6: la fase 7 completa, con chi installa che con ogni
+probabilità è un agente, e istruzioni d'installazione precise, in Markdown, di prima classe
+e a strati ([ADR-0030](adr/0030-installazione-eseguibile-da-un-agente.md)).
+
+## Fase 6: MVP (fatta)
+
+Chiusa il 2026-12-16 con la 6.6: tutte le sotto-fasi hanno soddisfatto il loro criterio di
+uscita e il perimetro del primo rilascio ([vision.md](vision.md#perimetro)) è coperto. Le
+domande aperte che bloccavano la fase 6 sono passate a una sotto-fase della 7 o a [dopo il
+primo rilascio](#dopo-il-primo-rilascio). Le sotto-fasi, ognuna con il suo criterio di
+uscita:
 
 1. **Piano di controllo minimo:** Admin API su PostgreSQL per organizzazioni, progetti,
    chiavi, provider, deployment e modelli logici; generazione dello snapshot e
@@ -33,7 +43,8 @@ ognuna con il suo criterio di uscita:
    provider xAI e Google, `/v1/embeddings`, più un catalogo che dica il vero (capacità per
    famiglia, scoperta dei modelli locali).
 6. **Stato di salute dei provider** dal ledger, con le metriche OpenTelemetry del nodo per
-   il monitoraggio esterno ([ADR-0028](adr/0028-salute-dei-provider-dal-ledger.md)).
+   il monitoraggio esterno ([ADR-0028](adr/0028-salute-dei-provider-dal-ledger.md),
+   [ADR-0029](adr/0029-metriche-del-nodo-convenzioni-genai.md)).
 
 Rinviata dalla fase 5b e fatta nella 6.5: la sessione reale di Claude Code con strumenti,
 riuscita il 2026-12-15 su Claude Haiku 5.5 in inoltro fedele attraverso il nodo quotidiano.
@@ -442,7 +453,7 @@ di sola chat risponde 400 `unsupported_feature` con il nome del modello nel mess
 questo il criterio di uscita della 6.5 è soddisfatto; resta fuori solo la prova vera di
 xAI, per cui il criterio chiede il provider finto.
 
-### Fase 6.6: stato di salute dei provider (in corso)
+### Fase 6.6: stato di salute dei provider (fatta)
 
 Scelta di Michele del 2026-12-16, dopo la 6.5: lo stato che la console mostra si calcola
 dagli esiti dei tentativi nel ledger; OpenTelemetry resta per il monitoraggio di chi
@@ -520,3 +531,135 @@ successive e torna «Operativo» quando i fallimenti escono dalla finestra di 15
 scendono sotto uno ogni dieci tentativi; un provider senza traffico resta «Sconosciuto» con
 la sua spiegazione. Con
 `OTEL_EXPORTER_OTLP_ENDPOINT` impostata le metriche arrivano al collector.
+
+Soddisfatto il 2026-12-16: lo stato di salute con la prova di Ollama spento e riacceso
+(passo 2), le metriche al collector con un nodo del branch (passo 3). La 6.6 chiude la
+fase 6.
+
+## Fase 7: primo rilascio (in corso)
+
+Scelta di Michele del 2026-12-16: la fase 7 completa. Rende il gateway installabile e
+aggiornabile da altri, e chiude le domande aperte che bloccavano il primo rilascio. Chi
+installa è con ogni probabilità un agente: installazione e gestione si fanno con comandi e
+con l'Admin API, seguendo una guida in Markdown a strati che fa parte del prodotto ed è
+provata in CI ([ADR-0030](adr/0030-installazione-eseguibile-da-un-agente.md)).
+
+Le sotto-fasi vanno in quest'ordine, ognuna con le sue pull request. La 7.2 viene prima
+della guida perché, senza, l'agente dovrebbe aprire l'interfaccia web di Bifrost. Durante
+la fase escono rilasci 0.x di prova, che servono anche al criterio della 7.5; il primo
+rilascio pubblico chiude la fase.
+
+### Fase 7.1: aggiornamenti senza fermare il traffico
+
+**Dentro:**
+
+- Il nodo accetta lo snapshot della propria versione dello schema e della minore
+  precedente. Un campo assente non deve mai allargare i permessi: per esempio, l'assenza di
+  `policies` non può valere «nessuna policy» per una copia scritta prima che le policy
+  esistessero. Le regole vanno in un ADR, con l'ordine di aggiornamento tra nodi e piano di
+  controllo.
+- Età massima dello snapshot su un nodo che non riceve aggiornamenti: decidere se basta
+  l'avviso, oggi nel log e nella metrica `lgw.config.sync.age`, o se il nodo smette di
+  servire dopo un tempo, tenendo conto dell'invariante 5.
+
+**Criterio di uscita:** sul PC, un aggiornamento che porta una nuova versione minore dello
+schema, fatto con il piano di controllo spento, lascia il nodo in servizio sulla copia su
+disco. Riacceso il piano di controllo, il nodo passa al nuovo schema senza risposte 503.
+
+### Fase 7.2: credenziali e raggiungibilità dei provider
+
+**Dentro:**
+
+- Le credenziali dei provider remoti salvate dall'Admin API arrivano a Bifrost senza
+  passare dalla sua interfaccia. Un ADR sceglie tra la configurazione del sidecar generata
+  dal piano di controllo e l'iniezione per richiesta dal nodo. Nessun segreto in chiaro
+  nello snapshot su disco.
+- Credenziale ed `extra_headers` dei provider ospitati in casa arrivano ai nodi, per
+  esempio un vLLM avviato con `--api-key`.
+- La prova di connessione vede quello che vede il nodo, anche quando il server è
+  raggiungibile solo dalla rete dei nodi.
+
+**Criterio di uscita:** su un'installazione nuova, le chiavi di Anthropic e OpenAI inserite
+solo dall'Admin API servono richieste vere, senza aprire l'interfaccia di Bifrost. Un
+provider ospitato in casa con una chiave risponde.
+
+### Fase 7.3: sicurezza e console in produzione
+
+**Dentro:**
+
+- La console servita dal `control-plane` sullo stesso origine, con una
+  Content-Security-Policy senza script in linea.
+- Limiti di frequenza per indirizzo su `/auth/login` e `/auth/callback`.
+- Controllo DNS a ogni connessione: dai nodi verso i provider e dal piano di controllo verso
+  l'emittente OIDC (DNS rebinding).
+- Redazione delle risposte in streaming anche quando un dato è spezzato fra due eventi SSE.
+- Un attributo del provider, impostato dall'admin, dice se è ospitato in casa. Lo usa
+  `resource.local` di Cedar al posto della famiglia, così `openai_compatible` verso un
+  servizio esterno e i modelli `:cloud` di Ollama non contano come locali.
+- Revisione di sicurezza: un passaggio sulle minacce di [security.md](security.md), l'audit
+  delle dipendenze Rust e npm in CI, la ricerca di segreti nel repository.
+
+**Criterio di uscita:** ogni voce ha i suoi test. L'audit delle dipendenze gira in CI senza
+avvisi aperti. [security.md](security.md) elenca per ogni minaccia la difesa e il test che
+la prova.
+
+### Fase 7.4: più nodi
+
+**Dentro:**
+
+- Alla prima richiesta di una chiave, un nodo con lo store dei contatori non ammette più
+  del limite, anche se non conosce ancora il totale degli altri nodi.
+- Richieste contemporanee contate sull'insieme dei nodi, con lease che scadono se un nodo
+  cade, oppure un limite dichiarato per nodo. La scelta va in un ADR.
+
+**Criterio di uscita:** sul PC, con due nodi e Valkey, un limite di richieste al minuto e
+uno di concorrenza tengono sulla somma dei due nodi. Tengono anche alla prima richiesta e
+dopo lo spegnimento brusco di un nodo.
+
+### Fase 7.5: pacchetto, rilascio e guida per agenti
+
+**Dentro:**
+
+- Immagini container per `gateway` e `control-plane`; il `control-plane` serve anche la
+  console. Bifrost resta l'immagine ufficiale, con la versione fissata.
+- release-please: versione, changelog, tag e GitHub Release dai Conventional Commits; le
+  immagini si costruiscono nel job del rilascio.
+- Un compose di produzione e i comandi d'installazione e gestione, derivati da
+  `lgw-local`: non fanno domande, si possono rieseguire, hanno `--json`, codici di uscita
+  documentati e codici d'errore stabili.
+- `INSTALL.md` e `docs/install/` come dice l'ADR-0030, con i comandi dei passi eseguiti in
+  CI in un ambiente pulito.
+- Retention del ledger impostabile dall'Admin API.
+- Visibilità del repository e delle immagini, oggi private. Va decisa da Michele prima del
+  primo rilascio pubblico.
+
+**Criterio di uscita:** un agente di coding in una macchina pulita parte con il solo
+indirizzo del rilascio. Installa, configura un provider e una chiave dall'Admin API, fa una
+richiesta e aggiorna alla release successiva senza perdere traffico. Chiede alla persona
+solo nei punti di sosta H1–H5 dell'ADR-0030, e non legge né stampa segreti. Ogni deviazione
+diventa una correzione della guida, e la prova si ripete finché non ce ne sono.
+
+### Fase 7.6: misure e prove finali
+
+**Dentro:**
+
+- L'overhead dello streaming (tempo al primo frammento e frammenti al secondo), accanto a
+  quello già misurato senza streaming ([development.md](development.md#prova-del-poc)).
+- xAI con una chiave vera: Bifrost fedele, poi le capacità `supports_n` e
+  `supports_freeform_tools`. La chiave la inserisce Michele.
+- La propagazione delle tracce verso il sidecar Bifrost ([observability.md](observability.md)).
+
+**Criterio di uscita:** i numeri sono pubblicati con il metodo per ripeterli. xAI risponde
+con la chiave vera e le due domande aperte su xAI si chiudono. Poi esce il primo rilascio
+pubblico.
+
+### Dopo il primo rilascio
+
+Domande aperte che bloccavano la fase 6 ma non servono al primo rilascio (dettagli in
+[open-questions.md](open-questions.md)):
+- fallback dopo il primo token: resta vietato, come oggi;
+- Antigravity e Gemini CLI;
+- lo stato lato provider in inoltro fedele;
+- la scala unificata di `effort`.
+
+Si aggiungono le voci del «Dopo» di [vision.md](vision.md#perimetro).

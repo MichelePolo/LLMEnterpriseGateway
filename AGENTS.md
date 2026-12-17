@@ -13,12 +13,12 @@ osservabilità centralizzati. Tutto si configura da una dashboard web. Tra i cli
 classe ci sono le CLI di coding: Claude Code, Codex CLI e le CLI OpenAI-compatibili
 ([docs/clients.md](docs/clients.md)).
 
-**Fase attuale: fase 6 (MVP) in corso. Fatte 6.1 (piano di controllo minimo), 6.2
-(console), 6.3 (login OIDC e ruoli, provata con Google) e 6.4 (quote, budget e policy,
-provata sul PC) e 6.5 (traduzione tra dialetti, xAI e Google, embeddings); ora 6.6
-(stato di salute dei provider).** Il nodo `gateway` serve Chat Completions, Messages,
-Responses (inoltro fedele per Claude Code e Codex) ed embeddings con fallback,
-metering con costi e tracce, prende la configurazione dal `control-plane` come snapshot
+**Fase attuale: fase 7 (primo rilascio) in corso, dalla 7.1 (aggiornamenti senza fermare
+il traffico). La fase 6 (MVP) è chiusa.** Chi installa sarà con ogni probabilità un agente:
+installazione e gestione seguono una guida in Markdown a strati, di prima classe
+([ADR-0030](docs/adr/0030-installazione-eseguibile-da-un-agente.md)). Il nodo `gateway`
+serve Chat Completions, Messages, Responses (inoltro fedele per Claude Code e Codex) ed
+embeddings con fallback, metering con costi, tracce e metriche OpenTelemetry, prende la configurazione dal `control-plane` come snapshot
 firmato e gli rimanda gli eventi di consumo. Il piano di controllo ha l'Admin API su
 PostgreSQL con login OIDC, ruoli, token personali, listini e ledger dei consumi, budget e
 rate limit a cascata applicati dai nodi; la console la usa per tutto, dalla procedura

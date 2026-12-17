@@ -43,6 +43,7 @@ cambia una riga di configurazione.
 | Policy separata dal codice | Chi può fare cosa è una regola valutata da un motore di policy |
 | Estendibilità per plugin | Nuovi provider, filtri e strategie tramite SPI, senza toccare il nucleo |
 | Telemetria di prima classe | Ogni richiesta produce tracce, metriche ed eventi di consumo in formati standard |
+| Installabile da un agente | Installazione e gestione si fanno con comandi e Admin API, seguendo una guida in Markdown a strati che fa parte del prodotto ([ADR-0030](adr/0030-installazione-eseguibile-da-un-agente.md)) |
 
 ## Perimetro
 
