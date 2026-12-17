@@ -10,15 +10,17 @@ poi questi file, nello stesso commit.
 | [fixtures/canonical/0.2/](fixtures/canonical/0.2/README.md) | Casi di andata e ritorno tra i dialetti e il modello canonico |
 | [tools/validate_canonical.py](tools/validate_canonical.py) | Valida i casi contro lo schema e controlla le invarianti degli stream |
 | [tools/probe_bifrost.py](tools/probe_bifrost.py) | Verifica con chiavi reali che cosa Bifrost lascia passare intatto ([dettagli](../docs/spec/bifrost.md)) |
+| [tools/probe_bifrost_direct_keys.py](tools/probe_bifrost_direct_keys.py) | Verifica senza chiavi reali, con un server finto, le chiavi dirette di Bifrost su tutte le rotte del gateway ([dettagli](../docs/spec/bifrost.md#chiavi-dirette)) |
 | [../crates/canonical/tests/fixtures.rs](../crates/canonical/tests/fixtures.rs) | Stessi controlli in Rust, più l'andata e ritorno dei casi attraverso i tipi del gateway (`cargo test -p lgw-canonical`) |
 | [openapi/inference.yaml](openapi/inference.yaml) | OpenAPI 3.1 dell'API di inferenza ([prosa](../docs/spec/inference-api.md)) |
 | [openapi/admin.yaml](openapi/admin.yaml) | OpenAPI 3.1 dell'Admin API ([prosa](../docs/spec/admin-api.md)) |
 | [openapi/distribution.yaml](openapi/distribution.yaml) | OpenAPI 3.1 della distribuzione degli snapshot ai nodi ([prosa](../docs/spec/configuration.md#protocollo-di-distribuzione)) |
 | [tools/check_openapi.py](tools/check_openapi.py) | Controllo strutturale dei file OpenAPI e dei casi dei dialetti contro i loro schemi |
-| [schemas/snapshot/0.6/](schemas/snapshot/0.6/snapshot.schema.json) | JSON Schema dello snapshot di configurazione dei nodi ([prosa](../docs/spec/configuration.md#snapshot)) |
+| [schemas/snapshot/0.7/](schemas/snapshot/0.7/snapshot.schema.json) | JSON Schema dello snapshot di configurazione dei nodi ([prosa](../docs/spec/configuration.md#snapshot)) e del contenuto di `secrets` ([secrets.schema.json](schemas/snapshot/0.7/secrets.schema.json)); la [0.6](schemas/snapshot/0.6/snapshot.schema.json) resta finché il nodo non legge la 0.7 |
 | [schemas/events/0.1/](schemas/events/0.1/usage.schema.json) | JSON Schema dell'evento di consumo `lgw.usage.recorded` ([prosa](../docs/observability.md#eventi-di-consumo)) |
-| [fixtures/snapshot/0.6/](fixtures/snapshot/0.6/example.json), [fixtures/events/0.1/](fixtures/events/0.1/) | Esempi validi dei due schemi; [fixtures/snapshot/0.5/](fixtures/snapshot/0.5/example.json) resta per controllare che la minore precedente sia ancora valida ([ADR-0031](../docs/adr/0031-compatibilita-snapshot-ed-eta-massima.md)) |
-| [tools/validate_documents.py](tools/validate_documents.py) | Valida snapshot ed eventi di consumo, compresi gli eventi attesi dei casi canonici |
+| [fixtures/snapshot/0.7/](fixtures/snapshot/0.7/example.json), [fixtures/events/0.1/](fixtures/events/0.1/) | Esempi validi dei due schemi; [fixtures/snapshot/0.6/](fixtures/snapshot/0.6/example.json) serve a controllare che la minore precedente sia ancora valida ([ADR-0031](../docs/adr/0031-compatibilita-snapshot-ed-eta-massima.md)), la 0.5 ai test del nodo finché legge la 0.6 |
+| [tools/validate_documents.py](tools/validate_documents.py) | Valida snapshot ed eventi di consumo, compresi gli eventi attesi dei casi canonici, e apre `secrets` degli esempi |
+| [tools/snapshot_secrets.py](tools/snapshot_secrets.py) | Implementazione di riferimento di `secrets` (JWE per nodo, [ADR-0032](../docs/adr/0032-credenziali-dei-provider-iniettate-dal-nodo.md)): genera l'esempio 0.7 con i token finti dei nodi d'esempio |
 
 ## Schemi del modello canonico
 
@@ -42,7 +44,7 @@ controlla lo script di validazione.
 ## Validare
 
 ```bash
-pip install "jsonschema>=4.18" pyyaml
+pip install "jsonschema>=4.18" pyyaml cryptography
 python3 spec/tools/validate_canonical.py spec/schemas/canonical/0.2 spec/fixtures/canonical/0.2
 python3 spec/tools/check_openapi.py spec/openapi/inference.yaml --fixtures spec/fixtures/canonical/0.2
 python3 spec/tools/check_openapi.py spec/openapi/admin.yaml

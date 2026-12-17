@@ -3,7 +3,8 @@
 **Stato: verificato su Bifrost v2.9.1** (immagine `maximhq/bifrost:v2.9.1`, digest
 `sha256:f258ac00…`), il 2026-12-12, con chiavi reali Anthropic e OpenAI e con un Ollama locale (v0.40.18, modello `nimble`); xAI e Google
 il 2026-12-15 con un provider finto dietro Bifrost, Google anche con la chiave vera
-([sotto](#xai-e-google)). La scelta delle
+([sotto](#xai-e-google)); le chiavi dirette il 2026-12-17 con il provider finto
+([sotto](#chiavi-dirette)). La scelta delle
 rotte è nell'[ADR-0018](../adr/0018-bifrost-rotte-passthrough.md).
 
 Bifrost è il motore dietro l'adattatore `bifrost` ([ADR-0001](../adr/0001-piano-dati-ibrido-bifrost.md)).
@@ -154,6 +155,31 @@ esiste solo in Responses ([domande aperte](../open-questions.md)).
 `anthropic-beta` sulla rotta di integrazione con la lista di header ammessi di Bifrost,
 blocchi `redacted_thinking`.
 
+### Chiavi dirette
+
+Verificate il 2026-12-17 per [ADR-0032](../adr/0032-credenziali-dei-provider-iniettate-dal-nodo.md)
+con `python3 spec/tools/probe_bifrost_direct_keys.py`: un Bifrost di prova della stessa
+versione, solo file di configurazione con `client.allow_direct_keys`, e un server finto che
+registra la credenziale ricevuta. In Bifrost ci sono chiavi memorizzate `stored-*`, nelle
+richieste chiavi dirette `direct-*` con `x-bf-direct-key: true`.
+
+| Rotta | Credenziale che arriva al fornitore |
+| --- | --- |
+| `/openai_passthrough/v1/chat/completions`, `/responses`, `/embeddings` | Diretta, `Authorization: Bearer` |
+| `/anthropic_passthrough/v1/messages` | Diretta, `x-api-key` |
+| `/v1/chat/completions` con `openai/`, `xai/` | Diretta, `Authorization: Bearer` |
+| `/v1/chat/completions` con `gemini/` | Diretta, `x-goog-api-key` (anche se mandata come `Bearer`) |
+| `GET /v1/models?provider=` per le quattro famiglie | Diretta |
+
+- Gli header `x-bf-*` non arrivano al fornitore.
+- Sulle rotte di inferenza la risposta porta `x-bifrost-routing-info-key: header-provided`
+  con la chiave diretta, il nome della chiave memorizzata altrimenti. L'elenco dei modelli
+  non manda quell'header.
+- Senza `x-bf-direct-key` Bifrost usa una chiave memorizzata; se non ne ha risponde
+  `400` con `type: no_key_supports_model`.
+- Con `allow_direct_keys` spento e chiavi memorizzate Bifrost **ignora la chiave diretta e
+  usa la sua senza dirlo**; senza chiavi memorizzate risponde `400 no_key_supports_model`.
+
 ## Regole per l'adattatore `bifrost`
 
 1. **Anthropic e OpenAI solo sulle rotte passthrough.** L'adattatore traduce dal modello
@@ -174,7 +200,8 @@ blocchi `redacted_thinking`.
    checker, non si inoltrano.
 6. **Header di richiesta.** L'adattatore inoltra solo gli header del provider ammessi
    dalla politica di inoltro (per esempio `anthropic-beta` per Claude Code) e non manda
-   mai credenziali del client: la chiave la aggiunge Bifrost.
+   mai credenziali del client. La credenziale del provider la manda il nodo come chiave
+   diretta (regola 13).
 7. **Usage dalla risposta del provider**, letto dal nostro metering (invariante 2).
 8. **Versione fissata.** Il docker compose usa una versione precisa. A ogni aggiornamento
    si ripete la verifica con lo script qui sotto prima di cambiare versione.
@@ -184,7 +211,8 @@ blocchi `redacted_thinking`.
    L'adattatore lo riconosce e lo nomina nel messaggio e nel codice dell'errore, invece
    del generico «the provider returned HTTP 401» che fa sospettare la chiave del
    fornitore. Lo stesso per una famiglia senza chiave in Bifrost, che risponde 400 senza
-   `type` («failed to get config for provider»): diventa `provider_not_configured`. Un
+   `type` («failed to get config for provider») o con `type: no_key_supports_model`:
+   diventa `provider_not_configured`. Un
    rifiuto di Bifrost è sempre un errore del provider, mai della richiesta. Gli errori del
    provider inoltrati da Bifrost restano generici.
 10. **Elenco dei modelli solo per i nomi.** La prova di connessione del piano di controllo
@@ -217,6 +245,21 @@ blocchi `redacted_thinking`.
     cifrato. Un errore di xAI che Bifrost incarta come testo torna con il messaggio e il
     codice di xAI. La tabella delle correzioni sta in
     `lgw-adapter-openai-compatible::chat::target`.
+13. **Chiavi dirette dal nodo** (dalla 7.2,
+    [ADR-0032](../adr/0032-credenziali-dei-provider-iniettate-dal-nodo.md)). Per un provider
+    con credenziale l'adattatore manda `x-bf-direct-key: true` e la chiave nell'header della
+    famiglia: `Authorization: Bearer` per OpenAI e xAI, `x-api-key` per Anthropic,
+    `x-goog-api-key` per Google. Vale per tutte le rotte, compreso l'elenco dei modelli della
+    prova di connessione.
+    - Se ha mandato una chiave diretta su una rotta di inferenza e la risposta non porta
+      `x-bifrost-routing-info-key: header-provided`, Bifrost ha usato una chiave sua:
+      l'adattatore non passa la risposta e restituisce un errore del provider con codice
+      `bifrost_direct_keys_disabled`, scritto nel log. Il controllo si fa sugli header,
+      prima dello stream. L'elenco dei modelli non porta l'header e non si controlla.
+    - Bifrost va configurato con `client.allow_direct_keys: true` e senza chiavi memorizzate
+      per le famiglie servite dal gateway: così una richiesta senza chiave fallisce invece
+      di usare una chiave condivisa da tutta l'installazione.
+    - Un provider senza credenziale non manda chiavi e usa quelle di Bifrost, se ce ne sono.
 
 **Stato dell'adattatore (2026-12-16).** Con traduzione dal modello canonico: Anthropic verso
 `/anthropic_passthrough/v1/messages` e OpenAI verso
@@ -230,6 +273,19 @@ e i vettori chiesti in base64 ([regole](canonical-model.md#embedding)), provati 
 `text-embedding-3-small`; per xAI e Google l'adattatore risponde `unsupported_feature`.
 
 ## Ripetere la verifica
+
+Le chiavi dirette si verificano senza chiavi reali e senza costi, con un Bifrost di prova
+della versione del compose di sviluppo e un server finto (serve Docker):
+
+```bash
+python3 spec/tools/probe_bifrost_direct_keys.py
+```
+
+Lo script fallisce se una rotta non usa la chiave diretta, se un header `x-bf-*` arriva al
+fornitore, se Bifrost smette di segnalare la chiave usata sulle rotte di inferenza o se
+comincia a segnalarla sull'elenco dei modelli (un cambio da recepire nell'adattatore).
+
+Per la fedeltà delle rotte con i modelli veri:
 
 Servono un Bifrost locale con le chiavi inserite dalla sua interfaccia
 ([development.md](../development.md#bifrost-in-locale)) e l'obbligo di chiavi virtuali spento:
