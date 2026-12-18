@@ -209,9 +209,9 @@ in quest'ordine, perché ogni passo lascia il gateway funzionante:
    [ADR-0034](adr/0034-bifrost-configurato-da-file-senza-chiavi-e-senza-registro.md).
    - Aggiunge `LGW_BIFROST_ADMIN_PASSWORD` a `compose.env`.
    - Ricrea Bifrost senza volume, con il solo file dell'installazione: toglie prima il
-     vecchio container, che altrimenti Compose ricreerebbe con il suo volume. Chiavi,
-     chiavi virtuali e impostazioni fatte dall'interfaccia non valgono più, e il registro
-     delle richieste si spegne.
+     vecchio container, che altrimenti Compose ricreerebbe con il suo volume, insieme ai
+     suoi volumi anonimi. Chiavi, chiavi virtuali e impostazioni fatte dall'interfaccia non
+     valgono più, e il registro delle richieste si spegne.
    - Il vecchio volume `lgw-local_bifrost-data` resta: contiene la vecchia configurazione e
      il registro con i testi delle richieste salvati fin lì. Quando il gateway risponde,
      si cancella con `docker volume rm lgw-local_bifrost-data`. La cancellazione non si
@@ -219,7 +219,9 @@ in quest'ordine, perché ogni passo lascia il gateway funzionante:
      compose.
 
 Sul PC i passi 1-4 sono fatti il 2026-12-18, con le chiavi di Anthropic, OpenAI e Google
-salvate nei provider e tolte da Bifrost.
+salvate nei provider e tolte da Bifrost. Lo stesso giorno il vecchio volume
+`lgw-local_bifrost-data` è stato cancellato, dopo aver ricreato a mano il container di
+Bifrost.
 - Prova di connessione, modelli elencati (con finestra di contesto):
 
   | Provider | Modelli | Con finestra di contesto |

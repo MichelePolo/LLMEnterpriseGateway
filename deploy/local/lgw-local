@@ -192,7 +192,8 @@ drop_old_bifrost() {
     docker inspect "$id" --format '{{range .Mounts}}{{if eq .Type "volume"}}{{.Destination}}{{"\n"}}{{end}}{{end}}' \
         | grep -qx /app/data || return 0
     say "Bifrost: tolgo il container con il vecchio volume (ADR-0034)"
-    compose rm -sf bifrost >/dev/null
+    # -v drops the container's anonymous volumes too; named volumes are never touched.
+    compose rm -sfv bifrost >/dev/null
 }
 
 restart_services() {
