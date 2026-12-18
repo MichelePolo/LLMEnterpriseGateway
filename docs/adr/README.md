@@ -56,5 +56,5 @@ discussione.
 | [0037](0037-console-servita-dal-control-plane.md) | Console servita dal control-plane, con le intestazioni di sicurezza | Accettato |
 | [0038](0038-controlli-di-rete-a-ogni-connessione.md) | Controlli di rete a ogni connessione | Accettato |
 | [0039](0039-modelli-ospitati-in-casa.md) | Modelli ospitati in casa, dal provider e dal deployment | Accettato |
-| [0040](0040-ip-del-client-e-limiti-sul-login.md) | IP del client dietro un proxy e limiti sul login | Accettato |
-| [0041](0041-intestazione-dell-indirizzo-del-client.md) | Intestazione dell'indirizzo del client scelta dall'installazione | Proposto |
+| [0040](0040-ip-del-client-e-limiti-sul-login.md) | IP del client dietro un proxy e limiti sul login | Accettato, in parte superato da 0041 |
+| [0041](0041-intestazione-dell-indirizzo-del-client.md) | Intestazione dell'indirizzo del client scelta dall'installazione | Accettato |

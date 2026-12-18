@@ -1,6 +1,7 @@
 # ADR-0040: IP del client dietro un proxy e limiti sul login
 
-- **Stato:** Accettato
+- **Stato:** Accettato; in parte superato da [ADR-0041](0041-intestazione-dell-indirizzo-del-client.md)
+  (l'intestazione da cui si legge l'indirizzo del client)
 - **Data:** 2026-12-18
 - **Decisori:** Michele Polo (scelta e accettazione del 2026-12-18: i proxy fidati come impostazione
   dell'Admin API)

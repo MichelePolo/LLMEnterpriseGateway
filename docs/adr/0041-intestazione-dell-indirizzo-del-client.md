@@ -1,8 +1,8 @@
 # ADR-0041: Intestazione dell'indirizzo del client scelta dall'installazione
 
-- **Stato:** Proposto
+- **Stato:** Accettato
 - **Data:** 2026-12-18
-- **Decisori:** Michele Polo (da accettare)
+- **Decisori:** Michele Polo (accettato il 2026-12-19)
 
 Supera solo la scelta dell'intestazione nell'ADR-0040
 ([0040](0040-ip-del-client-e-limiti-sul-login.md)); proxy fidati e limiti restano validi.
@@ -68,5 +68,4 @@ aggiungono. `forwarded` serve a chi ha un proxy che scrive solo quella.
   - [admin-api.md](../spec/admin-api.md) (`client_address_header` nel contratto), e
     [security.md](../security.md);
   - il [glossario](../glossary.md);
-  - lo stato dell'[ADR-0040](0040-ip-del-client-e-limiti-sul-login.md) quando questo è
-    accettato.
+  - lo stato dell'[ADR-0040](0040-ip-del-client-e-limiti-sul-login.md).
