@@ -1,8 +1,8 @@
 # ADR-0039: Modelli ospitati in casa, dal provider e dal deployment
 
-- **Stato:** Proposto
+- **Stato:** Accettato
 - **Data:** 2026-12-18
-- **Decisori:** Michele Polo (scelta del 2026-12-18: un attributo del provider più un flag
+- **Decisori:** Michele Polo (scelta e accettazione del 2026-12-18: un attributo del provider più un flag
   del deployment)
 
 ## Contesto

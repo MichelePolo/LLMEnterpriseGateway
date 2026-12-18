@@ -1,8 +1,8 @@
 # ADR-0037: Console servita dal control-plane, con le intestazioni di sicurezza
 
-- **Stato:** Proposto
+- **Stato:** Accettato
 - **Data:** 2026-12-18
-- **Decisori:** Michele Polo (scelta del 2026-12-18: la console dentro il binario del
+- **Decisori:** Michele Polo (scelta e accettazione del 2026-12-18: la console dentro il binario del
   control-plane)
 
 ## Contesto

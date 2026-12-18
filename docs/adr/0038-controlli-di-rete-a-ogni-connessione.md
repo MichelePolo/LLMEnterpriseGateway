@@ -1,8 +1,8 @@
 # ADR-0038: Controlli di rete a ogni connessione
 
-- **Stato:** Proposto
+- **Stato:** Accettato
 - **Data:** 2026-12-18
-- **Decisori:** Michele Polo (scelta del 2026-12-18: il nodo parla col piano di controllo
+- **Decisori:** Michele Polo (scelta e accettazione del 2026-12-18: il nodo parla col piano di controllo
   solo in HTTPS, salvo loopback)
 
 ## Contesto
