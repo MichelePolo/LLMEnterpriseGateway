@@ -1,7 +1,8 @@
 //! OpenID Connect relying party (ADR-0022): discovery, authorization code flow with PKCE
 //! and nonce, ID token validation. Works with any standard provider; Google is only a
 //! preset of issuer and scopes. Every outbound call follows the installation egress rules
-//! and never follows redirects.
+//! at every connection (ADR-0038), ignores the proxy of the environment, never follows
+//! redirects and reads at most 1 MiB, counted while the response arrives.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -18,7 +19,9 @@ use openidconnect::{
 };
 use serde_json::Value;
 
-use crate::egress::{self, InstallationSettings};
+use lgw_provider_probe::egress::{self as rules, Refusal, Rules};
+
+use crate::egress::InstallationSettings;
 use crate::error::{ApiError, ApiResult};
 
 /// Issuer of Google accounts, preset by the `google` kind.
@@ -70,57 +73,87 @@ impl Cache {
 #[error("{0}")]
 pub struct HttpError(String);
 
-/// HTTP client for the OIDC library: egress check on every request, no redirects,
-/// bounded time and size.
+/// HTTP client for the OIDC library: the egress rules of the identity provider's
+/// organization at every connection, no proxy from the environment, no redirects, bounded
+/// time and size.
 #[derive(Clone)]
 struct Http {
-    client: reqwest::Client,
-    settings: Arc<InstallationSettings>,
+    rules: Rules,
+    /// Clients by port: the resolver of a client checks the addresses for one port.
+    clients: Arc<Mutex<HashMap<u16, reqwest::Client>>>,
     org: String,
 }
 
 impl Http {
-    fn new(settings: InstallationSettings, org: &str) -> ApiResult<Self> {
+    fn new(settings: InstallationSettings, org: &str) -> Self {
+        Self {
+            rules: Rules::new(settings.egress_allowlist.into(), org),
+            clients: Arc::default(),
+            org: org.to_string(),
+        }
+    }
+
+    fn client(&self, port: u16) -> Result<reqwest::Client, HttpError> {
+        let mut clients = self.clients.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(c) = clients.get(&port) {
+            return Ok(c.clone());
+        }
         let client = reqwest::Client::builder()
             .redirect(reqwest::redirect::Policy::none())
+            .no_proxy()
             .timeout(HTTP_TIMEOUT)
+            .dns_resolver(Arc::new(self.rules.resolver(port)))
             .build()
-            .map_err(|_| ApiError::internal())?;
-        Ok(Self {
-            client,
-            settings: Arc::new(settings),
-            org: org.to_string(),
-        })
+            .map_err(|_| HttpError("the HTTP client could not start".into()))?;
+        clients.insert(port, client.clone());
+        Ok(client)
     }
 
     async fn send(self, req: HttpRequest) -> Result<HttpResponse, HttpError> {
-        let url = req.uri().to_string();
-        egress::check(&self.settings, &self.org, &url)
-            .await
-            .map_err(|e| HttpError(e.detail))?;
+        let url = reqwest::Url::parse(&req.uri().to_string())
+            .map_err(|_| HttpError("not a valid URL".into()))?;
+        // A host written as an IP address is checked here; a name by the client's resolver.
+        let port = self.rules.check_url(&url).map_err(|r| match r {
+            Refusal::Denied(why) | Refusal::Unresolved(why) => HttpError(why),
+            Refusal::Invalid(why) => HttpError(why.into()),
+        })?;
         let (parts, body) = req.into_parts();
-        let res = self
-            .client
-            .request(parts.method, &url)
+        let mut res = self
+            .client(port)?
+            .request(parts.method, url)
             .headers(parts.headers)
             .body(body)
             .send()
             .await
-            .map_err(|e| HttpError(format!("request to the identity provider failed: {e}")))?;
+            .map_err(|e| match rules::denied(&e) {
+                Some(d) => HttpError(d.0.clone()),
+                None => HttpError(format!("request to the identity provider failed: {e}")),
+            })?;
         let status = res.status();
         let headers = res.headers().clone();
-        let body = res
-            .bytes()
+        let too_large = || HttpError("response too large".into());
+        if res
+            .content_length()
+            .is_some_and(|n| n > MAX_RESPONSE as u64)
+        {
+            return Err(too_large());
+        }
+        let mut body = Vec::new();
+        while let Some(chunk) = res
+            .chunk()
             .await
-            .map_err(|_| HttpError("unreadable response".into()))?;
-        if body.len() > MAX_RESPONSE {
-            return Err(HttpError("response too large".into()));
+            .map_err(|_| HttpError("unreadable response".into()))?
+        {
+            if body.len() + chunk.len() > MAX_RESPONSE {
+                return Err(too_large());
+            }
+            body.extend_from_slice(&chunk);
         }
         let mut out = openidconnect::http::Response::builder().status(status);
         if let Some(h) = out.headers_mut() {
             *h = headers;
         }
-        out.body(body.to_vec())
+        out.body(body)
             .map_err(|_| HttpError("invalid response".into()))
     }
 }
@@ -194,8 +227,7 @@ pub async fn start(
     redirect_uri: &str,
     login_hint: Option<&str>,
 ) -> Result<Started, LoginError> {
-    let http = Http::new(settings, &idp.organization_id)
-        .map_err(|_| LoginError::Provider("http client".into()))?;
+    let http = Http::new(settings, &idp.organization_id);
     let meta = metadata(cache, &http, &idp.issuer, false).await?;
     let client = CoreClient::from_provider_metadata(
         meta,
@@ -252,8 +284,7 @@ pub async fn finish(
     pkce_verifier: &str,
     nonce: &str,
 ) -> Result<VerifiedIdentity, LoginError> {
-    let http = Http::new(settings, &idp.organization_id)
-        .map_err(|_| LoginError::Provider("http client".into()))?;
+    let http = Http::new(settings, &idp.organization_id);
     let client_for = |meta: CoreProviderMetadata| -> Result<_, LoginError> {
         Ok(CoreClient::from_provider_metadata(
             meta,
@@ -332,5 +363,102 @@ fn identity(c: &openidconnect::core::CoreIdTokenClaims) -> VerifiedIdentity {
             .and_then(|n| n.get(None))
             .map(|n| n.as_str().to_string()),
         claims: Value::Null,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use axum::body::{Body, Bytes};
+    use axum::http::{StatusCode, header};
+    use axum::routing::get;
+    use serde_json::json;
+
+    use super::*;
+
+    const ORG: &str = "org_default01";
+
+    fn http(allowlist: Value) -> Http {
+        let settings = serde_json::from_value(json!({ "egress_allowlist": allowlist })).unwrap();
+        Http::new(settings, ORG)
+    }
+
+    async fn call(http: &Http, url: &str) -> Result<HttpResponse, HttpError> {
+        let req = openidconnect::http::Request::builder()
+            .uri(url)
+            .body(Vec::new())
+            .unwrap();
+        http.clone().send(req).await
+    }
+
+    /// Chunked body with no length: the limit can only be counted while it arrives.
+    fn chunked(total: usize) -> Body {
+        let chunk = 64 * 1024;
+        let chunks = (0..total.div_ceil(chunk)).map(move |i| {
+            let len = chunk.min(total - i * chunk);
+            Ok::<_, std::io::Error>(Bytes::from(vec![b'x'; len]))
+        });
+        Body::from_stream(futures::stream::iter(chunks))
+    }
+
+    async fn serve() -> u16 {
+        let app = axum::Router::new()
+            .route("/", get(|| async { "{}" }))
+            .route(
+                "/moved",
+                get(|| async { (StatusCode::FOUND, [(header::LOCATION, "/")]) }),
+            )
+            .route("/exactly", get(|| async { chunked(MAX_RESPONSE) }))
+            .route("/streamed", get(|| async { chunked(MAX_RESPONSE + 1) }))
+            .route("/declared", get(|| async { vec![b'x'; MAX_RESPONSE + 1] }));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        port
+    }
+
+    #[tokio::test]
+    async fn the_identity_provider_is_reached_only_where_the_rules_allow() {
+        let port = serve().await;
+        let by_ip = format!("http://127.0.0.1:{port}/");
+        let by_name = format!("http://localhost:{port}/");
+
+        // No rule: a loopback address is refused, written as an IP or behind a name.
+        let closed = http(json!([]));
+        for url in [&by_ip, &by_name] {
+            let err = call(&closed, url).await.unwrap_err();
+            assert!(err.0.contains("egress allowlist"), "{url}: {err}");
+        }
+
+        // A rule for another organization does not open the way.
+        let other =
+            http(json!([{ "cidr_or_host": "127.0.0.1/32", "organization_ids": ["org_other"] }]));
+        assert!(call(&other, &by_ip).await.is_err());
+        assert!(call(&other, &by_name).await.is_err());
+
+        // The organization's rule does, with the IP and with the name.
+        let open = http(json!([{ "cidr_or_host": "127.0.0.1/32", "organization_ids": [ORG] }]));
+        for url in [&by_ip, &by_name] {
+            let res = call(&open, url).await.unwrap();
+            assert_eq!(res.status(), StatusCode::OK, "{url}");
+        }
+
+        // A redirect comes back as it is, never followed.
+        let res = call(&open, &format!("{by_ip}moved")).await.unwrap();
+        assert_eq!(res.status(), StatusCode::FOUND);
+    }
+
+    #[tokio::test]
+    async fn a_response_over_one_mebibyte_is_refused_while_it_arrives() {
+        let port = serve().await;
+        let open = http(json!([{ "cidr_or_host": "127.0.0.1/32" }]));
+        let url = |path: &str| format!("http://127.0.0.1:{port}/{path}");
+
+        let res = call(&open, &url("exactly")).await.unwrap();
+        assert_eq!(res.body().len(), MAX_RESPONSE);
+
+        for path in ["streamed", "declared"] {
+            let err = call(&open, &url(path)).await.unwrap_err();
+            assert_eq!(err.0, "response too large", "{path}");
+        }
     }
 }
