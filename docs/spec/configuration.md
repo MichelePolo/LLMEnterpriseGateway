@@ -225,6 +225,36 @@ inferenza e all'elenco dei modelli come un nodo senza snapshot: errore
 risponde `503`. Riprende al primo contatto. Un nodo senza `GATEWAY_CONTROL_PLANE_URL` ignora il
 limite.
 
+### Prove di connessione dai nodi
+
+Dalla distribuzione 0.6 ([ADR-0035](../adr/0035-prova-di-connessione-eseguita-da-un-nodo.md)),
+la prova di connessione dell'Admin API la esegue un nodo, così vede la rete, il DNS e il
+Bifrost del nodo.
+
+1. Un nodo che legge le credenziali tiene aperto un secondo long poll,
+   `GET /distribution/v1/provider-tests`: riceve una prova alla volta, oppure `204` dopo
+   30 secondi.
+2. Il piano di controllo affida ogni prova al nodo adatto sentito più di recente: attivo, con
+   la chiave derivata, e con una richiesta di prove negli ultimi 35 secondi. Se il nodo non
+   la prende entro 5 secondi, o non c'è, la prova la fa il piano di controllo.
+3. La richiesta (`request`) è un JWE per quel solo nodo, come `secrets`, con
+   `"typ":"lgw-provider-test"` nell'header protetto. Il contenuto porta tutto: famiglia,
+   indirizzo, credenziale, header statici, timeout di connessione e le regole di uscita
+   dell'organizzazione. Schema:
+   `spec/schemas/distribution/0.1/provider-test-request.schema.json`.
+4. Il nodo esegue la prova fuori dal percorso delle richieste. Ricontrolla le regole di
+   uscita con il proprio DNS e fissa gli indirizzi risolti. Le famiglie dei fornitori
+   passano dal suo Bifrost.
+5. Il nodo manda l'esito con `POST /distribution/v1/provider-tests/{id}/result`: solo i
+   campi letti. Il piano di controllo lo valida e lo restituisce alla chiamata dell'Admin
+   API.
+
+Le prove in attesa stanno nella memoria del piano di controllo, come il long poll degli
+snapshot. Un nodo che riceve `404` parla con un piano di controllo più vecchio: riprova ogni
+5 minuti.
+
+### Snapshot compilato
+
 Lo snapshot è uno per installazione e la sua `version` è un contatore dell'installazione.
 Il piano di controllo ne compila uno nuovo dopo ogni scrittura che cambia la configurazione
 di un'organizzazione, e lo conserva nel database insieme alla firma (gli ultimi 20).

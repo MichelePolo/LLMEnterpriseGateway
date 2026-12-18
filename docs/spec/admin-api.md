@@ -117,6 +117,12 @@ Note sull'implementazione:
   `direct_keys_disabled` ([regola 10](bifrost.md#regole-per-ladattatore-bifrost)).
   Sempre senza redirect, con un limite alla dimensione della risposta e restituendo solo i
   campi letti, mai il corpo.
+  Con l'[ADR-0035](../adr/0035-prova-di-connessione-eseguita-da-un-nodo.md) la prova passa a
+  un nodo collegato, che la esegue con la sua rete, il suo DNS e il suo Bifrost
+  ([distribuzione](configuration.md#prove-di-connessione-dai-nodi)). Se nessun nodo può
+  eseguirla, la fa il piano di controllo come sopra. `tested_from` dice dove è stata
+  eseguita, e `node_id` sceglie un nodo preciso. Nel codice arriva con il passo successivo
+  della 7.2: oggi la prova parte sempre dal piano di controllo.
 - **Rotazione** di una chiave con periodo di sovrapposizione (default 24 ore): la vecchia
   passa allo stato `expiring` e scade alla fine del periodo.
 - **Anteprima dell'impostazione effettiva**: dato un cambio proposto di limiti o logging,

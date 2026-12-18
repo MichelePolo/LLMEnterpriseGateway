@@ -1,0 +1,112 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/MichelePolo/LLMEnterpriseGateway/spec/schemas/distribution/0.1/provider-test-request.schema.json",
+  "title": "Contenuto in chiaro di una prova di connessione per un nodo",
+  "description": "Ciò che il nodo legge dopo aver aperto il JWE `request` di una prova (ADR-0035). Porta tutto ciò che serve, così la prova non dipende dalla versione di snapshot che il nodo ha applicato. Esiste solo in memoria, mai su disco. Le famiglie dei fornitori passano dal Bifrost del nodo, all'indirizzo del suo snapshot; le famiglie ospitate in casa vanno a `base_url`, con le regole di uscita ricontrollate con il DNS del nodo.",
+  "type": "object",
+  "required": [
+    "organization_id",
+    "family",
+    "connect_ms",
+    "egress_allowlist"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "organization_id": {
+      "$ref": "#/$defs/Id"
+    },
+    "provider_id": {
+      "description": "Il provider salvato. Assente nella prova prima del salvataggio.",
+      "$ref": "#/$defs/Id"
+    },
+    "family": {
+      "enum": [
+        "anthropic",
+        "openai",
+        "xai",
+        "google",
+        "openai_compatible",
+        "ollama",
+        "vllm",
+        "lmstudio"
+      ]
+    },
+    "base_url": {
+      "description": "Indirizzo del server ospitato in casa. Ignorato per le famiglie dei fornitori.",
+      "type": "string",
+      "format": "uri",
+      "pattern": "^https?://"
+    },
+    "credential": {
+      "description": "Credenziale da mandare come la mandano i nodi (ADR-0032): chiave diretta verso Bifrost, `Authorization: Bearer` verso un server ospitato in casa. Assente: nessuna credenziale.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 8192
+    },
+    "extra_headers": {
+      "description": "Header statici di un provider ospitato in casa. Non sono segreti e non sostituiscono la credenziale.",
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "connect_ms": {
+      "description": "Timeout di connessione del provider. La prova intera dura al massimo 30 secondi.",
+      "type": "integer",
+      "minimum": 100
+    },
+    "egress_allowlist": {
+      "description": "Le voci della lista delle destinazioni ammesse che valgono per l'organizzazione. Gli indirizzi pubblici non ne hanno bisogno; quelli privati e di loopback sì; metadati del cloud e link-local sono sempre rifiutati.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "cidr_or_host"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "cidr_or_host": {
+            "type": "string",
+            "minLength": 1
+          },
+          "ports": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 65535
+            }
+          }
+        }
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "family": {
+            "enum": [
+              "openai_compatible",
+              "ollama",
+              "vllm",
+              "lmstudio"
+            ]
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "base_url"
+        ]
+      }
+    }
+  ],
+  "$defs": {
+    "Id": {
+      "description": "Identificatore opaco con prefisso di tipo, come nell'Admin API.",
+      "type": "string",
+      "pattern": "^[a-z]{2,5}_[A-Za-z0-9]{8,40}$"
+    }
+  }
+}

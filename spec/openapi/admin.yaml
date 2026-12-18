@@ -1128,8 +1128,12 @@ paths:
         Nothing is stored; the credential is used for this call only. The destination
         must pass the installation egress rules (`422 egress_denied` otherwise). The
         result carries only a fixed error code and a short gateway message, never the
-        body returned by the remote host.
+        body returned by the remote host. Like the test of a saved provider, it runs on a
+        connected node when there is one (ADR-0035): the credential then reaches that node,
+        encrypted for it only, and stays in its memory for the test.
       x-required-role: org_admin
+      parameters:
+        - $ref: '#/components/parameters/TestNodeId'
       requestBody:
         required: true
         content:
@@ -1209,7 +1213,17 @@ paths:
         (`direct_keys_disabled` otherwise). xAI has no passthrough: with a credential its
         listing is empty. The test sends the saved credential as the nodes do (ADR-0032).
         In both cases: no redirects, a size limit, and only the parsed fields come back.
+
+        **Where it runs (ADR-0035).** On a connected node when there is one: the control
+        plane hands it the test through the distribution API, and the node runs it with
+        its own network, DNS and Bifrost. A node qualifies when it reads credentials and
+        has asked for tests in the last 35 seconds; the one heard from most recently runs
+        it. Without such a node, or when the node does not take the test within 5 seconds,
+        the control plane runs it as described above. `tested_from` says where it ran. The
+        call waits at most 45 seconds.
       x-required-role: org_admin
+      parameters:
+        - $ref: '#/components/parameters/TestNodeId'
       responses:
         '200':
           description: Test result (also when the connection fails).
@@ -2265,6 +2279,15 @@ components:
       name: provider_id
       in: path
       required: true
+      schema: {$ref: '#/components/schemas/Id'}
+    TestNodeId:
+      name: node_id
+      in: query
+      required: false
+      description: |
+        Run the test on this node (ADR-0035), with no fallback to the control plane. `409
+        node_not_connected` when the node does not read credentials or has not asked for
+        tests in the last 35 seconds.
       schema: {$ref: '#/components/schemas/Id'}
     DeploymentId:
       name: deployment_id
@@ -3640,6 +3663,21 @@ components:
       properties:
         ok:
           type: boolean
+        tested_from:
+          type: object
+          required: [kind]
+          description: |
+            Where the test ran (ADR-0035): on a node, with its network, DNS and Bifrost, or on
+            the control plane when no node could run it. Absent from control planes older
+            than ADR-0035.
+          properties:
+            kind:
+              type: string
+              enum: [node, control_plane]
+            node_id:
+              $ref: '#/components/schemas/Id'
+            node_name:
+              type: string
         latency_ms:
           type: integer
         models:

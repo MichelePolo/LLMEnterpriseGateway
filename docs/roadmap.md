@@ -20,7 +20,8 @@ lavoro esplorativo dichiarato.
 
 **Fase 7.2** (credenziali e raggiungibilità dei provider): la 7.1 è fatta e provata sul PC
 il 2026-12-17. Della 7.2 sono fatti i passi 1-3 (credenziali dal nodo, installazione con
-Bifrost senza chiavi); resta la prova di connessione dalla rete dei nodi. Il piano della fase 7 è [sotto](#fase-7-primo-rilascio-in-corso). Scelta di Michele del
+Bifrost senza chiavi); per la prova di connessione dalla rete dei nodi c'è il contratto
+([ADR-0035](adr/0035-prova-di-connessione-eseguita-da-un-nodo.md)), manca il codice. Il piano della fase 7 è [sotto](#fase-7-primo-rilascio-in-corso). Scelta di Michele del
 2026-12-16, alla chiusura della fase 6: la fase 7 completa, con chi installa che con ogni
 probabilità è un agente, e istruzioni d'installazione precise, in Markdown, di prima classe
 e a strati ([ADR-0030](adr/0030-installazione-eseguibile-da-un-agente.md)).
@@ -686,8 +687,18 @@ corretti:
   l'immagine dichiara `VOLUME /app/data`: ora tutta `/app/data` è un tmpfs, e `lgw-local`
   toglie una volta il container con il vecchio volume.
 
+Passo 4 (2026-12-18), il contratto della prova di connessione dalla rete dei nodi: la scelta
+di Michele è che la esegua un nodo, che la scarica come lo snapshot
+([ADR-0035](adr/0035-prova-di-connessione-eseguita-da-un-nodo.md), proposto).
+- Le due operazioni sono nella distribuzione 0.6.
+- La richiesta è cifrata per il solo nodo scelto, e il suo contenuto ha uno schema con
+  esempi verificati da `validate_documents.py`.
+- Nell'Admin API ci sono `tested_from` e `node_id`.
+- Se non c'è un nodo adatto, la prova la fa il piano di controllo.
+- Il codice è il passo successivo.
+
 Restano aperti:
-- la prova di connessione dalla rete dei nodi;
+- il codice della prova dalla rete dei nodi;
 - il compose di sviluppo con lo stesso file di Bifrost: oggi tiene le chiavi
   dell'interfaccia, che servono alle prove con i modelli veri;
 - un provider ospitato in casa con una chiave, verificato sul PC, per il criterio di
