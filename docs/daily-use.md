@@ -172,7 +172,8 @@ lgw-local status | logs gateway | logs control-plane | start | stop | restart
 ```
 
 `promote` prende `main` così com'è in locale, non scarica da GitHub: dopo un merge va
-prima allineato `main`. Le migrazioni del database girano all'avvio del nuovo piano di
+prima allineato `main`. Dopo la build continua con il `lgw-local` appena compilato, così una
+modifica allo script vale già in quel `promote`. Le migrazioni del database girano all'avvio del nuovo piano di
 controllo e non si annullano: se dopo un `rollback` la build precedente non parte, si
 ripristina il backup che `promote` ha fatto prima di sostituire i binari.
 
@@ -207,9 +208,10 @@ in quest'ordine, perché ogni passo lascia il gateway funzionante:
 5. **`lgw-local promote`** di una versione con
    [ADR-0034](adr/0034-bifrost-configurato-da-file-senza-chiavi-e-senza-registro.md).
    - Aggiunge `LGW_BIFROST_ADMIN_PASSWORD` a `compose.env`.
-   - Ricrea Bifrost senza volume, con il solo file dell'installazione. Chiavi, chiavi
-     virtuali e impostazioni fatte dall'interfaccia non valgono più, e il registro delle
-     richieste si spegne.
+   - Ricrea Bifrost senza volume, con il solo file dell'installazione: toglie prima il
+     vecchio container, che altrimenti Compose ricreerebbe con il suo volume. Chiavi,
+     chiavi virtuali e impostazioni fatte dall'interfaccia non valgono più, e il registro
+     delle richieste si spegne.
    - Il vecchio volume `lgw-local_bifrost-data` resta: contiene la vecchia configurazione e
      il registro con i testi delle richieste salvati fin lì. Quando il gateway risponde,
      si cancella con `docker volume rm lgw-local_bifrost-data`. La cancellazione non si

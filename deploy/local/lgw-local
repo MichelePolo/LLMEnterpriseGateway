@@ -182,7 +182,21 @@ link_commands() {
     for c in "$DATA"/clients/*; do ln -sfn "$c" "$BIN_LINKS/$(basename "$c")"; done
 }
 
+# Bifrost keeps no state since ADR-0034, but its image declares VOLUME /app/data and
+# Compose carries the volume of the old container into the new one, under the tmpfs.
+# Removing that container once lets the new one start without it.
+drop_old_bifrost() {
+    local id
+    id=$(compose ps -aq bifrost)
+    [[ -n $id ]] || return 0
+    docker inspect "$id" --format '{{range .Mounts}}{{if eq .Type "volume"}}{{.Destination}}{{"\n"}}{{end}}{{end}}' \
+        | grep -qx /app/data || return 0
+    say "Bifrost: tolgo il container con il vecchio volume (ADR-0034)"
+    compose rm -sf bifrost >/dev/null
+}
+
 restart_services() {
+    drop_old_bifrost
     compose up -d --wait
     compose restart console >/dev/null
     systemctl --user restart "${SERVICES[@]}"
@@ -276,8 +290,18 @@ cmd_promote() {
         esac
     done
     [[ -f $CONF/gateway.env ]] || die "non installato: lgw-local install"
-    ensure_bifrost_admin
     build "$ref"
+    # The rest runs with the lgw-local just built, so a promote that changes this script
+    # applies the change at once, not at the next promote. A build older than this has
+    # no promote-built: the running script goes on.
+    local next=$CACHE/src/deploy/local/lgw-local
+    grep -q '^cmd_promote_built()' "$next" && exec bash "$next" promote-built
+    cmd_promote_built
+}
+
+# Internal: the second half of `promote`, run by the lgw-local of the new build.
+cmd_promote_built() {
+    ensure_bifrost_admin
     # Migrations run when the new control plane starts and cannot be undone by a rollback.
     cmd_backup
     stage
@@ -360,6 +384,7 @@ cmd_logs() {
 case ${1:-} in
     install) shift; cmd_install "$@" ;;
     promote) shift; cmd_promote "$@" ;;
+    promote-built) cmd_promote_built ;;
     rollback) cmd_rollback ;;
     backup) cmd_backup ;;
     restore) shift; cmd_restore "$@" ;;

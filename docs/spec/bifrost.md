@@ -193,8 +193,8 @@ richieste chiavi dirette `direct-*` con `x-bf-direct-key: true`.
 Verificata il 2026-12-18 per
 [ADR-0034](../adr/0034-bifrost-configurato-da-file-senza-chiavi-e-senza-registro.md), con
 Bifrost v2.9.1 in contenitori usa e getta. Il file è `deploy/local/bifrost-config.json`,
-montato in sola lettura come `/app/data/config.json`; il config store SQLite sta in un tmpfs
-(`/app/store`) e Bifrost non ha volumi.
+montato in sola lettura come `/app/data/config.json`. Tutta `/app/data`, config store SQLite
+compreso, è un tmpfs, e Bifrost non ha volumi.
 
 | Impostazione | Effetto verificato |
 | --- | --- |
@@ -207,6 +207,7 @@ montato in sola lettura come `/app/data/config.json`; il config store SQLite sta
 | `enable_logging` acceso (default) | Testo di richieste e risposte scritto in `logs.db` |
 | `enable_logging: false`, `disable_content_logging: true` | Nessun registro: `/api/logs` risponde 404, ma `logs.db` si crea lo stesso |
 | `logs_store.enabled: false` | Nessun `logs.db` |
+| L'immagine dichiara `VOLUME /app/data` | Senza un mount esplicito su `/app/data` Docker crea un volume anonimo, e Compose, quando ricrea il container, gli passa il volume del container precedente, anche con un tmpfs sopra: il vecchio container va tolto una volta |
 
 `client.enforce_governance_header` nel file viene ignorato.
 
