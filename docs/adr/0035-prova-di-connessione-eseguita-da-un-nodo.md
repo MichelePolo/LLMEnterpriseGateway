@@ -47,11 +47,15 @@ il risultato.** La chiamata dell'Admin API resta sincrona e la console non cambi
    - Va bene un nodo attivo che legge le credenziali (ha la chiave derivata dell'ADR-0032)
      e ha chiesto prove negli ultimi 35 secondi. Tra questi il piano di controllo sceglie
      quello sentito più di recente.
-   - Il parametro facoltativo `node_id` dell'Admin API sceglie un nodo preciso: se non è
-     collegato, la risposta è `409 node_not_connected`.
+   - Il parametro facoltativo `node_id` dell'Admin API sceglie un nodo preciso, senza
+     ripiego. I nodi sono risorse dell'installazione, quindi lo usa solo l'admin
+     d'installazione, come l'elenco dei nodi: gli altri ricevono `403`.
+   - Un id che non è un nodo e un nodo non collegato ricevono la stessa risposta,
+     `409 node_not_connected`: il parametro non dice quali id esistono.
 3. **Ripiego.** Senza un nodo adatto, o se il nodo scelto non prende la prova entro 5
    secondi, la prova la fa il piano di controllo, come oggi. Il risultato dice sempre dove
-   è stata eseguita: `tested_from`, con `node` (id e nome del nodo) o `control_plane`.
+   è stata eseguita: `tested_from`, con `node` o `control_plane`. Id e nome del nodo li
+   vede solo l'admin d'installazione.
 4. **La richiesta porta tutto, cifrata per quel nodo.**
    - Il contenuto: famiglia, strada (diretta o Bifrost), indirizzo, credenziale, header
      statici, timeout di connessione e regole di uscita che valgono per l'organizzazione.
@@ -82,8 +86,9 @@ il risultato.** La chiamata dell'Admin API resta sincrona e la console non cambi
    - Un nodo vecchio non chiede prove, quindi la prova la fa il piano di controllo.
    - Un nodo nuovo con un piano di controllo vecchio riceve `404`: riprova ogni 5 minuti e
      lo scrive nel log una volta.
-8. **Console.** Accanto all'elenco dei modelli dice da dove è stato letto: il nome del nodo
-   o «piano di controllo». Nessun controllo nuovo.
+8. **Console.** Accanto all'elenco dei modelli dice da dove è stato letto: «da un nodo»
+   (con il nome, per l'admin d'installazione) o «dal piano di controllo». Nessun controllo
+   nuovo.
 
 ## Alternative considerate
 

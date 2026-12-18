@@ -2285,9 +2285,11 @@ components:
       in: query
       required: false
       description: |
-        Run the test on this node (ADR-0035), with no fallback to the control plane. `409
-        node_not_connected` when the node does not read credentials or has not asked for
-        tests in the last 35 seconds.
+        Run the test on this node (ADR-0035), with no fallback to the control plane. Only
+        for the installation admin, like the list of nodes (`403` for everyone else). `409
+        node_not_connected` when the id is not a node, or the node does not read
+        credentials, or has not asked for tests in the last 35 seconds: the same answer,
+        so the parameter does not tell which ids exist.
       schema: {$ref: '#/components/schemas/Id'}
     DeploymentId:
       name: deployment_id
@@ -3676,8 +3678,10 @@ components:
               enum: [node, control_plane]
             node_id:
               $ref: '#/components/schemas/Id'
+              description: Only for the installation admin, who can list the nodes.
             node_name:
               type: string
+              description: Only for the installation admin, who can list the nodes.
         latency_ms:
           type: integer
         models:
