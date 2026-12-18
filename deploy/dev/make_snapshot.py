@@ -1,7 +1,7 @@
 """Genera lo snapshot di configurazione per il gateway di sviluppo.
 
 Uso: python3 deploy/dev/make_snapshot.py [--ollama-model nimble:latest] [--claude-model claude-haiku-4-5]
-     [--openai-model gpt-5.4-nano]
+     [--openai-model gpt-5.4-nano] [--anthropic-key-file FILE] [--openai-key-file FILE]
 
 Scrive deploy/dev/snapshot.local.json (schema spec/schemas/snapshot/0.7) e, solo alla
 prima esecuzione, una chiave casuale in deploy/dev/gateway-key.local: entrambi i file sono
@@ -12,12 +12,24 @@ veci dello stato desiderato: `local-chat` (Ollama, con fallback su Claude), `cla
 (Claude tramite Bifrost), `codex-fast` (OpenAI tramite Bifrost, per il dialetto Responses) e
 due alias con il nome del modello del provider, per Claude Code e per Codex.
 
-Lo snapshot non porta credenziali (`secrets`, ADR-0032): i provider passano dalle chiavi
-salvate in Bifrost e Ollama non ne chiede.
+Bifrost non tiene chiavi (ADR-0034): Claude e OpenAI rispondono solo se le loro chiavi
+arrivano con `--anthropic-key-file` e `--openai-key-file`. Lo script le cifra nello
+snapshot (`secrets`, ADR-0032) per un nodo di sviluppo, il cui token scrive alla prima
+esecuzione in deploy/dev/snapshot-node-token.local, ignorato da git: il nodo lo riceve in
+GATEWAY_NODE_TOKEN. Le chiavi non finiscono mai in chiaro nello snapshot. Ollama non ne
+chiede. Serve `cryptography`, come per gli script dei contratti.
 """
-import argparse, datetime, hashlib, json, os, pathlib, secrets
+import argparse, datetime, hashlib, json, os, pathlib, secrets, sys
 
 HERE = pathlib.Path(__file__).resolve().parent
+ROOT = HERE.parent.parent
+
+
+def secret_file(path: pathlib.Path, value: str) -> None:
+    """Writes `value` to a new file readable only by its owner."""
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, "w") as f:
+        f.write(value + "\n")
 
 
 def main():
@@ -27,16 +39,17 @@ def main():
     ap.add_argument("--claude-model", default="claude-haiku-4-5")
     ap.add_argument("--openai-model", default="gpt-5.4-nano")
     ap.add_argument("--bifrost-url", default="http://127.0.0.1:8090")
+    ap.add_argument("--anthropic-key-file", help="file with the Anthropic API key, sealed in the snapshot")
+    ap.add_argument("--openai-key-file", help="file with the OpenAI API key, sealed in the snapshot")
     args = ap.parse_args()
 
     key_file = HERE / "gateway-key.local"
     if not key_file.exists():
-        key_file.write_text("lgw_dev_" + secrets.token_urlsafe(32) + "\n")
-        os.chmod(key_file, 0o600)
+        secret_file(key_file, "lgw_dev_" + secrets.token_urlsafe(32))
         print(f"nuova chiave scritta in {key_file}")
     key = key_file.read_text().strip()
 
-    template = json.loads((HERE.parent.parent / "spec/fixtures/snapshot/0.7/example.json").read_text())
+    template = json.loads((ROOT / "spec/fixtures/snapshot/0.7/example.json").read_text())
     # The example's credentials open only with the fixture's fake node tokens.
     template.pop("secrets", None)
     for p in template["providers"]:
@@ -67,10 +80,33 @@ def main():
              "route": {**fast["route"], "targets": [{"deployment_id": "dep_openaimain", "priority": 0, "weight": 1}]}}
     template["models"] += [codex, {**codex, "name": args.openai_model}]
     template["keys"][0].update(id="key_devlocal01", hash="sha256:" + hashlib.sha256(key.encode()).hexdigest())
+    seal_credentials(template, {"prv_anthropic01": args.anthropic_key_file, "prv_openai0001": args.openai_key_file})
 
     out = HERE / "snapshot.local.json"
     out.write_text(json.dumps(template, indent=2) + "\n")
     print(f"snapshot scritto in {out}")
+
+
+def seal_credentials(snapshot: dict, key_files: dict) -> None:
+    """Seals the keys read from `key_files` ({provider id: file or None}) for the dev node,
+    as the control plane does for its nodes."""
+    credentials = {pid: {"credential": pathlib.Path(f).read_text().strip()} for pid, f in key_files.items() if f}
+    if not credentials:
+        print("nessuna chiave: Claude e OpenAI rispondono provider_not_configured, Ollama sì")
+        return
+    sys.path.insert(0, str(ROOT / "spec/tools"))
+    from snapshot_secrets import node_key, seal
+
+    token_file = HERE / "snapshot-node-token.local"
+    if not token_file.exists():
+        secret_file(token_file, "lgw_node_dev_" + secrets.token_urlsafe(32))
+        print(f"nuovo token del nodo scritto in {token_file}")
+    token = token_file.read_text().strip()
+    for p in snapshot["providers"]:
+        if p["id"] in credentials:
+            p["has_credential"] = True
+    snapshot["secrets"] = seal({"providers": credentials}, {"node_devlocal01": node_key(token)})
+    print(f"chiavi cifrate per il nodo di sviluppo: {', '.join(sorted(credentials))}")
 
 
 if __name__ == "__main__":

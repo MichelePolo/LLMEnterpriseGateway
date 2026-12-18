@@ -1,12 +1,15 @@
 """Verifica che cosa Bifrost lascia passare intatto verso Anthropic e OpenAI.
 
-Uso: python3 spec/tools/probe_bifrost.py [--base http://127.0.0.1:8090] [--ollama-model nimble:latest]
-     [--google-model gemini-3-flash-preview] [--xai-model grok-4.3] [--skip-passthrough]
+Uso: python3 spec/tools/probe_bifrost.py --anthropic-key-file FILE --openai-key-file FILE
+     [--base http://127.0.0.1:8090] [--ollama-model nimble:latest]
+     [--google-model gemini-3-flash-preview --google-key-file FILE]
+     [--xai-model grok-4.3 --xai-key-file FILE] [--skip-passthrough]
 
-Richiede un Bifrost locale (deploy/dev/compose.yaml) con chiavi Anthropic e OpenAI inserite
-dalla sua interfaccia e l'obbligo di chiavi virtuali spento. Lo script non legge né stampa
-chiavi. Ogni controllo gira sulla rotta di integrazione e su quella passthrough di Bifrost.
-Costo: una ventina di chiamate a modelli piccoli, pochi centesimi.
+Richiede il Bifrost locale di deploy/dev/compose.yaml, che come quello dell'installazione
+non tiene chiavi (ADR-0034): ogni richiesta porta la chiave della sua famiglia come chiave
+diretta, nello stesso modo del nodo (ADR-0032). Le chiavi si leggono dai file indicati e
+non si stampano mai. Ogni controllo gira sulla rotta di integrazione e su quella
+passthrough di Bifrost. Costo: una ventina di chiamate a modelli piccoli, pochi centesimi.
 
 Il risultato atteso per un inoltro fedele è che il provider veda la richiesta come l'ha
 scritta il client: i controlli "negativi" (firma alterata, campo sconosciuto, beta
@@ -22,10 +25,32 @@ ANTHROPIC_MODEL = "claude-haiku-4-5"
 OPENAI_REASONING_MODEL = "gpt-5.4-nano"
 OPENAI_CHAT_MODEL = "gpt-4o-mini"
 AH = {"anthropic-version": "2023-06-01"}
+# Direct key headers per family, filled from the key files: Bifrost holds no keys.
+KEYS = {}
+
+
+def direct_key_headers(family, key):
+    """The headers that carry `key` to Bifrost for `family`, as the adapter sends them."""
+    if family == "anthropic":
+        header = ("x-api-key", key)
+    elif family == "gemini":
+        header = ("x-goog-api-key", key)
+    else:
+        header = ("authorization", f"Bearer {key}")
+    return dict([("x-bf-direct-key", "true"), header])
+
+
+def family_of(path, body):
+    """The provider a request goes to: the route for the passthroughs and the integration
+    routes, the prefix of the model name for the unified route."""
+    route = path.strip("/").split("/")[0].removesuffix("_passthrough")
+    if route in ("anthropic", "openai"):
+        return route
+    return str(body.get("model", "")).split("/")[0]
 
 
 def post(base, path, body, headers=None):
-    h = {"content-type": "application/json", **(headers or {})}
+    h = {"content-type": "application/json", **KEYS.get(family_of(path, body), {}), **(headers or {})}
     req = urllib.request.Request(base + path, data=json.dumps(body).encode(), headers=h, method="POST")
     try:
         with urllib.request.urlopen(req, timeout=120) as r:
@@ -239,11 +264,22 @@ def report(title, checks):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--base", default="http://127.0.0.1:8090")
-    ap.add_argument("--ollama-model", help="also check a local Ollama model configured in Bifrost")
+    ap.add_argument("--ollama-model", help="also check a local Ollama model added in Bifrost's UI (compose.ollama.yaml)")
     ap.add_argument("--google-model", help="also check a Gemini model (Bifrost provider gemini)")
     ap.add_argument("--xai-model", help="also check a Grok model (Bifrost provider xai)")
     ap.add_argument("--skip-passthrough", action="store_true", help="skip the Anthropic and OpenAI checks")
+    for family in ("anthropic", "openai", "google", "xai"):
+        ap.add_argument(f"--{family}-key-file", help=f"file with the {family} API key, sent as a direct key")
     args = ap.parse_args()
+    needed = {"anthropic": not args.skip_passthrough, "openai": not args.skip_passthrough,
+              "google": bool(args.google_model), "xai": bool(args.xai_model)}
+    missing = [f"--{f}-key-file" for f, need in needed.items() if need and not getattr(args, f"{f}_key_file")]
+    if missing:
+        ap.error("Bifrost holds no keys: these checks need " + ", ".join(missing))
+    for family, bifrost_name in (("anthropic", "anthropic"), ("openai", "openai"), ("google", "gemini"), ("xai", "xai")):
+        key_file = getattr(args, f"{family}_key_file")
+        if key_file:
+            KEYS[bifrost_name] = direct_key_headers(bifrost_name, open(key_file).read().strip())
     failures = 0
     families = () if args.skip_passthrough else (
         ("anthropic", anthropic_checks, ("anthropic", "anthropic_passthrough")),

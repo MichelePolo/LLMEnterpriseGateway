@@ -14,14 +14,13 @@ lavoro esplorativo dichiarato.
 | 5. Proof of concept verticale | Una chiave, Chat Completions in streaming via Bifrost verso Ollama e Anthropic, evento di consumo, traccia OpenTelemetry | Demo ripetibile con docker compose; misure di overhead | Fatto (Anthropic via passthrough di Bifrost e Ollama con l'adattatore nativo, come da [ADR-0018](adr/0018-bifrost-rotte-passthrough.md); [prova](development.md#prova-del-poc)) |
 | 5b. CLI di coding | Claude Code via Messages con inoltro fedele, Codex CLI via Responses, una CLI Chat Completions | Sessioni reali registrate funzionanti ([clients.md](clients.md#criteri-di-accettazione)) | Fatto (Codex e Aider verificati in sessioni reali; la prova reale di Claude Code è rinviata a quando ci sarà credito API pagato, scelta di Michele del 2026-12-13) |
 | 6. MVP | Tutte le funzioni del perimetro del primo rilascio ([vision.md](vision.md#perimetro)), in sei sotto-fasi | Un criterio per sotto-fase (sotto) | Fatto il 2026-12-16 (6.3 provata con Google, 6.4 sul PC il 2026-12-14, 6.5 e 6.6 il 2026-12-16; xAI solo con un provider finto, la prova vera passa alla 7.6) |
-| 7. Primo rilascio | Aggiornamenti senza fermare il traffico, credenziali dall'Admin API, sicurezza, più nodi, pacchetto e guida d'installazione per agenti ([ADR-0030](adr/0030-installazione-eseguibile-da-un-agente.md)), misure finali | Un criterio per sotto-fase (sotto); il primo rilascio pubblico chiude la fase | In corso: piano scritto il 2026-12-16, 7.1 fatta il 2026-12-17 |
+| 7. Primo rilascio | Aggiornamenti senza fermare il traffico, credenziali dall'Admin API, sicurezza, più nodi, pacchetto e guida d'installazione per agenti ([ADR-0030](adr/0030-installazione-eseguibile-da-un-agente.md)), misure finali | Un criterio per sotto-fase (sotto); il primo rilascio pubblico chiude la fase | In corso: piano scritto il 2026-12-16, 7.1 fatta il 2026-12-17, 7.2 il 2026-12-18 |
 
 ## Prossimo passo consigliato
 
-**Fase 7.2** (credenziali e raggiungibilità dei provider): la 7.1 è fatta e provata sul PC
-il 2026-12-17. Della 7.2 sono fatti i passi 1-3 (credenziali dal nodo, installazione con
-Bifrost senza chiavi) e la prova di connessione dalla rete dei nodi
-([ADR-0035](adr/0035-prova-di-connessione-eseguita-da-un-nodo.md)). Il piano della fase 7 è [sotto](#fase-7-primo-rilascio-in-corso). Scelta di Michele del
+**Fase 7.3** (sicurezza e console in produzione): la 7.1 è fatta e provata sul PC il
+2026-12-17, la 7.2 il 2026-12-18 (credenziali dei provider dal nodo, Bifrost senza chiavi
+anche in sviluppo, prova di connessione dalla rete dei nodi). Il piano della fase 7 è [sotto](#fase-7-primo-rilascio-in-corso). Scelta di Michele del
 2026-12-16, alla chiusura della fase 6: la fase 7 completa, con chi installa che con ogni
 probabilità è un agente, e istruzioni d'installazione precise, in Markdown, di prima classe
 e a strati ([ADR-0030](adr/0030-installazione-eseguibile-da-un-agente.md)).
@@ -602,7 +601,7 @@ ha chiuso con SIGKILL. Ora il long poll risponde subito `304` quando il piano di
 si ferma, e i due binari fanno lo spegnimento ordinato anche con SIGTERM, il segnale dei
 container, oltre che con SIGINT.
 
-### Fase 7.2: credenziali e raggiungibilità dei provider
+### Fase 7.2: credenziali e raggiungibilità dei provider (fatta)
 
 **Dentro:**
 
@@ -708,15 +707,35 @@ Passo 5 (2026-12-18), il codice della prova dalla rete dei nodi:
 - la prova prima del salvataggio (`provider-tests`), nel contratto dalla prima versione
   dell'Admin API ma mai esposta, ora c'è e segue la stessa strada.
 
-Restano aperti:
-- il compose di sviluppo con lo stesso file di Bifrost: oggi tiene le chiavi
-  dell'interfaccia, che servono alle prove con i modelli veri;
-- un provider ospitato in casa con una chiave, verificato sul PC, per il criterio di
-  uscita.
+Sul PC (2026-12-18), dopo il `promote` del passo 5, le prove di connessione le fa il nodo
+`pc-locale-2`: Ollama elenca 11 modelli in 0,24 secondi, Anthropic 14 in 0,38.
+
+Passo 6 (2026-12-18): il compose di sviluppo usa lo stesso file di Bifrost, con la stessa
+disposizione ([development.md](development.md#bifrost-in-locale)).
+- Le prove con i modelli veri prendono le chiavi da file e le mandano come chiavi dirette.
+  `make_snapshot.py`, che lavora senza piano di controllo, le cifra nello snapshot per un
+  nodo di sviluppo.
+- `probe_bifrost_direct_keys.py` controlla anche che i due compose restino allineati.
 
 **Criterio di uscita:** su un'installazione nuova, le chiavi di Anthropic e OpenAI inserite
 solo dall'Admin API servono richieste vere, senza aprire l'interfaccia di Bifrost. Un
 provider ospitato in casa con una chiave risponde.
+
+Soddisfatto il 2026-12-18.
+- Le chiavi vere: sul PC (passo 3), salvate solo dall'Admin API e dalla console.
+- Il provider ospitato in casa, con un'installazione usa e getta su questo PC: piano di
+  controllo e nodo della build di `main`, Bifrost del compose di sviluppo, database nuovo.
+  Il server è Ollama dietro un piccolo proxy che chiede `Authorization: Bearer` e un header
+  fisso. Il provider `vllm`, con credenziale ed `extra_headers` salvati solo dall'Admin
+  API, risponde:
+  - la prova di connessione la fa il nodo e trova 11 modelli;
+  - una chat risponde «ok», uno stream «1 2 3», con chiave e header arrivati al server;
+  - con una chiave sbagliata la prova dice `unauthorized` e la chat riceve un errore del
+    provider (502); con la chiave giusta torna tutto a posto.
+- Nella stessa installazione, con chiavi finte, Anthropic e OpenAI rifiutano la credenziale
+  arrivata dal nodo attraverso il nuovo Bifrost di sviluppo; senza chiave Bifrost risponde
+  `no_key_supports_model`. Lo stesso vale per una chiave cifrata da `make_snapshot.py`,
+  con un nodo senza piano di controllo.
 
 ### Fase 7.3: sicurezza e console in produzione
 

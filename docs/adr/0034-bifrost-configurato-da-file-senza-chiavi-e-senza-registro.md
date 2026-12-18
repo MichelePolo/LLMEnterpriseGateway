@@ -136,3 +136,18 @@ dichiara `VOLUME /app/data`, e Compose, quando ricrea un container, gli passa il
 precedente. Per questo il tmpfs copre tutta `/app/data`, config store compreso
 (`/app/data/config.db`), e non solo `/app/store`. `lgw-local` toglie una volta il container
 che ha ancora il vecchio volume. Dettagli in [bifrost.md](../spec/bifrost.md#configurazione-dellinstallazione).
+
+## Nota del 2026-12-18, il compose di sviluppo
+
+Il compose di sviluppo è passato allo stesso file e alla stessa disposizione, come prevedeva
+la conseguenza «Compose di sviluppo». La decisione non cambia.
+- Le prove con i modelli veri prendono le chiavi da file e le mandano come chiavi dirette:
+  `probe_bifrost.py`, `bootstrap_control_plane.py` e `make_snapshot.py` accettano i file
+  delle chiavi.
+- `make_snapshot.py`, che lavora senza piano di controllo, le cifra nello snapshot per un
+  nodo di sviluppo.
+- La password di gestione di sviluppo è fissa (`bifrost-dev`), come quella del PostgreSQL
+  di sviluppo: Bifrost ascolta solo su loopback.
+- `probe_bifrost_direct_keys.py` controlla che i due compose restino allineati.
+
+Dettagli in [development.md](../development.md#bifrost-in-locale).
