@@ -10,6 +10,7 @@ import { useClientAccess, useProjects } from '@/api/queries'
 import { useOrganization, type ProjectRoleName } from '@/auth/organization'
 import { useMe } from '@/auth/session'
 import { EmptyState } from '@/components/app/empty-state'
+import { PAGE_FRAME } from '@/components/app/layout'
 import { MissingGatewayUrl } from '@/components/app/missing-gateway-url'
 import { ProblemAlert } from '@/components/app/problem-alert'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
@@ -81,23 +82,26 @@ export function ChatPage() {
   if (!org.current) return null
   if (org.chatProjects.length === 0) {
     return (
-      <>
+      <div className={PAGE_FRAME}>
         <h1 className="sr-only">{t('chat.title')}</h1>
         <EmptyState icon={MessagesSquare} title={t('chat.noAccess.title')} description={t('chat.noAccess.description')} />
-      </>
+      </div>
     )
   }
-  if (access.isPending) return <Skeleton className="h-40 w-full" />
-  if (access.isError) return <ProblemAlert error={access.error} />
+  // The chat fills the area beside the navigation; its other states keep the usual frame.
+  if (access.isPending) return <Skeleton className={`${PAGE_FRAME} h-40`} />
+  if (access.isError) return <div className={PAGE_FRAME}><ProblemAlert error={access.error} /></div>
   const url = access.data.gateway_url
-  if (!url) return <MissingGatewayUrl detail={t('chat.missing')} />
+  if (!url) return <div className={PAGE_FRAME}><MissingGatewayUrl detail={t('chat.missing')} /></div>
   if (blockedAsMixedContent(url)) {
     return (
-      <Alert variant="warning">
-        <TriangleAlert aria-hidden />
-        <AlertTitle>{t('chat.mixedContent.title')}</AlertTitle>
-        <AlertDescription>{t('chat.mixedContent.description', { url })}</AlertDescription>
-      </Alert>
+      <div className={PAGE_FRAME}>
+        <Alert variant="warning">
+          <TriangleAlert aria-hidden />
+          <AlertTitle>{t('chat.mixedContent.title')}</AlertTitle>
+          <AlertDescription>{t('chat.mixedContent.description', { url })}</AlertDescription>
+        </Alert>
+      </div>
     )
   }
   const orgId = org.current.organization_id
@@ -393,7 +397,7 @@ function Chat({
       .join(', ') || t('chat.capability.text')
   const disabledChat = models.error instanceof ApiError && models.error.code === 'chat_disabled'
 
-  // Beside the chat on large screens, in a dialog on smaller ones.
+  // At the right of the chat on large screens, in a dialog on smaller ones.
   const [listOpen, setListOpen] = useState(false)
   const conversationList = (
     <ConversationList
@@ -416,9 +420,8 @@ function Chat({
   )
 
   return (
-    <div className="-m-6 flex h-[calc(100svh-3.5rem)] min-h-0">
+    <div className="flex h-[calc(100svh-3.5rem)] min-h-0">
       <h1 className="sr-only">{t('chat.title')}</h1>
-      <aside className="hidden w-64 shrink-0 flex-col border-r p-3 lg:flex">{conversationList}</aside>
       <section
         aria-label={conversation?.title ?? t('chat.newConversation')}
         className="relative flex min-w-0 flex-1 flex-col"
@@ -426,7 +429,7 @@ function Chat({
         onDragLeave={onDragLeave}
         onDrop={onDrop}
       >
-        <div className="border-b px-4 py-2 lg:hidden">
+        <div className="flex justify-end border-b px-4 py-2 lg:hidden">
           <Button type="button" variant="outline" size="sm" onClick={() => setListOpen(true)}>
             <History aria-hidden />
             {t('chat.conversations')}
@@ -450,7 +453,7 @@ function Chat({
             stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80
           }}
         >
-          <div className="mx-auto grid w-full max-w-3xl gap-6 px-4 py-6">
+          <div className="mx-auto grid w-full max-w-4xl gap-6 px-4 py-6">
             {models.isError &&
               (disabledChat ? (
                 <Alert variant="warning">
@@ -508,7 +511,7 @@ function Chat({
           </div>
         </div>
 
-        <div className="mx-auto grid w-full max-w-3xl gap-2 px-4 pb-4">
+        <div className="mx-auto grid w-full max-w-4xl gap-2 px-4 pb-4">
           {[...historyNotes, ...notices].map((n, i) => (
             <p key={i} role={i >= historyNotes.length ? 'status' : undefined} className="text-muted-foreground text-xs">
               {n}
@@ -577,6 +580,7 @@ function Chat({
           </div>
         )}
       </section>
+      <aside className="hidden w-64 shrink-0 flex-col border-l p-3 lg:flex">{conversationList}</aside>
     </div>
   )
 }
