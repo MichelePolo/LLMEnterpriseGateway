@@ -60,6 +60,8 @@ cambia una riga di configurazione.
 - Login umani via OIDC (Google per primo) con RBAC e ruolo auditor.
 - Logging dei payload configurabile, metering, quote, audit, OpenTelemetry.
 - Dashboard web completa e procedura guidata al primo avvio.
+- Una chat nella console per usare i modelli configurati, con le regole di qualunque client
+  ([ADR-0036](adr/0036-chat-nella-console.md)).
 
 **Dopo:**
 
@@ -73,4 +75,6 @@ cambia una riga di configurazione.
 
 - Addestramento o fine-tuning di modelli.
 - Hosting dei modelli: vLLM, Ollama e simili sono backend, non parte del prodotto.
-- Funzioni applicative sopra i modelli (chat UI per utenti finali, RAG, agenti).
+- Funzioni applicative sopra i modelli (assistenti per utenti finali, RAG, agenti). La
+  chat della console serve a usare i modelli del gateway, non è un prodotto per utenti
+  finali.
