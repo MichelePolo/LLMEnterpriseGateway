@@ -1,4 +1,5 @@
-"""Reference implementation of `secrets` in the snapshot (ADR-0032), for fixtures and checks.
+"""Reference implementation of `secrets` in the snapshot (ADR-0032), and of the provider test
+requests sent to a node (ADR-0035), for fixtures and checks.
 
 The provider credentials travel as one JWE (RFC 7516, general JSON serialization): the
 content is encrypted once with A256GCM, and the content key is wrapped with A256KW for each
@@ -7,8 +8,14 @@ HKDF-SHA256 (RFC 5869): salt `lgw-node-secrets-v1`, info `A256KW`, 32 bytes. A n
 know its own id: it finds its entry by trying the recipients, since A256KW (RFC 3394) checks
 integrity and fails with any other key.
 
+A provider test request is the same JWE with one recipient, the node that runs the test, and
+`"typ":"lgw-provider-test"` in the protected header: the header is authenticated by A256GCM,
+so a test request cannot pass for `secrets` or the other way round.
+
 Usage:
   python3 spec/tools/snapshot_secrets.py make-fixture   rewrite spec/fixtures/snapshot/0.7/example.json
+  python3 spec/tools/snapshot_secrets.py make-provider-test-fixtures
+                                                       rewrite spec/fixtures/distribution/0.1/provider-test-*.json
   python3 spec/tools/snapshot_secrets.py open FILE   print the content (token from LGW_NODE_TOKEN)
 
 Requires `cryptography`. The fixture tokens below are fake: they open only the fixture.
@@ -24,6 +31,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 SALT = b"lgw-node-secrets-v1"
 INFO = b"A256KW"
 PROTECTED = {"enc": "A256GCM", "cty": "application/json"}
+PROVIDER_TEST_TYP = "lgw-provider-test"
 
 # Fake nodes of the fixture: id and token. Not secrets, never valid on an installation.
 FIXTURE_NODES = {
@@ -51,11 +59,13 @@ def node_key(token: str) -> bytes:
     return HKDF(algorithm=hashes.SHA256(), length=32, salt=SALT, info=INFO).derive(token.encode())
 
 
-def seal(content: dict, recipients: dict) -> dict:
-    """JWE of `content` for `recipients` ({node_id: key-wrapping key})."""
+def seal(content: dict, recipients: dict, typ: str = None) -> dict:
+    """JWE of `content` for `recipients` ({node_id: key-wrapping key}); `typ` goes in the
+    protected header."""
     cek = AESGCM.generate_key(bit_length=256)
     iv = os.urandom(12)
-    protected = b64u(json.dumps(PROTECTED, separators=(",", ":")).encode())
+    header = {**PROTECTED, **({"typ": typ} if typ else {})}
+    protected = b64u(json.dumps(header, separators=(",", ":")).encode())
     plain = json.dumps(content, separators=(",", ":")).encode()
     sealed = AESGCM(cek).encrypt(iv, plain, protected.encode("ascii"))
     return {
@@ -70,12 +80,15 @@ def seal(content: dict, recipients: dict) -> dict:
     }
 
 
-def open_secrets(jwe: dict, token: str) -> tuple:
+def open_secrets(jwe: dict, token: str, typ: str = None) -> tuple:
     """(kid of the matching recipient, content) for the node holding `token`; LookupError if
-    the node is not a recipient."""
+    the node is not a recipient. The protected header must carry exactly `typ` (none for
+    `secrets`)."""
     header = json.loads(unb64u(jwe["protected"]))
     if header.get("enc") != "A256GCM":
         raise ValueError(f"unsupported enc {header.get('enc')}")
+    if header.get("typ") != typ:
+        raise ValueError(f"typ {header.get('typ')!r}, expected {typ!r}")
     kek = node_key(token)
     for entry in jwe["recipients"]:
         if entry["header"]["alg"] != "A256KW":
@@ -110,9 +123,48 @@ def make_fixture():
     print(f"scritto {dst.relative_to(ROOT)}")
 
 
+# Provider tests of the fixture (ADR-0035): the job a node receives, with the request in clear
+# here only to build it.
+PROVIDER_TESTS = {
+    "vllm": ("ptest_fixture0001", {
+        "organization_id": "org_default01",
+        "provider_id": "prv_vllm0001",
+        "family": "vllm",
+        "base_url": "http://10.20.0.5:8000/v1",
+        "credential": "fixture-vllm-token-not-a-secret",
+        "extra_headers": {"x-tenant": "fixture"},
+        "connect_ms": 2000,
+        "egress_allowlist": [{"cidr_or_host": "10.20.0.0/16", "ports": [8000]}],
+    }),
+    "anthropic-draft": ("ptest_fixture0002", {
+        "organization_id": "org_default01",
+        "family": "anthropic",
+        "credential": "sk-ant-fixture-not-a-secret",
+        "connect_ms": 5000,
+        "egress_allowlist": [],
+    }),
+}
+
+
+def make_provider_test_fixtures():
+    node_id, token = next(iter(sorted(FIXTURE_NODES.items())))
+    for name, (test_id, request) in PROVIDER_TESTS.items():
+        dst = ROOT / f"spec/fixtures/distribution/0.1/provider-test-{name}.json"
+        job = {
+            "id": test_id,
+            "expires_at": "2026-12-18T10:00:45Z",
+            "request": seal(request, {node_id: node_key(token)}, PROVIDER_TEST_TYP),
+        }
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        dst.write_text(json.dumps(job, ensure_ascii=False, indent=2) + "\n")
+        print(f"scritto {dst.relative_to(ROOT)}")
+
+
 if __name__ == "__main__":
     if sys.argv[1:2] == ["make-fixture"]:
         make_fixture()
+    elif sys.argv[1:2] == ["make-provider-test-fixtures"]:
+        make_provider_test_fixtures()
     elif sys.argv[1:2] == ["open"] and len(sys.argv) == 3:
         jwe = json.loads(pathlib.Path(sys.argv[2]).read_text())["secrets"]
         kid, content = open_secrets(jwe, os.environ["LGW_NODE_TOKEN"])

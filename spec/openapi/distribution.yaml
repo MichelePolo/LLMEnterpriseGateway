@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: LLM Enterprise Gateway - Snapshot distribution
-  version: 0.5.0
+  version: 0.6.0
   summary: How data plane nodes fetch the configuration snapshot and hand back their events.
   description: |
     Internal contract between the `control-plane` and the `gateway` nodes (ADR-0014,
@@ -35,6 +35,11 @@ info:
       to a second disk buffer, separate from the usage events, and sends it with
       `POST /distribution/v1/payloads`. The control plane encrypts it with the key of the
       organization before storing it; organization keys never leave the control plane.
+    - **Provider tests (0.6, ADR-0035).** A node that reads credentials keeps a second long
+      poll open on `GET /distribution/v1/provider-tests`. The control plane hands it the
+      connection tests of the Admin API, so a test sees the network, the DNS and the
+      Bifrost of a node; the node runs one at a time, outside the request path, and sends
+      back what it read with `POST /distribution/v1/provider-tests/{test_id}/result`.
   license:
     name: Apache-2.0
     identifier: Apache-2.0
@@ -55,6 +60,8 @@ tags:
     description: Budget spend from the ledger to data plane nodes.
   - name: Payloads
     description: Recorded request and response payloads from data plane nodes to the payload store.
+  - name: ProviderTests
+    description: Connection tests of the Admin API run by a data plane node.
 paths:
   /distribution/v1/spend:
     get:
@@ -261,6 +268,95 @@ paths:
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Problem'}
+  /distribution/v1/provider-tests:
+    get:
+      operationId: getProviderTest
+      tags: [ProviderTests]
+      summary: Next connection test for this node, or 204 after waiting
+      description: |
+        Long polling like the snapshot. The control plane picks, for each test, an active
+        node that reads credentials (ADR-0032) and has asked for tests in the last 35
+        seconds, the one heard from most recently. A test waits at most 5 seconds for its
+        node; after that the control plane runs it itself. One test per response.
+
+        The node opens `request` with its key, as it opens `secrets`, and checks that the
+        protected header carries `"typ":"lgw-provider-test"`. It then runs the test with the
+        rules of the Admin API test: the egress rules of the request checked again with its
+        own DNS and the resolved addresses pinned, no redirects, size limits, 30 seconds in
+        all, the vendor families through the Bifrost of its snapshot. A request it cannot
+        open or validate gets a result with `ok: false` and the error `unexpected_response`.
+        A node that receives `404` here talks to an older control plane: it asks again
+        every 5 minutes.
+      parameters:
+        - name: wait
+          in: query
+          description: Seconds to wait for a test before answering 204.
+          schema: {type: integer, minimum: 0, maximum: 30, default: 30}
+      responses:
+        '200':
+          description: A test for this node.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ProviderTestJob'}
+        '204':
+          description: No test within the wait time.
+        '401':
+          description: Missing, unknown or revoked node token.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Problem'}
+        default:
+          description: Error.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Problem'}
+  /distribution/v1/provider-tests/{test_id}/result:
+    parameters:
+      - name: test_id
+        in: path
+        required: true
+        schema: {type: string, pattern: '^ptest_[A-Za-z0-9]{8,40}$'}
+    post:
+      operationId: postProviderTestResult
+      tags: [ProviderTests]
+      summary: Hand back the result of a connection test
+      description: |
+        Only the fields the node has read, never the body of the remote server or its error
+        text. The control plane checks the result against this schema and its sizes, adds
+        where the test ran and returns it to the waiting Admin API call.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ProviderTestOutcome'}
+      responses:
+        '204':
+          description: Result accepted.
+        '401':
+          description: Missing, unknown or revoked node token.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Problem'}
+        '404':
+          description: No such test for this node, or it expired (`expires_at`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Problem'}
+        '413':
+          description: Result larger than 4 MiB.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Problem'}
+        '422':
+          description: The result does not follow the schema.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Problem'}
+        default:
+          description: Error.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Problem'}
 components:
   securitySchemes:
     nodeToken:
@@ -299,6 +395,81 @@ components:
               currency:
                 type: string
                 pattern: '^[A-Z]{3}$'
+    ProviderTestJob:
+      type: object
+      required: [id, expires_at, request]
+      properties:
+        id:
+          type: string
+          pattern: '^ptest_[A-Za-z0-9]{8,40}$'
+        expires_at:
+          type: string
+          format: date-time
+          description: After this the control plane no longer waits for the result; the node drops the test.
+        request:
+          type: object
+          description: |
+            JWE (RFC 7516, general JSON serialization) for this node only, like `secrets` of
+            the snapshot: content A256GCM, one recipient A256KW with the node's key,
+            `kid` = node id, and `"typ":"lgw-provider-test"` in the protected header. The
+            content follows `spec/schemas/distribution/0.1/provider-test-request.schema.json`:
+            family, address, credential, static headers, connect timeout and the egress
+            rules of the organization.
+          required: [protected, recipients, iv, ciphertext, tag]
+          properties:
+            protected: {type: string, pattern: '^[A-Za-z0-9_-]+$'}
+            recipients:
+              type: array
+              minItems: 1
+              maxItems: 1
+              items:
+                type: object
+                required: [header, encrypted_key]
+                properties:
+                  header:
+                    type: object
+                    required: [alg, kid]
+                    properties:
+                      alg: {const: A256KW}
+                      kid: {type: string}
+                  encrypted_key: {type: string, pattern: '^[A-Za-z0-9_-]+$'}
+            iv: {type: string, pattern: '^[A-Za-z0-9_-]+$'}
+            ciphertext: {type: string, pattern: '^[A-Za-z0-9_-]+$'}
+            tag: {type: string, pattern: '^[A-Za-z0-9_-]+$'}
+    ProviderTestOutcome:
+      type: object
+      description: |
+        The `ProviderTestResult` of the Admin API without `tested_from`, which the control
+        plane adds. `catalog` entries follow `UpstreamModel` of the Admin API.
+      required: [ok]
+      properties:
+        ok: {type: boolean}
+        latency_ms: {type: integer, minimum: 0}
+        models:
+          type: array
+          maxItems: 200
+          items: {type: string}
+        catalog:
+          type: array
+          maxItems: 200
+          items: {type: object}
+        default_context_window:
+          type: object
+          required: [value, model]
+          properties:
+            value: {type: integer, minimum: 1}
+            model: {type: string}
+        error:
+          type: object
+          required: [code]
+          properties:
+            code:
+              type: string
+              enum: [unreachable, dns_error, tls_error, unauthorized, not_found, timeout, egress_denied, direct_keys_disabled, unexpected_response]
+            message:
+              type: string
+              maxLength: 500
+              description: The node's own fixed words, never the server's.
     Problem:
       type: object
       description: RFC 9457 Problem Details.
