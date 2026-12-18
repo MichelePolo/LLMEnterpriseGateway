@@ -1,9 +1,9 @@
 # ADR-0034: Bifrost dell'installazione senza stato, configurato da un file, senza chiavi e senza registro
 
-- **Stato:** Proposto
+- **Stato:** Accettato
 - **Data:** 2026-12-18
-- **Decisori:** Michele Polo (richiesta del 2026-12-18 di completare la 7.2); configurazione
-  proposta dall'agente, da approvare
+- **Decisori:** Michele Polo (richiesta del 2026-12-18 di completare la 7.2; configurazione
+  proposta dall'agente e accettata il 2026-12-18)
 
 ## Contesto
 
