@@ -10,6 +10,7 @@ publish.workspace = true
 [dependencies]
 lgw-canonical.workspace = true
 lgw-spi.workspace = true
+lgw-egress.workspace = true
 bytes.workspace = true
 eventsource-stream.workspace = true
 futures.workspace = true

@@ -10,6 +10,10 @@
 //!
 //! The provider's credential goes as `Authorization: Bearer`, with the provider's static
 //! headers, on every request (ADR-0032).
+//!
+//! The server is chosen by an organization admin, so the HTTP clients ignore the proxy of
+//! the environment and, with the egress rules of the snapshot, connect only to the
+//! addresses the rules allow for the provider's organization (ADR-0038).
 
 use std::time::Duration;
 
@@ -21,17 +25,34 @@ use lgw_canonical::{
     ProviderFamily, ProviderOrigin, StreamEvent, Warning,
 };
 use lgw_dialect_chat::egress::{self, StreamParser, Target};
+use lgw_egress::Rules;
 use lgw_spi::{AdapterDescriptor, Deployment, EventStream, Health, ProviderAdapter};
 
 /// The adapter. Stateless apart from pooled HTTP clients.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct OpenAiCompatibleAdapter {
     clients: HttpClients,
 }
 
+impl Default for OpenAiCompatibleAdapter {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl OpenAiCompatibleAdapter {
+    /// Without egress rules: a snapshot that does not carry them (before 0.9).
     pub fn new() -> Self {
-        Self::default()
+        Self {
+            clients: HttpClients::direct(None),
+        }
+    }
+
+    /// With the egress rules of the organization that owns the providers it serves.
+    pub fn with_egress(rules: Rules) -> Self {
+        Self {
+            clients: HttpClients::direct(Some(rules)),
+        }
     }
 
     fn url(d: &Deployment, path: &str) -> Result<String, CanonicalError> {
@@ -124,7 +145,14 @@ impl ProviderAdapter for OpenAiCompatibleAdapter {
         let (Ok(url), Ok(up)) = (Self::url(d, "/v1/models"), Self::upstream(d)) else {
             return Health::Unhealthy;
         };
-        let rb = self.clients.get(d.timeouts.connect_ms).get(url);
+        let Ok(client) = self.clients.client(
+            d.timeouts.connect_ms,
+            &url,
+            ProviderFamily::OpenaiCompatible,
+        ) else {
+            return Health::Unhealthy;
+        };
+        let rb = client.get(url);
         match up
             .send(rb, Duration::from_secs(5), ProviderFamily::OpenaiCompatible)
             .await
@@ -161,7 +189,10 @@ pub mod embeddings {
         family: ProviderFamily,
     ) -> Result<EmbeddingResponse, CanonicalError> {
         let out = egress::build_request(&request, model);
-        let rb = clients.get(d.timeouts.connect_ms).post(url).json(&out);
+        let rb = clients
+            .client(d.timeouts.connect_ms, url, family)?
+            .post(url)
+            .json(&out);
         let resp = up
             .send(rb, Duration::from_millis(d.timeouts.first_byte_ms), family)
             .await?;
@@ -206,7 +237,10 @@ pub mod chat {
         family: ProviderFamily,
         body: &serde_json::Value,
     ) -> Result<reqwest::Response, CanonicalError> {
-        let rb = clients.get(d.timeouts.connect_ms).post(url).json(body);
+        let rb = clients
+            .client(d.timeouts.connect_ms, url, family)?
+            .post(url)
+            .json(body);
         up.send(rb, Duration::from_millis(d.timeouts.first_byte_ms), family)
             .await
     }
@@ -467,6 +501,42 @@ data: [DONE]\n\n";
             err.provider.unwrap().code.as_deref(),
             Some(lgw_adapter_common::CONNECT_ERROR)
         );
+    }
+
+    #[tokio::test]
+    async fn the_egress_rules_apply_to_names_and_to_addresses() {
+        use lgw_egress::{AllowEntry, Rules};
+        let base = fake_server("").await;
+        let port = base.rsplit(':').next().unwrap().to_string();
+        let by_name = format!("http://localhost:{port}");
+        let none = OpenAiCompatibleAdapter::with_egress(Rules::new(Vec::new().into(), "org_a"));
+        for url in [base.clone(), by_name.clone()] {
+            let err = none
+                .complete(&deployment(url.clone()), request())
+                .await
+                .unwrap_err();
+            assert!(err.retryable, "{url}");
+            assert_eq!(err.message, "cannot connect to the provider", "{url}");
+            assert_eq!(
+                err.provider.unwrap().code.as_deref(),
+                Some(lgw_adapter_common::EGRESS_DENIED),
+                "{url}"
+            );
+        }
+        let listed = OpenAiCompatibleAdapter::with_egress(Rules::new(
+            vec![AllowEntry {
+                cidr_or_host: "127.0.0.1/32".into(),
+                ports: vec![port.parse().unwrap()],
+                organization_ids: vec!["org_a".into()],
+                note: None,
+            }]
+            .into(),
+            "org_a",
+        ));
+        for url in [base, by_name] {
+            let resp = listed.complete(&deployment(url), request()).await.unwrap();
+            assert_eq!(resp.usage.output_tokens, 2);
+        }
     }
 
     fn embedding_request(model: &str) -> EmbeddingRequest {

@@ -1,10 +1,17 @@
-//! Egress rules for provider destinations (docs/security.md, SSRF). Public addresses need
-//! no entry; private and loopback ones need an entry of the installation allowlist; cloud
-//! metadata and link-local addresses are always refused. The control plane checks them
-//! when a provider is saved and when it runs a test; a node checks them again with its own
-//! DNS when it runs a test (ADR-0035).
+//! Egress rules for destinations chosen by an organization admin (docs/security.md, SSRF):
+//! self-hosted providers and identity providers. Public addresses need no entry; private
+//! and loopback ones need an entry of the installation allowlist; cloud metadata and
+//! link-local addresses are always refused.
+//!
+//! The control plane checks them when a provider is saved and when it runs a test; a node
+//! checks them again with its own DNS when it runs a test (ADR-0035). [`Resolver`] applies
+//! them at every connection (ADR-0038): it hands the HTTP client only the addresses the
+//! rules allow, so the client connects where the check looked, with no second resolution
+//! (DNS rebinding). A resolver never sees a host written as an IP address: [`Rules::check_url`]
+//! covers that case before the request.
 
 use std::net::{IpAddr, SocketAddr};
+use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 
@@ -234,6 +241,141 @@ pub async fn resolve(
     Ok((host, addrs))
 }
 
+/// A connection refused by the egress rules. A [`Resolver`] returns it as its error, so a
+/// caller finds it among the sources of the HTTP client's error with [`denied`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Denied(pub String);
+
+impl std::fmt::Display for Denied {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for Denied {}
+
+/// The [`Denied`] among `err` and its sources, if there is one.
+pub fn denied<'a>(err: &'a (dyn std::error::Error + 'static)) -> Option<&'a Denied> {
+    let mut current = Some(err);
+    while let Some(e) = current {
+        if let Some(d) = e.downcast_ref::<Denied>() {
+            return Some(d);
+        }
+        current = e.source();
+    }
+    None
+}
+
+/// The egress rules for the connections of one organization: the installation allowlist
+/// and the organization that owns the destination.
+#[derive(Clone)]
+pub struct Rules {
+    allowlist: Arc<[AllowEntry]>,
+    org_id: Arc<str>,
+}
+
+impl std::fmt::Debug for Rules {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Rules")
+            .field("entries", &self.allowlist.len())
+            .field("org_id", &self.org_id)
+            .finish()
+    }
+}
+
+impl Rules {
+    pub fn new(allowlist: Arc<[AllowEntry]>, org_id: &str) -> Self {
+        Self {
+            allowlist,
+            org_id: org_id.into(),
+        }
+    }
+
+    /// Checks what a resolver cannot see: the scheme and credentials of `url`, and its
+    /// host when it is an IP address. Returns the port, for [`Rules::resolver`].
+    pub fn check_url(&self, url: &url::Url) -> Result<u16, Refusal> {
+        if !matches!(url.scheme(), "http" | "https")
+            || !url.username().is_empty()
+            || url.password().is_some()
+        {
+            return Err(Refusal::Invalid("http or https URL without credentials"));
+        }
+        let port = url
+            .port_or_known_default()
+            .ok_or(Refusal::Invalid("URL without port"))?;
+        let ip = match url.host() {
+            Some(url::Host::Ipv4(v4)) => IpAddr::V4(v4),
+            Some(url::Host::Ipv6(v6)) => IpAddr::V6(v6),
+            Some(url::Host::Domain(_)) => return Ok(port),
+            None => return Err(Refusal::Invalid("URL without host")),
+        };
+        decide(&self.allowlist, &self.org_id, &ip.to_string(), port, ip)
+            .map_err(Refusal::Denied)?;
+        Ok(port)
+    }
+
+    /// A DNS resolver for connections to `port` that applies these rules.
+    pub fn resolver(&self, port: u16) -> Resolver {
+        Resolver {
+            rules: self.clone(),
+            port,
+        }
+    }
+
+    /// The addresses of `found` that the rules allow, or [`Denied`] when none is left.
+    fn allowed(
+        &self,
+        host: &str,
+        port: u16,
+        found: Vec<SocketAddr>,
+    ) -> Result<Vec<SocketAddr>, Denied> {
+        let mut refused = None;
+        let kept: Vec<SocketAddr> = found
+            .into_iter()
+            .filter(
+                |a| match decide(&self.allowlist, &self.org_id, host, port, a.ip()) {
+                    Ok(()) => true,
+                    Err(why) => {
+                        refused.get_or_insert(why);
+                        false
+                    }
+                },
+            )
+            .collect();
+        match refused {
+            Some(why) if kept.is_empty() => Err(Denied(format!("{host}: {why}"))),
+            _ => Ok(kept),
+        }
+    }
+}
+
+/// DNS resolver that resolves a name and keeps only the addresses the rules allow for its
+/// port. The client connects to those, so a name that changes address between two lookups
+/// cannot lead it elsewhere.
+#[derive(Debug, Clone)]
+pub struct Resolver {
+    rules: Rules,
+    port: u16,
+}
+
+impl reqwest::dns::Resolve for Resolver {
+    fn resolve(&self, name: reqwest::dns::Name) -> reqwest::dns::Resolving {
+        let rules = self.rules.clone();
+        let port = self.port;
+        let host = name.as_str().to_owned();
+        Box::pin(async move {
+            let found: Vec<SocketAddr> = tokio::net::lookup_host((host.as_str(), port))
+                .await?
+                .collect();
+            if found.is_empty() {
+                return Err(std::io::Error::other(format!("{host} does not resolve")).into());
+            }
+            let kept = rules.allowed(&host, port, found)?;
+            Ok(Box::new(kept.into_iter()) as reqwest::dns::Addrs)
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -329,5 +471,117 @@ mod tests {
             resolve(none, "org_a", "http://127.0.0.1:11434").await,
             Err(Refusal::Denied(_))
         ));
+    }
+
+    fn rules(entries: Vec<AllowEntry>) -> Rules {
+        Rules::new(entries.into(), "org_a")
+    }
+
+    fn url(s: &str) -> url::Url {
+        s.parse().unwrap()
+    }
+
+    #[test]
+    fn an_ip_in_the_url_is_checked_before_the_request() {
+        let none = rules(vec![]);
+        assert!(matches!(
+            none.check_url(&url("http://127.0.0.1:11434/v1")),
+            Err(Refusal::Denied(_))
+        ));
+        assert!(matches!(
+            none.check_url(&url("http://[::ffff:169.254.169.254]/")),
+            Err(Refusal::Denied(_))
+        ));
+        // WHATWG parsing turns this spelling into 127.0.0.1, as the HTTP client does.
+        assert!(matches!(
+            none.check_url(&url("http://0x7f.1:11434/")),
+            Err(Refusal::Denied(_))
+        ));
+        assert!(matches!(
+            none.check_url(&url("http://user:pw@ollama.internal/")),
+            Err(Refusal::Invalid(_))
+        ));
+        assert_eq!(none.check_url(&url("http://ollama.internal/v1")), Ok(80));
+        assert_eq!(none.check_url(&url("https://93.184.216.34/")), Ok(443));
+        let listed = rules(vec![entry("127.0.0.1/32", &[11434], &["org_a"])]);
+        assert_eq!(listed.check_url(&url("http://127.0.0.1:11434/")), Ok(11434));
+        assert!(listed.check_url(&url("http://127.0.0.1:8080/")).is_err());
+        let other_org = Rules::new(vec![entry("127.0.0.1/32", &[], &["org_b"])].into(), "org_a");
+        assert!(
+            other_org
+                .check_url(&url("http://127.0.0.1:11434/"))
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn the_resolver_keeps_only_the_allowed_addresses() {
+        let listed = rules(vec![entry("10.0.0.0/8", &[], &[])]);
+        let found = vec![
+            SocketAddr::new(ip("10.1.2.3"), 80),
+            SocketAddr::new(ip("169.254.169.254"), 80),
+            SocketAddr::new(ip("192.168.1.1"), 80),
+            SocketAddr::new(ip("93.184.216.34"), 80),
+        ];
+        assert_eq!(
+            listed.allowed("vllm.internal", 80, found).unwrap(),
+            vec![
+                SocketAddr::new(ip("10.1.2.3"), 80),
+                SocketAddr::new(ip("93.184.216.34"), 80)
+            ]
+        );
+        let refused = rules(vec![])
+            .allowed("x.internal", 80, vec![SocketAddr::new(ip("10.1.2.3"), 80)])
+            .unwrap_err();
+        assert!(refused.0.starts_with("x.internal: 10.1.2.3"), "{refused}");
+    }
+
+    async fn server() -> u16 {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let app = axum::Router::new().route("/", axum::routing::get(|| async { "ok" }));
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        port
+    }
+
+    fn client(rules: &Rules, port: u16) -> reqwest::Client {
+        reqwest::Client::builder()
+            .no_proxy()
+            .dns_resolver(Arc::new(rules.resolver(port)))
+            .build()
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_client_with_the_resolver_connects_only_where_the_rules_allow() {
+        let port = server().await;
+        let target = format!("http://localhost:{port}/");
+
+        let err = client(&rules(vec![]), port)
+            .get(&target)
+            .send()
+            .await
+            .unwrap_err();
+        let why = denied(&err).expect("the refusal is among the error sources");
+        assert!(why.0.contains("allowlist"), "{why}");
+
+        let listed = rules(vec![entry("127.0.0.1/32", &[port], &["org_a"])]);
+        let body = client(&listed, port)
+            .get(&target)
+            .send()
+            .await
+            .unwrap()
+            .text()
+            .await
+            .unwrap();
+        assert_eq!(body, "ok");
+
+        let wrong_port = rules(vec![entry("127.0.0.1/32", &[port + 1], &[])]);
+        let err = client(&wrong_port, port)
+            .get(&target)
+            .send()
+            .await
+            .unwrap_err();
+        assert!(denied(&err).is_some());
     }
 }

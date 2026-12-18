@@ -1958,6 +1958,7 @@ dependencies = [
  "eventsource-stream",
  "futures",
  "lgw-canonical",
+ "lgw-egress",
  "lgw-spi",
  "reqwest",
  "serde_json",
@@ -1976,6 +1977,7 @@ dependencies = [
  "lgw-canonical",
  "lgw-dialect-chat",
  "lgw-dialect-embeddings",
+ "lgw-egress",
  "lgw-spi",
  "reqwest",
  "serde_json",
@@ -2109,6 +2111,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "lgw-egress"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "reqwest",
+ "serde",
+ "tokio",
+ "url",
+]
+
+[[package]]
 name = "lgw-gateway"
 version = "0.1.0"
 dependencies = [
@@ -2129,6 +2142,7 @@ dependencies = [
  "lgw-dialect-embeddings",
  "lgw-dialect-messages",
  "lgw-dialect-responses",
+ "lgw-egress",
  "lgw-policy",
  "lgw-provider-probe",
  "lgw-spi",
@@ -2148,6 +2162,7 @@ dependencies = [
  "tracing",
  "tracing-opentelemetry",
  "tracing-subscriber",
+ "url",
  "uuid",
 ]
 
@@ -2170,6 +2185,7 @@ dependencies = [
  "jsonschema",
  "lgw-adapter-bifrost",
  "lgw-config",
+ "lgw-egress",
  "reqwest",
  "serde",
  "serde_json",

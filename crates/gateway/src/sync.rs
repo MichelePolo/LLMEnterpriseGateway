@@ -41,14 +41,7 @@ impl Source {
         let key = boot.snapshot_public_key.as_deref().ok_or_else(|| {
             anyhow::anyhow!("GATEWAY_CONTROL_PLANE_URL needs GATEWAY_SNAPSHOT_PUBLIC_KEY")
         })?;
-        let loopback = ["http://127.0.0.1", "http://localhost", "http://[::1]"]
-            .iter()
-            .any(|p| base.starts_with(p));
-        if base.starts_with("http://") && !loopback {
-            // Signatures stop forged snapshots, not a man in the middle that withholds
-            // updates or replays an old snapshot to a node that has none.
-            tracing::warn!(url = %base, "control plane reached over plain HTTP: use HTTPS outside development");
-        }
+        check_control_plane_url(base)?;
         Ok(Some(Self {
             url: format!("{base}/distribution/v1/snapshot?wait=30"),
             node_key: NodeKey::from_token(token.expose()),
@@ -280,9 +273,60 @@ async fn poll(state: &AppState, src: &Source, client: &reqwest::Client) -> anyho
     Ok(Outcome::Applied)
 }
 
+/// The control plane is reached over HTTPS, or over plain HTTP only on loopback
+/// (ADR-0038): `localhost`, `127.0.0.0/8` and `::1`. Signatures stop forged snapshots, not
+/// a man in the middle that answers `304` to hold back updates, and over HTTP the node
+/// token would travel in clear.
+fn check_control_plane_url(base: &str) -> anyhow::Result<()> {
+    let url = url::Url::parse(base)
+        .map_err(|_| anyhow::anyhow!("GATEWAY_CONTROL_PLANE_URL is not a valid URL"))?;
+    let loopback = match url.host() {
+        Some(url::Host::Domain(d)) => d.eq_ignore_ascii_case("localhost"),
+        Some(url::Host::Ipv4(ip)) => ip.is_loopback(),
+        Some(url::Host::Ipv6(ip)) => ip.is_loopback(),
+        None => false,
+    };
+    match url.scheme() {
+        "https" => Ok(()),
+        "http" if loopback => Ok(()),
+        "http" => anyhow::bail!(
+            "GATEWAY_CONTROL_PLANE_URL must use https:// (plain http:// only towards localhost, \
+             127.0.0.0/8 or ::1): over HTTP the node token travels in clear and anyone in \
+             between can hold back the snapshots"
+        ),
+        _ => anyhow::bail!("GATEWAY_CONTROL_PLANE_URL must be an https:// URL"),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_control_plane_is_reached_over_https_or_on_loopback() {
+        for ok in [
+            "https://cp.example.com",
+            "https://10.0.0.5:9081",
+            "http://127.0.0.1:9081",
+            "http://127.0.0.2:9081",
+            "http://localhost:9081",
+            "http://LOCALHOST",
+            "http://[::1]:9081",
+        ] {
+            assert!(check_control_plane_url(ok).is_ok(), "{ok}");
+        }
+        for bad in [
+            "http://cp.example.com",
+            "http://10.0.0.5:9081",
+            "http://127.0.0.1.example.com",
+            "http://localhost.example.com",
+            "http://[::ffff:127.0.0.1]",
+            "ftp://127.0.0.1",
+            "not a url",
+        ] {
+            assert!(check_control_plane_url(bad).is_err(), "{bad}");
+        }
+    }
 
     fn scratch() -> PathBuf {
         let dir = std::env::temp_dir().join(format!("lgw-sync-{}", uuid::Uuid::now_v7().simple()));
