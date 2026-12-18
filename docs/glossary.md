@@ -35,7 +35,7 @@ identificatori. Se un concetto non è qui, aggiungilo prima di usarlo.
 | Piano | - | Uno dei quattro gruppi di componenti: dati, identità, controllo, osservabilità |
 | Progetto | `Project` | Tenant di secondo livello dentro un'organizzazione; possiede le chiavi |
 | Provider | `Provider` | Fornitore o endpoint di modelli: Anthropic, OpenAI, xAI, Google, vLLM, Ollama, LM Studio |
-| Proxy fidato | `trusted_proxies` | Rete di un reverse proxy davanti al piano di controllo, da cui si accetta l'indirizzo del client scritto in `Forwarded` o `X-Forwarded-For` ([ADR-0040](adr/0040-ip-del-client-e-limiti-sul-login.md)) |
+| Proxy fidato | `trusted_proxies` | Rete di un reverse proxy davanti al piano di controllo, da cui si accetta l'indirizzo del client scritto nell'intestazione scelta dall'installazione, `X-Forwarded-For` o `Forwarded` ([ADR-0040](adr/0040-ip-del-client-e-limiti-sul-login.md), [ADR-0041](adr/0041-intestazione-dell-indirizzo-del-client.md)) |
 | Regole di uscita | `egress` | Destinazioni che i provider ospitati in casa e gli identity provider possono raggiungere: indirizzi pubblici sì, privati solo dalla lista dell'installazione, metadati del cloud mai; si controllano a ogni connessione ([ADR-0038](adr/0038-controlli-di-rete-a-ogni-connessione.md)) |
 | Rotta | `Route` | Regola che associa un modello logico a una lista ordinata o pesata di deployment, con fallback |
 | Snapshot | `ConfigSnapshot` | Configurazione compilata, immutabile e versionata, caricata in memoria da ogni nodo |

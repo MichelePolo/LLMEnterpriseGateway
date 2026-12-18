@@ -2726,14 +2726,26 @@ components:
           description: |
             Reverse proxies in front of the control plane, as CIDR networks (ADR-0040). Only
             for a connection from one of them the control plane reads the client address
-            from `Forwarded` (RFC 7239), or else from `X-Forwarded-For`, right to left,
-            skipping trusted addresses; a missing or malformed header leaves the address of
-            the connection. The same address is used by the access limits, the audit and the
+            from the header named by `client_address_header`, right to left, skipping
+            trusted addresses: the first address left is the client, the leftmost one if
+            all are trusted. A missing header, or an entry that is not an IP address
+            (malformed, `unknown`, an obfuscated identifier), leaves the address of the
+            connection. The same address is used by the access limits, the audit and the
             sessions. Absent or empty: no proxy is trusted. A network with prefix length 0
             (`0.0.0.0/0`, `::/0`) is refused with `422 trusted_proxy_too_wide`.
           items:
             type: string
             examples: [10.0.0.0/8, 127.0.0.1/32, 'fd00::/8']
+        client_address_header:
+          type: string
+          enum: [x-forwarded-for, forwarded]
+          default: x-forwarded-for
+          description: |
+            The header in which the trusted proxies write the client address (ADR-0041):
+            `X-Forwarded-For`, or `Forwarded` (RFC 7239). Only this header is read; the
+            other is ignored even when present, because a proxy that updates one passes the
+            other on from the client unchanged. Several lines of the header count as one
+            list, in order.
         node_max_disconnected_seconds:
           description: |
             Seconds a gateway node may go without a successful contact with the control

@@ -922,7 +922,9 @@ Passo 2 (2026-12-18), i contratti:
 - Admin API: `on_premises` sui provider (`422 on_premises_not_allowed` per i fornitori,
   `422 on_premises_required` per `openai_compatible`), `remote_execution` sui deployment,
   `trusted_proxies` fra le impostazioni dell'installazione (`422 trusted_proxy_too_wide`
-  per una rete di prefisso 0) e `429 rate_limited` con `Retry-After` su login, callback e
+  per una rete di prefisso 0) con `client_address_header`, l'unica intestazione letta
+  ([ADR-0041](adr/0041-intestazione-dell-indirizzo-del-client.md), dalla revisione di
+  sicurezza dei contratti), e `429 rate_limited` con `Retry-After` su login, callback e
   setup;
 - snapshot 0.9 accanto alla 0.8: `installation.egress_allowlist` con le organizzazioni di
   ogni voce, `providers[].on_premises` e `deployments[].remote_execution`. Assenti valgono
