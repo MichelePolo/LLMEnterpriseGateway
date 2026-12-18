@@ -5,6 +5,7 @@ import { Link, NavLink, Outlet, useLocation } from 'react-router'
 
 import { useMe } from '@/auth/session'
 import { LanguageSwitcher } from '@/components/app/language-switcher'
+import { fillsArea, PAGE_FRAME } from '@/components/app/layout'
 import { NAV_SECTIONS, type NavRequirement } from '@/components/app/navigation'
 import { useOrganization } from '@/auth/organization'
 import { OrganizationSwitcher } from '@/components/app/organization-switcher'
@@ -26,6 +27,7 @@ import {
   SidebarProvider,
   SidebarTrigger,
 } from '@/components/ui/sidebar'
+import { cn } from '@/lib/utils'
 
 /** Layout of every signed-in page: navigation sidebar, top bar, content. */
 export function AppShell() {
@@ -100,7 +102,7 @@ export function AppShell() {
           <ThemeToggle />
           <UserMenu />
         </header>
-        <main id="main" tabIndex={-1} className="mx-auto w-full max-w-6xl flex-1 space-y-6 p-6 outline-none">
+        <main id="main" tabIndex={-1} className={cn(fillsArea(pathname) ? 'flex min-h-0 flex-1 flex-col' : `${PAGE_FRAME} flex-1`, 'outline-none')}>
           {/* Section pages load lazily: the shell stays while they arrive. */}
           <Suspense fallback={<Skeleton className="h-40 w-full" />}>
             <Outlet />

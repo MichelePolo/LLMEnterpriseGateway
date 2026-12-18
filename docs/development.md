@@ -343,7 +343,7 @@ non arriva al nodo. La logica senza React sta in `src/lib/chat/`:
 - Markdown della chat;
 - rinnovo del token.
 
-La pagina sta in `src/pages/chat/`. I test sono `src/test/chat.test.ts` per la logica e
+La pagina sta in `src/pages/chat/` e occupa tutta l'area accanto al menu, con le conversazioni a destra: le altre pagine stanno nella cornice centrata della shell (`PAGE_FRAME`), la chat ne è esclusa da `fillsArea` in `src/components/app/layout.ts`. I test sono `src/test/chat.test.ts` per la logica e
 `src/test/chat-flow.test.tsx` per la pagina, con il nodo simulato da `mockAdminApi`.
 
 **Guide d'uso.** Stanno in `src/docs/<lingua>/<guida>.md`, una per voce di `DOC_SLUGS`
