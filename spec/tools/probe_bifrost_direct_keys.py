@@ -15,11 +15,21 @@ Model listings (rule 10): with a direct key Bifrost's own `/v1/models?provider=`
 provider with that key but answers an empty list, while the passthroughs give the provider's
 native list, query string included, and do say `header-provided`. The probe checks both, so a
 fix in Bifrost shows up too.
+
+The Bifrost without stored keys runs the configuration the installation ships
+(deploy/local/bifrost-config.json, ADR-0034), only pointed at the fake upstream: the probe
+also checks that its management API refuses requests without the admin password, that it
+keeps no request log, that a request without a direct key gets `no_key_supports_model` (not
+Bifrost's own `virtual_key_required`), that a key added with the management API is gone
+after a restart (the config store lives in a tmpfs), and that the installation pins the
+Bifrost version verified here.
 """
-import json, pathlib, re, socket, subprocess, sys, tempfile, threading, time, urllib.error, urllib.request
+import base64, json, pathlib, re, socket, subprocess, sys, tempfile, threading, time, urllib.error, urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
+SHIPPED = ROOT / "deploy/local/bifrost-config.json"
+ADMIN = ("admin", "probe-admin-password")
 FAMILIES = ("openai", "anthropic", "xai", "gemini")
 SEEN = []
 
@@ -117,8 +127,8 @@ def free_port():
         return s.getsockname()[1]
 
 
-def bifrost_image():
-    m = re.search(r"image:\s*(maximhq/bifrost:\S+)", (ROOT / "deploy/dev/compose.yaml").read_text())
+def bifrost_image(compose="deploy/dev/compose.yaml"):
+    m = re.search(r"image:\s*(maximhq/bifrost:\S+)", (ROOT / compose).read_text())
     return m.group(1)
 
 
@@ -169,29 +179,46 @@ def call(base, method, path, body, headers):
         return e.code, dict((k.lower(), v) for k, v in e.headers.items()), e.read()
 
 
-def run_bifrost(tmp, name, allow, stored, upstream_port):
+def run_bifrost(tmp, name, allow, stored, upstream_port, shipped=False):
     port = free_port()
     d = pathlib.Path(tmp) / name
     d.mkdir()
-    keys = lambda f: [{"name": f"stored-{f}", "value": f"stored-{f}", "models": ["*"], "weight": 1.0}] if stored else []
-    (d / "config.json").write_text(json.dumps({
-        "client": {"allow_direct_keys": allow},
-        "providers": {f: {"keys": keys(f), "network_config": {"base_url": f"http://127.0.0.1:{upstream_port}"}} for f in FAMILIES},
-        "config_store": {"enabled": False},
-    }))
+    upstream = {"base_url": f"http://127.0.0.1:{upstream_port}"}
+    if shipped:
+        config = json.loads(SHIPPED.read_text())
+        for f in FAMILIES:
+            config["providers"][f]["network_config"] = upstream
+    else:
+        keys = lambda f: [{"name": f"stored-{f}", "value": f"stored-{f}", "models": ["*"], "weight": 1.0}] if stored else []
+        config = {
+            "client": {"allow_direct_keys": allow},
+            "providers": {f: {"keys": keys(f), "network_config": upstream} for f in FAMILIES},
+            "config_store": {"enabled": False},
+        }
+    (d / "config.json").write_text(json.dumps(config))
     d.chmod(0o777)
     (d / "config.json").chmod(0o666)
+    # The installation's layout (deploy/local/compose.yaml): the file read-only, the config
+    # store in a tmpfs, no volume. The others: a data directory with the file only.
+    mounts = (["-v", f"{d / 'config.json'}:/app/data/config.json:ro", "--tmpfs", "/app/store:rw,mode=1777,size=256m"]
+              if shipped else ["-v", f"{d}:/app/data"])
     container = f"lgw-probe-direct-keys-{name}-{port}"
-    subprocess.run(["docker", "run", "-d", "--rm", "--name", container, "--network", "host", "-e", "APP_HOST=127.0.0.1",
-                    "-e", f"APP_PORT={port}", "-v", f"{d}:/app/data", bifrost_image()], check=True, capture_output=True)
+    subprocess.run(["docker", "run", "-d", "--name", container, "--network", "host", "-e", "APP_HOST=127.0.0.1",
+                    "-e", f"APP_PORT={port}", "-e", f"LGW_BIFROST_ADMIN_USER={ADMIN[0]}",
+                    "-e", f"LGW_BIFROST_ADMIN_PASSWORD={ADMIN[1]}", *mounts, bifrost_image()],
+                   check=True, capture_output=True)
     base = f"http://127.0.0.1:{port}"
-    for _ in range(60):
+    wait_ready(base)
+    return container, base
+
+
+def wait_ready(base):
+    for _ in range(80):
         try:
             urllib.request.urlopen(base + "/health", timeout=2)
-            break
+            return
         except OSError:
             time.sleep(0.5)
-    return container, base
 
 
 def check(base, name, method, path, body, headers):
@@ -217,11 +244,38 @@ def main():
         direct = "direct-" in seen["cred"]
         expect((routing_key == "header-provided") == direct, f"{what}: routing-info-key {routing_key!r} with {seen['cred']!r}")
 
+    shipped = json.loads(SHIPPED.read_text())
+    print(f"== {SHIPPED.relative_to(ROOT)}")
+    expect(shipped["client"].get("allow_direct_keys") is True, "configurazione installata: chiavi dirette accese")
+    expect(shipped["client"].get("enable_logging") is False, "configurazione installata: registro delle richieste spento")
+    # With the admin password on, Bifrost v2.9.1 wants its virtual key on every request
+    # without a direct key (401 virtual_key_required) unless this is off: the node expects
+    # no_key_supports_model for a provider without a credential (provider_not_configured).
+    expect(shipped["client"].get("enforce_auth_on_inference") is False,
+           "configurazione installata: nessuna chiave virtuale di Bifrost richiesta all'inferenza")
+    expect(all(shipped["providers"].get(f, {}).get("keys") == [] for f in FAMILIES),
+           f"configurazione installata: le famiglie {FAMILIES} senza chiavi memorizzate")
+    expect(shipped.get("auth_config", {}).get("is_enabled") is True, "configurazione installata: gestione con password")
+    expect(shipped.get("logs_store", {}).get("enabled") is False, "configurazione installata: nessun archivio dei log")
+    store = shipped.get("config_store", {}).get("config", {}).get("path", "")
+    compose = (ROOT / "deploy/local/compose.yaml").read_text()
+    expect(store.startswith("/app/store/") and "- /app/store:" in compose and "bifrost-data" not in compose,
+           f"configurazione installata: config store in un tmpfs, senza volume ({store})")
+    installed = bifrost_image("deploy/local/compose.yaml")
+    expect(installed == bifrost_image(), f"l'installazione usa la versione verificata qui ({installed})")
+
     with tempfile.TemporaryDirectory() as tmp:
-        for name, allow, stored in (("allow-stored", True, True), ("allow-empty", True, False), ("deny-stored", False, True)):
-            print(f"== Bifrost {bifrost_image()}: allow_direct_keys={allow}, chiavi memorizzate={stored}")
-            container, base = run_bifrost(tmp, name, allow, stored, up_port)
+        for name, allow, stored in (("allow-stored", True, True), ("shipped", True, False), ("deny-stored", False, True)):
+            what = "configurazione dell'installazione" if name == "shipped" else f"allow_direct_keys={allow}, chiavi memorizzate={stored}"
+            print(f"== Bifrost {bifrost_image()}: {what}")
+            container, base = run_bifrost(tmp, name, allow, stored, up_port, shipped=name == "shipped")
             try:
+                if name == "shipped":
+                    status, _, _ = call(base, "GET", "/api/config", None, {})
+                    expect(status == 401, f"gestione senza password: HTTP {status}")
+                    auth = "Basic " + base64.b64encode(":".join(ADMIN).encode()).decode()
+                    status, _, _ = call(base, "GET", "/api/logs", None, {"authorization": auth})
+                    expect(status == 404, f"nessun registro delle richieste: /api/logs HTTP {status}")
                 if allow:
                     for rname, method, path, body, headers, fam in ROUTES:
                         status, rk, seen, raw = check(base, rname, method, path, body, {**DK, **headers})
@@ -248,13 +302,26 @@ def main():
                            f"elenco con le chiavi memorizzate: HTTP {status}, {listed(raw)}, upstream {seen['cred']!r}")
                 else:
                     expect(status == 400 and b"no_key_supports_model" in raw, f"senza x-bf-direct-key e senza chiavi: HTTP {status}")
+                if name == "shipped":
+                    # Stateless: a key added with the API serves until the next start, a
+                    # plain restart included, and then the file alone counts again.
+                    key = {"name": "added", "value": "added-openai", "models": ["*"], "weight": 1.0}
+                    status, _, _ = call(base, "POST", "/api/providers/openai/keys", key, {"authorization": auth})
+                    expect(status == 200, f"chiave aggiunta con la password: HTTP {status}")
+                    subprocess.run(["docker", "restart", container], check=True, capture_output=True)
+                    wait_ready(base)
+                    status, _, _, raw = check(base, "after restart", "POST", ROUTES[0][2], ROUTES[0][3], ROUTES[0][4])
+                    expect(status == 400 and b"no_key_supports_model" in raw,
+                           f"dopo un riavvio la chiave aggiunta con l'API non c'è più: HTTP {status}")
+                    files = subprocess.run(["docker", "exec", container, "ls", "/app/data"], capture_output=True, text=True).stdout.split()
+                    expect("logs.db" not in files, f"nessun logs.db nei dati di Bifrost ({files})")
                 if not allow:
                     for rname, method, path, body, headers, fam in ROUTES:
                         if method == "POST" or "_passthrough/" in path:
                             status, rk, seen, _ = check(base, rname, method, path, body, {**DK, **headers})
                             truthful(rk, seen, f"chiavi dirette spente, {rname}")
             finally:
-                subprocess.run(["docker", "stop", container], capture_output=True)
+                subprocess.run(["docker", "rm", "-f", container], capture_output=True)
     server.shutdown()
     print(f"{len(failures)} controlli falliti")
     sys.exit(1 if failures else 0)

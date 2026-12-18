@@ -50,3 +50,4 @@ discussione.
 | [0031](0031-compatibilita-snapshot-ed-eta-massima.md) | Compatibilità dello snapshot tra versioni ed età massima della configurazione | Accettato |
 | [0032](0032-credenziali-dei-provider-iniettate-dal-nodo.md) | Credenziali dei provider iniettate dal nodo, cifrate per nodo nello snapshot | Accettato |
 | [0033](0033-endpoint-e-documentazione-nella-console.md) | Endpoint e documentazione d'uso nella console, con l'URL del gateway come impostazione | Accettato |
+| [0034](0034-bifrost-configurato-da-file-senza-chiavi-e-senza-registro.md) | Bifrost dell'installazione senza stato, configurato da un file, senza chiavi e senza registro | Accettato |

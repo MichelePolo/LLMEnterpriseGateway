@@ -65,7 +65,11 @@ Il Config Distributor compila lo stato desiderato in uno snapshot per il piano d
 - I limiti e le politiche ereditate sono già risolti: il piano dati non risale la catena.
 - I nodi lo sostituiscono in modo atomico; un nodo senza snapshot valido non si dichiara
   pronto.
-- Lo stesso processo genera la configurazione di Bifrost per il sidecar di ogni nodo.
+- La configurazione di Bifrost non la genera il piano di controllo: è un file fisso
+  dell'installazione, uguale per ogni nodo e senza chiavi, perché le credenziali le manda
+  il nodo a ogni richiesta
+  ([ADR-0032](../adr/0032-credenziali-dei-provider-iniettate-dal-nodo.md),
+  [ADR-0034](../adr/0034-bifrost-configurato-da-file-senza-chiavi-e-senza-registro.md)).
 
 Contenuto della versione 0.1, quanto basta alla fetta verticale della fase 5: indirizzo del
 sidecar Bifrost, provider (famiglia, adattatore `bifrost` o `openai_compatible`, URL,

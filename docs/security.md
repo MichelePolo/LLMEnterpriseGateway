@@ -77,6 +77,9 @@ destinazione della rotta; un rifiuto dà `403` e una voce di audit `inference.de
   cifrati: chi ha la copia dello snapshot senza il token non li legge. In chiaro esistono
   solo nella memoria del nodo, che li manda al provider a ogni richiesta; Bifrost non ne
   conserva (chiavi dirette). Mai nei log.
+- L'API di gestione di Bifrost chiede una password generata dall'installazione: senza,
+  chi raggiunge la sua porta potrebbe aggiungere una chiave condivisa o riaccendere il suo
+  registro ([ADR-0034](adr/0034-bifrost-configurato-da-file-senza-chiavi-e-senza-registro.md)).
 - Un nodo revocato non è più destinatario degli snapshot successivi, ma le credenziali che
   ha già ricevuto restano leggibili con il suo token: se il nodo può essere compromesso,
   dopo la revoca si ruotano anche le credenziali dei provider.
@@ -97,6 +100,10 @@ e auditato. La redazione avviene sul nodo prima che il payload tocchi il disco (
 telefoni con prefisso internazionale, IBAN e carte con controllo del checksum, segreti in
 formati noti); la chiave dati di ogni organizzazione sta solo nel piano di controllo,
 cifrata con la chiave master ([ADR-0025](adr/0025-cattura-e-archivio-dei-payload.md)).
+
+Il registro delle richieste di Bifrost è spento: di default salverebbe il testo di ogni
+richiesta e risposta, fuori da queste regole
+([ADR-0034](adr/0034-bifrost-configurato-da-file-senza-chiavi-e-senza-registro.md)).
 
 ## Audit
 

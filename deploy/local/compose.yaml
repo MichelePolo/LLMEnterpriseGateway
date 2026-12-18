@@ -1,5 +1,5 @@
 # Daily-use gateway on this PC (docs/daily-use.md), separate from the development stack:
-# its own Compose project, volumes and ports, so `down -v` or a schema change in
+# its own Compose project, volume and ports, so `down -v` or a schema change in
 # deploy/dev never touches it. The values come from ~/.config/lgw/compose.env, written by
 # `deploy/local/lgw-local install`:
 #
@@ -26,17 +26,25 @@ services:
       interval: 5s
       retries: 12
 
-  # Vendor keys live here, entered from its interface on http://localhost:9090.
+  # Stateless, configured only by bifrost-config.json (ADR-0034): direct keys only, no
+  # stored keys, no request log, the management API behind the admin password in
+  # compose.env. Its config store lives in a tmpfs, so every start, a restart included,
+  # begins from the file again. The vendor keys come from the gateway with each request
+  # (ADR-0032).
   bifrost:
     restart: unless-stopped
     image: maximhq/bifrost:v2.9.1
     environment:
       APP_PORT: "8080"
       BIFROST_SETUP_TOKEN: ${LGW_BIFROST_SETUP_TOKEN:?run lgw-local install first}
+      LGW_BIFROST_ADMIN_USER: admin
+      LGW_BIFROST_ADMIN_PASSWORD: ${LGW_BIFROST_ADMIN_PASSWORD:?run lgw-local promote}
     ports:
       - "127.0.0.1:${LGW_BIFROST_PORT:-9090}:8080"
     volumes:
-      - bifrost-data:/app/data
+      - ./bifrost-config.json:/app/data/config.json:ro
+    tmpfs:
+      - /app/store:mode=1777,size=256m
 
   # The built console, plus /admin forwarded to the control plane: the same origin the
   # Vite dev server gives, so the OIDC callback and the session cookie work unchanged.
@@ -55,4 +63,3 @@ services:
 
 volumes:
   postgres-data:
-  bifrost-data:
