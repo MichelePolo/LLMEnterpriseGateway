@@ -12,7 +12,7 @@ non condivide nulla con quello di sviluppo ([development.md](development.md)):
 | Codice | la copia di lavoro, qualunque branch | una build di un commit (`main` di norma), in un worktree suo |
 | Avvio | `cargo run`, `npm run dev` | servizi systemd utente, ripartono da soli |
 | PostgreSQL | 5432, progetto Compose `lgw-dev` | 5434, progetto `lgw-local`, volume suo |
-| Bifrost | 8090, chiavi inserite dall'interfaccia, volume suo | 9090, senza stato: solo un file, senza chiavi |
+| Bifrost | 8090, lo stesso file, senza stato | 9090, senza stato: solo un file, senza chiavi |
 | Piano di controllo | 8081 | 9081 |
 | Nodo | 8088 | 9088 |
 | Console | 5173 (Vite) | 9173 (build servita da Caddy) |

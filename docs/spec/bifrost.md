@@ -83,8 +83,9 @@ capacità del deployment devono dichiararlo (`n > 1` solo nativo).
 
 **Rete in sviluppo.** Se Ollama ascolta solo su `127.0.0.1` dell'host, il container di
 Bifrost non lo raggiunge. Per provarlo comunque c'è `deploy/dev/compose.ollama.yaml`, che
-mette Bifrost nella rete dell'host (solo Linux); nel provider Ollama di Bifrost l'URL base
-diventa `http://127.0.0.1:11434`.
+mette Bifrost nella rete dell'host (solo Linux). Il file di Bifrost non ha un provider
+Ollama, perché il gateway raggiunge Ollama direttamente: per la prova lo si aggiunge
+dall'interfaccia, con l'URL base `http://127.0.0.1:11434`, e vale fino al riavvio.
 
 ### xAI e Google
 
@@ -342,23 +343,27 @@ dell'installazione, con la stessa disposizione del compose. Lo script fallisce a
 - il registro delle richieste è acceso o c'è un `logs.db`;
 - una chiave aggiunta con l'API resta dopo un riavvio;
 - una richiesta senza chiave diretta non riceve `no_key_supports_model`;
-- l'installazione usa una versione di Bifrost diversa da quella verificata.
+- l'installazione usa una versione di Bifrost diversa da quella verificata;
+- il compose di sviluppo non usa lo stesso file con la stessa disposizione.
 
 Va ripetuto prima di cambiare la versione di Bifrost, nel compose di sviluppo e in quello
 dell'installazione insieme.
 
 Per la fedeltà delle rotte con i modelli veri:
 
-Servono un Bifrost locale con le chiavi inserite dalla sua interfaccia
-([development.md](../development.md#bifrost-in-locale)) e l'obbligo di chiavi virtuali spento:
+Serve il Bifrost del compose di sviluppo, che come quello dell'installazione non tiene
+chiavi ([development.md](../development.md#bifrost-in-locale)). Lo script legge le chiavi
+dai file e le manda con ogni richiesta come chiavi dirette, nello stesso modo del nodo:
 
 ```bash
-python3 spec/tools/probe_bifrost.py
+python3 spec/tools/probe_bifrost.py --anthropic-key-file ~/chiavi/anthropic \
+  --openai-key-file ~/chiavi/openai
 ```
 
 Lo script fa una ventina di chiamate a modelli piccoli (pochi centesimi), stampa la tabella
 dei controlli per le due rotte e fallisce se la rotta passthrough non è fedele. Non legge
 né stampa chiavi. Con `--ollama-model nimble:latest` aggiunge i controlli su un modello
-Ollama configurato in Bifrost; con `--google-model gemini-3-flash-preview` e
-`--xai-model grok-4.3` quelli sulla rotta unificata per Google e xAI (una decina di
-chiamate ciascuno). `--skip-passthrough` salta Anthropic e OpenAI.
+Ollama aggiunto dall'interfaccia di Bifrost ([Ollama](#ollama)); con
+`--google-model gemini-3-flash-preview` e `--xai-model grok-4.3` quelli sulla rotta unificata
+per Google e xAI (una decina di chiamate ciascuno), con le chiavi in `--google-key-file` e
+`--xai-key-file`. `--skip-passthrough` salta Anthropic e OpenAI.

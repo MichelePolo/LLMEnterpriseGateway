@@ -32,7 +32,7 @@ esce dalla memoria; strumenti a testo libero evitati a monte con `supports_freef
 
 | Domanda | Blocca | Note |
 | --- | --- | --- |
-| Bifrost è fedele anche con una chiave vera di xAI? | Fase 7.6 | Verificato con un provider finto; Google è verificato anche con la chiave vera ([bifrost.md](spec/bifrost.md#xai-e-google)). La prova usa `probe_bifrost.py --xai-model` |
+| Bifrost è fedele anche con una chiave vera di xAI? | Fase 7.6 | Verificato con un provider finto; Google è verificato anche con la chiave vera ([bifrost.md](spec/bifrost.md#xai-e-google)). La prova usa `probe_bifrost.py --xai-model --xai-key-file` |
 | Supporto a Antigravity e Gemini CLI: quale dialetto usano verso un gateway? | Dopo il primo rilascio |  |
 | Stato lato provider (risposte salvate, file, vector store, container) in inoltro fedele: credenziali o progetto del provider per tenant, oppure archivio del gateway? | Dopo il primo rilascio | Oggi rifiutato ([clients.md](clients.md#claude-code)) perché l'account del provider è condiviso tra i tenant |
 
@@ -64,5 +64,4 @@ esce dalla memoria; strumenti a testo libero evitati a monte con `supports_freef
 | La panoramica mostra una revoca come «Modifica chiave API»: l'elenco delle versioni di configurazione deve portare l'azione dell'audit (`key.revoked`)? | No | Oggi `ConfigVersion` conosce solo creazione, modifica ed eliminazione; cambiarlo tocca il contratto dell'Admin API |
 | La creazione di una chiave dalla console non chiede il progetto: va sempre nel progetto predefinito | Più progetti per org | Con più progetti serve un selettore nel dialogo o la creazione dalla pagina del progetto |
 | `openai_compatible` conta come «locale» per le policy Cedar (`resource.local`), ma può puntare a un servizio esterno | Fase 7.3 | Serve un attributo del provider (ospitato in casa o no) impostato dall'admin, poi nello schema Cedar. Vale anche per Ollama: i suoi modelli `:cloud` girano su ollama.com e contano come locali; la prova di connessione li segnala con `remote_host`, ma la policy non lo sa |
-| La prova di connessione parte dal piano di controllo: con Bifrost solo come sidecar dei nodi, o con server raggiungibili solo dalla rete dei nodi, risponde `unreachable` e il nome del modello si scrive a mano | Fase 7.2 | Alternativa: un nodo che esegue la prova per conto del piano di controllo, ma oggi i nodi non ricevono richieste dal piano di controllo (distribuzione in pull, [ADR-0014](adr/0014-distribuzione-snapshot-pull.md)) |
 | Policy Cedar sulle operazioni di amministrazione (ADR-0015 le prevede) | Dopo la 6.4 | Oggi lo schema ha solo `infer`; servono azioni e attributi dell'Admin API |

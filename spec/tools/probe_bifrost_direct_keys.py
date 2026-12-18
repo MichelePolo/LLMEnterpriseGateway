@@ -22,7 +22,8 @@ also checks that its management API refuses requests without the admin password,
 keeps no request log, that a request without a direct key gets `no_key_supports_model` (not
 Bifrost's own `virtual_key_required`), that a key added with the management API is gone
 after a restart (the data directory, config store included, is a tmpfs), and that the
-installation pins the Bifrost version verified here.
+installation pins the Bifrost version verified here. The dev compose must run the same file
+with the same layout.
 """
 import base64, json, pathlib, re, socket, subprocess, sys, tempfile, threading, time, urllib.error, urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -264,6 +265,9 @@ def main():
            f"configurazione installata: dati e config store in un tmpfs, senza volume ({store})")
     installed = bifrost_image("deploy/local/compose.yaml")
     expect(installed == bifrost_image(), f"l'installazione usa la versione verificata qui ({installed})")
+    dev = (ROOT / "deploy/dev/compose.yaml").read_text()
+    expect("- ../local/bifrost-config.json:/app/data/config.json:ro" in dev and "- /app/data:" in dev
+           and "bifrost-data" not in dev, "compose di sviluppo: lo stesso file e la stessa disposizione dell'installazione")
 
     with tempfile.TemporaryDirectory() as tmp:
         for name, allow, stored in (("allow-stored", True, True), ("shipped", True, False), ("deny-stored", False, True)):

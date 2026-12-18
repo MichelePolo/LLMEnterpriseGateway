@@ -30,15 +30,21 @@ services:
   # Provider engine behind the bifrost ProviderAdapter (ADR-0001). In production it is a
   # per-node sidecar reachable only locally; here it is published on 8090 to inspect it.
   # Pinned: the pass-through checks in docs/spec/bifrost.md ran on this version.
+  # Same file and layout as the installation (ADR-0034): no stored keys, no request log,
+  # nothing kept across restarts. Keys arrive with each request as direct keys.
   bifrost:
     restart: unless-stopped
     image: maximhq/bifrost:v2.9.1
     environment:
       APP_PORT: "8080"
+      LGW_BIFROST_ADMIN_USER: admin
+      LGW_BIFROST_ADMIN_PASSWORD: bifrost-dev
     ports:
       - "127.0.0.1:8090:8080"
     volumes:
-      - bifrost-data:/app/data
+      - ../local/bifrost-config.json:/app/data/config.json:ro
+    tmpfs:
+      - /app/data:mode=1777,size=256m
 
   # Shared counter store, only needed with more than one gateway node (ADR-0011).
   valkey:
@@ -78,4 +84,3 @@ services:
 
 volumes:
   postgres-data:
-  bifrost-data:

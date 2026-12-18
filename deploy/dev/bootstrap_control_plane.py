@@ -4,9 +4,11 @@
 Same models as make_snapshot.py: claude-fast, local-chat (Ollama with Claude as fallback),
 codex-fast and the aliases claude-haiku-4-5 and gpt-5.4-nano. The secrets it receives
 (access token, client key, node token) go to gitignored files in deploy/dev, never to
-stdout. The vendor keys stay in Bifrost (docs/open-questions.md).
+stdout. Bifrost holds no vendor keys (ADR-0034): pass them with --anthropic-key-file and
+--openai-key-file and they are saved in the providers, which the node sends as direct keys.
 
-    python3 deploy/dev/bootstrap_control_plane.py --setup-token-file <file with lgw_setup_...>
+    python3 deploy/dev/bootstrap_control_plane.py --setup-token-file <file with lgw_setup_...> \
+        [--anthropic-key-file FILE] [--openai-key-file FILE]
 """
 import argparse
 import json
@@ -57,6 +59,8 @@ def main():
     ap.add_argument("--ollama-model", default="nimble:latest")
     ap.add_argument("--claude-model", default="claude-haiku-4-5")
     ap.add_argument("--openai-model", default="gpt-5.4-nano")
+    ap.add_argument("--anthropic-key-file", help="file with the Anthropic API key, saved in the provider")
+    ap.add_argument("--openai-key-file", help="file with the OpenAI API key, saved in the provider")
     args = ap.parse_args()
 
     setup = Admin(args.control_plane, pathlib.Path(args.setup_token_file).read_text().strip())
@@ -72,7 +76,9 @@ def main():
                                       "note": "Ollama di sviluppo"}]},
                {"if-match": h["etag"]})
 
-    def provider(name, family, **extra):
+    def provider(name, family, key_file=None, **extra):
+        if key_file:
+            extra["credential"] = pathlib.Path(key_file).read_text().strip()
         return admin.post(f"/organizations/{org}/providers", {"name": name, "family": family, **extra})["id"]
 
     def deployment(prv, name, model, caps):
@@ -87,8 +93,8 @@ def main():
 
     p_ollama = provider("Ollama", "ollama", base_url=args.ollama_url,
                         timeouts={"connect_ms": 2000, "first_byte_ms": 120000})
-    p_claude = provider("Anthropic", "anthropic")
-    p_openai = provider("OpenAI", "openai")
+    p_claude = provider("Anthropic", "anthropic", args.anthropic_key_file)
+    p_openai = provider("OpenAI", "openai", args.openai_key_file)
     claude_caps = {"tools": True, "parallel_tool_calls": True, "vision": True, "reasoning": True,
                    "opaque_reasoning": True, "prompt_caching": True, "max_output_tokens": 64000}
     d_ollama = deployment(p_ollama, "ollama", args.ollama_model, {"tools": True, "reasoning": True})

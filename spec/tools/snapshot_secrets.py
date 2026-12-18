@@ -130,7 +130,7 @@ PROVIDER_TESTS = {
         "organization_id": "org_default01",
         "provider_id": "prv_vllm0001",
         "family": "vllm",
-        "base_url": "http://10.20.0.5:8000/v1",
+        "base_url": "http://10.20.0.5:8000",
         "credential": "fixture-vllm-token-not-a-secret",
         "extra_headers": {"x-tenant": "fixture"},
         "connect_ms": 2000,

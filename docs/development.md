@@ -56,39 +56,48 @@ trovano con `GATEWAY_COUNTER_STORE_URL=redis://127.0.0.1:6379`.
 
 ### Bifrost in locale
 
-Le chiavi dei provider si inseriscono dall'interfaccia di Bifrost su
-http://localhost:8090 (*Model Providers*): restano nel volume `bifrost-data`, fuori dal
-repository. Per lo sviluppo va spento l'obbligo di chiavi virtuali per l'inferenza.
-Con il piano di controllo, una chiave salvata nel provider arriva da sola al nodo, che la
-manda a Bifrost come chiave diretta
-([ADR-0032](adr/0032-credenziali-dei-provider-iniettate-dal-nodo.md)): serve
-«Allow Direct API Keys» acceso nelle impostazioni del client di Bifrost, altrimenti il nodo
-risponde `bifrost_direct_keys_disabled`. Lo snapshot scritto da `make_snapshot.py` non
-porta chiavi: con quello valgono le chiavi di Bifrost. Con le impostazioni di default il
-Bifrost di sviluppo registra anche il testo delle richieste (`logs.db` nel volume); quello
-dell'installazione invece si configura da un file, senza chiavi e senza registro
-([ADR-0034](adr/0034-bifrost-configurato-da-file-senza-chiavi-e-senza-registro.md)).
-Dalla v2.9 l'interfaccia chiede `BIFROST_SETUP_TOKEN`: si imposta in
-`deploy/dev/compose.override.yaml`, file locale ignorato da git:
+Il Bifrost di sviluppo è quello dell'installazione: lo configura solo
+`deploy/local/bifrost-config.json`, senza chiavi e senza registro delle richieste, e non
+tiene nulla fra un avvio e l'altro
+([ADR-0034](adr/0034-bifrost-configurato-da-file-senza-chiavi-e-senza-registro.md)). Le
+chiavi dei provider arrivano con ogni richiesta, come chiavi dirette
+([ADR-0032](adr/0032-credenziali-dei-provider-iniettate-dal-nodo.md)):
 
-```yaml
-services:
-  bifrost:
-    environment:
-      BIFROST_SETUP_TOKEN: <un valore scelto da te>
-```
+- con il piano di controllo, dalle credenziali salvate nei provider: dalla console, o con
+  i file delle chiavi passati a `bootstrap_control_plane.py`
+  ([sotto](#piano-di-controllo-in-locale));
+- senza piano di controllo, dallo snapshot di `make_snapshot.py`, che le cifra per un nodo
+  di sviluppo ([sotto](#prova-del-poc));
+- per la verifica di fedeltà, dai file passati a `probe_bifrost.py`
+  ([bifrost.md](spec/bifrost.md#ripetere-la-verifica)).
 
-Con `-f` Compose non legge l'override da solo: va indicato anche lui.
+Una richiesta senza chiave riceve `provider_not_configured`. I file delle chiavi stanno
+fuori dal repository e li legge solo il tuo utente. L'interfaccia di Bifrost su
+http://localhost:8090 si apre con `admin` e la password di sviluppo `bifrost-dev`, ed è
+utile solo per guardare: una modifica fatta lì vale fino al riavvio successivo.
 
-```bash
-docker compose -f deploy/dev/compose.yaml -f deploy/dev/compose.override.yaml up -d
-```
-
-Per fermare i servizi senza perdere le chiavi si usa `down` con gli stessi `-f`, senza `-v`. Se il tuo Ollama ascolta solo su `127.0.0.1`, aggiungi `-f deploy/dev/compose.ollama.yaml` per
-provarlo attraverso Bifrost ([dettagli](spec/bifrost.md#ollama)). La verifica di fedeltà è in [spec/bifrost.md](spec/bifrost.md#ripetere-la-verifica).
+Se il tuo Ollama ascolta solo su `127.0.0.1`, `-f deploy/dev/compose.ollama.yaml` mette
+Bifrost nella rete dell'host. Serve solo ai controlli su Ollama di `probe_bifrost.py`
+([dettagli](spec/bifrost.md#ollama)): il gateway raggiunge Ollama direttamente. La
+verifica di fedeltà è in [spec/bifrost.md](spec/bifrost.md#ripetere-la-verifica).
 Bifrost è pubblicato su `127.0.0.1:8090` solo per ispezionarlo; in produzione è un sidecar
 raggiungibile solo dal suo nodo. Il server di sviluppo della console inoltra `/admin` al
 `control-plane`.
+
+**Dal vecchio Bifrost di sviluppo.** Fino al 2026-12-18 il Bifrost di sviluppo teneva nel
+volume `lgw-dev_bifrost-data` le chiavi inserite dall'interfaccia e il testo delle
+richieste. Il passaggio si fa una volta:
+
+```bash
+docker compose -f deploy/dev/compose.yaml rm -sf bifrost   # il container con il vecchio volume
+docker compose -f deploy/dev/compose.yaml up -d bifrost
+```
+
+Il container va tolto prima: Compose passerebbe il vecchio volume a quello nuovo, perché
+l'immagine dichiara `VOLUME /app/data`. `BIFROST_SETUP_TOKEN` in
+`deploy/dev/compose.override.yaml` non serve più. Il volume resta finché non lo cancelli
+con `docker volume rm lgw-dev_bifrost-data`: contiene le vecchie chiavi e il testo delle
+richieste fatte fin lì, e la cancellazione non si annulla.
 
 | Servizio | Porta locale |
 | --- | --- |
@@ -109,11 +118,13 @@ scrive nel log un token di setup monouso (`setup_token=lgw_setup_...`).
 set -a; . deploy/dev/gateway.env.example; set +a
 cargo run -p lgw-control-plane 2>&1 | tee control-plane.log
 # in un altro terminale: copia il token di setup in un file, poi
-python3 deploy/dev/bootstrap_control_plane.py --setup-token-file setup-token.txt
+python3 deploy/dev/bootstrap_control_plane.py --setup-token-file setup-token.txt \
+  --anthropic-key-file ~/chiavi/anthropic --openai-key-file ~/chiavi/openai
 ```
 
 Lo script completa il setup e crea, solo con l'Admin API, gli stessi modelli di
-`make_snapshot.py`. Scrive in `deploy/dev` (ignorati da git) il token di accesso
+`make_snapshot.py`. Le chiavi dei due file, facoltativi, finiscono nei provider; senza,
+Claude e OpenAI rispondono `provider_not_configured` finché non le salvi dalla console. Scrive in `deploy/dev` (ignorati da git) il token di accesso
 dell'amministratore (`admin-token.local`), una chiave client (`control-plane-key.local`),
 il token del nodo e la chiave pubblica degli snapshot. Il nodo li usa così:
 
@@ -128,8 +139,9 @@ Il nodo tiene gli eventi di consumo in attesa del piano di controllo in `deploy/
 (accanto alla copia dello snapshot, ignorata da git) e li invia da solo; i consumi compaiono
 nella pagina Consumi della console pochi secondi dopo le richieste.
 
-Per ripartire da zero basta svuotare il database (`docker compose ... down -v` cancella
-anche le chiavi di Bifrost: meglio `DROP DATABASE` e `CREATE DATABASE` su PostgreSQL).
+Per ripartire da zero basta svuotare il database: `DROP DATABASE` e `CREATE DATABASE` su
+PostgreSQL, oppure `docker compose -f deploy/dev/compose.yaml down -v`, che cancella il
+volume di PostgreSQL.
 
 Verificato il 2026-12-13 partendo da un database vuoto: un nodo senza copia locale è
 pronto 0,4 secondi dopo l'avvio e serve Claude e OpenAI con la chiave creata dall'API; una
@@ -166,25 +178,31 @@ l'URL di reindirizzamento da registrare è quello mostrato nella scheda del prov
 
 ## Prova del PoC
 
-Il flusso della fase 5 con provider veri: Claude tramite la rotta passthrough di Bifrost
-(con le chiavi inserite nella sua interfaccia, vedi sopra) e Ollama sull'host.
+Il flusso della fase 5 con provider veri, senza piano di controllo: Claude tramite la rotta
+passthrough di Bifrost e Ollama sull'host.
 
 ```bash
-docker compose -f deploy/dev/compose.yaml -f deploy/dev/compose.override.yaml \
-  -f deploy/dev/compose.ollama.yaml --profile observability up -d   # Bifrost, collector, Jaeger
-python3 deploy/dev/make_snapshot.py          # snapshot e chiave locali, ignorati da git
+docker compose -f deploy/dev/compose.yaml --profile observability up -d   # Bifrost, collector, Jaeger
+python3 deploy/dev/make_snapshot.py --anthropic-key-file ~/chiavi/anthropic \
+  --openai-key-file ~/chiavi/openai          # snapshot, chiave e token del nodo, ignorati da git
 set -a; . deploy/dev/gateway.env.example; set +a
-OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318 cargo run -p lgw-gateway > usage.jsonl
+GATEWAY_NODE_TOKEN="$(cat deploy/dev/snapshot-node-token.local)" \
+  OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318 cargo run -p lgw-gateway > usage.jsonl
 ```
 
 Lo script scrive `deploy/dev/snapshot.local.json` con due modelli logici: `claude-fast`
 (Claude Haiku via Bifrost) e `local-chat` (Ollama, con Claude come ripiego se Ollama non
 risponde). Alla prima esecuzione crea anche una chiave casuale in
 `deploy/dev/gateway-key.local`; nel repository resta solo l'hash della chiave di esempio.
+Le chiavi dei provider viaggiano nello snapshot cifrate per un nodo di sviluppo, come
+quelle del piano di controllo: il token di quel nodo lo crea lo script, alla prima
+esecuzione con un file delle chiavi, in `deploy/dev/snapshot-node-token.local`. Senza i
+file delle chiavi risponde solo Ollama.
 Lo script aggiunge `codex-fast` (OpenAI via Bifrost, per Responses) e due alias con il nome
 del modello del provider (`claude-haiku-4-5`, `gpt-5.4-nano`), perché Claude Code e Codex
 scelgono i parametri dal nome del modello.
-Opzioni: `--ollama-model`, `--claude-model`, `--openai-model`, `--ollama-url`, `--bifrost-url`.
+Opzioni: `--ollama-model`, `--claude-model`, `--openai-model`, `--ollama-url`, `--bifrost-url`,
+`--anthropic-key-file`, `--openai-key-file`.
 
 ```bash
 curl -N http://127.0.0.1:8088/v1/chat/completions \
