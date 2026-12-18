@@ -18,7 +18,8 @@ lavoro esplorativo dichiarato.
 
 ## Prossimo passo consigliato
 
-**Fase 7.3** (sicurezza e console in produzione). La 7.1 è fatta e provata sul PC il
+**Fase 7.3** (sicurezza e console in produzione): piano e ADR 0037-0040 scritti il
+2026-12-18, dopo le scelte di Michele. La 7.1 è fatta e provata sul PC il
 2026-12-17, la 7.2 il 2026-12-18 (credenziali dei provider dal nodo, Bifrost senza chiavi
 anche in sviluppo, prova di connessione dalla rete dei nodi). Lo stesso giorno è finita la
 [chat nella console](#chat-nella-console-fatta) ([ADR-0036](adr/0036-chat-nella-console.md)),
@@ -859,16 +860,63 @@ Soddisfatto il 2026-12-18, con la build di `main` promossa sul PC (PR 70 e 71):
 **Dentro:**
 
 - La console servita dal `control-plane` sullo stesso origine, con una
-  Content-Security-Policy senza script in linea.
-- Limiti di frequenza per indirizzo su `/auth/login` e `/auth/callback`.
-- Controllo DNS a ogni connessione: dai nodi verso i provider e dal piano di controllo verso
-  l'emittente OIDC (DNS rebinding).
+  Content-Security-Policy senza script in linea
+  ([ADR-0037](adr/0037-console-servita-dal-control-plane.md)).
+- Controlli di rete a ogni connessione
+  ([ADR-0038](adr/0038-controlli-di-rete-a-ogni-connessione.md)):
+  - dal nodo verso i provider e dal piano di controllo verso l'emittente OIDC, contro il
+    DNS rebinding;
+  - niente proxy d'ambiente;
+  - il nodo parla col piano di controllo solo in HTTPS, salvo il loopback.
+- Un attributo del provider, impostato dall'admin, dice se è ospitato in casa, e un flag
+  del deployment segna i modelli che girano fuori, come i `:cloud` di Ollama. Insieme danno
+  `resource.local` di Cedar al posto della famiglia
+  ([ADR-0039](adr/0039-modelli-ospitati-in-casa.md)).
+- Limiti di frequenza per indirizzo su login, callback e setup, con l'indirizzo vero del
+  client letto solo dai proxy fidati
+  ([ADR-0040](adr/0040-ip-del-client-e-limiti-sul-login.md)).
 - Redazione delle risposte in streaming anche quando un dato è spezzato fra due eventi SSE.
-- Un attributo del provider, impostato dall'admin, dice se è ospitato in casa. Lo usa
-  `resource.local` di Cedar al posto della famiglia, così `openai_compatible` verso un
-  servizio esterno e i modelli `:cloud` di Ollama non contano come locali.
-- Revisione di sicurezza: un passaggio sulle minacce di [security.md](security.md), l'audit
-  delle dipendenze Rust e npm in CI, la ricerca di segreti nel repository.
+- Revisione di sicurezza:
+  - un passaggio sulle minacce di [security.md](security.md);
+  - l'audit delle dipendenze Rust e npm in CI;
+  - la ricerca di segreti nel repository.
+
+**Scelte di Michele del 2026-12-18**, alle domande aperte della 7.3:
+- la console dentro il binario del control-plane;
+- l'attributo «ospitato in casa» sul provider, più un flag del deployment;
+- il nodo solo in HTTPS verso il piano di controllo, al posto di firmare il `304`;
+- i proxy fidati come impostazione dell'Admin API.
+
+**Redazione degli stream.** Il nodo non redige più il testo SSE grezzo. A fine risposta
+ricompone dagli eventi catturati la risposta del dialetto, la redige come JSON, valore per
+valore, e la registra così, segnata come ricomposta (schema dei payload 0.1.2). Ritardare
+la scrittura di un evento non basta, perché un dato può stare su più di due eventi.
+
+**Ordine dei lavori**, come nella 7.2: ADR, contratti, codice.
+
+1. Gli ADR 0037-0040 e questo piano.
+2. I contratti:
+   - Admin API: `on_premises`, `remote_execution`, `trusted_proxies` e `429 rate_limited`
+     sui percorsi di accesso;
+   - snapshot 0.9: la lista di uscita, `on_premises` e `remote_execution`;
+   - payload 0.1.2: la risposta ricomposta;
+   - l'errore `egress_denied` nell'API d'inferenza;
+   - l'avvio del nodo solo in HTTPS;
+   - il commento dello schema Cedar.
+3. Rete: il resolver con le regole nel nodo e nel client OIDC, niente proxy d'ambiente, il
+   tetto di lettura delle risposte OIDC, il nodo solo in HTTPS.
+4. «Ospitato in casa»: migrazione, Admin API, snapshot, motore delle policy, simulatore,
+   console.
+5. Login: proxy fidati, indirizzo del client, limiti.
+6. Redazione delle risposte ricomposte.
+7. La console dal control-plane: feature `console`, intestazioni, test, `lgw-local` senza
+   Caddy.
+8. La revisione di sicurezza:
+   - cargo-deny per avvisi, licenze e sorgenti;
+   - `npm audit`;
+   - gitleaks su tutta la storia;
+   - le azioni della CI fissate per hash;
+   - in [security.md](security.md) una colonna con il test di ogni difesa.
 
 **Criterio di uscita:** ogni voce ha i suoi test. L'audit delle dipendenze gira in CI senza
 avvisi aperti. [security.md](security.md) elenca per ogni minaccia la difesa e il test che
