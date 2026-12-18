@@ -12,7 +12,7 @@ non condivide nulla con quello di sviluppo ([development.md](development.md)):
 | Codice | la copia di lavoro, qualunque branch | una build di un commit (`main` di norma), in un worktree suo |
 | Avvio | `cargo run`, `npm run dev` | servizi systemd utente, ripartono da soli |
 | PostgreSQL | 5432, progetto Compose `lgw-dev` | 5434, progetto `lgw-local`, volume suo |
-| Bifrost e chiavi dei provider | 8090 | 9090, volume suo |
+| Bifrost | 8090, chiavi inserite dall'interfaccia, volume suo | 9090, senza stato: solo un file, senza chiavi |
 | Piano di controllo | 8081 | 9081 |
 | Nodo | 8088 | 9088 |
 | Console | 5173 (Vite) | 9173 (build servita da Caddy) |
@@ -59,8 +59,25 @@ leggendo il token monouso dal log del piano di controllo, e imposta l'URL del ga
 la console mostra ai client. Alla fine mette in
 `~/.local/bin` i comandi `lgw-local`, `claude-gw`, `codex-gw` e `aider-gw`.
 
-Opzioni: `--ref` (un altro commit o branch), `--monthly-budget`, `--google-client-id` e
-`--google-client-secret-file` (login Google già all'installazione). Il modello Ollama di
+Bifrost non ha stato: lo configura solo `deploy/local/bifrost-config.json`, e ogni avvio
+riparte da lì ([ADR-0034](adr/0034-bifrost-configurato-da-file-senza-chiavi-e-senza-registro.md)):
+- chiavi dirette accese e nessuna chiave sua: le chiavi dei fornitori le manda il nodo,
+  dai provider del gateway;
+- nessun registro delle richieste: i payload seguono solo la politica di logging del
+  gateway;
+- l'API di gestione chiede la password.
+
+La sua interfaccia, su http://localhost:9090, non serve per configurarlo. Si apre con
+l'utente `admin` e la password `LGW_BIFROST_ADMIN_PASSWORD` di `~/.config/lgw/compose.env`;
+una modifica fatta lì sparisce al riavvio successivo.
+
+Opzioni:
+- `--anthropic-key-file` e `--openai-key-file`: file con la chiave API, salvata nel
+  provider. I file restano dove sono; la chiave entra solo nel database, cifrata.
+- `--ref`: un altro commit o branch.
+- `--monthly-budget`.
+- `--google-client-id` e `--google-client-secret-file`: login Google già
+  all'installazione. Il modello Ollama di
 `local-chat` è `gemma4-coding:12b`; si cambia dalla console (Provider, deployment). Per
 aggiungere un modello: Provider › Ollama (o Anthropic, OpenAI, Google, xAI) › «Aggiungi
 deployment», dalla colonna Deployment della tabella o dal menu «…» della riga; un provider
@@ -77,15 +94,17 @@ fai una richiesta a `qwen4:35b-a3b-q4_K_M` e riprova entro un minuto, prima che 
 lo scarichi. Su questo PC (Ollama 0.40.22, circa 109 GiB di memoria per la GPU, senza
 `OLLAMA_CONTEXT_LENGTH`) vale 262144.
 
-### Due passi a mano
+### Passi a mano
 
-1. **Chiavi dei provider.** Su http://localhost:9090 (Bifrost; il token di setup è
-   `LGW_BIFROST_SETUP_TOKEN` in `~/.config/lgw/compose.env`) inserisci in *Model
-   Providers* la chiave API di Anthropic e, se usi Codex, quella di OpenAI, e spegni
-   l'obbligo di chiavi virtuali come in [development.md](development.md#bifrost-in-locale).
-   Le chiavi restano nel volume di Bifrost, mai nel gateway. Dalla 7.2 la chiave si può
-   salvare invece nel provider, dalla console: vedi
-   [sotto](#chiavi-dei-provider-dal-gateway-72).
+1. **Chiavi dei provider**, se non le hai date all'installazione: nella console,
+   Provider › Anthropic (o OpenAI) › Modifica › Credenziale. Una chiave salvata non si
+   rilegge: il campo mostra `••••••••` con le ultime quattro cifre. Per provarla apri
+   «Aggiungi deployment» nella pagina del provider: la console elenca i modelli
+   chiedendoli al fornitore con quella chiave, e un errore sulla credenziale vuol dire
+   chiave sbagliata. Con la chiave salvata l'elenco di OpenAI ha solo i nomi, quello di
+   xAI è vuoto e il nome si scrive a mano
+   ([regola 10](spec/bifrost.md#regole-per-ladattatore-bifrost)). Un provider senza
+   chiave risponde `provider_not_configured`.
 2. **Login con Google.** In Google Cloud, nel client OAuth, aggiungi l'URL di
    reindirizzamento `http://localhost:9173/admin/v1/auth/callback`. Poi nella console,
    in **Utenti e accessi**, aggiungi un identity provider Google con client ID e segreto
@@ -162,14 +181,15 @@ Un dump da solo non basta: i segreti nel database sono cifrati con
 un ripristino recupera i dati ma non i segreti (per esempio quello del client Google).
 
 `lgw-local reset` serve solo se la prima installazione si è fermata a metà: svuota il
-database e cancella i token emessi, lasciando Bifrost con le sue chiavi.
+database e cancella i token emessi. Le chiavi dei provider stanno nel database: dopo un
+`reset` si danno di nuovo a `install` o dalla console.
 
 ### Chiavi dei provider dal gateway (7.2)
 
 Dalla 7.2 il nodo manda a ogni richiesta la chiave salvata nel provider, come chiave diretta
-di Bifrost ([ADR-0032](adr/0032-credenziali-dei-provider-iniettate-dal-nodo.md)). Dopo il
-`promote` tutto funziona come prima: i provider senza chiave salvata usano ancora quelle di
-Bifrost. Il passaggio si fa in quest'ordine, perché ogni passo lascia il gateway funzionante:
+di Bifrost ([ADR-0032](adr/0032-credenziali-dei-provider-iniettate-dal-nodo.md)). Su
+un'installazione fatta prima, con le chiavi nell'interfaccia di Bifrost, il passaggio si fa
+in quest'ordine, perché ogni passo lascia il gateway funzionante:
 
 1. **Registra di nuovo il nodo.** Il nodo registrato prima della 7.2 non legge le chiavi:
    la console lo segna «Da registrare di nuovo». Registra un nodo nuovo (Impostazioni ›
@@ -179,24 +199,49 @@ Bifrost. Il passaggio si fa in quest'ordine, perché ogni passo lascia il gatewa
    client, «Allow Direct API Keys»). Prima di questo passo una chiave salvata nel provider
    farebbe rifiutare le richieste: Bifrost userebbe la sua e il nodo risponderebbe
    `bifrost_direct_keys_disabled`.
-3. **Salva le chiavi nei provider** dalla console: Provider › nome del provider ›
-   Modifica › Credenziale. Una chiave salvata non si rilegge: il campo mostra `••••••••`
-   con le ultime quattro cifre. Per provarla apri «Aggiungi deployment» nella pagina del
-   provider: la console elenca i modelli chiedendoli al fornitore con quella chiave. Un
-   errore sulla credenziale vuol dire chiave sbagliata; `direct_keys_disabled` vuol dire
-   che il passo 2 manca, perché Bifrost ha usato una chiave sua. Con la chiave salvata
-   l'elenco di OpenAI ha solo i nomi, quello di xAI è vuoto e il nome si scrive a mano
-   ([regola 10](spec/bifrost.md#regole-per-ladattatore-bifrost)).
+3. **Salva le chiavi nei provider** dalla console, come nei [passi a mano](#passi-a-mano).
+   Nella prova della chiave, `direct_keys_disabled` vuol dire che il passo 2 manca, perché
+   Bifrost ha usato una chiave sua.
 4. **Togli le chiavi da Bifrost.** Da qui un provider senza chiave salvata risponde
    `provider_not_configured` invece di usare una chiave condivisa.
+5. **`lgw-local promote`** di una versione con
+   [ADR-0034](adr/0034-bifrost-configurato-da-file-senza-chiavi-e-senza-registro.md).
+   - Aggiunge `LGW_BIFROST_ADMIN_PASSWORD` a `compose.env`.
+   - Ricrea Bifrost senza volume, con il solo file dell'installazione. Chiavi, chiavi
+     virtuali e impostazioni fatte dall'interfaccia non valgono più, e il registro delle
+     richieste si spegne.
+   - Il vecchio volume `lgw-local_bifrost-data` resta: contiene la vecchia configurazione e
+     il registro con i testi delle richieste salvati fin lì. Quando il gateway risponde,
+     si cancella con `docker volume rm lgw-local_bifrost-data`. La cancellazione non si
+     annulla; `rollback` non ne ha bisogno, perché rimette binari e console ma non il
+     compose.
 
-Verificato il 2026-12-14 da zero sul PC: installazione in meno di due minuti, quasi tutti di
-build; servizi attivi, nodo pronto su 9088, console su 9173 con login a token personale
-attraverso Caddy, `local-chat` risponde e i consumi arrivano al ledger (costo 0 USD),
-backup con permessi 600. Claude e OpenAI rispondono solo dopo aver inserito le chiavi in
-Bifrost: prima il nodo inoltra l'errore di Bifrost (`failed to get config for provider`).
-Con le chiavi inserite ma l'obbligo di chiavi virtuali ancora acceso, Bifrost risponde 401
-`virtual_key_required` a ogni richiesta, anche con una chiave del fornitore valida.
+Sul PC i passi 1-4 sono fatti il 2026-12-18, con le chiavi di Anthropic, OpenAI e Google
+salvate nei provider e tolte da Bifrost.
+- Prova di connessione, modelli elencati (con finestra di contesto):
+
+  | Provider | Modelli | Con finestra di contesto |
+  | --- | --- | --- |
+  | Anthropic | 14 | 14 |
+  | OpenAI | 94 | 0 |
+  | Google | 73 | 73 |
+  | Ollama | 11 | 5 |
+
+  Per OpenAI la finestra manca perché l'elenco nativo non la dà.
+- Attraverso il nodo, con la chiave `claude-code`:
+  - `count_tokens` su `claude-haiku-5-5` ha dato 20 token, contati dal fornitore e non
+    stimati;
+  - `gpt-5.4-nano` e `gemini-3.5-flash-lite` hanno risposto 200.
+- `gpt-5.4-nano` rifiuta `reasoning_effort: minimal` con un 400 di OpenAI: accetta `none`,
+  `low`, `medium`, `high` e `xhigh`.
+
+Verificato il 2026-12-14 da zero sul PC, prima della 7.2: installazione in meno di due
+minuti, quasi tutti di build; servizi attivi, nodo pronto su 9088, console su 9173 con
+login a token personale attraverso Caddy, `local-chat` risponde e i consumi arrivano al
+ledger (costo 0 USD), backup con permessi 600. Allora le chiavi stavano in Bifrost: Claude
+e OpenAI rispondevano solo dopo averle inserite dalla sua interfaccia e aver spento
+l'obbligo di chiavi virtuali, altrimenti Bifrost rispondeva 401 `virtual_key_required` a
+ogni richiesta.
 
 Verificato il 2026-12-15: Claude Code (`claude-gw -p`, Claude Haiku 5.5) attraverso il
 gateway risponde, e il costo registrato nel ledger coincide con quello che dichiara Claude

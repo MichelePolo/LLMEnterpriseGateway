@@ -63,7 +63,10 @@ manda a Bifrost come chiave diretta
 ([ADR-0032](adr/0032-credenziali-dei-provider-iniettate-dal-nodo.md)): serve
 «Allow Direct API Keys» acceso nelle impostazioni del client di Bifrost, altrimenti il nodo
 risponde `bifrost_direct_keys_disabled`. Lo snapshot scritto da `make_snapshot.py` non
-porta chiavi: con quello valgono le chiavi di Bifrost.
+porta chiavi: con quello valgono le chiavi di Bifrost. Con le impostazioni di default il
+Bifrost di sviluppo registra anche il testo delle richieste (`logs.db` nel volume); quello
+dell'installazione invece si configura da un file, senza chiavi e senza registro
+([ADR-0034](adr/0034-bifrost-configurato-da-file-senza-chiavi-e-senza-registro.md)).
 Dalla v2.9 l'interfaccia chiede `BIFROST_SETUP_TOKEN`: si imposta in
 `deploy/dev/compose.override.yaml`, file locale ignorato da git:
 

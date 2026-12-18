@@ -188,6 +188,28 @@ richieste chiavi dirette `direct-*` con `x-bf-direct-key: true`.
 - Con `allow_direct_keys` spento e chiavi memorizzate Bifrost **ignora la chiave diretta e
   usa la sua senza dirlo**; senza chiavi memorizzate risponde `400 no_key_supports_model`.
 
+### Configurazione dell'installazione
+
+Verificata il 2026-12-18 per
+[ADR-0034](../adr/0034-bifrost-configurato-da-file-senza-chiavi-e-senza-registro.md), con
+Bifrost v2.9.1 in contenitori usa e getta. Il file è `deploy/local/bifrost-config.json`,
+montato in sola lettura come `/app/data/config.json`; il config store SQLite sta in un tmpfs
+(`/app/store`) e Bifrost non ha volumi.
+
+| Impostazione | Effetto verificato |
+| --- | --- |
+| Config store spento (solo file) | Bifrost non carica l'autenticazione: l'API di gestione (`/api/config`, `/api/providers/{p}/keys`) risponde a chiunque |
+| Config store SQLite conservato | Bifrost riapplica il file quando cambia; una chiave aggiunta con l'API resta dopo un `docker restart` e serve le richieste. Con `./config.db` lo store finisce in `/app`, fuori dal volume dei dati |
+| Config store in un tmpfs | Ogni avvio, riavvio compreso, parte dal file: la chiave aggiunta con l'API sparisce. Avvio in circa 6 secondi, store di circa 70 MB |
+| `auth_config` con utente e password da `env.` | API di gestione: 401 senza password, 200 con la password |
+| `disable_auth_on_inference: true` | L'inferenza non chiede la password |
+| `client.enforce_auth_on_inference: false` | Senza chiave diretta Bifrost risponde `400 no_key_supports_model`; acceso (il default con `auth_config`) risponde `401 virtual_key_required` senza chiamare il fornitore |
+| `enable_logging` acceso (default) | Testo di richieste e risposte scritto in `logs.db` |
+| `enable_logging: false`, `disable_content_logging: true` | Nessun registro: `/api/logs` risponde 404, ma `logs.db` si crea lo stesso |
+| `logs_store.enabled: false` | Nessun `logs.db` |
+
+`client.enforce_governance_header` nel file viene ignorato.
+
 ## Regole per l'adattatore `bifrost`
 
 1. **Anthropic e OpenAI solo sulle rotte passthrough.** L'adattatore traduce dal modello
@@ -215,7 +237,8 @@ richieste chiavi dirette `direct-*` con `x-bf-direct-key: true`.
    si ripete la verifica con lo script qui sotto prima di cambiare versione.
 9. **I rifiuti di Bifrost hanno il loro nome.** Un errore di Bifrost stesso, che arriva
    prima del provider, porta i suoi `extra_fields` e un `type` con il motivo (per esempio
-   `virtual_key_required` se la governance di Bifrost esige le sue chiavi virtuali).
+   `virtual_key_required` se la governance di Bifrost esige le sue chiavi virtuali: la
+   configurazione dell'installazione lo evita con `enforce_auth_on_inference: false`).
    L'adattatore lo riconosce e lo nomina nel messaggio e nel codice dell'errore, invece
    del generico «the provider returned HTTP 401» che fa sospettare la chiave del
    fornitore. Lo stesso per una famiglia senza chiave in Bifrost, che risponde 400 senza
@@ -278,8 +301,14 @@ richieste chiavi dirette `direct-*` con `x-bf-direct-key: true`.
       (regola 10).
     - Bifrost va configurato con `client.allow_direct_keys: true` e senza chiavi memorizzate
       per le famiglie servite dal gateway: così una richiesta senza chiave fallisce invece
-      di usare una chiave condivisa da tutta l'installazione.
+      di usare una chiave condivisa da tutta l'installazione. Nell'installazione Bifrost non
+      ha stato: lo configura solo un file, senza registro delle richieste e con l'API di
+      gestione protetta da password
+      ([configurazione](#configurazione-dellinstallazione),
+      [ADR-0034](../adr/0034-bifrost-configurato-da-file-senza-chiavi-e-senza-registro.md)).
     - Un provider senza credenziale non manda chiavi e usa quelle di Bifrost, se ce ne sono.
+      Con la configurazione dell'installazione non ce ne sono: risponde
+      `provider_not_configured`.
 
 **Stato dell'adattatore (2026-12-17).** Con traduzione dal modello canonico: Anthropic verso
 `/anthropic_passthrough/v1/messages` e OpenAI verso
@@ -306,7 +335,16 @@ python3 spec/tools/probe_bifrost_direct_keys.py
 Lo script fallisce se una rotta, anche in streaming, non usa la chiave diretta, se un
 header `x-bf-*` arriva al fornitore, se Bifrost smette di segnalare la chiave usata sulle
 rotte di inferenza o se comincia a segnalarla sull'elenco dei modelli (un cambio da
-recepire nell'adattatore). Va ripetuto prima di cambiare la versione di Bifrost.
+recepire nell'adattatore). Il Bifrost senza chiavi memorizzate gira con il file
+dell'installazione, con la stessa disposizione del compose. Lo script fallisce anche se:
+- l'API di gestione risponde senza password;
+- il registro delle richieste è acceso o c'è un `logs.db`;
+- una chiave aggiunta con l'API resta dopo un riavvio;
+- una richiesta senza chiave diretta non riceve `no_key_supports_model`;
+- l'installazione usa una versione di Bifrost diversa da quella verificata.
+
+Va ripetuto prima di cambiare la versione di Bifrost, nel compose di sviluppo e in quello
+dell'installazione insieme.
 
 Per la fedeltà delle rotte con i modelli veri:
 

@@ -73,6 +73,7 @@ init_config() {
 LGW_DB_PASSWORD=$db_password
 LGW_DB_PORT=$DB_PORT
 LGW_BIFROST_SETUP_TOKEN=$(random 24)
+LGW_BIFROST_ADMIN_PASSWORD=$(random 24)
 LGW_BIFROST_PORT=$BIFROST_PORT
 LGW_CONSOLE_PORT=$CONSOLE_PORT
 LGW_ADMIN_PORT=$ADMIN_PORT
@@ -89,6 +90,13 @@ RUST_LOG=info
 EOF
         say "segreti generati in $CONF"
     fi
+}
+
+# Installations from before ADR-0034 have no Bifrost admin password: add one.
+ensure_bifrost_admin() {
+    grep -q '^LGW_BIFROST_ADMIN_PASSWORD=' "$CONF/compose.env" && return
+    (umask 077 && echo "LGW_BIFROST_ADMIN_PASSWORD=$(random 24)" >>"$CONF/compose.env")
+    say "password d'amministratore di Bifrost aggiunta a $CONF/compose.env"
 }
 
 write_gateway_env() {
@@ -156,7 +164,8 @@ stage() {
     mv "$DATA/www/console.new" "$DATA/www/console"
     [[ -f $DATA/VERSION ]] && cp "$DATA/VERSION" "$DATA/bin/prev/VERSION"
     # cp, not mv: Compose bind-mounts the Caddyfile and must keep seeing the same file.
-    cp "$src/deploy/local/compose.yaml" "$src/deploy/local/Caddyfile" "$src/deploy/local/configure.py" "$DATA/deploy/"
+    cp "$src/deploy/local/compose.yaml" "$src/deploy/local/Caddyfile" "$src/deploy/local/bifrost-config.json" \
+        "$src/deploy/local/configure.py" "$DATA/deploy/"
     cp "$src/deploy/local/lgw-local" "$DATA/lgw-local.new" && mv "$DATA/lgw-local.new" "$DATA/lgw-local"
     cp "$src"/deploy/local/bin/* "$DATA/clients/"
     chmod +x "$DATA/lgw-local" "$DATA"/clients/*
@@ -184,10 +193,12 @@ restart_services() {
 
 # ---------------------------------------------------------------------------- commands
 cmd_install() {
-    local email="" ref=main budget=50 google_id="" google_secret=""
+    local email="" ref=main budget=50 google_id="" google_secret="" anthropic_key="" openai_key=""
     while (($#)); do
         case $1 in
             --email) email=$2; shift 2 ;;
+            --anthropic-key-file) anthropic_key=$2; shift 2 ;;
+            --openai-key-file) openai_key=$2; shift 2 ;;
             --ref) ref=$2; shift 2 ;;
             --monthly-budget) budget=$2; shift 2 ;;
             --google-client-id) google_id=$2; shift 2 ;;
@@ -201,8 +212,13 @@ cmd_install() {
         command -v "$t" >/dev/null || die "manca $t"
     done
     [[ -f $CONF/gateway.env ]] && die "già installato: per aggiornare usa lgw-local promote"
+    local f
+    for f in "$anthropic_key" "$openai_key"; do
+        [[ -z $f || -r $f ]] || die "file della chiave non leggibile: $f"
+    done
 
     init_config
+    ensure_bifrost_admin
     build "$ref"
     stage
     say "avvio di PostgreSQL, Bifrost e console"
@@ -224,6 +240,8 @@ cmd_install() {
 
     local extra=()
     [[ -n $google_id ]] && extra+=(--google-client-id "$google_id" --google-client-secret-file "$google_secret")
+    [[ -n $anthropic_key ]] && extra+=(--anthropic-key-file "$anthropic_key")
+    [[ -n $openai_key ]] && extra+=(--openai-key-file "$openai_key")
     python3 "$DATA/deploy/configure.py" --control-plane "http://127.0.0.1:$ADMIN_PORT" \
         --gateway-url "http://127.0.0.1:$GATEWAY_PORT" \
         --setup-token-file "$SETUP_TOKEN_FILE" --email "$email" --out "$CONF" \
@@ -239,10 +257,12 @@ cmd_install() {
     cmd_status
     cat <<EOF
 
-Installato. Restano due passi a mano (docs/daily-use.md):
-  1. chiavi dei provider in Bifrost: http://localhost:$BIFROST_PORT
-     (token di setup: LGW_BIFROST_SETUP_TOKEN in $CONF/compose.env)
-  2. login Google: URL di reindirizzamento http://localhost:$CONSOLE_PORT/admin/v1/auth/callback
+Installato. Da fare a mano (docs/daily-use.md):
+EOF
+    [[ -n $anthropic_key && -n $openai_key ]] \
+        || echo "  - chiavi dei provider mancanti: console › Provider › nome › Modifica › Credenziale"
+    cat <<EOF
+  - login Google: URL di reindirizzamento http://localhost:$CONSOLE_PORT/admin/v1/auth/callback
 Console: http://localhost:$CONSOLE_PORT (token personale in $CONF/admin-token)
 EOF
 }
@@ -256,6 +276,7 @@ cmd_promote() {
         esac
     done
     [[ -f $CONF/gateway.env ]] || die "non installato: lgw-local install"
+    ensure_bifrost_admin
     build "$ref"
     # Migrations run when the new control plane starts and cannot be undone by a rollback.
     cmd_backup
@@ -308,7 +329,7 @@ cmd_restore() {
 }
 
 # Only for a first installation that failed half way: empties the database and forgets
-# the tokens it had issued. Bifrost (with the vendor keys) and the backups stay.
+# the tokens it had issued. Bifrost and the backups stay.
 cmd_reset() {
     read -r -p "Svuoto il database del gateway quotidiano e cancello i token emessi? [s/N] " ok
     [[ $ok == [sS] ]] || exit 1

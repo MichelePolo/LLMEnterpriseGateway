@@ -1,0 +1,38 @@
+{
+  "client": {
+    "allow_direct_keys": true,
+    "enforce_auth_on_inference": false,
+    "enable_logging": false,
+    "disable_content_logging": true
+  },
+  "auth_config": {
+    "admin_username": "env.LGW_BIFROST_ADMIN_USER",
+    "admin_password": "env.LGW_BIFROST_ADMIN_PASSWORD",
+    "is_enabled": true,
+    "disable_auth_on_inference": true
+  },
+  "providers": {
+    "anthropic": {
+      "keys": []
+    },
+    "openai": {
+      "keys": []
+    },
+    "gemini": {
+      "keys": []
+    },
+    "xai": {
+      "keys": []
+    }
+  },
+  "config_store": {
+    "enabled": true,
+    "type": "sqlite",
+    "config": {
+      "path": "/app/store/config.db"
+    }
+  },
+  "logs_store": {
+    "enabled": false
+  }
+}

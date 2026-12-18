@@ -4,12 +4,13 @@
 Run by `lgw-local install` once, right after the control plane prints its setup token.
 It creates the administrator (whose email must match the Google account used to log in),
 sets the address clients call (shown by the console, ADR-0033), the Anthropic, OpenAI and
-Ollama providers, logical models named after the provider
+Ollama providers (with the vendor keys when given as files), logical models named after the provider
 models (Claude Code and Codex pick request parameters from the model name), the USD
 price list of the Claude models, a monthly budget, one key per client and the node token.
 
 Every secret it receives goes to a file readable only by the user under --out, never to
-stdout. The vendor keys stay in Bifrost (docs/daily-use.md).
+stdout. Vendor keys are read from files and saved in the providers through the Admin API:
+nodes send them with every request, Bifrost holds none (ADR-0032, ADR-0034).
 """
 import argparse
 import datetime
@@ -83,6 +84,8 @@ def main():
     ap.add_argument("--ollama-model", default="gemma4-coding:12b")
     ap.add_argument("--openai-model", default="gpt-5.4-nano")
     ap.add_argument("--monthly-budget", default="50", help="USD per calendar month, blocking")
+    ap.add_argument("--anthropic-key-file", help="file with the Anthropic API key, saved in the provider")
+    ap.add_argument("--openai-key-file", help="file with the OpenAI API key, saved in the provider")
     ap.add_argument("--google-client-id")
     ap.add_argument("--google-client-secret-file")
     args = ap.parse_args()
@@ -105,7 +108,9 @@ def main():
     admin.replace("/installation/settings", {"gateway_url": args.gateway_url, "egress_allowlist": [
         {"cidr_or_host": ollama.hostname, "ports": [ollama.port or 80], "note": "Ollama sul PC"}]})
 
-    def provider(name, family, **extra):
+    def provider(name, family, key_file=None, **extra):
+        if key_file:
+            extra["credential"] = pathlib.Path(key_file).read_text().strip()
         return admin.post(f"/organizations/{org}/providers", {"name": name, "family": family, **extra})["id"]
 
     def deployment(prv, name, model, caps):
@@ -118,8 +123,8 @@ def main():
             "targets": [{"deployment_id": d, "priority": i} for i, d in enumerate(targets)],
             **(route or {})}})
 
-    p_claude = provider("Anthropic", "anthropic")
-    p_openai = provider("OpenAI", "openai")
+    p_claude = provider("Anthropic", "anthropic", args.anthropic_key_file)
+    p_openai = provider("OpenAI", "openai", args.openai_key_file)
     p_ollama = provider("Ollama", "ollama", base_url=args.ollama_url,
                         timeouts={"connect_ms": 2000, "first_byte_ms": 120000})
 

@@ -19,7 +19,8 @@ lavoro esplorativo dichiarato.
 ## Prossimo passo consigliato
 
 **Fase 7.2** (credenziali e raggiungibilità dei provider): la 7.1 è fatta e provata sul PC
-il 2026-12-17. Il piano della fase 7 è [sotto](#fase-7-primo-rilascio-in-corso). Scelta di Michele del
+il 2026-12-17. Della 7.2 sono fatti i passi 1-3 (credenziali dal nodo, installazione con
+Bifrost senza chiavi); resta la prova di connessione dalla rete dei nodi. Il piano della fase 7 è [sotto](#fase-7-primo-rilascio-in-corso). Scelta di Michele del
 2026-12-16, alla chiusura della fase 6: la fase 7 completa, con chi installa che con ogni
 probabilità è un agente, e istruzioni d'installazione precise, in Markdown, di prima classe
 e a strati ([ADR-0030](adr/0030-installazione-eseguibile-da-un-agente.md)).
@@ -649,10 +650,41 @@ controlla che Bifrost abbia usato la chiave mandata (`direct_keys_disabled` se n
 modulo del provider una credenziale salvata si vede come `••••••••` con le ultime quattro
 cifre.
 
-Resta il Passo 3: l'installazione configura Bifrost con le chiavi dirette e senza chiavi
-memorizzate, la guida lo dice, e il passaggio sul PC
-([daily-use.md](daily-use.md#chiavi-dei-provider-dal-gateway-72)). La prova di
-connessione dalla rete dei nodi resta aperta.
+Passo 3 (2026-12-18): nell'installazione Bifrost non ha stato. Lo configura solo un file,
+senza chiavi e senza registro delle richieste
+([ADR-0034](adr/0034-bifrost-configurato-da-file-senza-chiavi-e-senza-registro.md)).
+- Il config store sta in un tmpfs e Bifrost non ha volumi: ogni avvio, riavvio compreso,
+  riparte dal file. Con lo store conservato, una chiave aggiunta con l'API sopravviveva ai
+  riavvii.
+- L'API di gestione chiede una password generata dall'installazione.
+- Con `enforce_auth_on_inference` spento, una richiesta senza chiave diretta riceve
+  `no_key_supports_model` (`provider_not_configured`), non `virtual_key_required`.
+- Prima Bifrost registrava di default il testo di richieste e risposte nel suo volume,
+  fuori dalla politica di logging del gateway.
+- `lgw-local install` accetta `--anthropic-key-file` e `--openai-key-file` e salva le
+  chiavi nei provider. La guida non apre più l'interfaccia di Bifrost.
+- La prova del Passo 1 gira anche con il file dell'installazione.
+
+Provato con contenitori usa e getta:
+- il Bifrost del compose dell'installazione, in un progetto Compose a parte;
+- un nodo con le chiavi vere salvate nei provider, davanti a quel Bifrost: `count_tokens`
+  di Anthropic contato dal fornitore, la chiave di OpenAI accettata, e il testo delle
+  richieste assente dai dati di Bifrost;
+- `configure.py` contro un piano di controllo con un database vuoto: le due chiavi
+  risultano salvate nei provider.
+
+Il passaggio sul PC ([daily-use.md](daily-use.md#chiavi-dei-provider-dal-gateway-72)) è
+fatto il 2026-12-18. Le chiavi di Anthropic, OpenAI e Google sono salvate nei provider e
+tolte da Bifrost. La prova di connessione elenca 14, 94 e 73 modelli. Attraverso il nodo
+rispondono `claude-haiku-5-5` (`count_tokens`), `gpt-5.4-nano` e `gemini-3.5-flash-lite`.
+Il `promote` con il file di Bifrost sul PC è ancora da fare.
+
+Restano aperti:
+- la prova di connessione dalla rete dei nodi;
+- il compose di sviluppo con lo stesso file di Bifrost: oggi tiene le chiavi
+  dell'interfaccia, che servono alle prove con i modelli veri;
+- un provider ospitato in casa con una chiave, verificato sul PC, per il criterio di
+  uscita.
 
 **Criterio di uscita:** su un'installazione nuova, le chiavi di Anthropic e OpenAI inserite
 solo dall'Admin API servono richieste vere, senza aprire l'interfaccia di Bifrost. Un
