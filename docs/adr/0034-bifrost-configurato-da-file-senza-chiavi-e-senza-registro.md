@@ -127,3 +127,12 @@ il piano dati non ha stato proprio (invariante 4).
   - [security.md](../security.md);
   - [development.md](../development.md);
   - la roadmap.
+
+## Nota del 2026-12-18, dopo l'accettazione
+
+La decisione non cambia; cambia il punto di mount del tmpfs. Al primo `promote` sul PC il
+container nuovo montava ancora il vecchio volume su `/app/data`: l'immagine di Bifrost
+dichiara `VOLUME /app/data`, e Compose, quando ricrea un container, gli passa il volume del
+precedente. Per questo il tmpfs copre tutta `/app/data`, config store compreso
+(`/app/data/config.db`), e non solo `/app/store`. `lgw-local` toglie una volta il container
+che ha ancora il vecchio volume. Dettagli in [bifrost.md](../spec/bifrost.md#configurazione-dellinstallazione).

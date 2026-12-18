@@ -21,8 +21,8 @@ The Bifrost without stored keys runs the configuration the installation ships
 also checks that its management API refuses requests without the admin password, that it
 keeps no request log, that a request without a direct key gets `no_key_supports_model` (not
 Bifrost's own `virtual_key_required`), that a key added with the management API is gone
-after a restart (the config store lives in a tmpfs), and that the installation pins the
-Bifrost version verified here.
+after a restart (the data directory, config store included, is a tmpfs), and that the
+installation pins the Bifrost version verified here.
 """
 import base64, json, pathlib, re, socket, subprocess, sys, tempfile, threading, time, urllib.error, urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -198,9 +198,10 @@ def run_bifrost(tmp, name, allow, stored, upstream_port, shipped=False):
     (d / "config.json").write_text(json.dumps(config))
     d.chmod(0o777)
     (d / "config.json").chmod(0o666)
-    # The installation's layout (deploy/local/compose.yaml): the file read-only, the config
-    # store in a tmpfs, no volume. The others: a data directory with the file only.
-    mounts = (["-v", f"{d / 'config.json'}:/app/data/config.json:ro", "--tmpfs", "/app/store:rw,mode=1777,size=256m"]
+    # The installation's layout (deploy/local/compose.yaml): the data directory, config
+    # store included, in a tmpfs with the file read-only on top, no volume. The others: a
+    # data directory with the file only.
+    mounts = (["--tmpfs", "/app/data:rw,mode=1777,size=256m", "-v", f"{d / 'config.json'}:/app/data/config.json:ro"]
               if shipped else ["-v", f"{d}:/app/data"])
     container = f"lgw-probe-direct-keys-{name}-{port}"
     subprocess.run(["docker", "run", "-d", "--name", container, "--network", "host", "-e", "APP_HOST=127.0.0.1",
@@ -259,8 +260,8 @@ def main():
     expect(shipped.get("logs_store", {}).get("enabled") is False, "configurazione installata: nessun archivio dei log")
     store = shipped.get("config_store", {}).get("config", {}).get("path", "")
     compose = (ROOT / "deploy/local/compose.yaml").read_text()
-    expect(store.startswith("/app/store/") and "- /app/store:" in compose and "bifrost-data" not in compose,
-           f"configurazione installata: config store in un tmpfs, senza volume ({store})")
+    expect(store.startswith("/app/data/") and "- /app/data:" in compose and "bifrost-data" not in compose,
+           f"configurazione installata: dati e config store in un tmpfs, senza volume ({store})")
     installed = bifrost_image("deploy/local/compose.yaml")
     expect(installed == bifrost_image(), f"l'installazione usa la versione verificata qui ({installed})")
 
@@ -321,7 +322,7 @@ def main():
                             status, rk, seen, _ = check(base, rname, method, path, body, {**DK, **headers})
                             truthful(rk, seen, f"chiavi dirette spente, {rname}")
             finally:
-                subprocess.run(["docker", "rm", "-f", container], capture_output=True)
+                subprocess.run(["docker", "rm", "-f", "-v", container], capture_output=True)
     server.shutdown()
     print(f"{len(failures)} controlli falliti")
     sys.exit(1 if failures else 0)

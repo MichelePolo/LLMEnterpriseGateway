@@ -677,7 +677,14 @@ Il passaggio sul PC ([daily-use.md](daily-use.md#chiavi-dei-provider-dal-gateway
 fatto il 2026-12-18. Le chiavi di Anthropic, OpenAI e Google sono salvate nei provider e
 tolte da Bifrost. La prova di connessione elenca 14, 94 e 73 modelli. Attraverso il nodo
 rispondono `claude-haiku-5-5` (`count_tokens`), `gpt-5.4-nano` e `gemini-3.5-flash-lite`.
-Il `promote` con il file di Bifrost sul PC è ancora da fare.
+
+Il primo `promote` con il file di Bifrost sul PC (2026-12-18) ha mostrato due difetti, poi
+corretti:
+- è partito con il `lgw-local` installato, che non aggiungeva la password di Bifrost: ora
+  `promote`, dopo la build, continua con lo script appena compilato;
+- il container nuovo montava ancora il vecchio volume, che Compose gli passa perché
+  l'immagine dichiara `VOLUME /app/data`: ora tutta `/app/data` è un tmpfs, e `lgw-local`
+  toglie una volta il container con il vecchio volume.
 
 Restano aperti:
 - la prova di connessione dalla rete dei nodi;
