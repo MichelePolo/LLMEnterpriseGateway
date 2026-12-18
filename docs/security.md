@@ -67,6 +67,22 @@ destinazione della rotta; un rifiuto dà `403` e una voce di audit `inference.de
   impostato smette di servire oltre quel tempo, così una revoca vale ovunque entro il limite
   ([ADR-0031](adr/0031-compatibilita-snapshot-ed-eta-massima.md)).
 
+### Token della chat della console
+
+La chat della console chiama i nodi con un token breve al posto di una chiave
+([ADR-0036](adr/0036-chat-nella-console.md), regole in
+[inference-api.md](spec/inference-api.md#token-della-chat)).
+
+- JWT firmato EdDSA dal piano di controllo con una chiave sua, diversa da quella degli
+  snapshot e cifrata con la chiave master. I nodi lo verificano con la chiave pubblica che
+  arriva nello snapshot firmato.
+- Dura al massimo 15 minuti e vale solo su `GET /v1/models` e `POST /v1/messages`, con le
+  regole del progetto: budget, rate limit, policy e logging dei payload.
+- La console lo tiene solo in memoria, mai in `localStorage` né in un cookie; il server non
+  lo conserva.
+- Non si revoca uno per uno: togliere un utente ferma la sua chat entro la scadenza,
+  spegnere la chat dell'organizzazione la ferma al primo snapshot nuovo.
+
 ## Segreti dei vendor
 
 - Custoditi dietro il Secret Vault Port: implementazione iniziale cifrata nel DB con la
@@ -117,6 +133,11 @@ richiesta e risposta, fuori da queste regole
 | Minaccia | Contromisura |
 | --- | --- |
 | Furto di una chiave client | Hash, prefisso per secret scanning, limiti per chiave, revoca rapida |
+| Furto del token della chat (XSS nella console, estensione del browser) | Scadenza di 15 minuti, solo due endpoint, regole del progetto, solo in memoria. Il rendering con mdlib-pure senza HTML grezzo e la Content-Security-Policy della 7.3 riducono la superficie XSS ([ADR-0036](adr/0036-chat-nella-console.md)) |
+| Token della chat falsificato o riusato altrove | Firma Ed25519 con `kid` noto, header e claims esatti (niente `alg: none`), emittente e destinatario fissi, durata massima controllata dal nodo, progetto dell'organizzazione del token. Un rifiuto è un `401` uguale per ogni motivo |
+| Un sito qualunque usa il browser di un utente per chiamare il nodo (CORS) | CORS solo per l'origine della console, solo sui due endpoint della chat, mai con credenziali del browser: il token viaggia in un header, che un altro sito non conosce |
+| Esfiltrazione di dati attraverso quello che scrive il modello (un allegato con istruzioni che fanno scrivere un'immagine con i dati nell'indirizzo) | Nella chat le immagini scritte dal modello non si caricano, compaiono come link; i link si aprono senza `Referer`; niente HTML grezzo né URL `javascript:` |
+| Corpi enormi per esaurire la memoria del nodo | Limite esplicito di 32 MiB per ogni richiesta d'inferenza, `413` prima di chiamare il provider ([inference-api.md](spec/inference-api.md#limite-delle-richieste)) |
 | Abuso di costi | Budget a cascata, rate limit, allarmi |
 | Esfiltrazione di chiavi vendor | Vault, cifratura, nessun segreto in log o export |
 | Prompt con dati sensibili registrati | Default solo metadati, redazione, retention |

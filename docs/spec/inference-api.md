@@ -48,9 +48,101 @@ Requisiti dei singoli client (header da inoltrare, streaming, alias): [clients.m
 
 - `Authorization: Bearer <chiave>` (stile OpenAI) e `x-api-key: <chiave>` (stile
   Anthropic), entrambi accettati su tutti gli endpoint.
+- Il token della chat della console (`Authorization: Bearer <token>`), solo su
+  `GET /v1/models` e `POST /v1/messages` ([sotto](#token-della-chat)). Sugli altri
+  endpoint vale come una chiave sbagliata.
 - Il routing guarda solo il percorso: query string come `?beta=true` (inviata da Claude
   Code) non cambiano l'endpoint.
 - Formato della chiave, prefisso e hashing: vedi [security.md](../security.md).
+
+## Limite delle richieste
+
+Il corpo di una richiesta d'inferenza può essere al massimo di **32 MiB** (33.554.432 byte),
+come nell'API Messages di Anthropic, su tutti gli endpoint e con qualunque credenziale
+([ADR-0036](../adr/0036-chat-nella-console.md)). Oltre, il nodo risponde `413` nel formato
+del dialetto chiamato, con `request_too_large`, senza chiamare nessun provider. Prima il
+limite era quello predefinito di Axum, 2 MB, e non era scritto da nessuna parte: bastava
+un'immagine grande da una CLI di coding per superarlo.
+
+## Token della chat
+
+La chat della console ([ADR-0036](../adr/0036-chat-nella-console.md)) chiama il nodo
+direttamente dal browser, con un token breve al posto di una chiave. La console lo chiede
+all'Admin API (`POST /organizations/{org_id}/chat-tokens`,
+[admin-api.md](admin-api.md#chat-della-console)) e lo tiene solo in memoria.
+
+**Com'è fatto.** Un JWT (RFC 7519) in serializzazione compatta, firmato EdDSA su Ed25519
+(RFC 8037) dal piano di controllo. Contratto:
+[token.schema.json](../../spec/schemas/chat/0.1/token.schema.json); implementazione di
+riferimento: [chat_token.py](../../spec/tools/chat_token.py).
+
+- Header esattamente `{"alg": "EdDSA", "typ": "lgw-chat+jwt", "kid": <id della chiave>}`.
+- Claims esattamente `iss` (l'URL pubblico del piano di controllo), `aud`
+  (`lgw-inference`), `sub` (l'utente), `org`, `prj`, `iat`, `exp`, `jti`. Nient'altro.
+- Durata al massimo 15 minuti.
+
+**Verifica sul nodo.** Senza chiamare nessuno, con lo snapshot in memoria
+([configuration.md](configuration.md#chiavi-dei-token-della-chat)). Il token vale solo se
+tutte queste condizioni sono vere; l'ordine decide quale motivo finisce nel log:
+
+| # | Condizione | Motivo nel log |
+| --- | --- | --- |
+| 1 | Tre parti base64url che si decodificano in JSON (header e claims) e in byte (firma) | `malformed` |
+| 2 | Header esattamente come sopra | `header` |
+| 3 | `kid` tra le chiavi dello snapshot (`installation.chat.token_keys`) | `unknown_key` |
+| 4 | Firma valida con quella chiave | `signature` |
+| 5 | Claims validi per lo schema | `claims` |
+| 6 | `iss` uguale a `installation.chat.issuer` | `issuer` |
+| 7 | `aud` uguale a `lgw-inference` | `audience` |
+| 8 | `iat` non oltre 30 secondi nel futuro | `not_yet_valid` |
+| 9 | Adesso prima di `exp` più 30 secondi | `expired` |
+| 10 | `exp - iat` al massimo 900 secondi | `lifetime` |
+| 11 | `prj` tra i progetti dello snapshot, nell'organizzazione `org` | `project` |
+| 12 | L'organizzazione non ha spento la chat (`chat_enabled`) | `chat_disabled` |
+
+- Ogni rifiuto è un `401` uguale a quello di una chiave sbagliata: il motivo va solo nel
+  log del nodo, così chi prova token falsi non impara quale controllo ha fallito.
+- I 30 secondi di tolleranza coprono gli orologi un po' sfasati fra piano di controllo e
+  nodi.
+- `alg: none` e gli altri algoritmi non arrivano mai alla firma: li ferma il controllo
+  dell'header, che ammette solo `EdDSA`.
+- I [casi di prova](../../spec/fixtures/chat/0.1/tokens.json) coprono ogni motivo; il codice
+  del nodo li deve rifare uguali.
+
+**Cosa vale per la richiesta.** Per il nodo una richiesta con il token è una richiesta del
+progetto `prj`:
+
+- vede tutti i modelli logici visibili al progetto, come una chiave senza `allowed_models`;
+- budget e rate limit sono quelli di organizzazione e progetto, la politica dei payload è
+  quella del progetto (`projects[].logging` dello snapshot), le policy Cedar sono le stesse
+  delle chiavi del progetto;
+- gli eventi di consumo portano l'utente in `tenant.user_id` e, al posto della chiave, un
+  identificativo stabile della chat dell'utente in `tenant.api_key_id`: `cht_` seguito
+  dalla parte dell'id dell'utente dopo il prefisso (`usr_ab12…` → `cht_ab12…`).
+
+Il nodo non conosce gli utenti: togliere qualcuno dall'organizzazione ferma la sua chat al
+più tardi alla scadenza del token, cioè entro 15 minuti. Spegnere la chat
+dell'organizzazione la ferma al primo snapshot nuovo.
+
+### Chiamate dal browser (CORS)
+
+Console e nodo stanno su origini diverse, quindi il browser chiede il permesso al nodo.
+Il nodo lo dà solo alla console, e solo dove serve alla chat:
+
+- solo per l'origine della console portata dallo snapshot
+  (`installation.chat.console_origin`); senza, nessuna intestazione CORS;
+- solo su `GET /v1/models` e `POST /v1/messages`;
+- la richiesta preliminare (`OPTIONS`) risponde `204` con `Access-Control-Allow-Origin`
+  uguale all'origine della console, `Access-Control-Allow-Methods: GET, POST`,
+  `Access-Control-Allow-Headers: authorization, content-type, anthropic-version,
+  anthropic-beta` e `Access-Control-Max-Age: 600`;
+- le risposte portano `Access-Control-Allow-Origin` e `Access-Control-Expose-Headers:
+  x-gateway-request-id, request-id, retry-after`, e tutte quelle di questi percorsi
+  `Vary: Origin`;
+- mai `Access-Control-Allow-Credentials`: il token viaggia in un header, mai in un cookie.
+
+Le altre origini e gli altri percorsi non ricevono intestazioni CORS: il browser blocca la
+chiamata, mentre i client che non sono browser non ne sono toccati.
 
 ## Elenco dei modelli
 
@@ -62,6 +154,22 @@ legge solo `id`, `display_name` e `description`, invia `limit=1000` e scarta gli
 contengono `claude` o `anthropic`: un modello logico destinato a Claude Code deve quindi
 avere un nome che li contenga. Paginazione non necessaria nel primo rilascio:
 `has_more` è sempre `false`.
+
+Ogni modello porta anche `gateway` (`ModelGatewayInfo` nel contratto), le capacità del
+modello logico calcolate dal nodo sui bersagli della sua rotta. La chat della console lo
+usa per offrire allegati e ragionamento solo dove il modello li accetta; gli altri client
+lo ignorano.
+
+| Campo | Valore |
+| --- | --- |
+| `chat` | Almeno un bersaglio ha la capacità `chat` |
+| `embeddings` | Almeno un bersaglio ha la capacità `embeddings` |
+| `vision`, `documents`, `reasoning`, `tools` | Vero solo se **tutti** i bersagli di chat hanno la capacità: vale qualunque bersaglio risponda, anche dopo un fallback |
+| `context_window`, `max_output_tokens` | Il valore più piccolo fra i bersagli di chat; assente se uno di loro non lo dichiara |
+
+Le capacità descrivono la rotta, non la singola richiesta: una policy Cedar può ancora
+togliere qualche bersaglio a una chiave. I nodi precedenti non mandano `gateway`, e i
+client devono tollerarne l'assenza.
 
 ## Conteggio dei token
 
@@ -89,7 +197,8 @@ Anthropic), con codici HTTP coerenti:
 
 | Situazione | HTTP | Note |
 | --- | --- | --- |
-| Chiave mancante o non valida | 401 | |
+| Chiave o token della chat mancante o non valido | 401 | Stesso corpo per ogni motivo |
+| Corpo oltre 32 MiB | 413 | `request_too_large` ([sopra](#limite-delle-richieste)) |
 | Modello non consentito alla chiave | 403 | |
 | Modello logico inesistente | 404 | |
 | Corpo non valido | 400 | |

@@ -2,20 +2,26 @@
 
 Uso: python3 spec/tools/validate_documents.py
 
-Controlla gli esempi dello snapshot contro il loro schema (spec/fixtures/snapshot/0.7), ogni evento
+Controlla gli esempi dello snapshot contro il loro schema (spec/fixtures/snapshot/0.7 e 0.8: la 0.7
+resta finché il codice non legge la 0.8), ogni evento
 di consumo (spec/fixtures/events/0.1/usage-*.json e gli expected-usage-event.json dei casi
 del modello canonico) contro lo schema degli eventi di consumo e ogni payload registrato
 (spec/fixtures/events/0.1/payload-*.json) contro il suo schema. Esce con codice 1 se trova
 errori.
 
 Controlla anche la regola delle versioni minori (ADR-0031): gli esempi della minore
-precedente (spec/fixtures/snapshot/0.6) devono essere validi per lo schema corrente una
-volta sostituita `schema_version`, cioè la nuova minore ha solo aggiunto campi facoltativi.
+precedente (spec/fixtures/snapshot/0.6 per la 0.7, 0.7 per la 0.8) devono essere validi per lo
+schema della minore successiva una volta sostituita `schema_version`, cioè la nuova minore ha
+solo aggiunto campi facoltativi.
 
 Infine apre `secrets` degli esempi 0.7 con i token finti dei nodi d'esempio e valida il
 contenuto contro secrets.schema.json (ADR-0032), e fa lo stesso con la richiesta cifrata delle
 prove di connessione per un nodo (spec/fixtures/distribution/0.1, ADR-0035), che deve portare
 `typ` lgw-provider-test, e la prova stessa contro ProviderTestJob di distribution.yaml.
+
+Ripete i vettori di prova del token della chat (spec/fixtures/chat/0.1/tokens.json, ADR-0036)
+con l'implementazione di riferimento spec/tools/chat_token.py: ognuno deve essere accettato o
+rifiutato con il motivo scritto nel vettore.
 Richiede `cryptography` e PyYAML.
 """
 import json, pathlib, sys
@@ -25,29 +31,42 @@ from jsonschema import Draft202012Validator
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from snapshot_secrets import FIXTURE_NODES, PROVIDER_TEST_TYP, open_secrets  # noqa: E402
+import chat_token  # noqa: E402
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 SETS = [
     ("spec/schemas/snapshot/0.7/snapshot.schema.json", ["spec/fixtures/snapshot/0.7/*.json"]),
+    ("spec/schemas/snapshot/0.8/snapshot.schema.json", ["spec/fixtures/snapshot/0.8/*.json"]),
     ("spec/schemas/events/0.1/usage.schema.json", ["spec/fixtures/events/0.1/usage-*.json", "spec/fixtures/canonical/0.2/*/expected-usage-event.json"]),
     ("spec/schemas/events/0.1/payload.schema.json", ["spec/fixtures/events/0.1/payload-*.json"]),
 ]
 
-# Schema corrente dello snapshot, esempi della minore precedente e la versione che li
-# sostituisce nella prova.
-SNAPSHOT_PREVIOUS_MINOR = (
-    "spec/schemas/snapshot/0.7/snapshot.schema.json",
-    "spec/fixtures/snapshot/0.6/*.json",
-    "0.7.0",
-)
-SECRETS = ("spec/schemas/snapshot/0.7/secrets.schema.json", "spec/fixtures/snapshot/0.7/*.json")
+# Schema di una minore, esempi della minore precedente e la versione che li sostituisce
+# nella prova.
+SNAPSHOT_PREVIOUS_MINOR = [
+    ("spec/schemas/snapshot/0.7/snapshot.schema.json", "spec/fixtures/snapshot/0.6/*.json", "0.7.0"),
+    ("spec/schemas/snapshot/0.8/snapshot.schema.json", "spec/fixtures/snapshot/0.7/*.json", "0.8.0"),
+]
+SECRETS = [
+    ("spec/schemas/snapshot/0.7/secrets.schema.json", "spec/fixtures/snapshot/0.7/*.json"),
+    ("spec/schemas/snapshot/0.8/secrets.schema.json", "spec/fixtures/snapshot/0.8/*.json"),
+]
+CHAT_TOKENS = "spec/fixtures/chat/0.1/tokens.json"
 PROVIDER_TESTS = ("spec/schemas/distribution/0.1/provider-test-request.schema.json",
                   "spec/fixtures/distribution/0.1/provider-test-*.json")
 
 
 def previous_minor():
-    """Errori degli esempi della minore precedente letti con lo schema corrente."""
-    schema_path, pattern, current = SNAPSHOT_PREVIOUS_MINOR
+    """Errori degli esempi della minore precedente letti con lo schema della successiva."""
+    checked = errors = 0
+    for schema_path, pattern, current in SNAPSHOT_PREVIOUS_MINOR:
+        c, e = previous_minor_of(schema_path, pattern, current)
+        checked += c
+        errors += e
+    return checked, errors
+
+
+def previous_minor_of(schema_path, pattern, current):
     validator = Draft202012Validator(json.loads((ROOT / schema_path).read_text()))
     checked = errors = 0
     for f in sorted(ROOT.glob(pattern)):
@@ -65,7 +84,15 @@ def previous_minor():
 
 def secrets():
     """Errori del contenuto di `secrets` aperto da ogni nodo destinatario degli esempi."""
-    schema_path, pattern = SECRETS
+    checked = errors = 0
+    for schema_path, pattern in SECRETS:
+        c, e = secrets_of(schema_path, pattern)
+        checked += c
+        errors += e
+    return checked, errors
+
+
+def secrets_of(schema_path, pattern):
     validator = Draft202012Validator(json.loads((ROOT / schema_path).read_text()))
     checked = errors = 0
     for f in sorted(ROOT.glob(pattern)):
@@ -139,6 +166,25 @@ def provider_tests():
     return checked, errors
 
 
+def chat_tokens():
+    """Errori dei vettori del token della chat: esito e motivo come li scrive il vettore."""
+    Draft202012Validator.check_schema(json.loads(chat_token.SCHEMA.read_text()))
+    doc = json.loads((ROOT / CHAT_TOKENS).read_text())
+    snapshot = json.loads((ROOT / doc["snapshot"]).read_text())
+    checked = errors = 0
+    for v in doc["vectors"]:
+        checked += 1
+        _, reason = chat_token.verify(v["token"], snapshot, doc["now"])
+        expected = None if v["accepted"] else v.get("reason")
+        if reason != expected or (not v["accepted"] and expected is None):
+            errors += 1
+            print(f"{CHAT_TOKENS}: «{v['name']}»: il nodo di riferimento dice {reason!r}, il vettore {expected!r}")
+    if not any(v["accepted"] for v in doc["vectors"]):
+        errors += 1
+        print(f"{CHAT_TOKENS}: nessun vettore accettato")
+    return checked, errors
+
+
 def main():
     errors = checked = 0
     for schema_path, patterns in SETS:
@@ -151,7 +197,7 @@ def main():
                 for e in validator.iter_errors(json.loads(f.read_text())):
                     errors += 1
                     print(f"{f.relative_to(ROOT)}: {'/'.join(map(str, e.absolute_path))}: {e.message}")
-    for c, e in (previous_minor(), secrets(), provider_tests()):
+    for c, e in (previous_minor(), secrets(), provider_tests(), chat_tokens()):
         checked += c
         errors += e
     print(f"{checked} documenti controllati, {errors} errori")

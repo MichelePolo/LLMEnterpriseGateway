@@ -37,6 +37,28 @@ info:
       (Anthropic Messages towards Anthropic) the provider error body is returned unchanged.
     - `Retry-After` is always an integer number of seconds.
     - Every response carries `x-gateway-request-id`.
+    - Request bodies are limited to **32 MiB** (33,554,432 bytes) on every endpoint and
+      for every credential, as the Anthropic Messages API. A larger body gets `413` in
+      the format of the called dialect, with `request_too_large`.
+
+    ## Console chat (ADR-0036)
+
+    The console chat calls the node directly from the browser, with a short-lived token
+    instead of a key (security scheme `chatToken`). It uses only `GET /v1/models` and
+    `POST /v1/messages`, and only there the node answers CORS:
+
+    - only for the console origin carried by the configuration snapshot
+      (`installation.chat.console_origin`); without it the node sends no CORS headers;
+    - the preflight (`OPTIONS`) answers `204` with `Access-Control-Allow-Origin` set to
+      that origin, `Access-Control-Allow-Methods: GET, POST`,
+      `Access-Control-Allow-Headers: authorization, content-type, anthropic-version,
+      anthropic-beta` and `Access-Control-Max-Age: 600`;
+    - responses carry `Access-Control-Allow-Origin` and `Access-Control-Expose-Headers:
+      x-gateway-request-id, request-id, retry-after`, and every response on those paths
+      carries `Vary: Origin`;
+    - never `Access-Control-Allow-Credentials`: the token travels in a header, never in a
+      cookie;
+    - other origins and other paths get no CORS headers.
   license:
     name: Proprietary
     identifier: LicenseRef-Proprietary
@@ -120,6 +142,7 @@ paths:
         '401': {$ref: '#/components/responses/OpenAIUnauthorized'}
         '403': {$ref: '#/components/responses/OpenAIForbidden'}
         '404': {$ref: '#/components/responses/OpenAINotFound'}
+        '413': {$ref: '#/components/responses/OpenAIPayloadTooLarge'}
         '429': {$ref: '#/components/responses/OpenAITooManyRequests'}
         '500': {$ref: '#/components/responses/OpenAIServerError'}
         '502': {$ref: '#/components/responses/OpenAIServerError'}
@@ -181,6 +204,7 @@ paths:
         '401': {$ref: '#/components/responses/OpenAIUnauthorized'}
         '403': {$ref: '#/components/responses/OpenAIForbidden'}
         '404': {$ref: '#/components/responses/OpenAINotFound'}
+        '413': {$ref: '#/components/responses/OpenAIPayloadTooLarge'}
         '429': {$ref: '#/components/responses/OpenAITooManyRequests'}
         '500': {$ref: '#/components/responses/OpenAIServerError'}
         '502': {$ref: '#/components/responses/OpenAIServerError'}
@@ -191,6 +215,10 @@ paths:
     post:
       operationId: createMessage
       tags: [Anthropic Messages]
+      security:
+        - bearerAuth: []
+        - apiKeyHeader: []
+        - chatToken: []
       summary: Create a message (Anthropic dialect)
       description: |
         Towards Anthropic deployments the gateway works in **faithful forwarding** mode:
@@ -290,6 +318,7 @@ paths:
         '401': {$ref: '#/components/responses/AnthropicUnauthorized'}
         '403': {$ref: '#/components/responses/AnthropicForbidden'}
         '404': {$ref: '#/components/responses/AnthropicNotFound'}
+        '413': {$ref: '#/components/responses/AnthropicError'}
         '429': {$ref: '#/components/responses/AnthropicTooManyRequests'}
         '500': {$ref: '#/components/responses/AnthropicError'}
 
@@ -297,7 +326,11 @@ paths:
     get:
       operationId: listModels
       tags: [Models]
-      summary: List the logical models visible to the key
+      security:
+        - bearerAuth: []
+        - apiKeyHeader: []
+        - chatToken: []
+      summary: List the logical models visible to the key or the chat token
       description: |
         One body serves both dialects: it contains the fields of the OpenAI list
         (`object`, `data[].object`, `created`, `owned_by`) and of the Anthropic list
@@ -305,8 +338,14 @@ paths:
         `last_id`). Each SDK reads its own fields and ignores the others, so the gateway
         does not need to guess the dialect from headers.
 
-        The list contains only the logical models the key may use. Pagination is not
-        needed in the first release: all models are returned and `has_more` is false.
+        The list contains only the logical models the key may use (with a chat token, all
+        those visible to its project). Pagination is not needed in the first release: all
+        models are returned and `has_more` is false.
+
+        Each model also carries `gateway`, the capabilities and limits of the logical
+        model computed from the targets of its route (`ModelGatewayInfo`). Clients that do
+        not know it ignore it; the console chat uses it to offer attachments and
+        reasoning only where the model accepts them.
       parameters:
         - name: limit
           in: query
@@ -405,6 +444,7 @@ paths:
         '401': {$ref: '#/components/responses/OpenAIUnauthorized'}
         '403': {$ref: '#/components/responses/OpenAIForbidden'}
         '404': {$ref: '#/components/responses/OpenAINotFound'}
+        '413': {$ref: '#/components/responses/OpenAIPayloadTooLarge'}
         '429': {$ref: '#/components/responses/OpenAITooManyRequests'}
         '500': {$ref: '#/components/responses/OpenAIServerError'}
         '502': {$ref: '#/components/responses/OpenAIServerError'}
@@ -422,6 +462,26 @@ components:
       in: header
       name: x-api-key
       description: Gateway key as `x-api-key` (Anthropic style). Both schemes are accepted on every endpoint.
+    chatToken:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: |
+        Console chat token (ADR-0036) as `Authorization: Bearer <token>`. A JWT signed by
+        the control plane with EdDSA (Ed25519), valid at most 15 minutes, obtained by the
+        console from the Admin API (`createChatToken`). Accepted only on `GET /v1/models`
+        and `POST /v1/messages`; on the other endpoints it is an invalid key (401).
+
+        The node verifies it offline, with the public keys and the projects of the
+        configuration snapshot. Rules and test vectors:
+        `spec/schemas/chat/0.1/token.schema.json`, `spec/tools/chat_token.py` and
+        `spec/fixtures/chat/0.1/tokens.json`. Any failed check is `401` with the same body
+        as an invalid key; the reason goes only to the node log.
+
+        A request with the token is a request of the token's project: budgets, rate
+        limits, access policies and payload logging are those of the project, and the
+        visible models are all those visible to the project. Usage events carry the user
+        in `tenant.user_id`.
 
   parameters:
     AnthropicVersion:
@@ -528,6 +588,13 @@ components:
       content:
         application/json:
           schema: {$ref: '#/components/schemas/OpenAIErrorResponse'}
+    OpenAIPayloadTooLarge:
+      description: Body above 32 MiB (`type` = `invalid_request_error`, `code` = `request_too_large`).
+      headers:
+        x-gateway-request-id: {$ref: '#/components/headers/GatewayRequestId'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/OpenAIErrorResponse'}
     OpenAITooManyRequests:
       description: Rate limit (`type` = `rate_limit_error`) or quota exhausted (`code` = `insufficient_quota`).
       headers:
@@ -593,9 +660,10 @@ components:
           schema: {$ref: '#/components/schemas/AnthropicErrorResponse'}
     AnthropicError:
       description: |
-        Provider or gateway failure (`api_error`, `overloaded_error` with 529,
-        `request_too_large` with 413). In faithful forwarding mode the provider body is
-        returned unchanged.
+        Provider or gateway failure (`api_error`, `overloaded_error` with 529). With 413,
+        a body above 32 MiB (`request_too_large`, rejected by the gateway before any
+        provider is called). In faithful forwarding mode the provider body is returned
+        unchanged.
       headers:
         x-gateway-request-id: {$ref: '#/components/headers/GatewayRequestId'}
         request-id: {$ref: '#/components/headers/AnthropicRequestId'}
@@ -630,6 +698,7 @@ components:
         - provider_error
         - timeout
         - internal
+        - request_too_large
     OpenAIErrorResponse:
       type: object
       required: [error]
@@ -1154,6 +1223,49 @@ components:
         description:
           type: string
           description: Optional, read by Claude Code model discovery.
+        gateway:
+          $ref: '#/components/schemas/ModelGatewayInfo'
+      additionalProperties: true
+    ModelGatewayInfo:
+      type: object
+      description: |
+        Gateway extension: capabilities and limits of the logical model, computed by the
+        node from the deployments of its route, with the deployment capability names of
+        the Admin API. They describe the route, before access policies and health: a
+        policy may still forbid some targets to a given key or project.
+
+        A route target counts as a chat target when its deployment has `chat`. A
+        capability is true only when **every** chat target has it, so that it holds
+        whichever target serves the request, fallback included. Older nodes do not send
+        it: clients must tolerate its absence, and unknown fields inside it.
+      required: [chat, embeddings, vision, documents, reasoning, tools]
+      properties:
+        chat:
+          type: boolean
+          description: At least one target has `chat`. False for a logical model used only for embeddings.
+        embeddings:
+          type: boolean
+          description: At least one target has `embeddings` (served by `/v1/embeddings`).
+        vision:
+          type: boolean
+          description: Every chat target accepts images.
+        documents:
+          type: boolean
+          description: Every chat target accepts documents (PDF).
+        reasoning:
+          type: boolean
+          description: Every chat target accepts reasoning (thinking) requests.
+        tools:
+          type: boolean
+          description: Every chat target accepts tool definitions.
+        context_window:
+          type: integer
+          minimum: 1
+          description: Smallest context window among the chat targets, in tokens. Absent when a chat target does not declare it.
+        max_output_tokens:
+          type: integer
+          minimum: 1
+          description: Smallest output limit among the chat targets, in tokens. Absent when a chat target does not declare it.
       additionalProperties: true
     ModelList:
       type: object
