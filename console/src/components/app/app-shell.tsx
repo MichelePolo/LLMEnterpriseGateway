@@ -38,7 +38,8 @@ export function AppShell() {
     (r === 'installation' && me.installation_admin) ||
     (r === 'orgAdmin' && org.isOrgAdmin) ||
     (r === 'auditor' && org.isAuditor) ||
-    (r === 'reader' && org.isReader)
+    (r === 'reader' && org.isReader) ||
+    (r === 'chat' && org.chatProjects.length > 0)
   return (
     <SidebarProvider>
       <a

@@ -4,6 +4,7 @@ import {
   ChartColumn,
   KeyRound,
   LayoutDashboard,
+  MessagesSquare,
   Plug,
   ScrollText,
   Server,
@@ -16,6 +17,7 @@ import {
 /** Navigation keys double as i18n keys under `nav.` and as route paths. */
 export type NavKey =
   | 'overview'
+  | 'chat'
   | 'organizations'
   | 'access'
   | 'keys'
@@ -30,9 +32,10 @@ export type NavKey =
 /**
  * Who sees an item, mirroring the `x-required-role` of the pages' main reads:
  * `installation` (installation administrator), `orgAdmin`, `auditor` (organization
- * administrator or auditor), `reader` (also anyone with a project role).
+ * administrator or auditor), `reader` (also anyone with a project role), `chat` (a
+ * project role that may write: member or administrator).
  */
-export type NavRequirement = 'installation' | 'orgAdmin' | 'auditor' | 'reader'
+export type NavRequirement = 'installation' | 'orgAdmin' | 'auditor' | 'reader' | 'chat'
 
 export interface NavItem {
   key: NavKey
@@ -46,6 +49,7 @@ export const NAV_SECTIONS: { key: 'gateway' | 'governance'; items: NavItem[] }[]
     key: 'gateway',
     items: [
       { key: 'overview', path: '/', icon: LayoutDashboard },
+      { key: 'chat', path: '/chat', icon: MessagesSquare, requires: 'chat' },
       { key: 'providers', path: '/providers', icon: Server, requires: 'orgAdmin' },
       { key: 'models', path: '/models', icon: Boxes, requires: 'reader' },
       { key: 'keys', path: '/keys', icon: KeyRound, requires: 'reader' },

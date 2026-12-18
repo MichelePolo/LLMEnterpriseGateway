@@ -9,6 +9,7 @@
       "governance": "Governo"
     },
     "overview": "Panoramica",
+    "chat": "Chat",
     "organizations": "Organizzazioni",
     "access": "Utenti e accessi",
     "keys": "Chiavi API",
@@ -79,7 +80,8 @@
       "active": "Attiva",
       "membersCanCreateKeys": "I membri possono creare chiavi",
       "discloseDeployment": "Rivela il deployment nelle risposte",
-      "currency": "Valuta"
+      "currency": "Valuta",
+      "chatEnabled": "Chat della console"
     },
     "status": {
       "active": "Attiva",
@@ -97,7 +99,8 @@
       "description": "Nome e impostazioni dell'organizzazione.",
       "membersKeysHint": "Se spento, solo gli amministratori di progetto creano e ruotano le chiavi.",
       "discloseHint": "Aggiunge l'header x-gateway-deployment alle risposte di inferenza.",
-      "currencyHint": "Codice ISO 4217 (EUR, USD...) di listini, budget e costi. Non si cambia più dopo il primo listino."
+      "currencyHint": "Codice ISO 4217 (EUR, USD...) di listini, budget e costi. Non si cambia più dopo il primo listino.",
+      "chatHint": "Se spenta, nessuno può usare la chat della console; i token già emessi smettono di valere quando i nodi ricevono la nuova configurazione."
     },
     "all": {
       "title": "Tutte le organizzazioni",
@@ -810,7 +813,8 @@
       "limit_exceeds_parent": "Un livello inferiore non può superare il limite del livello sopra.",
       "policy_widens_parent": "Un livello inferiore può solo restringere la politica di logging del livello sopra.",
       "parameter_locked": "L'organizzazione ha bloccato questo parametro per i livelli sotto.",
-      "policy_invalid": "Le regole non compilano con lo schema Cedar del gateway: correggi gli errori indicati."
+      "policy_invalid": "Le regole non compilano con lo schema Cedar del gateway: correggi gli errori indicati.",
+      "chat_disabled": "La chat della console è spenta per questa organizzazione."
     }
   },
   "placeholder": {
@@ -1342,5 +1346,108 @@
       "6": "sabato",
       "7": "domenica"
     }
+  },
+  "chat": {
+    "title": "Chat",
+    "description": "Conversazioni con i modelli del gateway, con le regole del progetto: budget, limiti, policy e consumi.",
+    "untitled": "Nuova conversazione",
+    "newConversation": "Nuova conversazione",
+    "conversations": "Conversazioni",
+    "noConversations": "Nessuna conversazione salvata.",
+    "browserNote": "Le conversazioni restano in questo browser, anche dopo l'uscita, finché non le elimini.",
+    "memoryNote": "Questo browser non salva le conversazioni: si perdono quando chiudi la scheda.",
+    "deleteAll": "Elimina tutte",
+    "deleteAllTitle": "Eliminare tutte le conversazioni?",
+    "deleteAllDescription": "Le conversazioni di questa organizzazione spariscono da questo browser. Non si possono recuperare.",
+    "deleteTitle": "Eliminare la conversazione?",
+    "deleteDescription": "«{{title}}» sparisce da questo browser. Non si può recuperare.",
+    "rename": "Rinomina",
+    "renameTitle": "Rinomina la conversazione",
+    "renameDescription": "Il nome compare nell'elenco a lato.",
+    "renameField": "Nome",
+    "model": "Modello",
+    "project": "Progetto",
+    "noModels": "Il gateway non offre modelli di chat a questo progetto.",
+    "accepts": "Accetta",
+    "capability": {
+      "vision": "immagini",
+      "documents": "PDF",
+      "reasoning": "ragionamento",
+      "text": "solo testo"
+    },
+    "reasoning": "Ragionamento",
+    "reasoningOff": "Spento",
+    "effortLevel": {
+      "low": "Basso",
+      "medium": "Medio",
+      "high": "Alto",
+      "max": "Massimo"
+    },
+    "start": "Scrivi un messaggio per iniziare.",
+    "startHint": "Puoi allegare file con il pulsante +, trascinandoli qui o incollandoli.",
+    "placeholder": "Scrivi un messaggio…",
+    "composerHint": "Invio per mandare, Maiusc+Invio per andare a capo.",
+    "send": "Invia",
+    "stop": "Ferma",
+    "attach": "Allega file",
+    "removeAttachment": "Togli {{name}}",
+    "dropHere": "Rilascia i file per allegarli",
+    "you": "Tu",
+    "thinking": "Ragionamento",
+    "thinkingLive": "Sta ragionando…",
+    "thinkingSummary": "Può essere un riassunto: alcuni provider non restituiscono il ragionamento completo.",
+    "thinkingHidden": "Il modello ha ragionato, ma il provider non ha restituito il testo del ragionamento.",
+    "thinkingRedacted": "Una parte del ragionamento è cifrata dal provider.",
+    "thinkingMissing": "Nessun ragionamento in questa risposta: il modello può saltarlo sulle domande semplici, e per alcune famiglie di modelli il gateway non lo mostra.",
+    "tokens": "{{input}} token in ingresso, {{output}} in uscita",
+    "copyCode": "Copia il codice",
+    "copyAnswer": "Copia la risposta",
+    "stopReason": {
+      "max_tokens": "Risposta interrotta: raggiunto il limite di token in uscita.",
+      "refusal": "Il modello ha rifiutato di rispondere.",
+      "aborted": "Risposta fermata.",
+      "pause_turn": "Il modello ha messo in pausa la risposta."
+    },
+    "failure": {
+      "network": "Il nodo non risponde all'indirizzo {{url}}, oppure non accetta richieste da questa console (CORS).",
+      "unauthorized": "Il nodo non ha accettato il token della chat. Se l'organizzazione ha appena cambiato impostazioni, il nodo potrebbe non avere ancora la nuova configurazione.",
+      "forbidden": "Una policy o i permessi del progetto non consentono questa richiesta.",
+      "rejected": "Il gateway o il provider hanno rifiutato la richiesta.",
+      "too_large": "La richiesta supera il limite di 32 MB del gateway: togli qualche allegato o inizia una nuova conversazione.",
+      "rate_limited": "Limite di richieste o budget del progetto raggiunto.",
+      "rate_limitedRetry": "Limite di richieste o budget del progetto raggiunto. Riprova fra {{seconds}} secondi.",
+      "provider": "Il gateway non è riuscito a ottenere una risposta dal provider.",
+      "stream": "La risposta si è interrotta prima della fine.",
+      "token": "La console non è riuscita a ottenere il token della chat.",
+      "reasoningHint": "Se il modello non accetta il ragionamento come lo chiede la console (i modelli più vecchi, per esempio), spegni «Ragionamento» e riprova."
+    },
+    "historyNote": {
+      "vision": "Questo modello non legge le immagini: quelle già nella conversazione non gli vengono mandate.",
+      "documents": "Questo modello non legge i PDF: quelli già nella conversazione non gli vengono mandati."
+    },
+    "dropped": "{{name}}: tolto, il modello scelto non lo accetta.",
+    "refusal": {
+      "unsupported": "{{name}}: tipo di file non accettato. La chat accetta immagini, PDF e file di testo.",
+      "no_vision": "{{name}}: il modello scelto non legge le immagini.",
+      "no_documents": "{{name}}: il modello scelto non legge i PDF.",
+      "too_large": "{{name}}: supera il limite di {{limit}} per questo tipo di file.",
+      "not_utf8": "{{name}}: non è un file di testo UTF-8.",
+      "unreadable": "{{name}}: il browser non è riuscito a leggerlo."
+    },
+    "disabled": {
+      "title": "Chat spenta",
+      "description": "L'organizzazione ha spento la chat della console.",
+      "admin": "Puoi riaccenderla dalle impostazioni dell'organizzazione."
+    },
+    "noAccess": {
+      "title": "Chat non disponibile",
+      "description": "La chat è per i membri e gli amministratori dei progetti. Chiedi a un amministratore di aggiungerti a un progetto."
+    },
+    "mixedContent": {
+      "title": "Il browser blocca la chat",
+      "description": "La console è in https ma l'indirizzo del gateway ({{url}}) è in http: il browser non permette la chiamata. Serve un indirizzo https per il gateway."
+    },
+    "missing": "La chat chiama il gateway a quell'indirizzo.",
+    "modelsFailed": "Impossibile leggere i modelli dal gateway."
   }
 }

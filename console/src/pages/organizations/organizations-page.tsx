@@ -101,6 +101,8 @@ function CurrentOrganization({ orgId }: { orgId: string }) {
                 <dd>{o.settings.members_can_create_keys === false ? t('common.no') : t('common.yes')}</dd>
                 <dt className="text-muted-foreground">{t('org.field.discloseDeployment')}</dt>
                 <dd>{o.settings.disclose_deployment_header ? t('common.yes') : t('common.no')}</dd>
+                <dt className="text-muted-foreground">{t('org.field.chatEnabled')}</dt>
+                <dd>{o.settings.chat_enabled === false ? t('common.no') : t('common.yes')}</dd>
                 <dt className="text-muted-foreground">{t('org.field.domains')}</dt>
                 <dd>{o.allowed_email_domains?.length ? o.allowed_email_domains.join(', ') : '—'}</dd>
                 <dt className="text-muted-foreground">{t('limits.title')}</dt>

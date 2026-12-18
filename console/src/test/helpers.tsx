@@ -9,7 +9,8 @@ import { TooltipProvider } from '@/components/ui/tooltip'
 import i18n from '@/i18n'
 import { AppRoutes } from '@/App'
 
-type Handler = (req: Request, body: unknown) => { status?: number; body?: unknown; headers?: Record<string, string> }
+/** `raw` answers with that text as is (a node's event stream), instead of `body` as JSON. */
+type Handler = (req: Request, body: unknown) => { status?: number; body?: unknown; raw?: string; headers?: Record<string, string> }
 
 /** Answers every test gets unless it sets its own: no identity provider on the login page. */
 const DEFAULT_ROUTES: Record<string, Handler> = {
@@ -17,7 +18,8 @@ const DEFAULT_ROUTES: Record<string, Handler> = {
 }
 
 /**
- * A fake Admin API: routes are "METHOD /path" (path after /admin/v1). Every call is
+ * A fake Admin API: routes are "METHOD /path" (path after /admin/v1; a node's paths, like
+ * /v1/messages, keep theirs). Every call is
  * recorded with its Authorization header, so tests can check which token was used.
  */
 export function mockAdminApi(routes: Record<string, Handler>) {
@@ -38,7 +40,7 @@ export function mockAdminApi(routes: Record<string, Handler>) {
     }
     const res = handler(req, body)
     const status = res.status ?? 200
-    return new Response(status === 204 ? null : JSON.stringify(res.body ?? {}), {
+    return new Response(status === 204 ? null : (res.raw ?? JSON.stringify(res.body ?? {})), {
       status,
       headers: {
         'Content-Type': status >= 400 ? 'application/problem+json' : 'application/json',

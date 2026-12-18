@@ -1,18 +1,17 @@
-import { toElements } from 'mdlib-pure/adapter'
 import { toc } from 'mdlib-pure/headings'
-import { createElement, Fragment, useEffect, useMemo, useRef, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { NavLink, useLocation, useNavigate, useParams } from 'react-router'
 
 import { useClientAccess } from '@/api/queries'
-import { CopyButton } from '@/components/app/copy-button'
 import { MissingGatewayUrl } from '@/components/app/missing-gateway-url'
 import { Skeleton } from '@/components/ui/skeleton'
 import { DOC_SLUGS, docPath, isDocSlug, type DocSlug } from '@/lib/docs'
+import { renderBlocks } from '@/lib/markdown-blocks'
 import { cn } from '@/lib/utils'
 import { NotFoundPage } from '@/pages/not-found-page'
 
-import { fillGatewayUrl, guideMarkdown, guideSource, isCodeBlock, textOf } from './markdown'
+import { fillGatewayUrl, guideMarkdown, guideSource } from './markdown'
 
 /**
  * Typography of the rendered guides: descendant variants on the article, semantic
@@ -57,17 +56,9 @@ function Guide({ slug, language }: { slug: DocSlug; language: string }) {
     const root = md.parse(fillGatewayUrl(guideSource(language, slug), url ?? placeholder))
     return {
       entries: toc(root).filter((e) => e.depth === 2),
-      content: md.toVNodes(root).map((node, i) =>
-        isCodeBlock(node) ? (
-          <CodeBlock key={i} text={textOf(node).replace(/\n$/, '')}>
-            {toElements([node], createElement, 'react')}
-          </CodeBlock>
-        ) : (
-          <Fragment key={i}>{toElements([node], createElement, 'react')}</Fragment>
-        ),
-      ),
+      content: renderBlocks(md.toVNodes(root), t('docs.copyCode')),
     }
-  }, [md, language, slug, url, placeholder])
+  }, [md, t, language, slug, url, placeholder])
 
   // A new guide starts from the top, or from the section in the address.
   const first = useRef(true)
@@ -139,19 +130,6 @@ function Guide({ slug, language }: { slug: DocSlug; language: string }) {
           </ul>
         </nav>
       )}
-    </div>
-  )
-}
-
-/** A code block with its copy button: the examples are meant to be pasted. */
-function CodeBlock({ text, children }: { text: string; children: ReactNode }) {
-  const { t } = useTranslation()
-  return (
-    <div className="relative my-4">
-      {children}
-      <div className="absolute top-2 right-2">
-        <CopyButton value={text} ariaLabel={t('docs.copyCode')} />
-      </div>
     </div>
   )
 }

@@ -1,4 +1,4 @@
-import { createMarkdown, type Markdown, type Node, type VChild, type VElement } from 'mdlib-pure'
+import { createMarkdown, type Markdown, type Node } from 'mdlib-pure'
 import { gfm } from 'mdlib-pure/gfm'
 import { headings } from 'mdlib-pure/headings'
 
@@ -55,17 +55,6 @@ export function guideMarkdown(alertTitle: (kind: AlertKind) => string): Markdown
     attributes: (node: Node) =>
       node.type === 'link' && /^https?:\/\//i.test(String(node.url)) ? { target: '_blank', rel: 'noreferrer' } : null,
   })
-}
-
-/** The text of a VNode, as the copy button of a code block wants it. */
-export function textOf(node: VChild): string {
-  if (typeof node === 'string') return node
-  if (!node || !('tag' in node)) return ''
-  return node.children.map(textOf).join('')
-}
-
-export function isCodeBlock(node: VChild): node is VElement {
-  return typeof node === 'object' && node !== null && 'tag' in node && node.tag === 'pre'
 }
 
 /**

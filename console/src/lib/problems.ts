@@ -48,6 +48,7 @@ export const KNOWN_CODES = [
   'last_identity_provider',
   'already_member',
   'invitation_pending',
+  'chat_disabled',
   'internal_error',
 ] as const
 export type KnownCode = (typeof KNOWN_CODES)[number]
