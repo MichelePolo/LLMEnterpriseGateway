@@ -1,9 +1,9 @@
 # ADR-0035: Prova di connessione eseguita da un nodo
 
-- **Stato:** Proposto
+- **Stato:** Accettato
 - **Data:** 2026-12-18
 - **Decisori:** Michele Polo (scelta del 2026-12-18: la prova la fa un nodo, che la scarica
-  come lo snapshot); dettagli proposti dall'agente, da approvare
+  come lo snapshot); dettagli proposti dall'agente e accettati il 2026-12-18
 
 ## Contesto
 

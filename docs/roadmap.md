@@ -689,7 +689,7 @@ corretti:
 
 Passo 4 (2026-12-18), il contratto della prova di connessione dalla rete dei nodi: la scelta
 di Michele è che la esegua un nodo, che la scarica come lo snapshot
-([ADR-0035](adr/0035-prova-di-connessione-eseguita-da-un-nodo.md), proposto).
+([ADR-0035](adr/0035-prova-di-connessione-eseguita-da-un-nodo.md), accettato).
 - Le due operazioni sono nella distribuzione 0.6.
 - La richiesta è cifrata per il solo nodo scelto, e il suo contenuto ha uno schema con
   esempi verificati da `validate_documents.py`.
