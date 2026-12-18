@@ -114,11 +114,25 @@ async fn handle(state: &AppState, client: &reqwest::Client, channel: &Channel, j
         tracing::warn!("connection test with a malformed id: dropped");
         return;
     }
-    if expired(&job.expires_at, OffsetDateTime::now_utc()) {
-        tracing::info!(test = %job.id, "connection test already expired: dropped");
-        return;
+    let outcome = if expired(&job.expires_at, OffsetDateTime::now_utc()) {
+        // Not run; answered at once, so that a control plane still waiting (a clock of
+        // this node ahead of its own) does not wait in vain. A late answer gets 404.
+        tracing::warn!(test = %job.id, "connection test already expired by this node's clock: not run");
+        not_started(
+            "timeout",
+            "The test expired before the node could run it: check that the clocks of the node and the control plane agree.",
+        )
+    } else {
+        run_test(state, channel, &job).await
+    };
+    if let Err(e) = hand_back(client, channel, &job.id, &outcome).await {
+        tracing::warn!(test = %job.id, error = %e, "cannot hand back the connection test result");
     }
-    let outcome = match ProviderTestRequest::open(&job.request, &channel.key) {
+}
+
+/// Opens the request and runs the test, with the Bifrost of the snapshot in use.
+async fn run_test(state: &AppState, channel: &Channel, job: &Job) -> Value {
+    match ProviderTestRequest::open(&job.request, &channel.key) {
         Ok(request) => {
             tracing::info!(test = %job.id, family = %request.family, "running a connection test for the control plane");
             let bifrost = state.current().and_then(|rt| {
@@ -138,9 +152,6 @@ async fn handle(state: &AppState, client: &reqwest::Client, channel: &Channel, j
                 "The node could not open the test request.",
             )
         }
-    };
-    if let Err(e) = hand_back(client, channel, &job.id, &outcome).await {
-        tracing::warn!(test = %job.id, error = %e, "cannot hand back the connection test result");
     }
 }
 

@@ -576,6 +576,9 @@ pub async fn test(
     Query(q): Query<TestQuery>,
 ) -> ApiResult<Json<Value>> {
     who.require_org(&state, &org_id, OrgRole::Admin).await?;
+    if q.node_id.is_some() {
+        who.require_installation_admin()?;
+    }
     // The row is read on a pooled connection that goes back before the outbound calls.
     let row = {
         let mut conn = state.pool.acquire().await?;
@@ -618,6 +621,9 @@ pub async fn test_draft(
     Json(body): Json<Value>,
 ) -> ApiResult<Json<Value>> {
     who.require_org(&state, &org_id, OrgRole::Admin).await?;
+    if q.node_id.is_some() {
+        who.require_installation_admin()?;
+    }
     let input: ProviderInput = parse_body(body)?;
     input.validate(&input.family)?;
     let base_url = destination(&state, &org_id, &input.family, input.base_url.as_deref()).await?;

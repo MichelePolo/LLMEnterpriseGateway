@@ -405,7 +405,7 @@ components:
         expires_at:
           type: string
           format: date-time
-          description: After this the control plane no longer waits for the result; the node drops the test.
+          description: After this the control plane no longer waits for the result. A node that receives the test later, by its own clock, does not run it and answers `timeout` at once (a late answer gets `404`).
         request:
           type: object
           description: |

@@ -60,6 +60,10 @@ struct Slot {
     polls: usize,
     /// When the node last opened or closed a long poll.
     heard: Instant,
+    /// Number of the newest long poll. A node keeps one open at a time, so an older one
+    /// is left behind by a node that restarted: it must not take tests, whose answer
+    /// would reach nobody.
+    latest: u64,
     queue: VecDeque<Queued>,
     notify: Arc<Notify>,
 }
@@ -69,6 +73,7 @@ impl Slot {
         Self {
             polls: 0,
             heard: Instant::now(),
+            latest: 0,
             queue: VecDeque::new(),
             notify: Arc::new(Notify::new()),
         }
@@ -79,6 +84,14 @@ struct Queued {
     id: String,
     job: Value,
     taken: oneshot::Sender<()>,
+}
+
+/// What a long poll finds when it looks at the queue.
+enum Found {
+    Job(Value),
+    Nothing,
+    /// A newer long poll of the same node is open.
+    Superseded,
 }
 
 struct Running {
@@ -165,7 +178,8 @@ impl TestHub {
             job,
             taken: taken_tx,
         });
-        slot.notify.notify_one();
+        // Every waiting poll looks; only the newest takes it.
+        slot.notify.notify_waiters();
         Offer {
             hub: self,
             node_id: node_id.to_string(),
@@ -189,16 +203,22 @@ impl TestHub {
         withdrawn
     }
 
-    /// The first queued test whose caller still waits, marked as taken.
-    fn take(&self, node_id: &str) -> Option<Value> {
+    /// For long poll number `poll`: the first queued test whose caller still waits,
+    /// marked as taken.
+    fn take(&self, node_id: &str, poll: u64) -> Found {
         let mut inner = self.lock();
-        let slot = inner.nodes.get_mut(node_id)?;
+        let Some(slot) = inner.nodes.get_mut(node_id) else {
+            return Found::Nothing;
+        };
+        if slot.latest != poll {
+            return Found::Superseded;
+        }
         while let Some(q) = slot.queue.pop_front() {
             if q.taken.send(()).is_ok() {
-                return Some(q.job);
+                return Found::Job(q.job);
             }
         }
-        None
+        Found::Nothing
     }
 
     /// The long poll of `node_id`: its next test, or `None` after `wait` or when the
@@ -209,7 +229,7 @@ impl TestHub {
         wait: Duration,
         stopping: impl Future<Output = ()>,
     ) -> Option<Value> {
-        let notify = {
+        let (poll, notify) = {
             let mut inner = self.lock();
             let slot = inner
                 .nodes
@@ -217,7 +237,10 @@ impl TestHub {
                 .or_insert_with(Slot::new);
             slot.polls += 1;
             slot.heard = Instant::now();
-            slot.notify.clone()
+            slot.latest += 1;
+            // A poll left behind ends now instead of at its deadline.
+            slot.notify.notify_waiters();
+            (slot.latest, slot.notify.clone())
         };
         let _open = PollGuard { hub: self, node_id };
         let deadline = Instant::now() + wait;
@@ -228,8 +251,10 @@ impl TestHub {
             let notified = notify.notified();
             tokio::pin!(notified);
             notified.as_mut().enable();
-            if let Some(job) = self.take(node_id) {
-                return Some(job);
+            match self.take(node_id, poll) {
+                Found::Job(job) => return Some(job),
+                Found::Superseded => return None,
+                Found::Nothing => {}
             }
             tokio::select! {
                 () = &mut notified => {}
@@ -547,6 +572,30 @@ mod tests {
         assert!(hub.deliver("node_a", "ptest_1", outcome()));
         assert!((&mut offer.reply).await.unwrap().ok);
         assert!(!hub.deliver("node_a", "ptest_1", outcome()));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_poll_left_behind_by_a_restarted_node_takes_no_test() {
+        let hub = TestHub::default();
+        let wait = || hub.next("node_a", Duration::from_secs(30), std::future::pending());
+        let old = wait();
+        tokio::pin!(old);
+        tokio::select! {
+            _ = &mut old => panic!("no test yet"),
+            () = tokio::time::sleep(Duration::from_secs(1)) => {}
+        }
+        // The node restarted and asks again: the old poll ends at once...
+        let new = wait();
+        tokio::pin!(new);
+        tokio::select! {
+            _ = &mut new => panic!("no test yet"),
+            () = tokio::time::sleep(Duration::from_secs(1)) => {}
+        }
+        assert_eq!(old.await, None);
+        // ...and the test goes to the poll that can answer it.
+        let mut offer = hub.offer("node_a", "ptest_1", json!(1));
+        assert_eq!(new.await, Some(json!(1)));
+        assert!((&mut offer.taken).await.is_ok());
     }
 
     #[tokio::test(start_paused = true)]
