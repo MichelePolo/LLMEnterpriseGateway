@@ -53,3 +53,7 @@ discussione.
 | [0034](0034-bifrost-configurato-da-file-senza-chiavi-e-senza-registro.md) | Bifrost dell'installazione senza stato, configurato da un file, senza chiavi e senza registro | Accettato |
 | [0035](0035-prova-di-connessione-eseguita-da-un-nodo.md) | Prova di connessione eseguita da un nodo | Accettato |
 | [0036](0036-chat-nella-console.md) | Chat nella console, con un token breve verificato dai nodi e le conversazioni nel browser | Accettato |
+| [0037](0037-console-servita-dal-control-plane.md) | Console servita dal control-plane, con le intestazioni di sicurezza | Proposto |
+| [0038](0038-controlli-di-rete-a-ogni-connessione.md) | Controlli di rete a ogni connessione | Proposto |
+| [0039](0039-modelli-ospitati-in-casa.md) | Modelli ospitati in casa, dal provider e dal deployment | Proposto |
+| [0040](0040-ip-del-client-e-limiti-sul-login.md) | IP del client dietro un proxy e limiti sul login | Proposto |
