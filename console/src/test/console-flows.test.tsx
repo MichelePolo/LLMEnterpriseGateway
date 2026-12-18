@@ -691,6 +691,7 @@ describe('providers through Bifrost', () => {
           ok: true,
           models: ['claude-haiku-5-5'],
           catalog: [{ id: 'claude-haiku-5-5', capabilities: { context_window: 1000000, max_output_tokens: 128000 } }],
+          tested_from: { kind: 'node', node_id: 'node_0000000002', node_name: 'nuovo' },
         },
       }),
       'PATCH /organizations/org_0000000001/providers/prv_0000000002/deployments/dep_0000000002': (_req, body) => ({
@@ -706,6 +707,8 @@ describe('providers through Bifrost', () => {
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Modifica' }))
 
     const choice = await screen.findByLabelText('Modelli trovati: 1')
+    // The installation admin sees which node ran the test (ADR-0035).
+    expect(screen.getByText('Prova fatta dal nodo nuovo, con la sua rete.')).toBeTruthy()
     fireEvent.change(choice, { target: { value: 'claude-haiku-5-5' } })
     expect((screen.getByLabelText('Ragionamento') as HTMLSelectElement).value).toBe('yes')
     fireEvent.click(screen.getByRole('button', { name: 'Salva' }))
@@ -760,6 +763,42 @@ describe('providers through Bifrost', () => {
 
     fireEvent.click((await screen.findAllByRole('button', { name: /Aggiungi deployment/ }))[0])
     expect(await screen.findByText(/accendi le chiavi dirette in Bifrost/)).toBeTruthy()
+  })
+
+  it('says it was a node that did not reach Bifrost, without naming it to an organization admin', async () => {
+    tokenStore.set(ACCESS, false)
+    const provider = {
+      id: 'prv_0000000004',
+      created_at: '2026-12-18T08:00:00Z',
+      updated_at: '2026-12-18T08:00:00Z',
+      organization_id: 'org_0000000001',
+      name: 'OpenAI',
+      family: 'openai',
+      base_url: 'https://api.openai.com/v1',
+      credential: { configured: true, last_four: 'AAAA' },
+      timeouts: { connect_ms: 5000, first_byte_ms: 60000, stream_idle_ms: 300000, total_ms: 900000 },
+      enabled: true,
+      health: { status: 'unknown' },
+      traffic: { via: 'bifrost', address: 'http://127.0.0.1:9090' },
+      capability_defaults: { chat: true },
+    }
+    mockAdminApi({
+      'GET /setup': () => ({ body: { required: false } }),
+      'GET /me': () => ({ body: ME }),
+      ...ORG_READS,
+      'GET /organizations/org_0000000001/providers/prv_0000000004': () => ({ body: provider, headers: { etag: '"1"' } }),
+      'GET /organizations/org_0000000001/providers/prv_0000000004/deployments': () => ({
+        body: { data: [], next_cursor: null },
+      }),
+      'POST /organizations/org_0000000001/providers/prv_0000000004/test': () => ({
+        body: { ok: false, error: { code: 'unreachable', message: 'x' }, tested_from: { kind: 'node' } },
+      }),
+    })
+    await renderApp('/providers/prv_0000000004')
+    fireEvent.click((await screen.findAllByRole('button', { name: /Aggiungi deployment/ }))[0])
+    expect(await screen.findByText(/Il nodo che ha fatto la prova non raggiunge il suo Bifrost/)).toBeTruthy()
+    expect(screen.getByText('Prova fatta da un nodo, con la sua rete.')).toBeTruthy()
+    expect(screen.queryByText(/GATEWAY_BIFROST_URL/)).toBeNull()
   })
 })
 

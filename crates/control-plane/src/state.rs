@@ -34,6 +34,8 @@ pub struct AppState {
     pub oidc: crate::oidc::Cache,
     /// Turns true when the process starts shutting down; see [`AppState::stopping`].
     pub shutdown: watch::Receiver<bool>,
+    /// Connection tests waiting for a node (ADR-0035), in memory only.
+    pub tests: crate::provider_tests::TestHub,
 }
 
 impl AppState {

@@ -352,13 +352,20 @@
         "direct_keys_disabled": "Bifrost listed the models with a key of its own instead of the provider credential: turn on direct keys in Bifrost (“Allow Direct API Keys”), or the nodes refuse its answers.",
         "unexpected_response": "The server gave an unexpected answer.",
         "unreachable_bifrost": "The control plane does not reach Bifrost (GATEWAY_BIFROST_URL): type the model name by hand.",
-        "unauthorized_bifrost": "The vendor or Bifrost refuses the request: check the provider's credential (without one, Bifrost uses its own keys, if any) and that Bifrost does not require virtual keys."
+        "unauthorized_bifrost": "The vendor or Bifrost refuses the request: check the provider's credential (without one, Bifrost uses its own keys, if any) and that Bifrost does not require virtual keys.",
+        "unreachable_node": "The server does not accept connections from the node that ran the test.",
+        "unreachable_bifrost_node": "The node that ran the test does not reach its Bifrost: type the model name by hand."
       },
       "hintBifrost": "Models read from the vendor through Bifrost: pick one to fill in the form. Tools and images keep the family values.",
       "loading": "Reading the models…",
       "reload": "Reload models",
       "deprecatedTag": "deprecated",
-      "serverDefault": "The server uses {{value}} tokens as its default context ({{model}}, loaded, shows it). Set it on the provider, under Edit: it applies to deployments without their own value."
+      "serverDefault": "The server uses {{value}} tokens as its default context ({{model}}, loaded, shows it). Set it on the provider, under Edit: it applies to deployments without their own value.",
+      "from": {
+        "node": "Tested by a node, with its network.",
+        "nodeNamed": "Tested by node {{name}}, with its network.",
+        "control_plane": "Tested by the control plane: no connected node could run the test."
+      }
     }
   },
   "capability": {

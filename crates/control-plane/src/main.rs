@@ -46,6 +46,7 @@ async fn main() -> anyhow::Result<()> {
         public_url: boot.public_url.clone(),
         oidc: Default::default(),
         shutdown,
+        tests: Default::default(),
     });
     tokio::spawn(compiler::run(state.clone(), publish));
     tokio::spawn(lgw_control_plane::ledger::run_retention(state.pool.clone()));

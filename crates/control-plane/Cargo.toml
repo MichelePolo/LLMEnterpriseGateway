@@ -19,6 +19,7 @@ lgw-policy.workspace = true
 anyhow.workspace = true
 axum.workspace = true
 lgw-adapter-bifrost.workspace = true
+lgw-provider-probe.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tokio.workspace = true
@@ -45,6 +46,8 @@ reqwest.workspace = true
 
 [dev-dependencies]
 lgw-dev-oidc.workspace = true
+# Paused time for the tests of the connection test hub.
+tokio = { workspace = true, features = ["test-util"] }
 tower.workspace = true
 http-body-util = "0.1"
 

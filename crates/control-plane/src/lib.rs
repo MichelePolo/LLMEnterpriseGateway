@@ -23,7 +23,7 @@ pub mod idempotency;
 pub mod ledger;
 pub mod oidc;
 pub mod payload_store;
-pub mod provider_test;
+pub mod provider_tests;
 pub mod spend;
 pub mod state;
 
@@ -45,6 +45,15 @@ pub fn app(state: Arc<AppState>) -> Router {
         .route(
             "/distribution/v1/payloads",
             post(payload_store::ingest).layer(DefaultBodyLimit::max(payload_store::MAX_BODY)),
+        )
+        .route(
+            "/distribution/v1/provider-tests",
+            get(provider_tests::next_test),
+        )
+        .route(
+            "/distribution/v1/provider-tests/{test_id}/result",
+            post(provider_tests::post_result)
+                .layer(DefaultBodyLimit::max(provider_tests::MAX_RESULT)),
         )
         .layer(TraceLayer::new_for_http())
         .with_state(state)

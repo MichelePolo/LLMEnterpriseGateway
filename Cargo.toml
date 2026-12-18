@@ -13,6 +13,7 @@ members = [
     "crates/dialect-embeddings",
     "crates/gateway",
     "crates/control-plane",
+    "crates/provider-probe",
     "crates/dev-oidc",
     "crates/policy",
 ]
@@ -37,6 +38,7 @@ lgw-dialect-responses = { path = "crates/dialect-responses" }
 lgw-dialect-embeddings = { path = "crates/dialect-embeddings" }
 lgw-dev-oidc = { path = "crates/dev-oidc" }
 lgw-policy = { path = "crates/policy" }
+lgw-provider-probe = { path = "crates/provider-probe" }
 
 anyhow = "1"
 cedar-policy = { version = "4.15", default-features = false }

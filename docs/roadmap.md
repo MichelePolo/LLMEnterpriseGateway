@@ -20,8 +20,8 @@ lavoro esplorativo dichiarato.
 
 **Fase 7.2** (credenziali e raggiungibilità dei provider): la 7.1 è fatta e provata sul PC
 il 2026-12-17. Della 7.2 sono fatti i passi 1-3 (credenziali dal nodo, installazione con
-Bifrost senza chiavi); per la prova di connessione dalla rete dei nodi c'è il contratto
-([ADR-0035](adr/0035-prova-di-connessione-eseguita-da-un-nodo.md)), manca il codice. Il piano della fase 7 è [sotto](#fase-7-primo-rilascio-in-corso). Scelta di Michele del
+Bifrost senza chiavi) e la prova di connessione dalla rete dei nodi
+([ADR-0035](adr/0035-prova-di-connessione-eseguita-da-un-nodo.md)). Il piano della fase 7 è [sotto](#fase-7-primo-rilascio-in-corso). Scelta di Michele del
 2026-12-16, alla chiusura della fase 6: la fase 7 completa, con chi installa che con ogni
 probabilità è un agente, e istruzioni d'installazione precise, in Markdown, di prima classe
 e a strati ([ADR-0030](adr/0030-installazione-eseguibile-da-un-agente.md)).
@@ -695,10 +695,20 @@ di Michele è che la esegua un nodo, che la scarica come lo snapshot
   esempi verificati da `validate_documents.py`.
 - Nell'Admin API ci sono `tested_from` e `node_id`.
 - Se non c'è un nodo adatto, la prova la fa il piano di controllo.
-- Il codice è il passo successivo.
+
+Passo 5 (2026-12-18), il codice della prova dalla rete dei nodi:
+- la prova e le regole di uscita escono dal piano di controllo nel crate
+  `lgw-provider-probe`, che usano sia il piano di controllo sia i nodi;
+- il piano di controllo tiene le prove in attesa in memoria, con una coda per nodo, e le
+  affida al nodo collegato sentito più di recente;
+- il nodo tiene aperto il secondo long poll, apre la richiesta cifrata per lui ed esegue
+  la prova con il suo DNS e il suo Bifrost;
+- la console dice chi ha fatto la prova, e i messaggi d'errore nominano il nodo quando
+  la prova l'ha fatta lui;
+- la prova prima del salvataggio (`provider-tests`), nel contratto dalla prima versione
+  dell'Admin API ma mai esposta, ora c'è e segue la stessa strada.
 
 Restano aperti:
-- il codice della prova dalla rete dei nodi;
 - il compose di sviluppo con lo stesso file di Bifrost: oggi tiene le chiavi
   dell'interfaccia, che servono alle prove con i modelli veri;
 - un provider ospitato in casa con una chiave, verificato sul PC, per il criterio di

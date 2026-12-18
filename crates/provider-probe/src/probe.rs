@@ -1,18 +1,20 @@
 //! Provider test (`POST .../providers/{id}/test`, docs/spec/admin-api.md#operazioni-speciali):
-//! the control plane lists the models a provider offers, with what the server declares
-//! about them, to prefill deployments. Self-hosted servers are called directly; vendor
-//! families are listed through Bifrost: by Bifrost itself, or through the provider's
-//! passthrough when the saved credential goes as a direct key (the knowledge of its API is
-//! in `lgw-adapter-bifrost::catalog`, invariant 2).
+//! lists the models a provider offers, with what the server declares about them, to
+//! prefill deployments. A connected node runs it with its own network, DNS and Bifrost;
+//! without one the control plane runs it (ADR-0035). Self-hosted servers are called
+//! directly; vendor families are listed through Bifrost: by Bifrost itself, or through the
+//! provider's passthrough when the saved credential goes as a direct key (the knowledge of
+//! its API is in `lgw-adapter-bifrost::catalog`, invariant 2).
 //!
 //! A self-hosted server is chosen by an organization admin, so the call is an SSRF
 //! surface: the egress rules are checked again, the checked addresses are pinned (no
 //! second DNS resolution), redirects are not followed, bodies are capped, and only parsed
-//! fields go back to the caller, never the remote body or its error text. Like the node,
-//! the test sends the provider's credential (ADR-0032): to a self-hosted server as
-//! `Authorization: Bearer` with the static headers, to Bifrost as a direct key.
-//! Bifrost's address comes from the installation (`GATEWAY_BIFROST_URL`), not from an
-//! admin, so it is not an egress destination; the other limits apply to it too.
+//! fields go back to the caller, never the remote body or its error text. Like the
+//! traffic, the test sends the provider's credential (ADR-0032): to a self-hosted server as
+//! `Authorization: Bearer` with the static headers, to Bifrost as a direct key. Bifrost's
+//! address comes from the installation (`GATEWAY_BIFROST_URL` on the control plane, the
+//! snapshot on a node), not from an admin, so it is not an egress destination; the other
+//! limits apply to it too.
 
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
@@ -23,7 +25,7 @@ use serde_json::{Map, Value, json};
 
 use lgw_adapter_bifrost::catalog as bifrost;
 
-use crate::egress::{self, InstallationSettings, Refusal};
+use crate::egress::{self, AllowEntry, Refusal};
 
 /// Largest body read from the server.
 const MAX_BODY: usize = 4 << 20;
@@ -33,7 +35,14 @@ const MAX_MODELS: usize = 200;
 const CALL_TIMEOUT: Duration = Duration::from_secs(10);
 const TOTAL_TIMEOUT: Duration = Duration::from_secs(30);
 
-/// How the control plane reaches the listing.
+/// Who runs the test: only the words of some failures change.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Runner {
+    ControlPlane,
+    Node,
+}
+
+/// How the test reaches the listing.
 pub enum Via<'a> {
     /// A self-hosted server at its `base_url`, within the egress rules.
     Direct { base_url: &'a str },
@@ -43,6 +52,7 @@ pub enum Via<'a> {
 
 /// What the test needs to know about the provider.
 pub struct Target<'a> {
+    pub runner: Runner,
     pub org_id: &'a str,
     pub family: &'a str,
     pub via: Via<'a>,
@@ -87,8 +97,11 @@ impl Failure {
 
     /// Fixed messages: our own words, never the server's (Bifrost's refusal reason is a
     /// token of the installation's own sidecar).
-    fn message(&self, via_bifrost: bool, credential: bool) -> String {
+    fn message(&self, runner: Runner, via_bifrost: bool, credential: bool) -> String {
         match self {
+            Self::Unreachable if via_bifrost && runner == Runner::Node => {
+                "The node does not reach Bifrost at the address of its snapshot.".into()
+            }
             Self::Unreachable if via_bifrost => {
                 "The control plane does not reach Bifrost at GATEWAY_BIFROST_URL.".into()
             }
@@ -186,7 +199,7 @@ fn headers(t: &Target<'_>) -> Result<HeaderMap, Failure> {
 }
 
 impl Probe {
-    async fn new(settings: &InstallationSettings, t: &Target<'_>) -> Result<Self, Failure> {
+    async fn new(allowlist: &[AllowEntry], t: &Target<'_>) -> Result<Self, Failure> {
         let builder = reqwest::Client::builder()
             .redirect(reqwest::redirect::Policy::none())
             .no_proxy()
@@ -194,7 +207,7 @@ impl Probe {
             .timeout(CALL_TIMEOUT);
         let (builder, base, bifrost) = match t.via {
             Via::Direct { base_url } => {
-                let (host, addrs) = egress::resolve(settings, t.org_id, base_url)
+                let (host, addrs) = egress::resolve(allowlist, t.org_id, base_url)
                     .await
                     .map_err(|r| match r {
                         Refusal::Unresolved(_) => Failure::Dns,
@@ -280,10 +293,11 @@ impl Probe {
     }
 }
 
-/// Runs the test; the result is a `ProviderTestResult` (failures included).
-pub async fn run(settings: &InstallationSettings, t: Target<'_>) -> Value {
+/// Runs the test with the egress rules `allowlist`; the result is a `ProviderTestResult`
+/// without `tested_from` (failures included).
+pub async fn run(allowlist: &[AllowEntry], t: Target<'_>) -> Value {
     let mut latency = None;
-    let outcome = match tokio::time::timeout(TOTAL_TIMEOUT, list(settings, &t, &mut latency)).await
+    let outcome = match tokio::time::timeout(TOTAL_TIMEOUT, list(allowlist, &t, &mut latency)).await
     {
         Ok(outcome) => outcome,
         Err(_) => Err(Failure::Timeout),
@@ -302,7 +316,7 @@ pub async fn run(settings: &InstallationSettings, t: Target<'_>) -> Value {
         }
         Err(f) => {
             let via_bifrost = matches!(t.via, Via::Bifrost { .. });
-            let message = f.message(via_bifrost, t.credential.is_some());
+            let message = f.message(t.runner, via_bifrost, t.credential.is_some());
             json!({"ok": false, "error": {"code": f.code(), "message": message}})
         }
     };
@@ -328,11 +342,11 @@ impl From<Vec<Value>> for Listing {
 }
 
 async fn list(
-    settings: &InstallationSettings,
+    allowlist: &[AllowEntry],
     t: &Target<'_>,
     latency: &mut Option<u64>,
 ) -> Result<Listing, Failure> {
-    let mut probe = Probe::new(settings, t).await?;
+    let mut probe = Probe::new(allowlist, t).await?;
     let result = match (&t.via, t.family) {
         (Via::Bifrost { .. }, family) => {
             let direct_key = t.credential.is_some();
@@ -497,6 +511,12 @@ fn ollama_max_context(tag: &Value, show: &Value) -> Option<u32> {
         .map(|n| u32::try_from(n).unwrap_or(u32::MAX))
 }
 
+/// A result for a test that could not start, in our own words. `code` is one of the
+/// failure codes of `ProviderTestResult.error.code`.
+pub fn not_started(code: &'static str, message: &str) -> Value {
+    json!({"ok": false, "error": {"code": code, "message": message}})
+}
+
 /// Vendor families, listed through Bifrost: names and token limits; the other capabilities
 /// keep the values of the family. With the saved credential the listing must say, like an
 /// inference answer to a node, that Bifrost used it (rule 13).
@@ -570,7 +590,6 @@ mod tests {
     use axum::routing::{get, post};
 
     use super::*;
-    use crate::egress::AllowEntry;
 
     /// Shapes seen on Ollama 0.40.22: a local model with `num_ctx`, an embedding model,
     /// a cloud model and a model that cannot chat.
@@ -718,20 +737,18 @@ mod tests {
         format!("http://{addr}")
     }
 
-    fn allow_loopback() -> InstallationSettings {
-        InstallationSettings {
-            egress_allowlist: vec![AllowEntry {
-                cidr_or_host: "127.0.0.1/32".into(),
-                ports: vec![],
-                organization_ids: vec![],
-                note: None,
-            }],
-            ..Default::default()
-        }
+    fn allow_loopback() -> Vec<AllowEntry> {
+        vec![AllowEntry {
+            cidr_or_host: "127.0.0.1/32".into(),
+            ports: vec![],
+            organization_ids: vec![],
+            note: None,
+        }]
     }
 
-    async fn test(settings: &InstallationSettings, family: &str, base_url: &str) -> Value {
+    async fn test(allowlist: &[AllowEntry], family: &str, base_url: &str) -> Value {
         let t = Target {
+            runner: Runner::ControlPlane,
             org_id: "org_1",
             family,
             via: Via::Direct { base_url },
@@ -739,7 +756,7 @@ mod tests {
             credential: None,
             extra_headers: &BTreeMap::new(),
         };
-        run(settings, t).await
+        run(allowlist, t).await
     }
 
     #[tokio::test]
@@ -902,12 +919,7 @@ mod tests {
     async fn egress_rules_stop_the_test_before_any_request() {
         let hits = Arc::new(AtomicUsize::new(0));
         let base = server(hits.clone()).await;
-        let out = test(
-            &InstallationSettings::default(),
-            "ollama",
-            &format!("{base}/ollama"),
-        )
-        .await;
+        let out = test(&[], "ollama", &format!("{base}/ollama")).await;
         assert_eq!(out["error"]["code"], json!("egress_denied"), "{out}");
         assert_eq!(hits.load(Ordering::SeqCst), 0);
     }
@@ -917,7 +929,12 @@ mod tests {
     }
 
     async fn via_bifrost_with(address: &str, credential: Option<&str>) -> Value {
+        via_bifrost_from(Runner::ControlPlane, address, credential).await
+    }
+
+    async fn via_bifrost_from(runner: Runner, address: &str, credential: Option<&str>) -> Value {
         let t = Target {
+            runner,
             org_id: "org_1",
             family: "openai",
             via: Via::Bifrost { address },
@@ -926,7 +943,7 @@ mod tests {
             extra_headers: &BTreeMap::new(),
         };
         // No egress entry: Bifrost's address is the installation's, not an admin's.
-        run(&InstallationSettings::default(), t).await
+        run(&[], t).await
     }
 
     #[tokio::test]
@@ -935,6 +952,7 @@ mod tests {
         let headers = BTreeMap::from([("x-tenant".to_string(), "acme".to_string())]);
         let url = format!("{base}/keyed");
         let keyed = |credential| Target {
+            runner: Runner::Node,
             org_id: "org_1",
             family: "vllm",
             via: Via::Direct { base_url: &url },
@@ -1010,5 +1028,22 @@ mod tests {
         drop(listener);
         let out = test(&allow_loopback(), "vllm", &format!("http://{addr}")).await;
         assert_eq!(out["error"]["code"], json!("unreachable"), "{out}");
+        // Bifrost's own address is the installation's: the words say whose it is.
+        let bifrost = format!("http://{addr}");
+        let out = via_bifrost_from(Runner::ControlPlane, &bifrost, None).await;
+        assert!(
+            out["error"]["message"]
+                .as_str()
+                .unwrap()
+                .contains("GATEWAY_BIFROST_URL")
+        );
+        let out = via_bifrost_from(Runner::Node, &bifrost, None).await;
+        assert!(
+            out["error"]["message"]
+                .as_str()
+                .unwrap()
+                .contains("its snapshot"),
+            "{out}"
+        );
     }
 }

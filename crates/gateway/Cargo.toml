@@ -22,6 +22,7 @@ lgw-dialect-embeddings.workspace = true
 lgw-adapter-bifrost.workspace = true
 lgw-adapter-openai-compatible.workspace = true
 lgw-adapter-common.workspace = true
+lgw-provider-probe.workspace = true
 anyhow.workspace = true
 async-trait.workspace = true
 axum.workspace = true
