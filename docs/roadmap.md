@@ -14,13 +14,15 @@ lavoro esplorativo dichiarato.
 | 5. Proof of concept verticale | Una chiave, Chat Completions in streaming via Bifrost verso Ollama e Anthropic, evento di consumo, traccia OpenTelemetry | Demo ripetibile con docker compose; misure di overhead | Fatto (Anthropic via passthrough di Bifrost e Ollama con l'adattatore nativo, come da [ADR-0018](adr/0018-bifrost-rotte-passthrough.md); [prova](development.md#prova-del-poc)) |
 | 5b. CLI di coding | Claude Code via Messages con inoltro fedele, Codex CLI via Responses, una CLI Chat Completions | Sessioni reali registrate funzionanti ([clients.md](clients.md#criteri-di-accettazione)) | Fatto (Codex e Aider verificati in sessioni reali; la prova reale di Claude Code è rinviata a quando ci sarà credito API pagato, scelta di Michele del 2026-12-13) |
 | 6. MVP | Tutte le funzioni del perimetro del primo rilascio ([vision.md](vision.md#perimetro)), in sei sotto-fasi | Un criterio per sotto-fase (sotto) | Fatto il 2026-12-16 (6.3 provata con Google, 6.4 sul PC il 2026-12-14, 6.5 e 6.6 il 2026-12-16; xAI solo con un provider finto, la prova vera passa alla 7.6) |
-| 7. Primo rilascio | Aggiornamenti senza fermare il traffico, credenziali dall'Admin API, sicurezza, più nodi, pacchetto e guida d'installazione per agenti ([ADR-0030](adr/0030-installazione-eseguibile-da-un-agente.md)), misure finali | Un criterio per sotto-fase (sotto); il primo rilascio pubblico chiude la fase | In corso: piano scritto il 2026-12-16, 7.1 fatta il 2026-12-17, 7.2 il 2026-12-18 |
+| 7. Primo rilascio | Aggiornamenti senza fermare il traffico, credenziali dall'Admin API, chat nella console, sicurezza, più nodi, pacchetto e guida d'installazione per agenti ([ADR-0030](adr/0030-installazione-eseguibile-da-un-agente.md)), misure finali | Un criterio per sotto-fase (sotto); il primo rilascio pubblico chiude la fase | In corso: piano scritto il 2026-12-16, 7.1 fatta il 2026-12-17, 7.2 il 2026-12-18 |
 
 ## Prossimo passo consigliato
 
-**Fase 7.3** (sicurezza e console in produzione): la 7.1 è fatta e provata sul PC il
+**Chat nella console** ([ADR-0036](adr/0036-chat-nella-console.md), accettato), poi la
+**fase 7.3** (sicurezza e console in produzione). La 7.1 è fatta e provata sul PC il
 2026-12-17, la 7.2 il 2026-12-18 (credenziali dei provider dal nodo, Bifrost senza chiavi
-anche in sviluppo, prova di connessione dalla rete dei nodi). Il piano della fase 7 è [sotto](#fase-7-primo-rilascio-in-corso). Scelta di Michele del
+anche in sviluppo, prova di connessione dalla rete dei nodi). La chat l'ha chiesta Michele
+il 2026-12-18: si fa prima della 7.3, così la revisione di sicurezza la copre. Il piano della fase 7 è [sotto](#fase-7-primo-rilascio-in-corso). Scelta di Michele del
 2026-12-16, alla chiusura della fase 6: la fase 7 completa, con chi installa che con ogni
 probabilità è un agente, e istruzioni d'installazione precise, in Markdown, di prima classe
 e a strati ([ADR-0030](adr/0030-installazione-eseguibile-da-un-agente.md)).
@@ -550,6 +552,9 @@ della guida perché, senza, l'agente dovrebbe aprire l'interfaccia web di Bifros
 la fase escono rilasci 0.x di prova, che servono anche al criterio della 7.5; il primo
 rilascio pubblico chiude la fase.
 
+Su richiesta di Michele del 2026-12-18, fra la 7.2 e la 7.3 entra la [chat nella
+console](#chat-nella-console-prima-della-73).
+
 Fuori dalle sotto-fasi, su richiesta di Michele del 2026-12-17: la console mostra gli
 endpoint per caso d'uso, gli indirizzi alla creazione di una chiave e una documentazione
 d'uso in italiano e inglese ([ADR-0033](adr/0033-endpoint-e-documentazione-nella-console.md)).
@@ -736,6 +741,42 @@ Soddisfatto il 2026-12-18.
   arrivata dal nodo attraverso il nuovo Bifrost di sviluppo; senza chiave Bifrost risponde
   `no_key_supports_model`. Lo stesso vale per una chiave cifrata da `make_snapshot.py`,
   con un nodo senza piano di controllo.
+
+### Chat nella console (prima della 7.3)
+
+Richiesta di Michele del 2026-12-18: la chat classica nella console, per usare i modelli
+configurati nel gateway, con la scelta del modello, il ragionamento e gli allegati, e le
+risposte rese con mdlib-pure. Le regole sono in
+[ADR-0036](adr/0036-chat-nella-console.md), accettato lo stesso giorno; cambia il perimetro di
+[vision.md](vision.md#perimetro), che prima metteva fuori ogni chat.
+
+**Dentro:**
+
+- La pagina Chat:
+  - scelta fra i modelli logici consentiti;
+  - ragionamento con livello di sforzo, mostrato mentre arriva;
+  - allegati: immagini, PDF e file di testo, secondo le capacità del modello;
+  - conversazioni salvate nel browser;
+  - risposte rese con mdlib-pure, senza caricare immagini remote.
+- Un token breve della chat, firmato dal piano di controllo e verificato dai nodi senza
+  chiamarlo. Gli eventi di consumo portano l'utente (`tenant.user_id`).
+- Sul nodo:
+  - CORS solo per l'origine della console;
+  - `/v1/models` con le capacità dei modelli logici;
+  - un limite esplicito di 32 MB per le richieste, al posto dei 2 MB predefiniti di Axum.
+- Un'impostazione d'organizzazione per spegnere la chat.
+
+L'ordine dei lavori è quello della 7.2: ADR, contratti, piano di controllo e nodo, console.
+
+**Criterio di uscita:**
+- Dalla console un membro sceglie un modello Anthropic, uno OpenAI e uno locale e riceve
+  risposte in streaming, rese con mdlib-pure.
+- Dove il modello li accetta, manda un'immagine e un PDF e vede il ragionamento mentre
+  arriva.
+- Una richiesta da 20 MB passa.
+- I consumi della chat portano il suo utente.
+- Il nodo rifiuta un token scaduto o di un'altra organizzazione.
+- Un'origine diversa dalla console non riceve intestazioni CORS.
 
 ### Fase 7.3: sicurezza e console in produzione
 

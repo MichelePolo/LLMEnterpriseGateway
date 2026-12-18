@@ -14,6 +14,7 @@ pratiche sono in [development.md](development.md#console).
 | Provider ed endpoint | Tipo di provider, URL base (anche Ollama, vLLM, LM Studio), credenziali, timeout, test di connessione, stato di salute | Admin di organizzazione |
 | Modelli e rotte | Modelli logici, deployment, pesi, fallback, prezzi per token, capacità (tool, vision, thinking, più risposte...), interruttori per modello logico come "consenti più risposte" e comportamento con strumenti a testo libero ("traduci" o "rifiuta") | Admin di organizzazione |
 | Organizzazioni, progetti, chiavi | Creazione, budget e rate limit a cascata, modelli consentiti, emissione, rotazione e revoca delle chiavi | Admin di organizzazione e di progetto |
+| Chat | Conversazioni con i modelli logici consentiti: scelta del modello, ragionamento, allegati, risposte rese con mdlib-pure; le conversazioni restano nel browser ([ADR-0036](adr/0036-chat-nella-console.md)) | Tutti i ruoli tranne l'auditor |
 | Endpoint e documentazione | Gli indirizzi da dare ai client, per caso d'uso, e le guide d'uso con l'URL del gateway negli esempi ([ADR-0033](adr/0033-endpoint-e-documentazione-nella-console.md)) | Tutti i ruoli |
 | Utenti e accessi | Inviti, ruoli, IdP OIDC (Google), mappatura gruppi → ruoli, domini ammessi | Admin di organizzazione |
 | Policy e logging | Regole di accesso, politica dei payload con ereditarietà e blocchi | Admin di organizzazione e di progetto |
