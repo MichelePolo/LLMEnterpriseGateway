@@ -352,13 +352,20 @@
         "direct_keys_disabled": "Bifrost ha elencato i modelli con una chiave sua invece della credenziale del provider: accendi le chiavi dirette in Bifrost («Allow Direct API Keys»), altrimenti i nodi rifiutano le sue risposte.",
         "unexpected_response": "Il server ha dato una risposta inattesa.",
         "unreachable_bifrost": "Il piano di controllo non raggiunge Bifrost (GATEWAY_BIFROST_URL): scrivi il nome del modello a mano.",
-        "unauthorized_bifrost": "Il fornitore o Bifrost rifiutano la richiesta: controlla la credenziale del provider (senza, Bifrost usa le chiavi sue, se ne ha) e che Bifrost non chieda chiavi virtuali."
+        "unauthorized_bifrost": "Il fornitore o Bifrost rifiutano la richiesta: controlla la credenziale del provider (senza, Bifrost usa le chiavi sue, se ne ha) e che Bifrost non chieda chiavi virtuali.",
+        "unreachable_node": "Il server non accetta connessioni dal nodo che ha fatto la prova.",
+        "unreachable_bifrost_node": "Il nodo che ha fatto la prova non raggiunge il suo Bifrost: scrivi il nome del modello a mano."
       },
       "hintBifrost": "Modelli letti dal fornitore attraverso Bifrost: scegline uno per compilare il modulo. Strumenti e immagini restano sui valori della famiglia.",
       "loading": "Lettura dei modelli…",
       "reload": "Ricarica i modelli",
       "deprecatedTag": "deprecato",
-      "serverDefault": "Il server usa {{value}} token come contesto predefinito (lo mostra {{model}}, caricato). Impostalo sul provider, in Modifica: vale per i deployment senza un valore proprio."
+      "serverDefault": "Il server usa {{value}} token come contesto predefinito (lo mostra {{model}}, caricato). Impostalo sul provider, in Modifica: vale per i deployment senza un valore proprio.",
+      "from": {
+        "node": "Prova fatta da un nodo, con la sua rete.",
+        "nodeNamed": "Prova fatta dal nodo {{name}}, con la sua rete.",
+        "control_plane": "Prova fatta dal piano di controllo: nessun nodo collegato poteva farla."
+      }
     }
   },
   "capability": {

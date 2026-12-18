@@ -122,8 +122,7 @@ Note sull'implementazione:
   ([distribuzione](configuration.md#prove-di-connessione-dai-nodi)). Se nessun nodo può
   eseguirla, la fa il piano di controllo come sopra. `tested_from` dice dove è stata
   eseguita. Solo l'admin d'installazione vede id e nome del nodo, e solo lui può sceglierne
-  uno con `node_id`. Nel codice arriva con il passo successivo
-  della 7.2: oggi la prova parte sempre dal piano di controllo.
+  uno con `node_id`.
 - **Rotazione** di una chiave con periodo di sovrapposizione (default 24 ore): la vecchia
   passa allo stato `expiring` e scade alla fine del periodo.
 - **Anteprima dell'impostazione effettiva**: dato un cambio proposto di limiti o logging,

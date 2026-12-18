@@ -26,6 +26,8 @@ use crate::http::{
 };
 use crate::idempotency;
 use crate::state::AppState;
+use lgw_config::secrets::MAX_CREDENTIAL_CHARS;
+use lgw_provider_probe::ProviderTestRequest;
 
 use super::installation::load_settings;
 
@@ -514,14 +516,64 @@ pub async fn patch(
     ))
 }
 
+#[derive(Deserialize)]
+pub struct TestQuery {
+    node_id: Option<String>,
+}
+
+/// What a connection test needs about a provider, saved or not.
+struct TestTarget {
+    provider_id: Option<String>,
+    family: String,
+    base_url: Option<String>,
+    credential: Option<String>,
+    extra_headers: BTreeMap<String, String>,
+    connect_ms: u64,
+}
+
+/// Runs a connection test of `org_id` where ADR-0035 says ([`crate::provider_tests`]).
+async fn run_test(
+    state: &AppState,
+    who: &Principal,
+    org_id: String,
+    t: TestTarget,
+    node_id: Option<&str>,
+) -> ApiResult<Json<Value>> {
+    let direct = self_hosted(&t.family);
+    if direct && t.base_url.is_none() {
+        return Err(ApiError::internal());
+    }
+    let settings = load_settings(state).await?;
+    let request = ProviderTestRequest {
+        egress_allowlist: settings.rules_for(&org_id),
+        organization_id: org_id,
+        provider_id: t.provider_id,
+        family: t.family,
+        // Vendor families go through Bifrost: their address and headers are not sent.
+        base_url: t.base_url.filter(|_| direct),
+        credential: t.credential,
+        extra_headers: if direct {
+            t.extra_headers
+        } else {
+            BTreeMap::new()
+        },
+        connect_ms: t.connect_ms,
+    };
+    Ok(Json(
+        crate::provider_tests::run(state, who, request, node_id).await?,
+    ))
+}
+
 /// `POST .../providers/{id}/test`: lists the models a provider offers with what the
-/// server declares about them ([`crate::provider_test`]): a self-hosted server directly,
-/// a vendor family through Bifrost, with the saved credential, as the nodes send it.
+/// server declares about them (`lgw-provider-probe`): a self-hosted server directly, a
+/// vendor family through Bifrost, with the saved credential, as the nodes send it. A
+/// connected node runs it when there is one, the control plane otherwise (ADR-0035).
 /// Always 200, failures included.
 pub async fn test(
     State(state): State<Arc<AppState>>,
     who: Principal,
     Path((org_id, provider_id)): Path<(String, String)>,
+    Query(q): Query<TestQuery>,
 ) -> ApiResult<Json<Value>> {
     who.require_org(&state, &org_id, OrgRole::Admin).await?;
     // The row is read on a pooled connection that goes back before the outbound calls.
@@ -529,20 +581,9 @@ pub async fn test(
         let mut conn = state.pool.acquire().await?;
         fetch_provider(&mut conn, &org_id, &provider_id, false).await?
     };
-    let family: String = row.try_get("family")?;
-    let base_url: Option<String> = row.try_get("base_url")?;
-    let via = if self_hosted(&family) {
-        crate::provider_test::Via::Direct {
-            base_url: base_url.as_deref().ok_or_else(ApiError::internal)?,
-        }
-    } else {
-        crate::provider_test::Via::Bifrost {
-            address: &state.bifrost_url,
-        }
-    };
     let timeouts: Timeouts =
         serde_json::from_value(row.try_get("timeouts")?).map_err(|_| ApiError::internal())?;
-    let saved = match row.try_get::<Option<Vec<u8>>, _>("credential_enc")? {
+    let credential = match row.try_get::<Option<Vec<u8>>, _>("credential_enc")? {
         Some(sealed) => Some(
             String::from_utf8(
                 state
@@ -554,18 +595,52 @@ pub async fn test(
         ),
         None => None,
     };
-    let extra_headers: BTreeMap<String, String> =
-        serde_json::from_value(row.try_get("extra_headers")?).map_err(|_| ApiError::internal())?;
-    let settings = load_settings(&state).await?;
-    let target = crate::provider_test::Target {
-        org_id: &org_id,
-        family: &family,
-        via,
+    let target = TestTarget {
+        family: row.try_get("family")?,
+        base_url: row.try_get("base_url")?,
+        credential,
+        extra_headers: serde_json::from_value(row.try_get("extra_headers")?)
+            .map_err(|_| ApiError::internal())?,
         connect_ms: timeouts.connect_ms,
-        credential: saved.as_deref(),
-        extra_headers: &extra_headers,
+        provider_id: Some(provider_id),
     };
-    Ok(Json(crate::provider_test::run(&settings, target).await))
+    run_test(&state, &who, org_id, target, q.node_id.as_deref()).await
+}
+
+/// `POST .../provider-tests`: the test of a configuration before saving it, with the
+/// checks of a save (family, address, egress rules). Nothing is stored: the credential
+/// serves this call only, and reaches the node that runs the test encrypted for that node.
+pub async fn test_draft(
+    State(state): State<Arc<AppState>>,
+    who: Principal,
+    Path(org_id): Path<String>,
+    Query(q): Query<TestQuery>,
+    Json(body): Json<Value>,
+) -> ApiResult<Json<Value>> {
+    who.require_org(&state, &org_id, OrgRole::Admin).await?;
+    let input: ProviderInput = parse_body(body)?;
+    input.validate(&input.family)?;
+    let base_url = destination(&state, &org_id, &input.family, input.base_url.as_deref()).await?;
+    let credential = input.credential.filter(|c| !c.is_empty());
+    // The longest credential a node accepts, as for a saved one.
+    if credential
+        .as_ref()
+        .is_some_and(|c| c.chars().count() > MAX_CREDENTIAL_CHARS)
+    {
+        return Err(ApiError::validation(
+            "/credential",
+            format!("at most {MAX_CREDENTIAL_CHARS} characters"),
+        ));
+    }
+    let target = TestTarget {
+        provider_id: None,
+        family: input.family,
+        base_url,
+        credential,
+        extra_headers: input.extra_headers,
+        connect_ms: input.timeouts.connect_ms,
+    };
+    run_test(&state, &who, org_id, target, q.node_id.as_deref()).await
 }
 
 /// Names of the models whose route targets any of `deployment_ids`.

@@ -138,6 +138,10 @@ pub fn router() -> Router<Arc<AppState>> {
         )
         .route(&format!("{provider}/test"), post(providers::test))
         .route(
+            &format!("{org}/provider-tests"),
+            post(providers::test_draft),
+        )
+        .route(
             &format!("{provider}/deployments"),
             get(providers::list_deployments).post(providers::create_deployment),
         )

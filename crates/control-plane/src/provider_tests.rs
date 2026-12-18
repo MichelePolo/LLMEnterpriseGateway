@@ -1,0 +1,633 @@
+//! Connection tests run by a node (ADR-0035). The Admin API hands a test to a connected
+//! node, which takes it with a long poll like the snapshot, runs it with its own network,
+//! DNS and Bifrost, and hands back the result. Tests waiting for a node live in memory
+//! only, like the snapshot long poll: they are never stored and create no configuration
+//! version. Without a suitable node, or when the node does not take the test within 5
+//! seconds, the control plane runs it itself.
+
+use std::collections::{HashMap, VecDeque};
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::Duration;
+
+use axum::Json;
+use axum::body::Bytes;
+use axum::extract::{Path, Query, State};
+use axum::http::{HeaderMap, StatusCode};
+use axum::response::{IntoResponse, Response};
+use lgw_config::secrets::NodeKey;
+use lgw_provider_probe::{ProviderTestRequest, Runner};
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value, json};
+use sqlx::Row;
+use tokio::sync::{Notify, oneshot};
+use tokio::time::Instant;
+
+use crate::api::installation::node_key_context;
+use crate::auth::Principal;
+use crate::crypto::new_id;
+use crate::distribution::authenticate_node;
+use crate::error::{ApiError, ApiResult};
+use crate::http::ts;
+use crate::state::AppState;
+
+/// Largest result a node may hand back.
+pub const MAX_RESULT: usize = 4 << 20;
+/// A node qualifies when it asked for tests this recently.
+const RECENT: Duration = Duration::from_secs(35);
+/// How long a test waits for its node to take it.
+const PICKUP: Duration = Duration::from_secs(5);
+/// How long the Admin API call waits in all.
+const DEADLINE: Duration = Duration::from_secs(45);
+/// Longest wait of one long poll, in seconds.
+const MAX_WAIT_S: u64 = 30;
+
+/// The tests waiting for nodes, and the nodes that ask for them.
+#[derive(Default)]
+pub struct TestHub {
+    inner: Mutex<Inner>,
+}
+
+#[derive(Default)]
+struct Inner {
+    nodes: HashMap<String, Slot>,
+    /// Tests handed to a node and not answered yet, by test id.
+    running: HashMap<String, Running>,
+}
+
+/// What the hub knows about one node.
+struct Slot {
+    /// Long polls open now.
+    polls: usize,
+    /// When the node last opened or closed a long poll.
+    heard: Instant,
+    queue: VecDeque<Queued>,
+    notify: Arc<Notify>,
+}
+
+impl Slot {
+    fn new() -> Self {
+        Self {
+            polls: 0,
+            heard: Instant::now(),
+            queue: VecDeque::new(),
+            notify: Arc::new(Notify::new()),
+        }
+    }
+}
+
+struct Queued {
+    id: String,
+    job: Value,
+    taken: oneshot::Sender<()>,
+}
+
+struct Running {
+    node_id: String,
+    reply: oneshot::Sender<Outcome>,
+}
+
+/// A test offered to a node. Dropping it takes the test back, whatever happened: the
+/// node no longer finds it, and a late result gets `404`.
+pub struct Offer<'a> {
+    hub: &'a TestHub,
+    node_id: String,
+    id: String,
+    taken: oneshot::Receiver<()>,
+    reply: oneshot::Receiver<Outcome>,
+}
+
+impl Offer<'_> {
+    /// Takes the test back if the node has not taken it yet; false if it has.
+    fn withdraw(&self) -> bool {
+        self.hub.withdraw(&self.node_id, &self.id)
+    }
+}
+
+impl Drop for Offer<'_> {
+    fn drop(&mut self) {
+        self.hub.withdraw(&self.node_id, &self.id);
+        self.hub.lock().running.remove(&self.id);
+    }
+}
+
+/// Counts a long poll as open while it lasts, even when the node goes away mid-poll.
+struct PollGuard<'a> {
+    hub: &'a TestHub,
+    node_id: &'a str,
+}
+
+impl Drop for PollGuard<'_> {
+    fn drop(&mut self) {
+        if let Some(slot) = self.hub.lock().nodes.get_mut(self.node_id) {
+            slot.polls = slot.polls.saturating_sub(1);
+            slot.heard = Instant::now();
+        }
+    }
+}
+
+impl TestHub {
+    fn lock(&self) -> MutexGuard<'_, Inner> {
+        self.inner.lock().expect("test hub lock poisoned")
+    }
+
+    /// The nodes that asked for tests within the last 35 seconds, with when each was last
+    /// heard from: now for a node that is waiting.
+    fn recent(&self) -> Vec<(String, Instant)> {
+        let now = Instant::now();
+        self.lock()
+            .nodes
+            .iter()
+            .filter_map(|(id, slot)| {
+                let heard = if slot.polls > 0 { now } else { slot.heard };
+                (now.duration_since(heard) <= RECENT).then(|| (id.clone(), heard))
+            })
+            .collect()
+    }
+
+    /// Queues test `id` for `node_id` and wakes its long poll.
+    fn offer(&self, node_id: &str, id: &str, job: Value) -> Offer<'_> {
+        let (taken_tx, taken) = oneshot::channel();
+        let (reply_tx, reply) = oneshot::channel();
+        let mut inner = self.lock();
+        inner.running.insert(
+            id.to_string(),
+            Running {
+                node_id: node_id.to_string(),
+                reply: reply_tx,
+            },
+        );
+        let slot = inner
+            .nodes
+            .entry(node_id.to_string())
+            .or_insert_with(Slot::new);
+        slot.queue.push_back(Queued {
+            id: id.to_string(),
+            job,
+            taken: taken_tx,
+        });
+        slot.notify.notify_one();
+        Offer {
+            hub: self,
+            node_id: node_id.to_string(),
+            id: id.to_string(),
+            taken,
+            reply,
+        }
+    }
+
+    /// Removes test `id` from the queue of `node_id`; false when it is not there (taken).
+    fn withdraw(&self, node_id: &str, id: &str) -> bool {
+        let mut inner = self.lock();
+        let withdrawn = inner.nodes.get_mut(node_id).is_some_and(|slot| {
+            let before = slot.queue.len();
+            slot.queue.retain(|q| q.id != id);
+            slot.queue.len() != before
+        });
+        if withdrawn {
+            inner.running.remove(id);
+        }
+        withdrawn
+    }
+
+    /// The first queued test whose caller still waits, marked as taken.
+    fn take(&self, node_id: &str) -> Option<Value> {
+        let mut inner = self.lock();
+        let slot = inner.nodes.get_mut(node_id)?;
+        while let Some(q) = slot.queue.pop_front() {
+            if q.taken.send(()).is_ok() {
+                return Some(q.job);
+            }
+        }
+        None
+    }
+
+    /// The long poll of `node_id`: its next test, or `None` after `wait` or when the
+    /// control plane stops.
+    async fn next(
+        &self,
+        node_id: &str,
+        wait: Duration,
+        stopping: impl Future<Output = ()>,
+    ) -> Option<Value> {
+        let notify = {
+            let mut inner = self.lock();
+            let slot = inner
+                .nodes
+                .entry(node_id.to_string())
+                .or_insert_with(Slot::new);
+            slot.polls += 1;
+            slot.heard = Instant::now();
+            slot.notify.clone()
+        };
+        let _open = PollGuard { hub: self, node_id };
+        let deadline = Instant::now() + wait;
+        tokio::pin!(stopping);
+        loop {
+            // Registered before looking at the queue, so a test queued in between still
+            // wakes this poll.
+            let notified = notify.notified();
+            tokio::pin!(notified);
+            notified.as_mut().enable();
+            if let Some(job) = self.take(node_id) {
+                return Some(job);
+            }
+            tokio::select! {
+                () = &mut notified => {}
+                () = tokio::time::sleep_until(deadline) => return None,
+                () = &mut stopping => return None,
+            }
+        }
+    }
+
+    /// Hands the result of test `id` to its caller; false when no caller waits for that
+    /// test from that node.
+    fn deliver(&self, node_id: &str, id: &str, outcome: Outcome) -> bool {
+        let mut inner = self.lock();
+        if inner.running.get(id).is_none_or(|r| r.node_id != node_id) {
+            return false;
+        }
+        let running = inner.running.remove(id).expect("checked above");
+        running.reply.send(outcome).is_ok()
+    }
+}
+
+/// Failure codes of `ProviderTestOutcome.error.code`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum ErrorCode {
+    Unreachable,
+    DnsError,
+    TlsError,
+    Unauthorized,
+    NotFound,
+    Timeout,
+    EgressDenied,
+    DirectKeysDisabled,
+    UnexpectedResponse,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+struct OutcomeError {
+    code: ErrorCode,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    message: Option<String>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+struct ObservedDefault {
+    value: u32,
+    model: String,
+}
+
+/// `ProviderTestOutcome` of distribution.yaml, as a node hands it back. Only these fields
+/// reach the Admin API: anything else the node sends is dropped.
+#[derive(Debug, Serialize, Deserialize)]
+pub struct Outcome {
+    ok: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    latency_ms: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    models: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    catalog: Option<Vec<Map<String, Value>>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    default_context_window: Option<ObservedDefault>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    error: Option<OutcomeError>,
+}
+
+impl Outcome {
+    fn failed(code: ErrorCode, message: &str) -> Self {
+        Self {
+            ok: false,
+            latency_ms: None,
+            models: None,
+            catalog: None,
+            default_context_window: None,
+            error: Some(OutcomeError {
+                code,
+                message: Some(message.to_string()),
+            }),
+        }
+    }
+
+    /// The limits of the schema that serde does not check: the JSON pointer of the first
+    /// field outside them.
+    fn check(&self) -> Result<(), &'static str> {
+        if self.models.as_ref().is_some_and(|m| m.len() > 200) {
+            return Err("/models");
+        }
+        if self.catalog.as_ref().is_some_and(|c| c.len() > 200) {
+            return Err("/catalog");
+        }
+        if self
+            .default_context_window
+            .as_ref()
+            .is_some_and(|d| d.value == 0)
+        {
+            return Err("/default_context_window/value");
+        }
+        let message = self.error.as_ref().and_then(|e| e.message.as_deref());
+        if message.is_some_and(|m| m.chars().count() > 500) {
+            return Err("/error/message");
+        }
+        Ok(())
+    }
+}
+
+/// `ProviderTestResult` with where the test ran.
+fn with_origin(mut result: Value, tested_from: Value) -> Value {
+    result["tested_from"] = tested_from;
+    result
+}
+
+/// The node chosen for a test.
+struct Chosen {
+    id: String,
+    name: String,
+    key: NodeKey,
+}
+
+/// `tested_from` of a test run on `node`: its id and name only for the installation admin,
+/// who can list the nodes.
+fn on_node(who: &Principal, node: &Chosen) -> Value {
+    if who.installation_admin {
+        json!({"kind": "node", "node_id": node.id, "node_name": node.name})
+    } else {
+        json!({"kind": "node"})
+    }
+}
+
+/// The node that runs a test: among the nodes that asked for tests in the last 35 seconds
+/// and read credentials (not revoked, with a key that opens), the one heard from most
+/// recently. `only` restricts the choice to one node.
+async fn choose(state: &AppState, only: Option<&str>) -> ApiResult<Option<Chosen>> {
+    let mut recent = state.tests.recent();
+    if let Some(id) = only {
+        recent.retain(|(node, _)| node == id);
+    }
+    if recent.is_empty() {
+        return Ok(None);
+    }
+    let ids: Vec<String> = recent.iter().map(|(id, _)| id.clone()).collect();
+    let rows = sqlx::query(
+        "SELECT id, name, secrets_key_enc FROM nodes
+         WHERE revoked_at IS NULL AND secrets_key_enc IS NOT NULL AND id = ANY($1)",
+    )
+    .bind(&ids)
+    .fetch_all(&state.pool)
+    .await?;
+    recent.sort_by_key(|(_, heard)| std::cmp::Reverse(*heard));
+    for (id, _) in recent {
+        let Some(row) = rows.iter().find(|r| r.get::<String, _>("id") == id) else {
+            continue;
+        };
+        let sealed: Vec<u8> = row.try_get("secrets_key_enc")?;
+        let Some(raw) = state
+            .vault
+            .open(&node_key_context(&id), &sealed)
+            .ok()
+            .and_then(|k| <[u8; 32]>::try_from(k).ok())
+        else {
+            tracing::error!(node = %id, "node key does not decrypt: the node cannot run tests");
+            continue;
+        };
+        return Ok(Some(Chosen {
+            name: row.try_get("name")?,
+            id,
+            key: NodeKey::from_bytes(raw),
+        }));
+    }
+    Ok(None)
+}
+
+async fn on_control_plane(state: &AppState, request: &ProviderTestRequest) -> Value {
+    let result = request
+        .run(Runner::ControlPlane, Some(&state.bifrost_url))
+        .await;
+    with_origin(result, json!({"kind": "control_plane"}))
+}
+
+/// Runs a connection test where ADR-0035 says: on a connected node, or on the control
+/// plane when no node can. `node_id` (installation admin only) asks for one node, with no
+/// fallback. The result is a `ProviderTestResult` with `tested_from`.
+pub async fn run(
+    state: &AppState,
+    who: &Principal,
+    request: ProviderTestRequest,
+    node_id: Option<&str>,
+) -> ApiResult<Value> {
+    if node_id.is_some() {
+        who.require_installation_admin()?;
+    }
+    let chosen = match (choose(state, node_id).await?, node_id) {
+        (Some(chosen), _) => chosen,
+        // The same answer for an id that is not a node: the parameter does not tell
+        // which ids exist.
+        (None, Some(_)) => {
+            return Err(ApiError::conflict(
+                "node_not_connected",
+                "The node does not read credentials, or has not asked for tests in the last 35 seconds.",
+            ));
+        }
+        (None, None) => return Ok(on_control_plane(state, &request).await),
+    };
+    let started = Instant::now();
+    let id = new_id("ptest");
+    let job = json!({
+        "id": id,
+        "expires_at": ts(time::OffsetDateTime::now_utc() + DEADLINE),
+        "request": request.seal(&chosen.id, &chosen.key),
+    });
+    let tested_from = on_node(who, &chosen);
+    let mut offer = state.tests.offer(&chosen.id, &id, job);
+    let taken = tokio::time::timeout(PICKUP, &mut offer.taken)
+        .await
+        .is_ok_and(|r| r.is_ok());
+    if !taken && offer.withdraw() {
+        if node_id.is_some() {
+            let late = Outcome::failed(
+                ErrorCode::Timeout,
+                "The node did not take the test within 5 seconds.",
+            );
+            return Ok(with_origin(json!(late), tested_from));
+        }
+        tracing::warn!(node = %chosen.id, "node did not take a connection test within 5 seconds: the control plane runs it");
+        return Ok(on_control_plane(state, &request).await);
+    }
+    let answer = tokio::select! {
+        r = tokio::time::timeout_at(started + DEADLINE, &mut offer.reply) => r.ok().and_then(Result::ok),
+        () = state.stopping() => None,
+    };
+    let outcome = answer
+        .unwrap_or_else(|| Outcome::failed(ErrorCode::Timeout, "The node did not answer in time."));
+    Ok(with_origin(json!(outcome), tested_from))
+}
+
+#[derive(Deserialize)]
+pub struct WaitQuery {
+    wait: Option<u64>,
+}
+
+/// `GET /distribution/v1/provider-tests`: the next test for this node, or `204` after the
+/// wait.
+pub async fn next_test(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Query(q): Query<WaitQuery>,
+) -> ApiResult<Response> {
+    let node_id = authenticate_node(&state, &headers).await?;
+    let wait = q.wait.unwrap_or(MAX_WAIT_S);
+    if wait > MAX_WAIT_S {
+        return Err(ApiError::validation("/wait", "between 0 and 30 seconds"));
+    }
+    let job = state
+        .tests
+        .next(&node_id, Duration::from_secs(wait), state.stopping())
+        .await;
+    Ok(match job {
+        Some(job) => Json(job).into_response(),
+        None => StatusCode::NO_CONTENT.into_response(),
+    })
+}
+
+/// `POST /distribution/v1/provider-tests/{test_id}/result`: the result of a test this node
+/// took. `404` when nobody waits for it any more, or it was handed to another node.
+pub async fn post_result(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Path(test_id): Path<String>,
+    body: Bytes,
+) -> ApiResult<StatusCode> {
+    let node_id = authenticate_node(&state, &headers).await?;
+    // `422` as distribution.yaml says; the error never quotes the body, which may carry
+    // what the remote server said.
+    let invalid = |pointer: &str| {
+        ApiError::unprocessable(
+            "invalid_result",
+            "The result does not follow ProviderTestOutcome.",
+        )
+        .field(pointer, "outside the schema or its limits")
+    };
+    let outcome: Outcome = serde_json::from_slice(&body).map_err(|_| invalid(""))?;
+    outcome.check().map_err(invalid)?;
+    if state.tests.deliver(&node_id, &test_id, outcome) {
+        Ok(StatusCode::NO_CONTENT)
+    } else {
+        Err(ApiError::not_found())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn outcome() -> Outcome {
+        serde_json::from_value(json!({"ok": true, "models": ["m"], "catalog": [{"id": "m"}]}))
+            .unwrap()
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_waiting_node_takes_a_test_and_answers_it() {
+        let hub = TestHub::default();
+        let poll = hub.next("node_a", Duration::from_secs(30), std::future::pending());
+        tokio::pin!(poll);
+        // The node is waiting: it is heard from now.
+        tokio::select! {
+            _ = &mut poll => panic!("no test yet"),
+            () = tokio::time::sleep(Duration::from_secs(1)) => {}
+        }
+        assert_eq!(hub.recent().len(), 1);
+        let mut offer = hub.offer("node_a", "ptest_1", json!({"id": "ptest_1"}));
+        assert_eq!(poll.await, Some(json!({"id": "ptest_1"})));
+        assert!((&mut offer.taken).await.is_ok());
+        assert!(!offer.withdraw(), "taken: it cannot be withdrawn");
+        // Only the node it was handed to can answer it, once.
+        assert!(!hub.deliver("node_b", "ptest_1", outcome()));
+        assert!(hub.deliver("node_a", "ptest_1", outcome()));
+        assert!((&mut offer.reply).await.unwrap().ok);
+        assert!(!hub.deliver("node_a", "ptest_1", outcome()));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_test_queued_before_the_poll_is_not_lost() {
+        let hub = TestHub::default();
+        let _offer = hub.offer("node_a", "ptest_1", json!(1));
+        let job = hub
+            .next("node_a", Duration::from_secs(30), std::future::pending())
+            .await;
+        assert_eq!(job, Some(json!(1)));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_test_withdrawn_or_abandoned_never_reaches_the_node() {
+        let hub = TestHub::default();
+        let offer = hub.offer("node_a", "ptest_1", json!(1));
+        assert!(offer.withdraw());
+        drop(offer);
+        // The caller went away (dropped): the queue is clean and a late result is refused.
+        drop(hub.offer("node_a", "ptest_2", json!(2)));
+        let job = hub
+            .next("node_a", Duration::from_secs(1), std::future::pending())
+            .await;
+        assert_eq!(job, None);
+        assert!(!hub.deliver("node_a", "ptest_2", outcome()));
+        assert!(hub.lock().running.is_empty());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_node_counts_as_connected_for_35_seconds_after_its_last_poll() {
+        let hub = TestHub::default();
+        assert!(hub.recent().is_empty());
+        let job = hub
+            .next("node_a", Duration::from_secs(30), std::future::pending())
+            .await;
+        assert_eq!(job, None, "204 after the wait");
+        tokio::time::advance(Duration::from_secs(35)).await;
+        assert_eq!(hub.recent().len(), 1);
+        tokio::time::advance(Duration::from_secs(1)).await;
+        assert!(hub.recent().is_empty());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_poll_ends_when_the_control_plane_stops() {
+        let hub = TestHub::default();
+        let job = hub
+            .next("node_a", Duration::from_secs(30), std::future::ready(()))
+            .await;
+        assert_eq!(job, None);
+        assert_eq!(hub.lock().nodes["node_a"].polls, 0);
+    }
+
+    #[test]
+    fn a_result_keeps_only_the_fields_of_the_schema_within_its_limits() {
+        let parsed: Outcome = serde_json::from_value(json!({
+            "ok": false,
+            "error": {"code": "dns_error", "message": "The host name does not resolve."},
+            "tested_from": {"kind": "node", "node_id": "node_forged"},
+            "body": "what the server said"
+        }))
+        .unwrap();
+        assert_eq!(parsed.check(), Ok(()));
+        assert_eq!(
+            json!(parsed),
+            json!({"ok": false, "error": {"code": "dns_error", "message": "The host name does not resolve."}})
+        );
+        let unknown_code =
+            serde_json::from_value::<Outcome>(json!({"ok": false, "error": {"code": "teapot"}}));
+        assert!(unknown_code.is_err());
+        let too_long: Outcome = serde_json::from_value(
+            json!({"ok": false, "error": {"code": "timeout", "message": "x".repeat(501)}}),
+        )
+        .unwrap();
+        assert_eq!(too_long.check(), Err("/error/message"));
+        let many: Outcome =
+            serde_json::from_value(json!({"ok": true, "models": vec!["m"; 201]})).unwrap();
+        assert_eq!(many.check(), Err("/models"));
+        let zero: Outcome = serde_json::from_value(
+            json!({"ok": true, "default_context_window": {"value": 0, "model": "m"}}),
+        )
+        .unwrap();
+        assert_eq!(zero.check(), Err("/default_context_window/value"));
+    }
+}

@@ -18,6 +18,7 @@ Le scelte di fondo sono negli ADR [0002](adr/0002-rust-e-react.md),
 | `crates/adapter-common` | Trasporto HTTP condiviso dagli adattatori: timeout, SSE, errori canonici |
 | `crates/adapter-bifrost` | `ProviderAdapter` verso il sidecar Bifrost, unico crate che conosce Bifrost (invariante 2) |
 | `crates/adapter-openai-compatible` | `ProviderAdapter` nativo verso Ollama, vLLM, LM Studio, per chat ed embedding |
+| `crates/provider-probe` | Prova di connessione di un provider e regole di uscita, condivise da nodo e piano di controllo; contenuto cifrato della richiesta per un nodo ([ADR-0035](adr/0035-prova-di-connessione-eseguita-da-un-nodo.md)) |
 | `crates/policy` | Policy Cedar: schema del gateway (`spec/cedar/`), validazione e valutazione, usate da nodo e piano di controllo ([ADR-0026](adr/0026-policy-cedar-sulle-destinazioni.md)) |
 | `crates/gateway` | Binario `gateway`: nodo del piano dati (componenti 2-8): autenticazione, routing con fallback, metering, tracce, pull dello snapshot firmato |
 | `crates/control-plane` | Binario `control-plane`: Admin API su PostgreSQL (migrazioni in `migrations/`), compilazione e distribuzione dello snapshot (componenti 9-15) |

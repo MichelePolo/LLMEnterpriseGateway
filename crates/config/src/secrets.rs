@@ -27,11 +27,26 @@ pub const SECRETS_SCHEMA: &str =
 /// Longest credential the content schema accepts, in characters.
 pub const MAX_CREDENTIAL_CHARS: usize = 8192;
 
+/// `typ` of the protected header of a connection test request for one node (ADR-0035).
+/// The snapshot `secrets` carry no `typ`: each kind opens only as itself.
+pub const PROVIDER_TEST_TYP: &str = "lgw-provider-test";
+
 const SALT: &[u8] = b"lgw-node-secrets-v1";
 const INFO: &[u8] = b"A256KW";
 const ALG: &str = "A256KW";
-const PROTECTED: &str = r#"{"enc":"A256GCM","cty":"application/json"}"#;
 const TAG_LEN: usize = 16;
+
+/// The protected header, with `typ` when the JWE is not the snapshot `secrets`. Written by
+/// hand to keep the member order of the reference implementation.
+fn protected_header(typ: Option<&str>) -> String {
+    match typ {
+        None => r#"{"enc":"A256GCM","cty":"application/json"}"#.to_string(),
+        Some(t) => format!(
+            r#"{{"enc":"A256GCM","cty":"application/json","typ":{}}}"#,
+            serde_json::Value::from(t)
+        ),
+    }
+}
 
 /// The key-wrapping key of a node. `Debug` never prints it.
 #[derive(Clone, PartialEq, Eq)]
@@ -173,15 +188,21 @@ fn random<const N: usize>() -> [u8; N] {
 impl Jwe {
     /// Encrypts `content` for `recipients` (node id and key), with a new content key.
     pub fn seal(content: &SecretsContent, recipients: &[(&str, &NodeKey)]) -> Self {
+        let plain = serde_json::to_vec(content).expect("secrets content serializes");
+        Self::seal_bytes(&plain, None, recipients)
+    }
+
+    /// Encrypts `plain` for `recipients`, with `typ` in the protected header (`None` for
+    /// the snapshot `secrets`).
+    pub fn seal_bytes(plain: &[u8], typ: Option<&str>, recipients: &[(&str, &NodeKey)]) -> Self {
         let cek: [u8; 32] = random();
         let iv: [u8; 12] = random();
-        let protected = b64(PROTECTED.as_bytes());
-        let plain = serde_json::to_vec(content).expect("secrets content serializes");
+        let protected = b64(protected_header(typ).as_bytes());
         let mut sealed = Aes256Gcm::new(&Key::<Aes256Gcm>::from(cek))
             .encrypt(
                 &Nonce::from(iv),
                 Payload {
-                    msg: &plain,
+                    msg: plain,
                     aad: protected.as_bytes(),
                 },
             )
@@ -215,8 +236,35 @@ impl Jwe {
         }
     }
 
-    /// Opens the JWE with the key of a node, trying each recipient.
+    /// Opens the snapshot `secrets` with the key of a node, trying each recipient, and
+    /// checks the content against its schema.
     pub fn open(&self, key: &NodeKey) -> Result<Opened, SecretsError> {
+        let (kid, plain) = self.open_bytes(key, None)?;
+        let value: serde_json::Value = serde_json::from_slice(&plain)
+            .map_err(|e| SecretsError::Malformed(format!("content: {e}")))?;
+        let schema: serde_json::Value =
+            serde_json::from_str(SECRETS_SCHEMA).expect("embedded schema is valid JSON");
+        let validator = jsonschema::validator_for(&schema)
+            .map_err(|e| SecretsError::Malformed(format!("embedded schema: {e}")))?;
+        if let Some(e) = validator.iter_errors(&value).next() {
+            // The message would quote the offending value, possibly a credential.
+            return Err(SecretsError::Malformed(format!(
+                "content does not match the schema at {}",
+                e.instance_path()
+            )));
+        }
+        let content = serde_json::from_value(value)
+            .map_err(|e| SecretsError::Malformed(format!("content: {e}")))?;
+        Ok(Opened { kid, content })
+    }
+
+    /// Opens the JWE with the key of a node, trying each recipient: the id of the matching
+    /// recipient and the plaintext. The protected header must carry exactly `typ`.
+    pub fn open_bytes(
+        &self,
+        key: &NodeKey,
+        typ: Option<&str>,
+    ) -> Result<(String, Vec<u8>), SecretsError> {
         let header: serde_json::Value =
             serde_json::from_slice(&unb64("protected", &self.protected)?)
                 .map_err(|e| SecretsError::Malformed(format!("protected: {e}")))?;
@@ -224,6 +272,12 @@ impl Jwe {
             return Err(SecretsError::Malformed(format!(
                 "unsupported enc {}",
                 header["enc"]
+            )));
+        }
+        let found_typ = header.get("typ").and_then(serde_json::Value::as_str);
+        if found_typ != typ {
+            return Err(SecretsError::Malformed(format!(
+                "protected header typ {found_typ:?}, expected {typ:?}"
             )));
         }
         let wrapper = key.wrapper();
@@ -251,22 +305,7 @@ impl Jwe {
                 },
             )
             .map_err(|_| SecretsError::Malformed("content does not decrypt".into()))?;
-        let value: serde_json::Value = serde_json::from_slice(&plain)
-            .map_err(|e| SecretsError::Malformed(format!("content: {e}")))?;
-        let schema: serde_json::Value =
-            serde_json::from_str(SECRETS_SCHEMA).expect("embedded schema is valid JSON");
-        let validator = jsonschema::validator_for(&schema)
-            .map_err(|e| SecretsError::Malformed(format!("embedded schema: {e}")))?;
-        if let Some(e) = validator.iter_errors(&value).next() {
-            // The message would quote the offending value, possibly a credential.
-            return Err(SecretsError::Malformed(format!(
-                "content does not match the schema at {}",
-                e.instance_path()
-            )));
-        }
-        let content = serde_json::from_value(value)
-            .map_err(|e| SecretsError::Malformed(format!("content: {e}")))?;
-        Ok(Opened { kid, content })
+        Ok((kid, plain))
     }
 
     /// Ids of the recipient nodes.
@@ -347,6 +386,29 @@ mod tests {
         let mut jwe = Jwe::seal(&content(), &[("node_a0000001", &key)]);
         jwe.protected = b64(br#"{"enc":"A256GCM"}"#);
         assert!(matches!(jwe.open(&key), Err(SecretsError::Malformed(_))));
+    }
+
+    #[test]
+    fn each_kind_of_jwe_opens_only_as_itself() {
+        let key = NodeKey::from_token("token-a");
+        let test = Jwe::seal_bytes(b"{}", Some(PROVIDER_TEST_TYP), &[("node_a0000001", &key)]);
+        let (kid, plain) = test.open_bytes(&key, Some(PROVIDER_TEST_TYP)).unwrap();
+        assert_eq!(
+            (kid.as_str(), plain.as_slice()),
+            ("node_a0000001", &b"{}"[..])
+        );
+        // A test request is not snapshot secrets, and the other way round.
+        assert!(matches!(test.open(&key), Err(SecretsError::Malformed(_))));
+        let secrets = Jwe::seal(&content(), &[("node_a0000001", &key)]);
+        assert!(matches!(
+            secrets.open_bytes(&key, Some(PROVIDER_TEST_TYP)),
+            Err(SecretsError::Malformed(_))
+        ));
+        // The header of the snapshot secrets is unchanged.
+        assert_eq!(
+            URL_SAFE_NO_PAD.decode(&secrets.protected).unwrap(),
+            br#"{"enc":"A256GCM","cty":"application/json"}"#
+        );
     }
 
     #[test]

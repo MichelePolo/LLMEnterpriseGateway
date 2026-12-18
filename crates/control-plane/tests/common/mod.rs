@@ -70,6 +70,7 @@ pub async fn harness_with_bifrost(bifrost_url: &str) -> Option<Harness> {
         public_url: "http://localhost:5173".into(),
         oidc: Default::default(),
         shutdown,
+        tests: Default::default(),
     });
     tokio::spawn(compiler::run(state.clone(), publish));
     Some(Harness {

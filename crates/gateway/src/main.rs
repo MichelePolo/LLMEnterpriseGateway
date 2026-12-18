@@ -12,6 +12,7 @@ mod messages;
 mod metering;
 mod metrics;
 mod pipeline;
+mod provider_tests;
 mod redact;
 mod responses;
 mod runtime;
@@ -333,6 +334,15 @@ async fn main() -> anyhow::Result<()> {
                     state.clone(),
                     format!("{}/distribution/v1/spend", base.trim_end_matches('/')),
                     src.token.expose().to_string(),
+                ));
+                // Connection tests for the control plane, with this node's network (ADR-0035).
+                tokio::spawn(provider_tests::run(
+                    state.clone(),
+                    provider_tests::Channel {
+                        base: base.clone(),
+                        token: src.token.clone(),
+                        key: src.node_key.clone(),
+                    },
                 ));
             }
             sync::start_contact_clock(src.path.as_deref());

@@ -322,9 +322,16 @@ function DiscoverModels({
     ]
       .filter(Boolean)
       .join(' · ')
-  // The same code means something else when Bifrost is in between.
-  const errorKey = (code: TestErrorCode) =>
-    via === 'bifrost' && (code === 'unreachable' || code === 'unauthorized') ? (`${code}_bifrost` as const) : code
+  // Where the test ran (ADR-0035): a node, with its own network, or the control plane.
+  const from = result?.tested_from
+  const onNode = from?.kind === 'node'
+  // The same code means something else when Bifrost is in between, or on a node.
+  const errorKey = (code: TestErrorCode) => {
+    if (code === 'unauthorized' && via === 'bifrost') return 'unauthorized_bifrost' as const
+    if (code !== 'unreachable') return code
+    if (via === 'bifrost') return onNode ? ('unreachable_bifrost_node' as const) : ('unreachable_bifrost' as const)
+    return onNode ? ('unreachable_node' as const) : code
+  }
 
   return (
     <div className="grid gap-2 rounded-lg border p-3">
@@ -348,6 +355,15 @@ function DiscoverModels({
         </Alert>
       )}
       {result?.ok && catalog.length === 0 && <p className="text-sm">{t('deployments.discover.empty')}</p>}
+      {from && !test.isFetching && (
+        <p className="text-muted-foreground text-xs">
+          {from.kind === 'control_plane'
+            ? t('deployments.discover.from.control_plane')
+            : from.node_name
+              ? t('deployments.discover.from.nodeNamed', { name: from.node_name })
+              : t('deployments.discover.from.node')}
+        </p>
+      )}
       {newDefault && (
         <Alert variant="info">
           <Info aria-hidden />
