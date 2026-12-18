@@ -20,7 +20,7 @@ export default defineConfig({
       // Third-party code changes rarely: a separate chunk stays cached across releases.
       // The chart libraries (Recharts and its d3 parts) serve only the usage page: their
       // own chunk loads with it, not at start; CodeMirror likewise serves only the policy
-      // editor, and mdlib-pure only the documentation.
+      // editor, and mdlib-pure only the documentation and the chat.
       output: {
         codeSplitting: {
           groups: [

@@ -18,6 +18,8 @@ interface OrganizationContext {
   isReader: boolean
   /** May read recorded payloads of the current organization. */
   isPayloadReader: boolean
+  /** Projects where the user may chat: `project_member` or above (ADR-0036). */
+  chatProjects: Membership['projects']
   /** Effective role on a project, as `/me` computes it. */
   projectRole: (projectId: string) => ProjectRoleName | undefined
 }
@@ -46,6 +48,7 @@ export function OrganizationProvider({ children }: { children: ReactNode }) {
       isAuditor: admin || (current?.roles.includes('auditor') ?? false),
       isReader: admin || (current?.roles.includes('auditor') ?? false) || (current?.projects.length ?? 0) > 0,
       isPayloadReader: current?.payload_reader ?? false,
+      chatProjects: (current?.projects ?? []).filter((p) => p.role === 'project_admin' || p.role === 'project_member'),
       projectRole: (projectId) => current?.projects.find((p) => p.project_id === projectId)?.role,
     }
   }, [me, selected])

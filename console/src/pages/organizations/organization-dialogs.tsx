@@ -144,6 +144,7 @@ function EditOrganizationForm({ organization, onDone }: { organization: Organiza
   const [name, setName] = useState(organization.name)
   const [membersKeys, setMembersKeys] = useState(organization.settings.members_can_create_keys ?? true)
   const [disclose, setDisclose] = useState(organization.settings.disclose_deployment_header ?? false)
+  const [chat, setChat] = useState(organization.settings.chat_enabled ?? true)
   const [currency, setCurrency] = useState(organization.settings.currency ?? 'USD')
   const mutation = useMutation({
     mutationFn: async () => {
@@ -155,7 +156,12 @@ function EditOrganizationForm({ organization, onDone }: { organization: Organiza
           headers: MERGE_PATCH,
           body: {
             name: name.trim(),
-            settings: { members_can_create_keys: membersKeys, disclose_deployment_header: disclose, currency: currency.trim().toUpperCase() },
+            settings: {
+              members_can_create_keys: membersKeys,
+              disclose_deployment_header: disclose,
+              chat_enabled: chat,
+              currency: currency.trim().toUpperCase(),
+            },
           },
         }),
       )
@@ -203,6 +209,13 @@ function EditOrganizationForm({ organization, onDone }: { organization: Organiza
         <div className="grid gap-1">
           <Label htmlFor="oe-disclose">{t('org.field.discloseDeployment')}</Label>
           <p className="text-muted-foreground text-xs">{t('org.edit.discloseHint')}</p>
+        </div>
+      </div>
+      <div className="flex items-start gap-2">
+        <Switch id="oe-chat" checked={chat} onCheckedChange={setChat} />
+        <div className="grid gap-1">
+          <Label htmlFor="oe-chat">{t('org.field.chatEnabled')}</Label>
+          <p className="text-muted-foreground text-xs">{t('org.edit.chatHint')}</p>
         </div>
       </div>
       <ProblemAlert error={mutation.error} />

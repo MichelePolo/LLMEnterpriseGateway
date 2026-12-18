@@ -800,6 +800,34 @@ Passo 2 (2026-12-18), il codice del piano di controllo e del nodo:
 - lo schema 0.7 esce dal repository; l'esempio 0.7 resta per la regola della minore
   precedente.
 
+Passo 3 (2026-12-18), la pagina Chat della console:
+- la voce Chat compare a chi è admin o membro di almeno un progetto; se l'organizzazione
+  spegne la chat, la pagina lo dice;
+- modello, ragionamento (spento, o da basso a massimo) e allegati si scelgono dentro il
+  riquadro del messaggio, e con più progetti anche il progetto; il menu dei modelli dice
+  cosa accetta ciascuno;
+- le risposte arrivano in streaming, rese con mdlib-pure e ridisegnate al più una volta
+  per fotogramma. Il ragionamento sta in un blocco a parte, aperto mentre arriva. Le
+  immagini scritte dal modello sono link, i link si aprono senza `Referer`, il codice ha il
+  tasto copia;
+- le conversazioni stanno in IndexedDB per utente e organizzazione, o solo in memoria se il
+  browser non lo permette, e la pagina lo dice;
+- il ragionamento firmato torna solo allo stesso modello; immagini e PDF già nella
+  conversazione che il modello scelto non legge diventano una nota di testo.
+
+Provato sul PC lo stesso giorno, con la console del branch:
+- verso il nodo quotidiano, Claude Sonnet 5.5, gpt-5.4-nano e gemini-3.5-flash-lite hanno
+  risposto in streaming;
+- Sonnet con sforzo massimo ha mostrato il ragionamento, e il turno dopo l'ha rimandato con
+  la firma senza errori. Con sforzo basso o su domande semplici Sonnet spesso non ragiona;
+- il ragionamento di OpenAI e Google non si vede, perché la traduzione verso Messages non lo
+  passa al client
+  ([canonical-mappings.md](spec/canonical-mappings.md#messages-servito-da-unaltra-famiglia),
+  [domanda aperta](open-questions.md#dashboard));
+- due modelli locali su Ollama hanno risposto da un ambiente usa e getta.
+
+Restano da provare dopo la promozione un'immagine, un PDF e una richiesta da 20 MB.
+
 **Criterio di uscita:**
 - Dalla console un membro sceglie un modello Anthropic, uno OpenAI e uno locale e riceve
   risposte in streaming, rese con mdlib-pure.

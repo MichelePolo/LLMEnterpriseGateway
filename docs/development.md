@@ -320,15 +320,31 @@ segue la lingua scelta. Per aggiungere una lingua: un file in `locales/`, una ri
 | Cartella | Cosa | Regola |
 | --- | --- | --- |
 | `src/components/ui` | Primitive shadcn/ui (`button`, `card`, `sidebar`, `dialog`...) | Generate con `npx shadcn@latest add <nome>`; si modificano poco, solo per allinearle alla palette. `dialog`, `alert-dialog`, `alert`, `label`, `switch`, `checkbox`, `textarea` e `native-select` sono state scritte sullo stesso modello (stile `radix-nova`) da un ambiente senza accesso al registro: rigenerarle con la CLI è sicuro |
-| `src/components/app` | Componenti riusabili del prodotto: `AppShell`, `PageHeader`, `EmptyState`, `StatCard`, `StatusBadge`, `ThemeToggle`, `LanguageSwitcher`, `Field`, `SecretOnce`, `ConfirmDialog`, `ProblemAlert`, `QueryState`, `CopyButton`, `Address`, `MissingGatewayUrl`, `OrganizationSwitcher`, `UserMenu` | Nessun testo fisso: le etichette arrivano già tradotte dalle props o da `t()` |
+| `src/components/app` | Componenti riusabili del prodotto: `AppShell`, `PageHeader`, `EmptyState`, `StatCard`, `StatusBadge`, `ThemeToggle`, `LanguageSwitcher`, `Field`, `SecretOnce`, `ConfirmDialog`, `ProblemAlert`, `QueryState`, `CopyButton`, `CodeBlock`, `Address`, `MissingGatewayUrl`, `OrganizationSwitcher`, `UserMenu` | Nessun testo fisso: le etichette arrivano già tradotte dalle props o da `t()` |
 | `src/pages` | Una pagina per area della console | Compongono i componenti di `app`; chiamano l'Admin API solo tramite `src/api/client.ts` |
 
 **Client dell'Admin API.** `npm run gen:api` genera `src/api/admin.d.ts` da
 `spec/openapi/admin.yaml` (file non versionato, rigenerato da `build` e `typecheck`). Se un
 endpoint cambia nella specifica, il compilatore segnala ogni chiamata da correggere.
-Genera anche `src/api/inference.d.ts` da `spec/openapi/inference.yaml`: la console non
-chiama l'API di inferenza, ma il catalogo della pagina Endpoint (`src/lib/endpoints.ts`) usa
-quei tipi, così un percorso, un metodo o un `operationId` che il contratto non ha non compila.
+Genera anche `src/api/inference.d.ts` da `spec/openapi/inference.yaml`: il catalogo della
+pagina Endpoint (`src/lib/endpoints.ts`) usa quei tipi, così un percorso, un metodo o un
+`operationId` che il contratto non ha non compila.
+
+**Chat.** È l'unica parte della console che chiama un nodo e non l'Admin API
+([ADR-0036](adr/0036-chat-nella-console.md)). Passa da `src/api/gateway.ts`
+(`GET /v1/models` e `POST /v1/messages` in streaming, con il token della chat), mai da
+`src/api/client.ts`, così il token della chat non arriva all'Admin API e il token d'accesso
+non arriva al nodo. La logica senza React sta in `src/lib/chat/`:
+- lettura degli SSE;
+- stato dello stream;
+- costruzione della richiesta, con il ragionamento firmato rimandato solo allo stesso modello;
+- allegati;
+- conversazioni in IndexedDB;
+- Markdown della chat;
+- rinnovo del token.
+
+La pagina sta in `src/pages/chat/`. I test sono `src/test/chat.test.ts` per la logica e
+`src/test/chat-flow.test.tsx` per la pagina, con il nodo simulato da `mockAdminApi`.
 
 **Guide d'uso.** Stanno in `src/docs/<lingua>/<guida>.md`, una per voce di `DOC_SLUGS`
 (`src/lib/docs.ts`), e la pagina Documentazione le mostra con mdlib-pure, che produce

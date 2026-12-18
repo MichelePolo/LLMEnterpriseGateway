@@ -9,6 +9,7 @@
       "governance": "Governance"
     },
     "overview": "Overview",
+    "chat": "Chat",
     "organizations": "Organizations",
     "access": "People and access",
     "keys": "API keys",
@@ -79,7 +80,8 @@
       "active": "Active",
       "membersCanCreateKeys": "Members can create keys",
       "discloseDeployment": "Disclose the deployment in responses",
-      "currency": "Currency"
+      "currency": "Currency",
+      "chatEnabled": "Console chat"
     },
     "status": {
       "active": "Active",
@@ -97,7 +99,8 @@
       "description": "Name and settings of the organization.",
       "membersKeysHint": "When off, only project administrators create and rotate keys.",
       "discloseHint": "Adds the x-gateway-deployment header to inference responses.",
-      "currencyHint": "ISO 4217 code (EUR, USD...) of price lists, budgets and costs. It cannot change after the first price list."
+      "currencyHint": "ISO 4217 code (EUR, USD...) of price lists, budgets and costs. It cannot change after the first price list.",
+      "chatHint": "When off, nobody can use the console chat; tokens already issued stop working as soon as the nodes get the new configuration."
     },
     "all": {
       "title": "All organizations",
@@ -810,7 +813,8 @@
       "limit_exceeds_parent": "A lower level cannot exceed the limit of the level above.",
       "policy_widens_parent": "A lower level can only restrict the logging policy of the level above.",
       "parameter_locked": "The organization locked this parameter for the levels below.",
-      "policy_invalid": "The rules do not compile against the gateway Cedar schema: fix the errors shown."
+      "policy_invalid": "The rules do not compile against the gateway Cedar schema: fix the errors shown.",
+      "chat_disabled": "The console chat is turned off for this organization."
     }
   },
   "placeholder": {
@@ -1342,5 +1346,108 @@
       "6": "Saturday",
       "7": "Sunday"
     }
+  },
+  "chat": {
+    "title": "Chat",
+    "description": "Conversations with the gateway's models, under the project's rules: budgets, limits, policies and usage.",
+    "untitled": "New conversation",
+    "newConversation": "New conversation",
+    "conversations": "Conversations",
+    "noConversations": "No saved conversations.",
+    "browserNote": "Conversations stay in this browser, even after you sign out, until you delete them.",
+    "memoryNote": "This browser does not save conversations: they are lost when you close the tab.",
+    "deleteAll": "Delete all",
+    "deleteAllTitle": "Delete every conversation?",
+    "deleteAllDescription": "This organization's conversations disappear from this browser. They cannot be recovered.",
+    "deleteTitle": "Delete the conversation?",
+    "deleteDescription": "“{{title}}” disappears from this browser. It cannot be recovered.",
+    "rename": "Rename",
+    "renameTitle": "Rename the conversation",
+    "renameDescription": "The name shows in the list on the side.",
+    "renameField": "Name",
+    "model": "Model",
+    "project": "Project",
+    "noModels": "The gateway offers no chat model to this project.",
+    "accepts": "Accepts",
+    "capability": {
+      "vision": "images",
+      "documents": "PDF",
+      "reasoning": "reasoning",
+      "text": "text only"
+    },
+    "reasoning": "Reasoning",
+    "reasoningOff": "Off",
+    "effortLevel": {
+      "low": "Low",
+      "medium": "Medium",
+      "high": "High",
+      "max": "Maximum"
+    },
+    "start": "Write a message to start.",
+    "startHint": "You can attach files with the + button, by dragging them here or by pasting them.",
+    "placeholder": "Write a message…",
+    "composerHint": "Enter to send, Shift+Enter for a new line.",
+    "send": "Send",
+    "stop": "Stop",
+    "attach": "Attach files",
+    "removeAttachment": "Remove {{name}}",
+    "dropHere": "Drop the files to attach them",
+    "you": "You",
+    "thinking": "Reasoning",
+    "thinkingLive": "Thinking…",
+    "thinkingSummary": "It may be a summary: some providers do not return the full reasoning.",
+    "thinkingHidden": "The model reasoned, but the provider did not return the text of its reasoning.",
+    "thinkingRedacted": "Part of the reasoning is encrypted by the provider.",
+    "thinkingMissing": "No reasoning in this answer: the model may skip it on simple questions, and for some model families the gateway does not show it.",
+    "tokens": "{{input}} input tokens, {{output}} output",
+    "copyCode": "Copy the code",
+    "copyAnswer": "Copy the answer",
+    "stopReason": {
+      "max_tokens": "Answer cut: the output token limit was reached.",
+      "refusal": "The model declined to answer.",
+      "aborted": "Answer stopped.",
+      "pause_turn": "The model paused its answer."
+    },
+    "failure": {
+      "network": "The node does not answer at {{url}}, or does not accept requests from this console (CORS).",
+      "unauthorized": "The node did not accept the chat token. If the organization has just changed its settings, the node may not have the new configuration yet.",
+      "forbidden": "A policy or the project's permissions do not allow this request.",
+      "rejected": "The gateway or the provider refused the request.",
+      "too_large": "The request exceeds the gateway's 32 MB limit: remove some attachments or start a new conversation.",
+      "rate_limited": "The project's rate limit or budget was reached.",
+      "rate_limitedRetry": "The project's rate limit or budget was reached. Try again in {{seconds}} seconds.",
+      "provider": "The gateway could not get an answer from the provider.",
+      "stream": "The answer stopped before the end.",
+      "token": "The console could not get the chat token.",
+      "reasoningHint": "If the model does not take reasoning the way the console asks for it (older models, for example), turn “Reasoning” off and try again."
+    },
+    "historyNote": {
+      "vision": "This model does not read images: those already in the conversation are not sent to it.",
+      "documents": "This model does not read PDFs: those already in the conversation are not sent to it."
+    },
+    "dropped": "{{name}}: removed, the chosen model does not accept it.",
+    "refusal": {
+      "unsupported": "{{name}}: file type not accepted. The chat takes images, PDFs and text files.",
+      "no_vision": "{{name}}: the chosen model does not read images.",
+      "no_documents": "{{name}}: the chosen model does not read PDFs.",
+      "too_large": "{{name}}: over the {{limit}} limit for this type of file.",
+      "not_utf8": "{{name}}: not a UTF-8 text file.",
+      "unreadable": "{{name}}: the browser could not read it."
+    },
+    "disabled": {
+      "title": "Chat turned off",
+      "description": "The organization has turned the console chat off.",
+      "admin": "You can turn it back on in the organization's settings."
+    },
+    "noAccess": {
+      "title": "Chat not available",
+      "description": "The chat is for project members and administrators. Ask an administrator to add you to a project."
+    },
+    "mixedContent": {
+      "title": "The browser blocks the chat",
+      "description": "The console is on https but the gateway address ({{url}}) is on http: the browser does not allow the call. The gateway needs an https address."
+    },
+    "missing": "The chat calls the gateway at that address.",
+    "modelsFailed": "Could not read the models from the gateway."
   }
 }

@@ -21,6 +21,7 @@ const AccessPage = lazy(() => import('@/pages/access/access-page').then((m) => (
 const AccountPage = lazy(() => import('@/pages/account-page').then((m) => ({ default: m.AccountPage })))
 const DocsPage = lazy(() => import('@/pages/docs/docs-page').then((m) => ({ default: m.DocsPage })))
 const EndpointsPage = lazy(() => import('@/pages/endpoints-page').then((m) => ({ default: m.EndpointsPage })))
+const ChatPage = lazy(() => import('@/pages/chat/chat-page').then((m) => ({ default: m.ChatPage })))
 const AuditPage = lazy(() => import('@/pages/audit-page').then((m) => ({ default: m.AuditPage })))
 const KeysPage = lazy(() => import('@/pages/keys/keys-page').then((m) => ({ default: m.KeysPage })))
 const ModelsPage = lazy(() => import('@/pages/models/models-page').then((m) => ({ default: m.ModelsPage })))
@@ -44,6 +45,7 @@ export function AppRoutes() {
         <Route element={<RequireSession />}>
           <Route element={<AppShell />}>
             <Route index element={<OverviewPage />} />
+            <Route path="chat" element={<ChatPage />} />
             <Route path="providers" element={<ProvidersPage />} />
             <Route path="providers/:providerId" element={<ProviderDetailPage />} />
             <Route path="models" element={<ModelsPage />} />
