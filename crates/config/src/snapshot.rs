@@ -1,4 +1,4 @@
-//! Configuration snapshot of the data plane (schema `spec/schemas/snapshot/0.7`).
+//! Configuration snapshot of the data plane (schema `spec/schemas/snapshot/0.8`).
 //!
 //! A node keeps one [`Snapshot`] in memory and serves every request from it, without
 //! touching a database (invariant 4). Loading validates the document against the JSON
@@ -13,15 +13,15 @@ use time::OffsetDateTime;
 /// JSON Schema of the snapshot, compiled into the binary so that a node never accepts a
 /// document the control plane could not have produced.
 pub const SNAPSHOT_SCHEMA: &str =
-    include_str!("../../../spec/schemas/snapshot/0.7/snapshot.schema.json");
+    include_str!("../../../spec/schemas/snapshot/0.8/snapshot.schema.json");
 
 /// The `schema_version` this release reads from the control plane and compiles.
-pub const SNAPSHOT_SCHEMA_VERSION: &str = "0.7.0";
+pub const SNAPSHOT_SCHEMA_VERSION: &str = "0.8.0";
 
 /// The previous minor version, read only from a node's own disk copy (ADR-0031): a minor
 /// version only adds optional fields whose absence means the previous behaviour, so the
 /// current schema accepts it once `schema_version` is replaced.
-pub const PREVIOUS_SNAPSHOT_SCHEMA_VERSION: &str = "0.6.0";
+pub const PREVIOUS_SNAPSHOT_SCHEMA_VERSION: &str = "0.7.0";
 
 /// Why a snapshot was refused.
 #[derive(Debug, thiserror::Error)]
@@ -93,6 +93,31 @@ pub struct Installation {
     /// stops serving inference (ADR-0031); `None` means no limit.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub node_max_disconnected_seconds: Option<u64>,
+    /// The console chat (0.8, ADR-0036). Absent: no chat token is accepted and the node
+    /// answers no CORS, as in 0.7.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chat: Option<ChatSettings>,
+}
+
+/// What a node needs to accept console chat tokens (0.8).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChatSettings {
+    /// `GATEWAY_PUBLIC_URL` of the control plane: the `iss` of every token.
+    pub issuer: String,
+    /// Origin of the console, the only one the node answers CORS to.
+    pub console_origin: String,
+    /// Public keys of the tokens; more than one during a rotation.
+    pub token_keys: Vec<ChatTokenKey>,
+}
+
+/// Public key of the chat tokens, as a JWK (RFC 8037): `kty` `OKP`, `crv` `Ed25519`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChatTokenKey {
+    pub kty: String,
+    pub crv: String,
+    pub kid: String,
+    /// The 32-byte public key, base64url without padding.
+    pub x: String,
 }
 
 impl Installation {
@@ -147,6 +172,9 @@ pub struct Capabilities {
     pub supports_freeform_tools: bool,
     /// Serves `/v1/embeddings` (snapshot 0.5).
     pub embeddings: bool,
+    /// Accepts documents (PDF), snapshot 0.8. Only the model list reads it: the router
+    /// does not check it.
+    pub documents: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub max_output_tokens: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -239,6 +267,19 @@ pub struct ApiKey {
     /// Effective payload logging policy; absent means metadata only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub logging: Option<LoggingPolicy>,
+    /// The console user, only on the key a node builds for a chat token (ADR-0036).
+    /// Never in a snapshot.
+    #[serde(skip)]
+    pub user_id: Option<String>,
+}
+
+/// An active project, for the requests without a key: those of the console chat (0.8).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Project {
+    pub id: String,
+    pub organization_id: String,
+    /// Effective payload logging policy of the project, already resolved (ADR-0005).
+    pub logging: LoggingPolicy,
 }
 
 /// Payload logging mode, from the most open to the most restrictive.
@@ -425,6 +466,17 @@ pub struct Organization {
     /// Send `x-gateway-deployment` on the inference responses of this organization's keys.
     #[serde(default)]
     pub disclose_deployment_header: bool,
+    /// False when the organization turned the console chat off (0.8); absent means on.
+    #[serde(default = "yes", skip_serializing_if = "is_true")]
+    pub chat_enabled: bool,
+}
+
+fn yes() -> bool {
+    true
+}
+
+fn is_true(v: &bool) -> bool {
+    *v
 }
 
 /// An enabled Cedar access policy of an organization (ADR-0015).
@@ -494,6 +546,9 @@ pub struct SnapshotDocument {
     pub deployments: Vec<Deployment>,
     pub models: Vec<LogicalModel>,
     pub keys: Vec<ApiKey>,
+    /// Active projects (0.8), for the console chat. Absent: no chat token is valid.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub projects: Vec<Project>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub prices: Vec<Price>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -518,6 +573,7 @@ pub struct Snapshot {
     prices: HashMap<String, Vec<(time::OffsetDateTime, usize)>>,
     limits: HashMap<(LimitLevel, String), usize>,
     organizations: HashMap<String, usize>,
+    projects: HashMap<String, usize>,
 }
 
 /// Hash format of client keys in the snapshot.
@@ -603,6 +659,7 @@ impl Snapshot {
         let models = index(&model_keys, |k| k, "model")?;
         index(&document.keys, |k| &k.id, "key")?;
         let organizations = index(&document.organizations, |o| &o.id, "organization")?;
+        let projects = index(&document.projects, |p| &p.id, "project")?;
         let keys_by_hash = index(&document.keys, |k| &k.hash, "key hash")?;
         let mut bifrost_needed = false;
         for p in &document.providers {
@@ -690,6 +747,7 @@ impl Snapshot {
             prices,
             limits,
             organizations,
+            projects,
         })
     }
 
@@ -761,6 +819,22 @@ impl Snapshot {
             .map(|&i| &self.document.organizations[i])
     }
 
+    /// An active project, by id (0.8).
+    pub fn project(&self, id: &str) -> Option<&Project> {
+        self.projects.get(id).map(|&i| &self.document.projects[i])
+    }
+
+    /// Settings of the console chat, if the snapshot has them.
+    pub fn chat(&self) -> Option<&ChatSettings> {
+        self.document.installation.chat.as_ref()
+    }
+
+    /// False when the organization turned the console chat off.
+    pub fn chat_enabled(&self, organization_id: &str) -> bool {
+        self.organization(organization_id)
+            .is_none_or(|o| o.chat_enabled)
+    }
+
     /// True if responses to this organization's keys carry `x-gateway-deployment`.
     pub fn discloses_deployment(&self, organization_id: &str) -> bool {
         self.organization(organization_id)
@@ -785,6 +859,7 @@ impl Snapshot {
             ("limits", self.document.limits.len()),
             ("policies", self.document.policies.len()),
             ("organizations", self.document.organizations.len()),
+            ("projects", self.document.projects.len()),
         ])
     }
 }
@@ -793,8 +868,8 @@ impl Snapshot {
 mod tests {
     use super::*;
 
-    const EXAMPLE: &str = include_str!("../../../spec/fixtures/snapshot/0.7/example.json");
-    const PREVIOUS: &str = include_str!("../../../spec/fixtures/snapshot/0.6/example.json");
+    const EXAMPLE: &str = include_str!("../../../spec/fixtures/snapshot/0.8/example.json");
+    const PREVIOUS: &str = include_str!("../../../spec/fixtures/snapshot/0.7/example.json");
 
     fn with_key(key: &str) -> Vec<u8> {
         EXAMPLE
@@ -809,14 +884,15 @@ mod tests {
     fn the_previous_minor_is_read_only_from_the_disk_copy() {
         let from_cp = Snapshot::from_json(PREVIOUS.as_bytes()).unwrap_err();
         assert!(
-            matches!(&from_cp, SnapshotError::Version { found, .. } if found == "0.6.0"),
+            matches!(&from_cp, SnapshotError::Version { found, .. } if found == "0.7.0"),
             "{from_cp}"
         );
         let disk = Snapshot::from_disk_copy(PREVIOUS.as_bytes()).unwrap();
-        assert_eq!(disk.document.schema_version, "0.6.0");
-        assert!(disk.document.secrets.is_none(), "0.6 has no secrets");
+        assert_eq!(disk.document.schema_version, "0.7.0");
+        assert!(disk.chat().is_none(), "0.7 has no chat");
+        assert!(disk.document.projects.is_empty(), "0.7 has no projects");
 
-        let older = PREVIOUS.replace("\"0.6.0\"", "\"0.5.0\"");
+        let older = PREVIOUS.replace("\"0.7.0\"", "\"0.6.0\"");
         let err = Snapshot::from_disk_copy(older.as_bytes()).unwrap_err();
         assert!(matches!(err, SnapshotError::Version { .. }), "{err}");
     }

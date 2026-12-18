@@ -6,6 +6,7 @@ use std::net::SocketAddr;
 
 use serde::{Deserialize, Serialize};
 
+pub mod chat_token;
 pub mod money;
 pub mod secrets;
 pub mod signing;

@@ -590,6 +590,26 @@ impl AllPolicies {
         Ok(Self { by_level })
     }
 
+    /// Effective policy of a project: what applies to the requests of the console chat,
+    /// which have no key (ADR-0036).
+    pub fn for_project(&self, org: &str, project: &str) -> Effective {
+        let chain: Vec<(LimitLevel, String, Policy)> = [
+            (LimitLevel::Organization, org),
+            (LimitLevel::Project, project),
+        ]
+        .into_iter()
+        .map(|(l, id)| {
+            let p = self
+                .by_level
+                .get(&(l, id.to_string()))
+                .cloned()
+                .unwrap_or_default();
+            (l, id.to_string(), p)
+        })
+        .collect();
+        resolve(&chain)
+    }
+
     /// Effective policy of a key.
     pub fn for_key(&self, org: &str, project: &str, key: &str) -> Effective {
         let chain: Vec<(LimitLevel, String, Policy)> = [

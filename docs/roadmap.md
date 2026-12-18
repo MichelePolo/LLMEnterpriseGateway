@@ -786,6 +786,20 @@ Passo 1 (2026-12-18), i contratti:
 - negli eventi di consumo la chat mette l'utente in `tenant.user_id` e `cht_` più l'id
   dell'utente in `tenant.api_key_id`.
 
+Passo 2 (2026-12-18), il codice del piano di controllo e del nodo:
+- il piano di controllo crea all'avvio la chiave di firma dei token, se manca, firma i
+  token in `POST /organizations/{org}/chat-tokens` e compila lo snapshot
+  0.8; `chat_enabled` sta fra le impostazioni dell'organizzazione;
+- la verifica del token sta in `lgw-config`, riusata dal piano di controllo per firmare, e
+  rifà i 21 casi di prova del contratto;
+- il nodo accetta il token su `GET /v1/models` e `POST /v1/messages` attraverso una chiave
+  costruita per il progetto, così budget, limiti, policy e payload sono quelli già in uso
+  per le chiavi; gli eventi portano l'utente;
+- il nodo risponde al CORS solo alla console, porta il limite delle richieste a 32 MiB con
+  `413 request_too_large` nel dialetto chiamato e mette `gateway` in `/v1/models`;
+- lo schema 0.7 esce dal repository; l'esempio 0.7 resta per la regola della minore
+  precedente.
+
 **Criterio di uscita:**
 - Dalla console un membro sceglie un modello Anthropic, uno OpenAI e uno locale e riceve
   risposte in streaming, rese con mdlib-pure.

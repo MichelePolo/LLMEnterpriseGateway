@@ -2,6 +2,7 @@
 //! adapters, metering). Stateless: it serves from the in-memory snapshot and never
 //! queries a database on the hot path.
 
+mod browser;
 mod capture;
 mod chat;
 mod counters;
@@ -23,13 +24,15 @@ mod translated;
 
 use std::sync::{Arc, RwLock};
 
-use axum::extract::{Path, State};
+use axum::extract::{DefaultBodyLimit, Path, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use lgw_canonical::{CanonicalError, ErrorCategory};
-use lgw_config::{ApiKey, GatewayBootstrap, LogicalModel, ProcessEnv};
+use lgw_config::{
+    ApiKey, Capabilities, GatewayBootstrap, KeyStatus, LogicalModel, ProcessEnv, Snapshot,
+};
 use serde_json::{Value, json};
 use tower_http::trace::TraceLayer;
 
@@ -129,18 +132,75 @@ pub fn authenticate<'a>(
     }
 }
 
+/// The caller of the two endpoints the console chat uses (`GET /v1/models`, `POST
+/// /v1/messages`): a key, or a chat token as `Authorization: Bearer` (ADR-0036). A chat
+/// request is a request of the token's project, through a key built for it: the project's
+/// budgets, limits, policies and payload logging apply, and the events carry the user.
+/// A refused token gets the same error as a wrong key; the reason goes only to the log.
+pub fn authenticate_chat(runtime: &Runtime, headers: &HeaderMap) -> Result<ApiKey, CanonicalError> {
+    let wrong_key = match authenticate(runtime, headers) {
+        Ok(k) => return Ok(k.clone()),
+        Err(e) => e,
+    };
+    let Some(token) = headers
+        .get(header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.strip_prefix("Bearer "))
+        .map(str::trim)
+        .filter(|t| t.matches('.').count() == 2)
+    else {
+        return Err(wrong_key);
+    };
+    match lgw_config::chat_token::verify(token, &runtime.snapshot, unix_now_i64()) {
+        Ok(c) => {
+            let Some(project) = runtime.snapshot.project(&c.prj) else {
+                return Err(wrong_key);
+            };
+            Ok(ApiKey {
+                id: lgw_config::chat_token::chat_key_id(&c.sub),
+                hash: String::new(),
+                organization_id: c.org,
+                project_id: c.prj,
+                status: KeyStatus::Active,
+                expires_at: None,
+                allowed_models: None,
+                logging: Some(project.logging.clone()),
+                user_id: Some(c.sub),
+            })
+        }
+        Err(reason) => {
+            tracing::info!(reason = reason.as_str(), "console chat token refused");
+            Err(wrong_key)
+        }
+    }
+}
+
 fn app(state: Arc<AppState>) -> Router {
     Router::new()
         .route("/healthz", get(|| async { "ok" }))
         .route("/readyz", get(readyz))
         .route("/v1/chat/completions", post(chat::chat_completions))
-        .route("/v1/messages", post(messages::messages))
+        .route(
+            "/v1/messages",
+            post(messages::messages).layer(axum::middleware::from_fn_with_state(
+                state.clone(),
+                browser::cors,
+            )),
+        )
         .route("/v1/messages/count_tokens", post(messages::count_tokens))
         .route("/v1/responses", post(responses::responses))
         .route("/v1/embeddings", post(embeddings::embeddings))
-        .route("/v1/models", get(list_models))
+        .route(
+            "/v1/models",
+            get(list_models).layer(axum::middleware::from_fn_with_state(
+                state.clone(),
+                browser::cors,
+            )),
+        )
         .route("/v1/models/{model}", get(get_model))
         .fallback(not_implemented)
+        .layer(DefaultBodyLimit::max(browser::MAX_BODY_BYTES))
+        .layer(axum::middleware::from_fn(browser::too_large))
         .layer(TraceLayer::new_for_http())
         .with_state(state)
 }
@@ -154,8 +214,45 @@ async fn readyz(State(state): State<Arc<AppState>>) -> Response {
     }
 }
 
-/// One model in the shape both the OpenAI and the Anthropic SDKs read.
-fn model_entry(m: &LogicalModel) -> Value {
+/// Capabilities and limits of a logical model, from the deployments of its route
+/// (`ModelGatewayInfo` in the contract): a capability holds only when every chat target
+/// has it, so it holds whichever target answers, fallback included.
+fn gateway_info(snapshot: &Snapshot, m: &LogicalModel) -> Value {
+    let caps: Vec<&Capabilities> = m
+        .route
+        .targets
+        .iter()
+        .filter_map(|t| snapshot.deployment(&t.deployment_id))
+        .map(|d| &d.capabilities)
+        .collect();
+    let chat: Vec<&Capabilities> = caps.iter().copied().filter(|c| c.chat).collect();
+    let every = |f: fn(&Capabilities) -> bool| !chat.is_empty() && chat.iter().all(|c| f(c));
+    let smallest = |f: fn(&Capabilities) -> Option<u32>| {
+        chat.iter()
+            .map(|c| f(c))
+            .collect::<Option<Vec<u32>>>()
+            .and_then(|v| v.into_iter().min())
+    };
+    let mut v = json!({
+        "chat": !chat.is_empty(),
+        "embeddings": caps.iter().any(|c| c.embeddings),
+        "vision": every(|c| c.vision),
+        "documents": every(|c| c.documents),
+        "reasoning": every(|c| c.reasoning),
+        "tools": every(|c| c.tools),
+    });
+    if let Some(n) = smallest(|c| c.context_window) {
+        v["context_window"] = json!(n);
+    }
+    if let Some(n) = smallest(|c| c.max_output_tokens) {
+        v["max_output_tokens"] = json!(n);
+    }
+    v
+}
+
+/// One model in the shape both the OpenAI and the Anthropic SDKs read, with the gateway's
+/// own `gateway` field.
+fn model_entry(snapshot: &Snapshot, m: &LogicalModel) -> Value {
     let mut v = json!({
         "id": m.name,
         "object": "model",
@@ -168,6 +265,7 @@ fn model_entry(m: &LogicalModel) -> Value {
     if let Some(d) = &m.description {
         v["description"] = json!(d);
     }
+    v["gateway"] = gateway_info(snapshot, m);
     v
 }
 
@@ -176,15 +274,15 @@ async fn list_models(State(state): State<Arc<AppState>>, headers: HeaderMap) -> 
         Ok(rt) => rt,
         Err(e) => return error_response("", &e),
     };
-    let key = match authenticate(&rt, &headers) {
+    let key = match authenticate_chat(&rt, &headers) {
         Ok(k) => k,
         Err(e) => return error_response("", &e),
     };
     let data: Vec<Value> = rt
         .snapshot
-        .models_for(key)
+        .models_for(&key)
         .into_iter()
-        .map(model_entry)
+        .map(|m| model_entry(&rt.snapshot, m))
         .collect();
     let first = data.first().map(|m| m["id"].clone()).unwrap_or(Value::Null);
     let last = data.last().map(|m| m["id"].clone()).unwrap_or(Value::Null);
@@ -210,7 +308,7 @@ async fn get_model(
         .into_iter()
         .find(|m| m.name == model)
     {
-        Some(m) => Json(model_entry(m)).into_response(),
+        Some(m) => Json(model_entry(&rt.snapshot, m)).into_response(),
         None => error_response(
             "",
             &CanonicalError {

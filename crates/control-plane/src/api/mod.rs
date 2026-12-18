@@ -8,6 +8,7 @@ use axum::routing::{get, post};
 use crate::state::AppState;
 
 pub mod access_policies;
+pub mod chat;
 pub mod config;
 pub mod identity_providers;
 pub mod installation;
@@ -141,6 +142,7 @@ pub fn router() -> Router<Arc<AppState>> {
             &format!("{org}/provider-tests"),
             post(providers::test_draft),
         )
+        .route(&format!("{org}/chat-tokens"), post(chat::create))
         .route(
             &format!("{provider}/deployments"),
             get(providers::list_deployments).post(providers::create_deployment),

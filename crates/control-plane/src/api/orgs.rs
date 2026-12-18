@@ -29,6 +29,9 @@ pub struct OrgSettings {
     pub members_can_create_keys: bool,
     #[serde(default)]
     pub disclose_deployment_header: bool,
+    /// The console chat (ADR-0036); on by default.
+    #[serde(default = "yes")]
+    pub chat_enabled: bool,
     /// ISO 4217 currency of price lists, budgets and costs.
     #[serde(default = "usd")]
     pub currency: String,
