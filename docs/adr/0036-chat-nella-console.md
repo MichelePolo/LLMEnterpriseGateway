@@ -1,8 +1,9 @@
 # ADR-0036: Chat nella console
 
-- **Stato:** Proposto
+- **Stato:** Accettato
 - **Data:** 2026-12-18
-- **Decisori:** Michele Polo (richiesta del 2026-12-18; scelte da confermare)
+- **Decisori:** Michele Polo (richiesta e accettazione del 2026-12-18: token breve verso il
+  nodo, conversazioni nel browser, prima della 7.3)
 
 ## Contesto
 

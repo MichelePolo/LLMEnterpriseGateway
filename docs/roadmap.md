@@ -18,7 +18,7 @@ lavoro esplorativo dichiarato.
 
 ## Prossimo passo consigliato
 
-**Chat nella console** ([ADR-0036](adr/0036-chat-nella-console.md), proposto), poi la
+**Chat nella console** ([ADR-0036](adr/0036-chat-nella-console.md), accettato), poi la
 **fase 7.3** (sicurezza e console in produzione). La 7.1 è fatta e provata sul PC il
 2026-12-17, la 7.2 il 2026-12-18 (credenziali dei provider dal nodo, Bifrost senza chiavi
 anche in sviluppo, prova di connessione dalla rete dei nodi). La chat l'ha chiesta Michele
@@ -746,8 +746,8 @@ Soddisfatto il 2026-12-18.
 
 Richiesta di Michele del 2026-12-18: la chat classica nella console, per usare i modelli
 configurati nel gateway, con la scelta del modello, il ragionamento e gli allegati, e le
-risposte rese con mdlib-pure. La proposta è
-[ADR-0036](adr/0036-chat-nella-console.md); cambia il perimetro di
+risposte rese con mdlib-pure. Le regole sono in
+[ADR-0036](adr/0036-chat-nella-console.md), accettato lo stesso giorno; cambia il perimetro di
 [vision.md](vision.md#perimetro), che prima metteva fuori ogni chat.
 
 **Dentro:**
