@@ -37,3 +37,4 @@ identificatori. Se un concetto non è qui, aggiungilo prima di usarlo.
 | Snapshot | `ConfigSnapshot` | Configurazione compilata, immutabile e versionata, caricata in memoria da ogni nodo |
 | SPI | - | Service Provider Interface: interfaccia che un plugin implementa per estendere il nucleo |
 | Tenant | `tenant_id` | Identificatore di organizzazione presente su ogni entità |
+| Token della chat | `ChatToken` | JWT breve (15 minuti) firmato dal piano di controllo con cui la chat della console chiama i nodi al posto di una chiave; i nodi lo verificano con le chiavi pubbliche dello snapshot ([ADR-0036](adr/0036-chat-nella-console.md)) |

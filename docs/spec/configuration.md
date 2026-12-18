@@ -1,9 +1,12 @@
 # Specifica: configurazione, snapshot e primo avvio
 
 **Stato: snapshot v0.7 e protocollo di distribuzione implementati; il nodo legge la v0.7 e,
-dalla sua copia su disco, la v0.6**
+dalla sua copia su disco, la v0.6. La v0.8 (chat della console) è scritta nel contratto,
+il codice deve ancora leggerla**
 ([JSON Schema](../../spec/schemas/snapshot/0.7/snapshot.schema.json),
 [esempio](../../spec/fixtures/snapshot/0.7/example.json),
+[schema 0.8](../../spec/schemas/snapshot/0.8/snapshot.schema.json),
+[esempio 0.8](../../spec/fixtures/snapshot/0.8/example.json),
 [contratto della distribuzione](../../spec/openapi/distribution.yaml)). Da specificare:
 schema dell'export della configurazione.
 
@@ -129,6 +132,27 @@ segreti ([ADR-0032](../adr/0032-credenziali-dei-provider-iniettate-dal-nodo.md))
 `providers[].has_credential`, che dice quali provider hanno una credenziale. Assenti
 valgono il comportamento della 0.6: il nodo non manda chiavi né header in più.
 
+La versione 0.8 aggiunge, facoltativi, ciò che serve alla chat della console
+([ADR-0036](../adr/0036-chat-nella-console.md)):
+
+- `installation.chat`: l'emittente dei token (`issuer`, uguale a `GATEWAY_PUBLIC_URL`),
+  l'origine della console (`console_origin`, schema, host e porta di `GATEWAY_PUBLIC_URL`),
+  l'unica a cui il nodo risponde al CORS, e le chiavi pubbliche dei token (`token_keys`,
+  JWK Ed25519, [sotto](#chiavi-dei-token-della-chat)).
+- `projects`: i progetti attivi, ciascuno con la politica di logging dei payload effettiva,
+  già risolta lungo la catena organizzazione → progetto. Valgono per le richieste della
+  chat, che non hanno una chiave; budget e rate limit sono quelli di organizzazione e
+  progetto già presenti in `limits`.
+- `organizations[].chat_enabled`: falso quando l'organizzazione ha spento la chat; il nodo
+  rifiuta i suoi token subito, senza aspettare che scadano.
+- `documents` tra le capacità dei deployment (PDF). Il nodo la usa solo per l'elenco dei
+  modelli; il router non la controlla, come nella 0.7.
+
+Assenti valgono il comportamento della 0.7: senza `installation.chat` il nodo non accetta
+token della chat e non risponde al CORS; senza `projects` nessun token è valido, perché
+il progetto del token non si trova; `chat_enabled` assente vale vero; `documents` assente
+vale falso, come ogni capacità.
+
 ### Compatibilità tra versioni
 
 Regole di [ADR-0031](../adr/0031-compatibilita-snapshot-ed-eta-massima.md):
@@ -195,6 +219,22 @@ implementazione di riferimento in
 
 Come il nodo usa la credenziale verso Bifrost (chiavi dirette) e verso un server ospitato in
 casa è scritto in [bifrost.md](bifrost.md#regole-per-ladattatore-bifrost).
+
+### Chiavi dei token della chat
+
+Regole di [ADR-0036](../adr/0036-chat-nella-console.md); come il nodo verifica i token è
+scritto in [inference-api.md](inference-api.md#token-della-chat).
+
+- Il piano di controllo crea la chiave di firma Ed25519 al primo avvio che la trova
+  mancante e la conserva cifrata con la chiave master, come quella degli snapshot. È
+  un'altra chiave: chi ruba un token non impara nulla sulla firma degli snapshot, e
+  viceversa.
+- Lo snapshot porta solo la chiave pubblica, come JWK con `kid` uguale all'id della chiave.
+  Ogni token dice nel suo header con quale `kid` è firmato.
+- `token_keys` è un elenco per la rotazione: la chiave nuova entra nello snapshot prima di
+  firmare il primo token, la vecchia ne esce solo quando i suoi token sono scaduti (15
+  minuti più la tolleranza di 30 secondi). Oggi c'è una sola chiave e nessuna operazione di
+  rotazione.
 
 ### Protocollo di distribuzione
 

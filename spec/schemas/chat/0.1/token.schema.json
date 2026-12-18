@@ -1,0 +1,99 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/MichelePolo/LLMEnterpriseGateway/spec/schemas/chat/0.1/token.schema.json",
+  "title": "Token della chat della console v0.1",
+  "description": "Header e claims del token breve con cui la chat della console chiama i nodi (ADR-0036). È un JWT (RFC 7519) in serializzazione compatta, firmato EdDSA su Ed25519 (RFC 8037) dal piano di controllo; i nodi lo verificano con le chiavi pubbliche dello snapshot (installation.chat.token_keys). Regole di verifica e motivi di rifiuto: docs/spec/inference-api.md#token-della-chat e l'implementazione di riferimento spec/tools/chat_token.py.",
+  "type": "object",
+  "required": [
+    "header",
+    "claims"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "header": {
+      "$ref": "#/$defs/Header"
+    },
+    "claims": {
+      "$ref": "#/$defs/Claims"
+    }
+  },
+  "$defs": {
+    "Id": {
+      "type": "string",
+      "pattern": "^[a-z]{2,5}_[A-Za-z0-9]{8,40}$"
+    },
+    "Header": {
+      "description": "Header JOSE: esattamente questi tre campi. Ogni altro campo (jku, x5u, crit...) fa rifiutare il token.",
+      "type": "object",
+      "required": [
+        "alg",
+        "typ",
+        "kid"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "alg": {
+          "const": "EdDSA"
+        },
+        "typ": {
+          "const": "lgw-chat+jwt",
+          "description": "Tipo esplicito (RFC 8725, 3.11): un altro JWT non passa per un token della chat."
+        },
+        "kid": {
+          "$ref": "#/$defs/Id",
+          "description": "Id della chiave di firma, fra quelle in installation.chat.token_keys dello snapshot."
+        }
+      }
+    },
+    "Claims": {
+      "type": "object",
+      "required": [
+        "iss",
+        "aud",
+        "sub",
+        "org",
+        "prj",
+        "iat",
+        "exp",
+        "jti"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "iss": {
+          "type": "string",
+          "description": "GATEWAY_PUBLIC_URL del piano di controllo che l'ha firmato; il nodo lo confronta con installation.chat.issuer."
+        },
+        "aud": {
+          "type": "string",
+          "description": "Sempre lgw-inference: il nodo rifiuta ogni altro valore."
+        },
+        "sub": {
+          "$ref": "#/$defs/Id",
+          "description": "Utente che usa la chat; finisce in tenant.user_id degli eventi di consumo."
+        },
+        "org": {
+          "$ref": "#/$defs/Id",
+          "description": "Organizzazione."
+        },
+        "prj": {
+          "$ref": "#/$defs/Id",
+          "description": "Progetto: budget, limiti, policy e politica dei payload sono i suoi."
+        },
+        "iat": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Emissione, secondi Unix."
+        },
+        "exp": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Scadenza, secondi Unix; al più 900 secondi dopo iat."
+        },
+        "jti": {
+          "$ref": "#/$defs/Id",
+          "description": "Id del token, solo per i log."
+        }
+      }
+    }
+  }
+}

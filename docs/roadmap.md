@@ -768,6 +768,24 @@ risposte rese con mdlib-pure. Le regole sono in
 
 L'ordine dei lavori è quello della 7.2: ADR, contratti, piano di controllo e nodo, console.
 
+Passo 1 (2026-12-18), i contratti:
+- il token è un JWT EdDSA con header e claims esatti, verificato dal nodo in dodici
+  controlli, ognuno con il suo motivo nel log
+  ([inference-api.md](spec/inference-api.md#token-della-chat)). L'implementazione di
+  riferimento `spec/tools/chat_token.py` genera 21 casi di prova, che
+  `validate_documents.py` rifà a ogni controllo;
+- lo snapshot 0.8 porta le chiavi pubbliche dei token, l'origine della console, i progetti
+  con la loro politica dei payload, `chat_enabled` e la capacità `documents`; l'assenza
+  vale il comportamento della 0.7
+  ([configuration.md](spec/configuration.md#snapshot));
+- l'Admin API ha `POST /organizations/{org}/chat-tokens` e `chat_enabled` tra le
+  impostazioni dell'organizzazione;
+- l'API d'inferenza dice dove vale il token, le regole del CORS, il limite di 32 MiB con
+  `413 request_too_large` su ogni endpoint, e le capacità dei modelli logici in
+  `/v1/models` (`gateway`);
+- negli eventi di consumo la chat mette l'utente in `tenant.user_id` e `cht_` più l'id
+  dell'utente in `tenant.api_key_id`.
+
 **Criterio di uscita:**
 - Dalla console un membro sceglie un modello Anthropic, uno OpenAI e uno locale e riceve
   risposte in streaming, rese con mdlib-pure.

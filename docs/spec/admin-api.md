@@ -57,6 +57,7 @@ riga prima dell'update e avvisa se qualcun altro l'ha cambiata nel frattempo.
 | Audit | `/audit-events` (JSON o NDJSON per l'export) | Sola lettura: admin, auditor |
 | Consumi | `/usage` (JSON o CSV) | Sola lettura, sul proprio perimetro (organizzazione intera per admin e auditor, altrimenti i progetti del proprio ruolo); periodi in UTC con `from` arrotondato all'unità, al massimo 31 giorni a granularità oraria e 1100 giorni nelle altre (`422 range_too_large`) |
 | Payload | `/organizations/{org}/payloads` (solo metadati), `/payloads/{request_id}` | Lettore di payload; ogni lettura di un contenuto è auditata, anche se rifiutata |
+| Token della chat | `/organizations/{org}/chat-tokens` ([sotto](#chat-della-console)) | Membro di progetto (non l'auditor); niente versione né audit |
 
 Rispetto alla prima bozza, versioni ed export stanno **sotto l'organizzazione**: con più
 tenant, un rollback deve toccare solo l'organizzazione che lo chiede.
@@ -135,6 +136,26 @@ Note sull'implementazione:
 - **Propagazione**: dopo ogni salvataggio la console mostra quanti nodi hanno applicato la
   versione.
 
+### Chat della console
+
+Regole di [ADR-0036](../adr/0036-chat-nella-console.md). `POST
+/organizations/{org}/chat-tokens` dà alla console il token con cui la chat chiama i nodi
+([inference-api.md](inference-api.md#token-della-chat)).
+
+- **Chi.** Un membro del progetto con ruolo `project_member` o superiore; l'auditor no,
+  perché è in sola lettura. Il progetto si sceglie con `project_id`; se manca è quello
+  predefinito dell'organizzazione (`is_default`).
+- **Risposta.** `201` con il token, la scadenza (15 minuti) e il progetto, con
+  `Cache-Control: no-store`. Il token non si conserva sul server: se ne chiede uno nuovo
+  prima della scadenza.
+- **Niente versioni né audit.** Il token non tocca la configurazione e non entra nello
+  snapshot, quindi vale subito. Le richieste fatte con il token finiscono nel ledger dei
+  consumi, con l'utente.
+- **Interruttore.** `chat_enabled` nelle impostazioni dell'organizzazione, acceso di
+  default. Spento, l'Admin API risponde `403 chat_disabled` e i nodi rifiutano i token già
+  dati al primo snapshot nuovo. Cambiarlo crea una versione, come ogni impostazione
+  dell'organizzazione.
+
 ## Regole di sicurezza
 
 | Rischio | Regola nel contratto |
@@ -157,6 +178,7 @@ Note sull'implementazione:
 | Si toglie a un'organizzazione un dominio usato da un suo identity provider | `409 domain_in_use` |
 | Login per un'email il cui dominio non ha identity provider | `422 no_identity_provider` |
 | Scrittura con il cookie di sessione senza header `X-Gateway-CSRF` | `403 csrf_header_missing` |
+| Token della chat chiesto per un'organizzazione che ha spento la chat | `403 chat_disabled` |
 | Una policy di accesso non compila | `422 policy_invalid` |
 | Destinazione di un provider non consentita dalle regole di uscita | `422 egress_denied` |
 | `base_url` o `family` cambiati senza nuova credenziale | `422 credential_destination_changed` |

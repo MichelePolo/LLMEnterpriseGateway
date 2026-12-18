@@ -32,8 +32,14 @@
           "properties": {
             "organization_id": { "type": "string" },
             "project_id": { "type": "string" },
-            "api_key_id": { "type": "string" },
-            "user_id": { "type": "string" }
+            "api_key_id": {
+              "description": "Chiave che ha fatto la richiesta. Per la chat della console (ADR-0036), che non usa chiavi, un identificativo stabile della chat dell'utente: `cht_` seguito dalla parte dell'id dell'utente dopo il prefisso (`usr_ab12…` → `cht_ab12…`). Non corrisponde a nessuna chiave.",
+              "type": "string"
+            },
+            "user_id": {
+              "description": "Utente della console che ha fatto la richiesta, presente solo per la chat della console (claim `sub` del token). Assente per le richieste con chiave.",
+              "type": "string"
+            }
           }
         },
         "model": { "description": "Modello logico chiesto dal client.", "type": "string" },

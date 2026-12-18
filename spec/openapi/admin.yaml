@@ -112,6 +112,8 @@ tags:
     description: Aggregated usage and cost from the gateway metering.
   - name: Payloads
     description: Recorded request and response payloads; every read is audited.
+  - name: Chat
+    description: The console chat, which calls the nodes with a short token (ADR-0036).
 
 paths:
   # ------------------------------------------------------------------ session
@@ -1117,6 +1119,45 @@ paths:
         '201': {$ref: '#/components/responses/ProviderCreated'}
         '4XX': {$ref: '#/components/responses/Problem'}
         default: {$ref: '#/components/responses/Problem'}
+  /organizations/{org_id}/chat-tokens:
+    parameters:
+      - $ref: '#/components/parameters/OrgId'
+    post:
+      operationId: createChatToken
+      tags: [Chat]
+      summary: Issue a token for the console chat
+      description: |
+        A short token with which the console chat calls the nodes at `gateway_url`, with
+        the Messages API (ADR-0036). It is a JWT signed with EdDSA by the control plane;
+        nodes verify it with the public keys of the snapshot, without calling the control
+        plane, and treat its requests as the project's: budgets, rate limits, policies and
+        payload logging are the project's, and usage events carry the user in
+        `tenant.user_id`. It expires 15 minutes after issue: the console keeps it in memory
+        only and asks for a new one before it expires.
+
+        Issuing a token creates no configuration version and is not audited: the requests
+        made with it are in the usage ledger. The caller must be a member of the project
+        (`project_member` or above, so not an auditor), and the organization must not have
+        turned the chat off (`403 chat_disabled`).
+      x-required-role: project_member
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ChatTokenRequest'}
+      responses:
+        '201':
+          description: Token issued.
+          headers:
+            Cache-Control:
+              description: Always `no-store`.
+              schema: {type: string, const: no-store}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ChatToken'}
+        '4XX': {$ref: '#/components/responses/Problem'}
+        default: {$ref: '#/components/responses/Problem'}
+
   /organizations/{org_id}/provider-tests:
     parameters:
       - $ref: '#/components/parameters/OrgId'
@@ -2696,6 +2737,34 @@ components:
             - type: 'null'
       additionalProperties: false
 
+    # ---------------------------------------------------------------- chat
+    ChatTokenRequest:
+      type: object
+      properties:
+        project_id:
+          description: Project the chat uses. Absent, the organization's default project (`Project.is_default`).
+          allOf: [{$ref: '#/components/schemas/Id'}]
+      additionalProperties: false
+    ChatToken:
+      type: object
+      required: [token, token_type, expires_at, organization_id, project_id]
+      properties:
+        token:
+          type: string
+          description: |
+            The JWT, sent to the nodes as `Authorization: Bearer <token>`, only on
+            `GET /v1/models` and `POST /v1/messages`. Header and claims:
+            `spec/schemas/chat/0.1/token.schema.json`.
+        token_type:
+          const: Bearer
+        expires_at:
+          $ref: '#/components/schemas/Timestamp'
+        organization_id:
+          $ref: '#/components/schemas/Id'
+        project_id:
+          $ref: '#/components/schemas/Id'
+      additionalProperties: false
+
     # ---------------------------------------------------------------- session
     CurrentUser:
       type: object
@@ -2993,6 +3062,13 @@ components:
             Send `x-gateway-deployment`, the id of the deployment that served the request, on
             the inference responses of this organization's keys. Reaches the nodes with the
             next snapshot.
+        chat_enabled:
+          type: boolean
+          default: true
+          description: |
+            The console chat (ADR-0036). When false no chat token is issued
+            (`403 chat_disabled`), and the nodes refuse the tokens already issued as soon as
+            the next snapshot reaches them.
         currency:
           type: string
           pattern: '^[A-Z]{3}$'
