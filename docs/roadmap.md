@@ -14,15 +14,15 @@ lavoro esplorativo dichiarato.
 | 5. Proof of concept verticale | Una chiave, Chat Completions in streaming via Bifrost verso Ollama e Anthropic, evento di consumo, traccia OpenTelemetry | Demo ripetibile con docker compose; misure di overhead | Fatto (Anthropic via passthrough di Bifrost e Ollama con l'adattatore nativo, come da [ADR-0018](adr/0018-bifrost-rotte-passthrough.md); [prova](development.md#prova-del-poc)) |
 | 5b. CLI di coding | Claude Code via Messages con inoltro fedele, Codex CLI via Responses, una CLI Chat Completions | Sessioni reali registrate funzionanti ([clients.md](clients.md#criteri-di-accettazione)) | Fatto (Codex e Aider verificati in sessioni reali; la prova reale di Claude Code è rinviata a quando ci sarà credito API pagato, scelta di Michele del 2026-12-13) |
 | 6. MVP | Tutte le funzioni del perimetro del primo rilascio ([vision.md](vision.md#perimetro)), in sei sotto-fasi | Un criterio per sotto-fase (sotto) | Fatto il 2026-12-16 (6.3 provata con Google, 6.4 sul PC il 2026-12-14, 6.5 e 6.6 il 2026-12-16; xAI solo con un provider finto, la prova vera passa alla 7.6) |
-| 7. Primo rilascio | Aggiornamenti senza fermare il traffico, credenziali dall'Admin API, chat nella console, sicurezza, più nodi, pacchetto e guida d'installazione per agenti ([ADR-0030](adr/0030-installazione-eseguibile-da-un-agente.md)), misure finali | Un criterio per sotto-fase (sotto); il primo rilascio pubblico chiude la fase | In corso: piano scritto il 2026-12-16, 7.1 fatta il 2026-12-17, 7.2 il 2026-12-18 |
+| 7. Primo rilascio | Aggiornamenti senza fermare il traffico, credenziali dall'Admin API, chat nella console, sicurezza, più nodi, pacchetto e guida d'installazione per agenti ([ADR-0030](adr/0030-installazione-eseguibile-da-un-agente.md)), misure finali | Un criterio per sotto-fase (sotto); il primo rilascio pubblico chiude la fase | In corso: piano scritto il 2026-12-16, 7.1 fatta il 2026-12-17, 7.2 e chat nella console il 2026-12-18 |
 
 ## Prossimo passo consigliato
 
-**Chat nella console** ([ADR-0036](adr/0036-chat-nella-console.md), accettato), poi la
-**fase 7.3** (sicurezza e console in produzione). La 7.1 è fatta e provata sul PC il
+**Fase 7.3** (sicurezza e console in produzione). La 7.1 è fatta e provata sul PC il
 2026-12-17, la 7.2 il 2026-12-18 (credenziali dei provider dal nodo, Bifrost senza chiavi
-anche in sviluppo, prova di connessione dalla rete dei nodi). La chat l'ha chiesta Michele
-il 2026-12-18: si fa prima della 7.3, così la revisione di sicurezza la copre. Il piano della fase 7 è [sotto](#fase-7-primo-rilascio-in-corso). Scelta di Michele del
+anche in sviluppo, prova di connessione dalla rete dei nodi). Lo stesso giorno è finita la
+[chat nella console](#chat-nella-console-fatta) ([ADR-0036](adr/0036-chat-nella-console.md)),
+chiesta da Michele: si è fatta prima della 7.3, così la revisione di sicurezza la copre. Il piano della fase 7 è [sotto](#fase-7-primo-rilascio-in-corso). Scelta di Michele del
 2026-12-16, alla chiusura della fase 6: la fase 7 completa, con chi installa che con ogni
 probabilità è un agente, e istruzioni d'installazione precise, in Markdown, di prima classe
 e a strati ([ADR-0030](adr/0030-installazione-eseguibile-da-un-agente.md)).
@@ -553,7 +553,7 @@ la fase escono rilasci 0.x di prova, che servono anche al criterio della 7.5; il
 rilascio pubblico chiude la fase.
 
 Su richiesta di Michele del 2026-12-18, fra la 7.2 e la 7.3 entra la [chat nella
-console](#chat-nella-console-prima-della-73).
+console](#chat-nella-console-fatta).
 
 Fuori dalle sotto-fasi, su richiesta di Michele del 2026-12-17: la console mostra gli
 endpoint per caso d'uso, gli indirizzi alla creazione di una chiave e una documentazione
@@ -742,7 +742,7 @@ Soddisfatto il 2026-12-18.
   `no_key_supports_model`. Lo stesso vale per una chiave cifrata da `make_snapshot.py`,
   con un nodo senza piano di controllo.
 
-### Chat nella console (prima della 7.3)
+### Chat nella console (fatta)
 
 Richiesta di Michele del 2026-12-18: la chat classica nella console, per usare i modelli
 configurati nel gateway, con la scelta del modello, il ragionamento e gli allegati, e le
@@ -826,7 +826,6 @@ Provato sul PC lo stesso giorno, con la console del branch:
   [domanda aperta](open-questions.md#dashboard));
 - due modelli locali su Ollama hanno risposto da un ambiente usa e getta.
 
-Restano da provare dopo la promozione un'immagine, un PDF e una richiesta da 20 MB.
 
 **Criterio di uscita:**
 - Dalla console un membro sceglie un modello Anthropic, uno OpenAI e uno locale e riceve
@@ -837,6 +836,23 @@ Restano da provare dopo la promozione un'immagine, un PDF e una richiesta da 20 
 - I consumi della chat portano il suo utente.
 - Il nodo rifiuta un token scaduto o di un'altra organizzazione.
 - Un'origine diversa dalla console non riceve intestazioni CORS.
+
+Soddisfatto il 2026-12-18, con la build di `main` promossa sul PC (PR 70 e 71):
+- Anthropic, OpenAI e Google rispondono in streaming dalla console verso il nodo quotidiano,
+  i modelli locali su Ollama da un ambiente usa e getta, e `qwen4-locale` con il token della
+  chat dal nodo quotidiano.
+- Il ragionamento di Sonnet si vede mentre arriva (con sforzo massimo).
+- Immagine, PDF e 20 MB dalla console in esercizio su `localhost:9173`, con le letture
+  d'identità dell'Admin API simulate nel browser (il login è Google); nodo, CORS e
+  provider veri:
+  - con Claude Haiku 5.5 l'immagine si legge («7341») e il PDF anche («5829»);
+  - una richiesta di 20,04 MB con cinque immagini da 3 MB riceve 200 in streaming in 11,6 s.
+- Le tre richieste stanno nel ledger con `api_key_id` `cht_…` e l'utente. Insieme sono
+  costate 0,0009 USD.
+- Token scaduti o di un'altra organizzazione: li coprono i 21 casi del contratto, che il
+  nodo rifà nei test. Sul PC il token della chat riceve 401 fuori dai suoi due endpoint.
+- Un'origine diversa da `http://localhost:9173` non riceve intestazioni CORS (prova sul PC
+  della PR 70).
 
 ### Fase 7.3: sicurezza e console in produzione
 
