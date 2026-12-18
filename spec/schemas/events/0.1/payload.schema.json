@@ -3,7 +3,7 @@
   "$id": "https://github.com/MichelePolo/LLMEnterpriseGateway/spec/schemas/events/0.1/payload.schema.json",
   "title": "Payload registrato v0.1 (CloudEvents 1.0, formato JSON strutturato)",
   "description": "Emesso dal nodo alla fine di una richiesta la cui chiave ha una politica di logging che la registra (completo, o campionato ed estratto). Richiesta e risposta sono già redatte se la politica lo chiede. Viaggia con POST /distribution/v1/payloads, separato dagli eventi di consumo. Specifica: docs/observability.md#payload-store, ADR-0005 e ADR-0025.",
-  "$comment": "schema_version 0.1.1. La 0.1.1 aggiunge il dialetto embeddings e omitted nel corpo: la risposta di embedding si registra senza vettori.",
+  "$comment": "schema_version 0.1.2. La 0.1.1 aggiunge il dialetto embeddings e omitted nel corpo: la risposta di embedding si registra senza vettori. La 0.1.2 aggiunge reassembled nel corpo: la risposta di uno stream si registra ricomposta come JSON, redatta valore per valore.",
   "type": "object",
   "required": ["specversion", "id", "source", "type", "time", "datacontenttype", "dataschema", "subject", "data"],
   "properties": {
@@ -49,13 +49,13 @@
         },
         "request": { "$ref": "#/$defs/Body" },
         "response": {
-          "description": "Assente se la richiesta è fallita prima di una risposta.",
+          "description": "Assente se la richiesta è fallita prima di una risposta, o se la redazione è attiva e uno stream non si è potuto ricomporre (0.1.2): il testo SSE grezzo non si redige in modo affidabile.",
           "$ref": "#/$defs/Body"
         }
       }
     },
     "Body": {
-      "description": "Un corpo come l'ha mandato o ricevuto il client. encoding json: content è il JSON; text: content è il testo (uno stream SSE ricomposto, o un corpo tagliato che non è più JSON).",
+      "description": "Un corpo come l'ha mandato o ricevuto il client. encoding json: content è il JSON, dalla 0.1.2 anche la risposta ricomposta di uno stream (reassembled); text: content è il testo (uno stream SSE registrato da un nodo precedente alla 0.1.2, o un corpo tagliato che non è più JSON).",
       "type": "object",
       "required": ["encoding", "content", "size_bytes", "truncated"],
       "additionalProperties": false,
@@ -69,10 +69,22 @@
           "type": "array",
           "uniqueItems": true,
           "items": { "enum": ["vectors"] }
+        },
+        "reassembled": {
+          "description": "Vero se content è la risposta ricomposta dagli eventi di uno stream (0.1.2): il corpo che il dialetto darebbe senza stream, con il testo dei delta unito, così la redazione vale anche per un dato spezzato fra più eventi. size_bytes resta la dimensione dello stream; con truncated vero mancano gli eventi oltre il limite. Assente: falso.",
+          "type": "boolean"
         }
       },
-      "if": { "properties": { "encoding": { "const": "text" } } },
-      "then": { "properties": { "content": { "type": "string" } } }
+      "allOf": [
+        {
+          "if": { "properties": { "encoding": { "const": "text" } } },
+          "then": { "properties": { "content": { "type": "string" } } }
+        },
+        {
+          "if": { "required": ["reassembled"], "properties": { "reassembled": { "const": true } } },
+          "then": { "properties": { "encoding": { "const": "json" }, "content": { "type": "object" } } }
+        }
+      ]
     }
   }
 }

@@ -292,7 +292,7 @@ Invarianti verificate dalla suite di conformità:
 | `retryable` | Il router può passare al deployment successivo (solo prima del primo evento inviato al client) |
 | `retry_after` | Secondi, se noti |
 | `message` | Messaggio per il client |
-| `provider` | Codice, stato HTTP e corpo originale del provider, per l'inoltro fedele e l'audit |
+| `provider` | Codice, stato HTTP e corpo originale del provider, per l'inoltro fedele e l'audit. Se il provider non è stato raggiunto il codice lo mette il gateway: `connect_error` (connessione fallita), `egress_denied` (destinazione rifiutata dalle regole di uscita, [ADR-0038](../adr/0038-controlli-di-rete-a-ogni-connessione.md)), `provider_not_configured` (il nodo non legge la credenziale). `egress_denied` conta come `connect_error` per `fallback_on` |
 
 ### Più risposte (`n > 1`)
 

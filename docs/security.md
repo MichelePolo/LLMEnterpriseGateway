@@ -140,7 +140,7 @@ richiesta e risposta, fuori da queste regole
 | Corpi enormi per esaurire la memoria del nodo | Limite esplicito di 32 MiB per ogni richiesta d'inferenza, `413` prima di chiamare il provider ([inference-api.md](spec/inference-api.md#limite-delle-richieste)) |
 | Abuso di costi | Budget a cascata, rate limit, allarmi |
 | Esfiltrazione di chiavi vendor | Vault, cifratura, nessun segreto in log o export |
-| Prompt con dati sensibili registrati | Default solo metadati, redazione, retention |
+| Prompt con dati sensibili registrati | Default solo metadati, redazione, retention. Dalla 7.3 la risposta di uno stream si redige ricomposta, come JSON, così un dato spezzato fra due eventi non sfugge ([observability.md](observability.md#payload-store)) |
 | Accesso amministrativo non autorizzato | OIDC con sessioni brevi in cookie `HttpOnly` e header anti-CSRF, token di accesso personali con scadenza e revoca, RBAC + policy, audit |
 | Prompt injection verso strumenti | Fuori perimetro del primo rilascio; filtri guardrail come estensione |
 | Fuga di informazioni interne negli header (organizzazione del provider, nome della chiave, limiti) | Header di risposta in lista bianca nell'adattatore ([spec/bifrost.md](spec/bifrost.md#regole-per-ladattatore-bifrost)) |
@@ -148,4 +148,6 @@ richiesta e risposta, fuori da queste regole
 | Credenziale vendor inviata a un host scelto da chi la modifica | Cambio di destinazione solo con nuova credenziale; rollback e import staccano la credenziale |
 | Identity provider ostile configurato da un admin di organizzazione | Identità per (`issuer`, `sub`), domini verificati e limitati all'organizzazione |
 | Abuso del token di setup | Monouso, valido solo prima del primo admin, invalidato dopo l'uso |
+| Tentativi ripetuti su login e setup | Dalla 7.3 limiti per indirizzo su `POST /auth/login`, `GET /auth/callback` e `POST /setup`, con `429`; dietro un reverse proxy l'indirizzo del client si legge solo dai proxy fidati (`trusted_proxies`), e solo dall'intestazione scelta dall'installazione ([ADR-0040](adr/0040-ip-del-client-e-limiti-sul-login.md), [ADR-0041](adr/0041-intestazione-dell-indirizzo-del-client.md)) |
+| Modello esterno fatto passare per locale per aggirare una policy | Dalla 7.3 `on_premises` sul provider, sempre falso per i fornitori, e `remote_execution` sul deployment, che può solo togliere la qualifica ([ADR-0039](adr/0039-modelli-ospitati-in-casa.md)) |
 | Snapshot falso o manomesso consegnato a un nodo | Firma Ed25519 verificata con la chiave pubblica del parametro di avvio, anche sulla copia su disco a ogni avvio; versione mai all'indietro; token per nodo revocabile ([ADR-0020](adr/0020-firma-snapshot-e-credenziale-dei-nodi.md)). La firma non impedisce a chi sta in mezzo di trattenere gli aggiornamenti, né di fingere contatti con un `304` e aggirare `node_max_disconnected_seconds`: tra nodo e piano di controllo serve HTTPS. Oggi il nodo avvisa nel log se l'URL è HTTP non locale; con la 7.3 rifiuta di partire, salvo il loopback ([ADR-0038](adr/0038-controlli-di-rete-a-ogni-connessione.md)) |

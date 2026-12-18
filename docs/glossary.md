@@ -18,6 +18,7 @@ identificatori. Se un concetto non è qui, aggiungilo prima di usarlo.
 | Config Distributor | `config-distributor` | Compila lo stato desiderato in snapshot e li distribuisce ai nodi del piano dati |
 | Crypto-shredding | - | Cancellazione dei payload di un'organizzazione distruggendone la chiave di cifratura |
 | Deployment | `Deployment` | Modello fisico su un provider specifico (es. `claude-sonnet-x` su Anthropic, `llama3` su un Ollama) |
+| Esecuzione remota | `remote_execution` | Flag di un deployment: il modello gira fuori anche se il provider è ospitato in casa, come i modelli `:cloud` di Ollama; il deployment non conta come locale per le policy ([ADR-0039](adr/0039-modelli-ospitati-in-casa.md)) |
 | Evento di consumo | `UsageEvent` | Evento CloudEvents emesso a fine chiamata con token, costo, latenza, esito |
 | Filtro | `Filter` | Interceptor della pipeline con fasi `on_request`, `on_response`, `on_stream_chunk` |
 | Impostazione effettiva | `EffectivePolicy` | Il valore più restrittivo lungo la catena organizzazione → progetto → chiave |
@@ -26,6 +27,7 @@ identificatori. Se un concetto non è qui, aggiungilo prima di usarlo.
 | Modello canonico | `canonical` | Formato interno, nostro e versionato, di richieste, risposte, eventi di stream e usage |
 | Modello logico | `LogicalModel` | Nome stabile esposto ai client (es. `coding-top`) che il router traduce in deployment |
 | Admin di installazione | `installation_admin` | Ruolo sopra le organizzazioni: le crea e ne nomina gli admin, senza vederne i dati interni ([ADR-0009](adr/0009-admin-di-installazione.md)) |
+| Ospitato in casa | `on_premises` | Attributo di un provider il cui server è gestito dall'installazione; con l'esecuzione remota decide `resource.local` delle policy ([ADR-0039](adr/0039-modelli-ospitati-in-casa.md)) |
 | Organizzazione | `Organization` | Tenant di primo livello; contiene progetti, utenti, provider e policy |
 | Payload | `Payload` | Contenuto completo di prompt e risposte; registrato solo se la politica lo consente |
 | PDP | `PolicyDecisionPoint` | Motore che decide se una richiesta è permessa |
@@ -33,6 +35,8 @@ identificatori. Se un concetto non è qui, aggiungilo prima di usarlo.
 | Piano | - | Uno dei quattro gruppi di componenti: dati, identità, controllo, osservabilità |
 | Progetto | `Project` | Tenant di secondo livello dentro un'organizzazione; possiede le chiavi |
 | Provider | `Provider` | Fornitore o endpoint di modelli: Anthropic, OpenAI, xAI, Google, vLLM, Ollama, LM Studio |
+| Proxy fidato | `trusted_proxies` | Rete di un reverse proxy davanti al piano di controllo, da cui si accetta l'indirizzo del client scritto nell'intestazione scelta dall'installazione, `X-Forwarded-For` o `Forwarded` ([ADR-0040](adr/0040-ip-del-client-e-limiti-sul-login.md), [ADR-0041](adr/0041-intestazione-dell-indirizzo-del-client.md)) |
+| Regole di uscita | `egress` | Destinazioni che i provider ospitati in casa e gli identity provider possono raggiungere: indirizzi pubblici sì, privati solo dalla lista dell'installazione, metadati del cloud mai; si controllano a ogni connessione ([ADR-0038](adr/0038-controlli-di-rete-a-ogni-connessione.md)) |
 | Rotta | `Route` | Regola che associa un modello logico a una lista ordinata o pesata di deployment, con fallback |
 | Snapshot | `ConfigSnapshot` | Configurazione compilata, immutabile e versionata, caricata in memoria da ogni nodo |
 | SPI | - | Service Provider Interface: interfaccia che un plugin implementa per estendere il nucleo |

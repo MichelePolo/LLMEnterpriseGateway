@@ -918,6 +918,24 @@ la scrittura di un evento non basta, perché un dato può stare su più di due e
    - le azioni della CI fissate per hash;
    - in [security.md](security.md) una colonna con il test di ogni difesa.
 
+Passo 2 (2026-12-18), i contratti:
+- Admin API: `on_premises` sui provider (`422 on_premises_not_allowed` per i fornitori,
+  `422 on_premises_required` per `openai_compatible`), `remote_execution` sui deployment,
+  `trusted_proxies` fra le impostazioni dell'installazione (`422 trusted_proxy_too_wide`
+  per una rete di prefisso 0) con `client_address_header`, l'unica intestazione letta
+  ([ADR-0041](adr/0041-intestazione-dell-indirizzo-del-client.md), dalla revisione di
+  sicurezza dei contratti), e `429 rate_limited` con `Retry-After` su login, callback e
+  setup;
+- snapshot 0.9 accanto alla 0.8: `installation.egress_allowlist` con le organizzazioni di
+  ogni voce, `providers[].on_premises` e `deployments[].remote_execution`. Assenti valgono
+  la 0.8: nessun controllo sul nodo e la regola per famiglia;
+- payload 0.1.2: `reassembled` nel corpo, e la risposta non si salva se la redazione è
+  attiva e lo stream non si ricompone;
+- `egress_denied` come codice del provider, che per il fallback conta come
+  `connect_error`;
+- in [configuration.md](spec/configuration.md) l'avvio del nodo solo in HTTPS, salvo il
+  loopback, e nello schema Cedar il commento di `local`.
+
 **Criterio di uscita:** ogni voce ha i suoi test. L'audit delle dipendenze gira in CI senza
 avvisi aperti. [security.md](security.md) elenca per ogni minaccia la difesa e il test che
 la prova.

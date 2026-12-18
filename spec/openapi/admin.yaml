@@ -271,6 +271,7 @@ paths:
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Problem'}
+        '429': {$ref: '#/components/responses/AccessRateLimited'}
         '4XX': {$ref: '#/components/responses/Problem'}
         default: {$ref: '#/components/responses/Problem'}
   /auth/callback:
@@ -320,6 +321,7 @@ paths:
               description: '`lgw_session` on success; `lgw_login` cleared in any case.'
               schema:
                 type: string
+        '429': {$ref: '#/components/responses/AccessRateLimited'}
         '4XX': {$ref: '#/components/responses/Problem'}
         default: {$ref: '#/components/responses/Problem'}
   /auth/logout:
@@ -382,6 +384,7 @@ paths:
               schema: {$ref: '#/components/schemas/SetupResult'}
         '409':
           $ref: '#/components/responses/Problem'
+        '429': {$ref: '#/components/responses/AccessRateLimited'}
         '4XX': {$ref: '#/components/responses/Problem'}
         default: {$ref: '#/components/responses/Problem'}
 
@@ -2404,6 +2407,11 @@ components:
         maxLength: 500
 
   headers:
+    RetryAfter:
+      description: Seconds to wait before trying again, always an integer.
+      schema:
+        type: integer
+        minimum: 1
     ETag:
       description: Version tag of the resource, for `If-Match`.
       schema:
@@ -2424,6 +2432,17 @@ components:
         expired token, 403 role or policy denies, 404 not found or not visible, 409 state
         conflict, 412 stale `If-Match`, 422 rule violation (for example a limit above the
         parent), 428 missing `If-Match`, 429 too many requests.
+      content:
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/Problem'}
+    AccessRateLimited:
+      description: |
+        `rate_limited`: too many attempts from the client address (ADR-0040). The limits are
+        kept per control plane instance: `POST /auth/login` 10 per minute, `GET
+        /auth/callback` 30 per minute, `POST /setup` 10 per minute. Written to the log, not
+        to the audit.
+      headers:
+        Retry-After: {$ref: '#/components/headers/RetryAfter'}
       content:
         application/problem+json:
           schema: {$ref: '#/components/schemas/Problem'}
@@ -2640,7 +2659,7 @@ components:
         code:
           type: string
           description: Stable machine-readable code, for example `limit_exceeds_parent`.
-          examples: [validation_failed, limit_exceeds_parent, policy_widens_parent, parameter_locked, policy_invalid, provider_in_use, precondition_failed, precondition_required]
+          examples: [validation_failed, limit_exceeds_parent, policy_widens_parent, parameter_locked, policy_invalid, provider_in_use, precondition_failed, precondition_required, rate_limited]
         request_id:
           type: string
         errors:
@@ -2678,7 +2697,10 @@ components:
           description: |
             Private or loopback destinations that providers may reach (self-hosted vLLM,
             Ollama, LM Studio). Public addresses need no entry. Cloud metadata and
-            link-local ranges are refused even if listed.
+            link-local ranges are refused even if listed. The list reaches the nodes in the
+            snapshot, which check it at every connection to a self-hosted provider; the
+            control plane checks it at every connection to an identity provider (ADR-0038).
+            Saving it recompiles the snapshot.
           items:
             type: object
             required: [cidr_or_host]
@@ -2699,6 +2721,31 @@ components:
               note:
                 type: string
             additionalProperties: false
+        trusted_proxies:
+          type: array
+          description: |
+            Reverse proxies in front of the control plane, as CIDR networks (ADR-0040). Only
+            for a connection from one of them the control plane reads the client address
+            from the header named by `client_address_header`, right to left, skipping
+            trusted addresses: the first address left is the client, the leftmost one if
+            all are trusted. A missing header, or an entry that is not an IP address
+            (malformed, `unknown`, an obfuscated identifier), leaves the address of the
+            connection. The same address is used by the access limits, the audit and the
+            sessions. Absent or empty: no proxy is trusted. A network with prefix length 0
+            (`0.0.0.0/0`, `::/0`) is refused with `422 trusted_proxy_too_wide`.
+          items:
+            type: string
+            examples: [10.0.0.0/8, 127.0.0.1/32, 'fd00::/8']
+        client_address_header:
+          type: string
+          enum: [x-forwarded-for, forwarded]
+          default: x-forwarded-for
+          description: |
+            The header in which the trusted proxies write the client address (ADR-0041):
+            `X-Forwarded-For`, or `Forwarded` (RFC 7239). Only this header is read; the
+            other is ignored even when present, because a proxy that updates one passes the
+            other on from the client unchanged. Several lines of the header count as one
+            list, in order.
         node_max_disconnected_seconds:
           description: |
             Seconds a gateway node may go without a successful contact with the control
@@ -3524,6 +3571,13 @@ components:
           type: string
           format: uri
           description: Required for self-hosted families (`openai_compatible`, `ollama`, `vllm`, `lmstudio`); defaults to the vendor URL otherwise.
+        on_premises:
+          $ref: '#/components/schemas/OnPremises'
+          description: |
+            Required for `openai_compatible`, which may be either (`422
+            on_premises_required`). `ollama`, `vllm` and `lmstudio` default to `true`; the
+            vendor families to `false`, and `true` is refused (`422
+            on_premises_not_allowed`).
         credential:
           allOf:
             - $ref: '#/components/schemas/SecretInput'
@@ -3547,6 +3601,14 @@ components:
           type: boolean
           default: true
       additionalProperties: false
+    OnPremises:
+      type: boolean
+      description: |
+        Whether the provider's server is hosted in house (ADR-0039). With
+        `remote_execution` of a deployment it decides `resource.local` in access policies:
+        `local = on_premises && !remote_execution`. Vendor families (`anthropic`, `openai`,
+        `google`, `xai`) are never on premises. Mark `false` a self-hosted family whose
+        server is run by a third party. Changing it recompiles the snapshot.
     DefaultContextWindow:
       type: integer
       minimum: 1
@@ -3566,6 +3628,9 @@ components:
         base_url:
           type: string
           format: uri
+        on_premises:
+          $ref: '#/components/schemas/OnPremises'
+          description: '`true` is refused for the vendor families (`422 on_premises_not_allowed`).'
         credential:
           oneOf:
             - $ref: '#/components/schemas/SecretInput'
@@ -3588,7 +3653,7 @@ components:
       allOf:
         - $ref: '#/components/schemas/ResourceMeta'
         - type: object
-          required: [organization_id, name, family, base_url, credential, timeouts, enabled, health, traffic, capability_defaults, default_context_window]
+          required: [organization_id, name, family, base_url, on_premises, credential, timeouts, enabled, health, traffic, capability_defaults, default_context_window]
           properties:
             organization_id: {$ref: '#/components/schemas/Id'}
             name:
@@ -3600,6 +3665,7 @@ components:
               description: |
                 The stored destination, or the vendor URL when none is stored. For families
                 served through Bifrost nodes do not use it: see `traffic`.
+            on_premises: {$ref: '#/components/schemas/OnPremises'}
             credential:
               allOf:
                 - $ref: '#/components/schemas/SecretStatus'
@@ -3908,6 +3974,10 @@ components:
           type: string
           description: Model name as the provider knows it, for example `claude-sonnet-4-6` or `llama3.1:70b`.
         capabilities: {$ref: '#/components/schemas/Capabilities'}
+        remote_execution:
+          allOf:
+            - $ref: '#/components/schemas/RemoteExecution'
+          default: false
         enabled:
           type: boolean
           default: true
@@ -3922,14 +3992,23 @@ components:
         upstream_model:
           type: string
         capabilities: {$ref: '#/components/schemas/Capabilities'}
+        remote_execution: {$ref: '#/components/schemas/RemoteExecution'}
         enabled:
           type: boolean
       additionalProperties: false
+    RemoteExecution:
+      type: boolean
+      description: |
+        The model runs outside even though its provider is on premises, like the cloud
+        models of Ollama (ADR-0039): the deployment is not local for access policies. A
+        deployment can only take the qualification away, never give it to a provider that
+        is not on premises. The console sets it when the deployment comes from a provider
+        test listing whose model has `remote_host`.
     Deployment:
       allOf:
         - $ref: '#/components/schemas/ResourceMeta'
         - type: object
-          required: [organization_id, provider_id, name, upstream_model, capabilities, enabled]
+          required: [organization_id, provider_id, name, upstream_model, capabilities, remote_execution, enabled]
           properties:
             organization_id: {$ref: '#/components/schemas/Id'}
             provider_id: {$ref: '#/components/schemas/Id'}
@@ -3943,6 +4022,7 @@ components:
             capability_overrides:
               $ref: '#/components/schemas/Capabilities'
               description: Only the values set by the administrator.
+            remote_execution: {$ref: '#/components/schemas/RemoteExecution'}
             enabled:
               type: boolean
     DeploymentPage:
@@ -4509,6 +4589,7 @@ components:
                 type: string
               local:
                 type: boolean
+                description: '`resource.local` of the policies: `on_premises` of the provider and not `remote_execution` of the deployment (ADR-0039).'
               upstream_model:
                 type: string
               allowed:
