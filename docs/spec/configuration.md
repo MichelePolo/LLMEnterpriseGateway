@@ -1,9 +1,12 @@
 # Specifica: configurazione, snapshot e primo avvio
 
 **Stato: snapshot v0.8 e protocollo di distribuzione implementati; il nodo legge la v0.8 e,
-dalla sua copia su disco, la v0.7**
+dalla sua copia su disco, la v0.7. La v0.9 (regole di uscita e modelli ospitati in casa,
+fase 7.3) è scritta nel contratto, il codice deve ancora leggerla**
 ([JSON Schema](../../spec/schemas/snapshot/0.8/snapshot.schema.json),
 [esempio](../../spec/fixtures/snapshot/0.8/example.json),
+[schema 0.9](../../spec/schemas/snapshot/0.9/snapshot.schema.json),
+[esempio 0.9](../../spec/fixtures/snapshot/0.9/example.json),
 [contratto della distribuzione](../../spec/openapi/distribution.yaml)). Da specificare:
 schema dell'export della configurazione.
 
@@ -36,7 +39,11 @@ cui scarica lo snapshot, `GATEWAY_LISTEN` (predefinito `0.0.0.0:8080`) e
 ([ADR-0020](../adr/0020-firma-snapshot-e-credenziale-dei-nodi.md)). Token e chiave si
 ottengono dall'Admin API (`/installation/nodes`, `/installation/snapshot-signing-key`).
 Con `GATEWAY_CONTROL_PLANE_URL` impostato, token e chiave sono obbligatori: il nodo non
-parte piuttosto che applicare snapshot non verificati. Senza URL il nodo serve il file di
+parte piuttosto che applicare snapshot non verificati. L'URL deve essere `https://`, salvo
+`localhost`, `127.0.0.0/8` e `::1`: oggi un URL `http://` di un altro host dà solo un
+avviso nel log, dalla 7.3 il nodo rifiuta di partire con un messaggio che lo dice
+([ADR-0038](../adr/0038-controlli-di-rete-a-ogni-connessione.md)). Così il `304` arriva dal piano di controllo autenticato e il token
+del nodo non viaggia in chiaro. Senza URL il nodo serve il file di
 `GATEWAY_SNAPSHOT_PATH` così com'è, solo per lo sviluppo. `GATEWAY_SPOOL_DIR` è la
 cartella del buffer su disco degli eventi di consumo in attesa del piano di controllo
 ([ADR-0013](../adr/0013-eventi-senza-broker.md)); se manca è `events/` accanto alla copia
@@ -149,6 +156,29 @@ Assenti valgono il comportamento della 0.7: senza `installation.chat` il nodo no
 token della chat e non risponde al CORS; senza `projects` nessun token è valido, perché
 il progetto del token non si trova; `chat_enabled` assente vale vero; `documents` assente
 vale falso, come ogni capacità.
+
+La versione 0.9 aggiunge, facoltativi, i campi della fase 7.3:
+
+- `installation.egress_allowlist`: la lista di uscita dell'installazione, intera, con le
+  organizzazioni di ogni voce ([ADR-0038](../adr/0038-controlli-di-rete-a-ogni-connessione.md)). Il nodo la applica a ogni connessione
+  verso un provider ospitato in casa (adattatore `openai_compatible`) con un resolver suo:
+  risolve il nome, tiene solo gli indirizzi ammessi per l'organizzazione del provider e si
+  collega a quelli, senza una seconda risoluzione. Un indirizzo IP scritto nell'URL si
+  controlla prima della richiesta. Le regole sono quelle del piano di controllo: indirizzi
+  pubblici sempre, privati e di loopback solo con una voce, metadati del cloud e link-local
+  mai. Una connessione rifiutata è un errore del provider con codice `egress_denied`
+  ([inference-api.md](inference-api.md#errori)). Questi client non usano il proxy delle
+  variabili d'ambiente. Il piano di controllo mette sempre la lista, anche vuota, e
+  salvarla ricompila lo snapshot.
+- `providers[].on_premises` e `deployments[].remote_execution`
+  ([ADR-0039](../adr/0039-modelli-ospitati-in-casa.md)): il nodo calcola `resource.local` delle policy come
+  `on_premises && !remote_execution`. Per le famiglie dei fornitori `on_premises` è sempre
+  falso.
+
+Assenti valgono il comportamento della 0.8: senza `egress_allowlist` il nodo non controlla
+le connessioni (una lista vuota invece le controlla, e non ammette indirizzi privati); senza
+`on_premises` vale la regola per famiglia, vero per `openai_compatible`, `ollama`, `vllm` e
+`lmstudio`; `remote_execution` assente vale falso.
 
 ### Compatibilità tra versioni
 
@@ -306,7 +336,9 @@ Cosa entra nello snapshot compilato:
 - chiavi attive o in rotazione, non scadute, di progetti attivi; i modelli ammessi passano
   da id a nomi, e un modello sparito non ammette nulla (fail closed);
 - le credenziali dei provider solo dentro `secrets`, cifrate per i nodi attivi; nel
-  database restano cifrate con la chiave master.
+  database restano cifrate con la chiave master;
+- dalla 0.9 la lista di uscita dell'installazione, con le organizzazioni di ogni voce: il
+  nodo sceglie le voci che valgono per l'organizzazione del provider.
 
 Ogni elemento si controlla da solo contro lo schema dello snapshot: un elemento che non
 passa resta fuori con un avviso nel log, senza bloccare lo snapshot di tutti i tenant.

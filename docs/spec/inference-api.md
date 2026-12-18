@@ -207,6 +207,7 @@ Anthropic), con codici HTTP coerenti:
 | Vettori di una lunghezza diversa da `dimensions` | 400 | `unsupported_feature`: il deployment non rispetta il parametro |
 | Quota o rate limit superati | 429 | Con `Retry-After` |
 | Tutti i deployment della rotta falliti | 502 o 503 | |
+| Destinazione di un provider ospitato in casa rifiutata dalle regole di uscita | 502 | Errore del provider `provider_error`, codice `egress_denied`: il router lo tratta come un errore di connessione e passa al bersaglio successivo. Il client riceve l'errore normale del dialetto, senza indirizzi né dettagli della rete ([ADR-0038](../adr/0038-controlli-di-rete-a-ogni-connessione.md)) |
 | Timeout verso il provider | 504 | |
 | Provider sovraccarico (dialetto Anthropic) | 529 | Come Anthropic |
 | `store: true` o `previous_response_id` su `/v1/responses` | 400 | `unsupported_feature`, solo senza stato nel primo rilascio |

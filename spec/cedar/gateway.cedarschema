@@ -21,7 +21,9 @@ namespace Lgw {
     // Famiglia del provider: anthropic, openai, xai, google, openai_compatible, ollama,
     // vllm, lmstudio.
     "provider": String,
-    // Vero per i modelli ospitati in casa (ollama, vllm, lmstudio, openai_compatible).
+    // Vero per i modelli ospitati in casa: provider con `on_premises` e deployment senza
+    // `remote_execution` (ADR-0039). Con uno snapshot che non porta i due campi vale la
+    // famiglia: ollama, vllm, lmstudio, openai_compatible.
     "local": Bool,
     // Nome del modello presso il provider.
     "upstream_model": String,

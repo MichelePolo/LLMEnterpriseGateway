@@ -145,6 +145,14 @@ cifra con la chiave dati dell'organizzazione e lo cancella alla scadenza
 salvano solo quanti vettori e di quante dimensioni, mai i vettori (`omitted: ["vectors"]`,
 schema 0.1.1 del payload; scelta di Michele del 2026-12-16).
 
+La risposta di uno stream si registra ricomposta (schema 0.1.2 del payload, fase 7.3): a
+fine risposta il nodo rimette insieme dagli eventi catturati il corpo che il dialetto
+darebbe senza stream, con il testo dei delta unito, lo redige come JSON valore per valore e
+lo salva con `encoding: "json"` e `reassembled: true`. Così la redazione vale anche per un
+dato spezzato fra più eventi. Se la redazione è attiva e lo stream non si può ricomporre, la
+risposta non si salva: il testo SSE grezzo non si redige in modo affidabile. I payload dei
+nodi precedenti restano testo SSE (`encoding: "text"`).
+
 ## Audit log
 
 Descritto in [security.md](security.md#audit). Viaggia sullo stesso bus degli eventi di

@@ -161,7 +161,9 @@ Regole di [ADR-0036](../adr/0036-chat-nella-console.md). `POST
 | Rischio | Regola nel contratto |
 | --- | --- |
 | Un admin di organizzazione configura un identity provider ostile e si impossessa di utenti di altre organizzazioni | L'identità di una persona è la coppia (`issuer`, `sub`) del token, mai l'email. Un identity provider fa entrare solo nella sua organizzazione, solo con email verificata e in domini che l'organizzazione possiede; i domini li assegna solo l'admin di installazione, ognuno appartiene a una sola organizzazione, e si confrontano solo in forma canonica (minuscolo, IDNA A-label). Rollback e import non toccano mai domini e lista di uscita, e rivalidano gli identity provider. La stessa persona da un altro provider è un utente diverso, salvo collegamento esplicito e auditato. Al primo login un account esistente si collega per email solo da Google o da un provider configurato da un admin di installazione; un provider configurato da un admin di organizzazione collega solo account che appartengono soltanto alla sua organizzazione e non sono admin di installazione |
-| Il test di connessione o il traffico usati per raggiungere servizi interni (SSRF) | Destinazione controllata dopo la risoluzione DNS e a ogni connessione, redirect non seguiti, metadati cloud e link-local sempre vietati. Reti private e loopback solo se presenti nella lista di installazione, gestita dall'admin di installazione: serve per vLLM, Ollama e LM Studio interni. Errori con codici fissi, mai il corpo della risposta remota |
+| Il test di connessione o il traffico usati per raggiungere servizi interni (SSRF) | Destinazione controllata dopo la risoluzione DNS e a ogni connessione, redirect non seguiti, metadati cloud e link-local sempre vietati. Reti private e loopback solo se presenti nella lista di installazione, gestita dall'admin di installazione: serve per vLLM, Ollama e LM Studio interni. La lista arriva ai nodi con lo snapshot e vale anche per il client OIDC del piano di controllo, senza il proxy delle variabili d'ambiente ([ADR-0038](../adr/0038-controlli-di-rete-a-ogni-connessione.md)). Errori con codici fissi, mai il corpo della risposta remota |
+| Un modello esterno fatto passare per locale, per aggirare una policy «solo modelli locali» | `on_premises` lo imposta l'admin sul provider ed è sempre falso per le famiglie dei fornitori; `remote_execution` del deployment può solo togliere la qualifica, mai darla. Le modifiche passano dall'audit di provider e deployment ([ADR-0039](../adr/0039-modelli-ospitati-in-casa.md)) |
+| Un client finge un altro indirizzo per aggirare i limiti sul login o sporcare l'audit | L'indirizzo viene da `Forwarded` o `X-Forwarded-For` solo se la connessione arriva da un proxy di `trusted_proxies`, che non può contenere una rete di prefisso 0. Limiti per indirizzo su `POST /auth/login` (10 al minuto), `GET /auth/callback` (30) e `POST /setup` (10), con `429 rate_limited` e `Retry-After` ([ADR-0040](../adr/0040-ip-del-client-e-limiti-sul-login.md)) |
 | Una credenziale salvata viene spedita a un host diverso cambiando `base_url` | Cambiare `base_url` o `family` richiede una nuova credenziale nella stessa richiesta. Rollback e import che cambierebbero la destinazione staccano la credenziale e disattivano il provider |
 
 ## Regole di validazione importanti
@@ -181,6 +183,10 @@ Regole di [ADR-0036](../adr/0036-chat-nella-console.md). `POST
 | Token della chat chiesto per un'organizzazione che ha spento la chat | `403 chat_disabled` |
 | Una policy di accesso non compila | `422 policy_invalid` |
 | Destinazione di un provider non consentita dalle regole di uscita | `422 egress_denied` |
+| `on_premises: true` su un provider di una famiglia dei fornitori | `422 on_premises_not_allowed` |
+| Provider `openai_compatible` creato senza `on_premises` | `422 on_premises_required` |
+| `trusted_proxies` con una rete di prefisso 0 (`0.0.0.0/0`, `::/0`) | `422 trusted_proxy_too_wide` |
+| Troppi tentativi da uno stesso indirizzo su login, callback o setup | `429 rate_limited`, con `Retry-After` |
 | `base_url` o `family` cambiati senza nuova credenziale | `422 credential_destination_changed` |
 | Domini di un identity provider fuori da quelli dell'organizzazione | `422 domain_not_allowed` |
 | Dominio già di un'altra organizzazione | `409 domain_claimed` |

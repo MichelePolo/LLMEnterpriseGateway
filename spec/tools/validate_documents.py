@@ -2,18 +2,19 @@
 
 Uso: python3 spec/tools/validate_documents.py
 
-Controlla gli esempi dello snapshot contro il loro schema (spec/fixtures/snapshot/0.8), ogni evento
+Controlla gli esempi dello snapshot contro il loro schema (spec/fixtures/snapshot/0.8 e 0.9: la 0.8
+resta finché il codice non legge la 0.9), ogni evento
 di consumo (spec/fixtures/events/0.1/usage-*.json e gli expected-usage-event.json dei casi
 del modello canonico) contro lo schema degli eventi di consumo e ogni payload registrato
 (spec/fixtures/events/0.1/payload-*.json) contro il suo schema. Esce con codice 1 se trova
 errori.
 
 Controlla anche la regola delle versioni minori (ADR-0031): gli esempi della minore
-precedente (spec/fixtures/snapshot/0.7) devono essere validi per lo
+precedente (spec/fixtures/snapshot/0.7 per la 0.8, 0.8 per la 0.9) devono essere validi per lo
 schema della minore successiva una volta sostituita `schema_version`, cioè la nuova minore ha
 solo aggiunto campi facoltativi.
 
-Infine apre `secrets` degli esempi 0.7 e 0.8 con i token finti dei nodi d'esempio e valida il
+Infine apre `secrets` degli esempi 0.7, 0.8 e 0.9 con i token finti dei nodi d'esempio e valida il
 contenuto contro secrets.schema.json (ADR-0032), e fa lo stesso con la richiesta cifrata delle
 prove di connessione per un nodo (spec/fixtures/distribution/0.1, ADR-0035), che deve portare
 `typ` lgw-provider-test, e la prova stessa contro ProviderTestJob di distribution.yaml.
@@ -35,6 +36,7 @@ import chat_token  # noqa: E402
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 SETS = [
     ("spec/schemas/snapshot/0.8/snapshot.schema.json", ["spec/fixtures/snapshot/0.8/*.json"]),
+    ("spec/schemas/snapshot/0.9/snapshot.schema.json", ["spec/fixtures/snapshot/0.9/*.json"]),
     ("spec/schemas/events/0.1/usage.schema.json", ["spec/fixtures/events/0.1/usage-*.json", "spec/fixtures/canonical/0.2/*/expected-usage-event.json"]),
     ("spec/schemas/events/0.1/payload.schema.json", ["spec/fixtures/events/0.1/payload-*.json"]),
 ]
@@ -43,10 +45,12 @@ SETS = [
 # nella prova.
 SNAPSHOT_PREVIOUS_MINOR = [
     ("spec/schemas/snapshot/0.8/snapshot.schema.json", "spec/fixtures/snapshot/0.7/*.json", "0.8.0"),
+    ("spec/schemas/snapshot/0.9/snapshot.schema.json", "spec/fixtures/snapshot/0.8/*.json", "0.9.0"),
 ]
 SECRETS = [
     ("spec/schemas/snapshot/0.8/secrets.schema.json", "spec/fixtures/snapshot/0.7/*.json"),
     ("spec/schemas/snapshot/0.8/secrets.schema.json", "spec/fixtures/snapshot/0.8/*.json"),
+    ("spec/schemas/snapshot/0.9/secrets.schema.json", "spec/fixtures/snapshot/0.9/*.json"),
 ]
 CHAT_TOKENS = "spec/fixtures/chat/0.1/tokens.json"
 PROVIDER_TESTS = ("spec/schemas/distribution/0.1/provider-test-request.schema.json",
