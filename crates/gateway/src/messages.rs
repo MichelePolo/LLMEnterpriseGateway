@@ -36,7 +36,7 @@ use crate::metering::estimate_tokens;
 use crate::pipeline::{Ctx, admit, invalid, new_record, simple};
 use crate::runtime::Runtime;
 use crate::translated::{Renderer, Translated};
-use crate::{AppState, REQUEST_ID_HEADER, authenticate};
+use crate::{AppState, REQUEST_ID_HEADER, authenticate, authenticate_chat};
 
 /// Client headers Anthropic needs. Everything else (including `x-claude-code-*`) stays here.
 const FORWARDED: &[&str] = &["anthropic-version", "anthropic-beta"];
@@ -117,14 +117,20 @@ struct Admitted {
     headers: BTreeMap<String, String>,
 }
 
+/// `chat`: the endpoint also accepts a console chat token (only `/v1/messages`, ADR-0036).
 fn prepare(
     state: &AppState,
     request_id: &str,
     headers: &HeaderMap,
     body: &Bytes,
+    chat: bool,
 ) -> Result<Admitted, CanonicalError> {
     let runtime = state.serving()?;
-    let key = authenticate(&runtime, headers)?.clone();
+    let key = if chat {
+        authenticate_chat(&runtime, headers)?
+    } else {
+        authenticate(&runtime, headers)?.clone()
+    };
     let json: Value =
         serde_json::from_slice(body).map_err(|_| invalid("the body is not valid JSON"))?;
     let forwardable_headers = forwardable(headers);
@@ -182,7 +188,7 @@ pub async fn messages(
         dialect: Dialect::Messages,
         render: error_response,
     };
-    let a = match prepare(&state, &ctx.request_id, &headers, &body) {
+    let a = match prepare(&state, &ctx.request_id, &headers, &body, true) {
         Ok(a) => a,
         Err(e) => return ctx.reject(&e),
     };
@@ -267,7 +273,7 @@ pub async fn count_tokens(
     body: Bytes,
 ) -> Response {
     let request_id = format!("req_{}", uuid::Uuid::now_v7().simple());
-    let a = match prepare(&state, &request_id, &headers, &body) {
+    let a = match prepare(&state, &request_id, &headers, &body, false) {
         Ok(a) => a,
         Err(e) => return error_response(&request_id, &e),
     };

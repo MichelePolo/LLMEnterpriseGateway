@@ -159,6 +159,7 @@ fn blank_record(
         organization_id: key.organization_id.clone(),
         project_id: key.project_id.clone(),
         api_key_id: key.id.clone(),
+        user_id: key.user_id.clone(),
         model: model.to_string(),
         deployment: None,
         dialect,

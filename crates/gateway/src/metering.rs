@@ -46,6 +46,8 @@ pub struct UsageRecord {
     pub organization_id: String,
     pub project_id: String,
     pub api_key_id: String,
+    /// The console user, for the requests of the console chat (ADR-0036).
+    pub user_id: Option<String>,
     pub model: String,
     /// (deployment id, provider family, upstream model) of the deployment that answered.
     pub deployment: Option<(String, String, String)>,
@@ -122,6 +124,9 @@ impl UsageRecord {
             }).collect::<Vec<_>>(),
             "timing": {"duration_ms": self.duration_ms},
         });
+        if let Some(u) = &self.user_id {
+            data["tenant"]["user_id"] = json!(u);
+        }
         if self.translated {
             data["translated"] = json!(true);
         }
@@ -304,6 +309,7 @@ pub(crate) mod tests {
             organization_id: "org_default01".into(),
             project_id: "prj_default01".into(),
             api_key_id: "key_example0001".into(),
+            user_id: None,
             model: "local-chat".into(),
             deployment: Some((
                 "dep_ollamanimble".into(),

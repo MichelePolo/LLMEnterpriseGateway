@@ -74,8 +74,8 @@ Il piano di controllo implementa per ora: setup (anche con identity provider), l
 di installazione, nodi e chiave di firma, organizzazioni e loro domini email, membri,
 inviti, identity provider, progetti, chiavi (con rotazione e revoca), provider,
 deployment, modelli logici, versioni (elenco e dettaglio), propagazione e audit, la prova
-di connessione dei provider ospitati in casa (6.5a; non ancora quella prima del
-salvataggio, `provider-tests`). Le altre
+di connessione dei provider (6.5a; dalla 7.2 anche quella prima del salvataggio,
+`provider-tests`) e il token della chat della console. Le altre
 operazioni del contratto rispondono `404` finché non arrivano nelle sotto-fasi successive
 ([roadmap](../roadmap.md)).
 

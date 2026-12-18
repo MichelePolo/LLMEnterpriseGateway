@@ -67,6 +67,8 @@ impl EventSink for MemorySink {
 async fn serve(app: Router) -> String {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
+    // Fake providers take any size: the node's own limit is what the tests look at.
+    let app = app.layer(DefaultBodyLimit::disable());
     tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
     format!("http://{addr}")
 }
@@ -220,7 +222,7 @@ async fn node_with(
 
 /// The example snapshot pointed at the fake providers, changed by `edit`.
 async fn snapshot_with(ollama_url: &str, edit: impl FnOnce(&mut Value)) -> Snapshot {
-    let raw = include_str!("../../../spec/fixtures/snapshot/0.7/example.json")
+    let raw = include_str!("../../../spec/fixtures/snapshot/0.8/example.json")
         .replace(
             "sha256:0000000000000000000000000000000000000000000000000000000000000000",
             &lgw_config::hash_api_key(KEY),
@@ -1528,4 +1530,298 @@ async fn access_policies_see_the_embeddings_dialect() {
     assert_eq!(status, StatusCode::FORBIDDEN, "{out}");
     let (status, _, _) = call(&state, chat("local-chat", false), Some(KEY)).await;
     assert_eq!(status, StatusCode::OK);
+}
+
+// --- Console chat (ADR-0036) ---------------------------------------------------------
+
+/// Origin and issuer of the 0.8 example snapshot.
+const CONSOLE: &str = "http://localhost:5173";
+
+/// A chat token signed with the fixture key of the reference implementation (derived from
+/// a public string: not a secret), valid now unless `edit` changes the claims.
+fn chat_token(edit: impl FnOnce(&mut lgw_config::chat_token::Claims)) -> String {
+    use sha2::Digest;
+    let seed: [u8; 32] = sha2::Sha256::digest(b"lgw-chat-token-fixture-not-a-secret-0001").into();
+    let now = unix_now_i64();
+    let mut claims = lgw_config::chat_token::Claims {
+        iss: CONSOLE.into(),
+        aud: lgw_config::chat_token::AUDIENCE.into(),
+        sub: "usr_michele0001".into(),
+        org: "org_default01".into(),
+        prj: "prj_default01".into(),
+        iat: now,
+        exp: now + 900,
+        jti: "ctk_test00001".into(),
+    };
+    edit(&mut claims);
+    lgw_config::chat_token::sign(
+        &claims,
+        "csk_fixture0001",
+        &ed25519_dalek::SigningKey::from_bytes(&seed),
+    )
+}
+
+async fn get_with(
+    state: &Arc<AppState>,
+    uri: &str,
+    headers: &[(&str, &str)],
+) -> (StatusCode, HeaderMap, String) {
+    let mut req = Request::get(uri);
+    for (k, v) in headers {
+        req = req.header(*k, *v);
+    }
+    let resp = app(state.clone())
+        .oneshot(req.body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    let (parts, body) = resp.into_parts();
+    let bytes = body.collect().await.unwrap().to_bytes();
+    (
+        parts.status,
+        parts.headers,
+        String::from_utf8(bytes.to_vec()).unwrap(),
+    )
+}
+
+#[tokio::test]
+async fn models_carry_the_capabilities_of_the_route() {
+    let (state, _) = node(&fake_ollama().await).await;
+    let (status, _, body) = get_with(&state, "/v1/models", &[("x-api-key", KEY)]).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let v: Value = serde_json::from_str(&body).unwrap();
+    let model = |name: &str| {
+        v["data"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|m| m["id"] == name)
+            .unwrap()["gateway"]
+            .clone()
+    };
+    // One Anthropic target: everything it has.
+    assert_eq!(
+        model("claude-fast"),
+        json!({"chat": true, "embeddings": false, "vision": true, "documents": true,
+            "reasoning": true, "tools": true, "max_output_tokens": 64000})
+    );
+    // Ollama first, Anthropic as fallback: only what both have, and no output limit
+    // because Ollama declares none.
+    assert_eq!(
+        model("local-chat"),
+        json!({"chat": true, "embeddings": false, "vision": false, "documents": false,
+            "reasoning": true, "tools": true})
+    );
+    let validator = jsonschema::validator_for(&model_gateway_info_schema()).unwrap();
+    for m in v["data"].as_array().unwrap() {
+        assert!(validator.is_valid(&m["gateway"]), "{m}");
+    }
+}
+
+/// `ModelGatewayInfo` of spec/openapi/inference.yaml, kept here as JSON: the test fails if
+/// the node sends a field the contract does not name or misses a required one.
+fn model_gateway_info_schema() -> Value {
+    json!({
+        "type": "object",
+        "required": ["chat", "embeddings", "vision", "documents", "reasoning", "tools"],
+        "properties": {
+            "chat": {"type": "boolean"}, "embeddings": {"type": "boolean"},
+            "vision": {"type": "boolean"}, "documents": {"type": "boolean"},
+            "reasoning": {"type": "boolean"}, "tools": {"type": "boolean"},
+            "context_window": {"type": "integer", "minimum": 1},
+            "max_output_tokens": {"type": "integer", "minimum": 1}
+        },
+        "additionalProperties": false
+    })
+}
+
+#[tokio::test]
+async fn a_chat_token_works_where_the_chat_needs_it_and_nowhere_else() {
+    let (state, sink) = node(&fake_ollama().await).await;
+    let token = chat_token(|_| {});
+    let bearer = format!("Bearer {token}");
+
+    let (status, _, body) = get_with(&state, "/v1/models", &[("authorization", &bearer)]).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let v: Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(
+        v["data"].as_array().unwrap().len(),
+        3,
+        "every model of the project"
+    );
+
+    let (status, _, body) = call_at(
+        &state,
+        "/v1/messages",
+        local_body(false, false),
+        Some(&token),
+        CLAUDE_CODE,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let ev = events(&sink, 1).await;
+    assert_eq!(ev[0].data["tenant"]["user_id"], "usr_michele0001");
+    assert_eq!(ev[0].data["tenant"]["api_key_id"], "cht_michele0001");
+    assert_eq!(ev[0].data["tenant"]["project_id"], "prj_default01");
+
+    // Not on the other endpoints, and not as x-api-key: the same 401 as a wrong key.
+    for uri in ["/v1/messages/count_tokens", "/v1/chat/completions"] {
+        let (status, _, body) = call_at(
+            &state,
+            uri,
+            local_body(false, false),
+            Some(&token),
+            CLAUDE_CODE,
+        )
+        .await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED, "{uri}: {body}");
+    }
+    let (status, _, _) = get_with(&state, "/v1/models", &[("x-api-key", &token)]).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    let (status, _, _) = get_with(
+        &state,
+        "/v1/models/local-chat",
+        &[("authorization", &bearer)],
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn refused_chat_tokens_look_like_a_wrong_key() {
+    let (state, _) = node(&fake_ollama().await).await;
+    let (_, _, wrong_key) = get_with(
+        &state,
+        "/v1/models",
+        &[("authorization", "Bearer lgw_not_a_key")],
+    )
+    .await;
+    let expired = chat_token(|c| {
+        c.iat -= 2000;
+        c.exp -= 2000;
+    });
+    let other_org = chat_token(|c| {
+        c.org = "org_nochat001".into();
+        c.prj = "prj_nochat001".into();
+    });
+    let foreign_project = chat_token(|c| c.prj = "prj_nochat001".into());
+    for token in [expired, other_org, foreign_project] {
+        let (status, _, body) = get_with(
+            &state,
+            "/v1/models",
+            &[("authorization", &format!("Bearer {token}"))],
+        )
+        .await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
+        assert_eq!(body, wrong_key);
+    }
+}
+
+#[tokio::test]
+async fn cors_answers_only_the_console_and_only_for_the_chat() {
+    let (state, _) = node(&fake_ollama().await).await;
+    let preflight = |origin: &'static str, uri: &'static str| {
+        let state = state.clone();
+        async move {
+            let resp = app(state)
+                .oneshot(
+                    Request::options(uri)
+                        .header("origin", origin)
+                        .header("access-control-request-method", "POST")
+                        .header(
+                            "access-control-request-headers",
+                            "authorization, content-type",
+                        )
+                        .body(Body::empty())
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            (resp.status(), resp.headers().clone())
+        }
+    };
+    let (status, h) = preflight(CONSOLE, "/v1/messages").await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    assert_eq!(h["access-control-allow-origin"], CONSOLE);
+    assert_eq!(h["access-control-allow-methods"], "GET, POST");
+    assert_eq!(h["access-control-max-age"], "600");
+    assert!(
+        h["access-control-allow-headers"]
+            .to_str()
+            .unwrap()
+            .contains("authorization")
+    );
+    assert!(!h.contains_key("access-control-allow-credentials"));
+
+    let (_, h) = preflight("https://evil.example", "/v1/messages").await;
+    assert!(!h.contains_key("access-control-allow-origin"));
+    let (_, h) = preflight(CONSOLE, "/v1/chat/completions").await;
+    assert!(!h.contains_key("access-control-allow-origin"));
+
+    let (status, h, _) = get_with(
+        &state,
+        "/v1/models",
+        &[("origin", CONSOLE), ("x-api-key", KEY)],
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(h["access-control-allow-origin"], CONSOLE);
+    assert!(
+        h["access-control-expose-headers"]
+            .to_str()
+            .unwrap()
+            .contains("x-gateway-request-id")
+    );
+    assert_eq!(h["vary"], "origin");
+    // Errors too, or the console could not read why it was refused.
+    let (status, h, _) = get_with(&state, "/v1/models", &[("origin", CONSOLE)]).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    assert_eq!(h["access-control-allow-origin"], CONSOLE);
+
+    // Without the chat settings, no CORS at all.
+    let (state, _) = node_with(&fake_ollama().await, |doc| {
+        doc["installation"].as_object_mut().unwrap().remove("chat");
+    })
+    .await;
+    let (_, h, _) = get_with(
+        &state,
+        "/v1/models",
+        &[("origin", CONSOLE), ("x-api-key", KEY)],
+    )
+    .await;
+    assert!(!h.contains_key("access-control-allow-origin"));
+}
+
+#[tokio::test]
+async fn bodies_over_32_mib_get_413_in_the_dialect() {
+    let (state, _) = node(&fake_ollama().await).await;
+    let huge = format!(
+        "{{\"model\": \"local-chat\", \"padding\": \"{}\"}}",
+        "a".repeat(browser::MAX_BODY_BYTES)
+    );
+    let (status, headers, body) =
+        call_at(&state, "/v1/messages", huge.clone(), Some(KEY), &[]).await;
+    assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE);
+    assert!(headers.contains_key(REQUEST_ID_HEADER));
+    let v: Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(v["type"], "error");
+    assert_eq!(v["error"]["type"], "request_too_large");
+
+    let (status, _, body) = call_at(&state, "/v1/chat/completions", huge, Some(KEY), &[]).await;
+    assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE);
+    let v: Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(v["error"]["code"], "request_too_large");
+    assert_eq!(v["error"]["type"], "invalid_request_error");
+
+    // Above Axum's old 2 MB default and under the limit: it reaches the handler.
+    let mut big: Value = serde_json::from_str(&local_body(false, false)).unwrap();
+    big["messages"][0]["content"] = json!("a".repeat(20 * 1024 * 1024));
+    let (status, _, body) = call_at(
+        &state,
+        "/v1/messages",
+        big.to_string(),
+        Some(KEY),
+        CLAUDE_CODE,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{}", &body[..body.len().min(300)]);
 }

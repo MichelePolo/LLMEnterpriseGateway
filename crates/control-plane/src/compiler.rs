@@ -98,6 +98,7 @@ pub async fn ensure_installation(pool: &PgPool, vault: &Vault) -> anyhow::Result
         .execute(pool)
         .await?;
     }
+    crate::api::chat::ensure_key(pool, vault).await?;
     let pending: bool = sqlx::query_scalar("SELECT setup_completed_at IS NULL FROM installation")
         .fetch_one(pool)
         .await?;
@@ -213,6 +214,7 @@ fn snapshot_caps(c: &AdminCaps, family: &str, default_context_window: Option<u32
         supports_n: b(e.supports_n),
         supports_freeform_tools: b(e.supports_freeform_tools),
         embeddings: b(e.embeddings),
+        documents: b(e.documents),
         max_output_tokens: e.max_output_tokens,
         context_window: e.context_window,
     }
@@ -517,6 +519,7 @@ async fn compile(state: &AppState, only_if_changed: bool) -> anyhow::Result<Opti
                     .collect()
             }),
             logging: Some(logging),
+            user_id: None,
         };
         if fits(&schemas.key, "key", &item.id.clone(), &item) {
             keys_out.push(item);
@@ -604,12 +607,14 @@ async fn compile(state: &AppState, only_if_changed: bool) -> anyhow::Result<Opti
         },
         installation: Installation {
             node_max_disconnected_seconds: settings.node_max_disconnected_seconds,
+            chat: chat_settings(&mut tx, &state.public_url).await?,
         },
         secrets: seal_secrets(previous_secrets, &credentials, &recipients),
         providers: providers_out,
         deployments: deployments_out,
         models: models_out,
         keys: keys_out,
+        projects: projects(&mut tx, &policies).await?,
         prices: prices_out,
         limits: limits_out,
         policies: access_policies(&mut tx).await?,
@@ -672,6 +677,56 @@ async fn organizations(
         out.push(lgw_config::Organization {
             id: r.try_get("id")?,
             disclose_deployment_header: settings.disclose_deployment_header,
+            chat_enabled: settings.chat_enabled,
+        });
+    }
+    Ok(out)
+}
+
+/// What the nodes need to accept console chat tokens (ADR-0036): issuer, console origin
+/// and public key. `None` without a key or with a public URL that has no origin.
+async fn chat_settings(
+    conn: &mut sqlx::PgConnection,
+    public_url: &str,
+) -> anyhow::Result<Option<lgw_config::ChatSettings>> {
+    let Some(key) = crate::api::chat::public_key(conn).await? else {
+        return Ok(None);
+    };
+    let Some(console_origin) = crate::api::chat::console_origin(public_url) else {
+        tracing::warn!(
+            public_url,
+            "no console origin in GATEWAY_PUBLIC_URL: the console chat is off"
+        );
+        return Ok(None);
+    };
+    Ok(Some(lgw_config::ChatSettings {
+        issuer: crate::api::chat::issuer(public_url),
+        console_origin,
+        token_keys: vec![key],
+    }))
+}
+
+/// Active projects of the active organizations, with their effective payload logging
+/// policy: what a node applies to the requests of the console chat.
+async fn projects(
+    conn: &mut sqlx::PgConnection,
+    policies: &crate::api::logging::AllPolicies,
+) -> anyhow::Result<Vec<lgw_config::Project>> {
+    let rows = sqlx::query(
+        "SELECT p.id, p.organization_id FROM projects p
+         JOIN organizations o ON o.id = p.organization_id
+         WHERE p.status = 'active' AND o.status = 'active' ORDER BY p.id",
+    )
+    .fetch_all(conn)
+    .await?;
+    let mut out = Vec::with_capacity(rows.len());
+    for r in rows {
+        let (id, organization_id): (String, String) =
+            (r.try_get("id")?, r.try_get("organization_id")?);
+        out.push(lgw_config::Project {
+            logging: policies.for_project(&organization_id, &id).to_snapshot(),
+            id,
+            organization_id,
         });
     }
     Ok(out)
