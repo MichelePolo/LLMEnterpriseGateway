@@ -9,6 +9,9 @@ Wants=lgw-control-plane.service
 EnvironmentFile=%h/.config/lgw/gateway.env
 ExecStart=%h/.local/share/lgw/bin/gateway
 Environment=NO_COLOR=1
+# One node and no proxy in front: nobody to warn before it stops accepting connections
+# (docs/spec/configuration.md#ritiro-ordinato-del-nodo).
+Environment=GATEWAY_SHUTDOWN_DELAY_SECONDS=0
 KillSignal=SIGINT
 TimeoutStopSec=20
 Restart=always

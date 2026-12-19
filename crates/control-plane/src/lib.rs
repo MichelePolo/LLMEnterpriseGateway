@@ -27,6 +27,7 @@ pub mod ledger;
 pub mod oidc;
 pub mod payload_store;
 pub mod provider_tests;
+pub mod secret_file;
 pub mod spend;
 pub mod state;
 

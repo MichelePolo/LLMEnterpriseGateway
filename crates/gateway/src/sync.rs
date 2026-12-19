@@ -431,6 +431,7 @@ mod tests {
             snapshot_path: Some(path.clone()),
             spool_dir: path.parent().unwrap().to_path_buf(),
             counter_store_url: None,
+            shutdown_delay: std::time::Duration::ZERO,
         };
         let verifying = key.verifying_key();
         let loaded = || load_disk(&boot, Some(&verifying)).map(|s| s.version());

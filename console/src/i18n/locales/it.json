@@ -683,6 +683,16 @@
       "none": "Nessun limite",
       "savedHint": "Arriva ai nodi con il prossimo snapshot."
     },
+    "retention": {
+      "title": "Conservazione del ledger",
+      "description": "Quanti mesi di consumi tiene il ledger: gli eventi delle singole richieste e i totali orari. I totali giornalieri, che servono ai riepiloghi lunghi, restano sempre.",
+      "months": "Mesi",
+      "hint": "Da 2 a 120 mesi interi, oltre al mese in corso. Predefinito: 13.",
+      "savedHint": "Si applica entro un'ora.",
+      "confirmTitle": "Ridurre la conservazione?",
+      "confirmDescription": "Entro un'ora il ledger cancella gli eventi e i totali orari più vecchi di {{months}} mesi, oltre al mese in corso. Non si recuperano; i totali giornalieri restano.",
+      "confirm": "Riduci"
+    },
     "signing": {
       "title": "Chiave pubblica degli snapshot",
       "description": "I nodi verificano con questa chiave la firma di ogni snapshot."

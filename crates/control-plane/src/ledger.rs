@@ -3,9 +3,11 @@
 //! Nodes send their usage events in batches; one transaction stores the new ones, skips
 //! those already stored (at-least-once delivery), and updates the hourly and daily
 //! aggregates that `GET /usage` reads. Events are partitioned by month; a background
-//! task drops the partitions past the retention.
+//! task drops the partitions past the retention, which the installation chooses
+//! (`ledger_retention_months`).
 
 use std::collections::{BTreeSet, HashMap};
+use std::sync::atomic::{AtomicU16, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
@@ -21,8 +23,27 @@ use crate::distribution::authenticate_node;
 use crate::error::{ApiError, ApiResult};
 use crate::state::AppState;
 
-/// Usage events and hourly aggregates are kept this many months (whole months).
-pub const RETENTION_MONTHS: i32 = 13;
+/// Whole months of usage events and hourly aggregates kept, from the installation
+/// settings: the drops of the retention and the intake use it. Daily aggregates never
+/// expire.
+#[derive(Debug)]
+pub struct Retention(AtomicU16);
+
+impl Default for Retention {
+    fn default() -> Self {
+        Self(AtomicU16::new(crate::egress::DEFAULT_RETENTION_MONTHS))
+    }
+}
+
+impl Retention {
+    pub fn months(&self) -> u16 {
+        self.0.load(Ordering::Relaxed)
+    }
+
+    pub fn set(&self, months: u16) {
+        self.0.store(months, Ordering::Relaxed);
+    }
+}
 /// Ids of stored events, for duplicate detection, are kept this long.
 const DEDUP_DAYS: i64 = 35;
 pub const MAX_BATCH: usize = 1000;
@@ -87,8 +108,9 @@ fn n(v: &Value) -> i64 {
     v.as_i64().unwrap_or(0)
 }
 
-/// Checks one event and flattens it. `Err` names the problem for the 422.
-fn parse_event(e: &Value, now: OffsetDateTime) -> Result<Row, String> {
+/// Checks one event and flattens it. `Err` names the problem for the 422. An event older
+/// than the retention (`months`) is kept at the time it reached us.
+fn parse_event(e: &Value, now: OffsetDateTime, months: u16) -> Result<Row, String> {
     if e["type"] != USAGE_TYPE {
         return Err(format!("type must be {USAGE_TYPE}"));
     }
@@ -108,7 +130,7 @@ fn parse_event(e: &Value, now: OffsetDateTime) -> Result<Row, String> {
     // A node clock far off would create partitions years away: keep the event, at the
     // time it reached us.
     if occurred_at > now + time::Duration::days(1)
-        || occurred_at < now - time::Duration::days(i64::from(RETENTION_MONTHS) * 31)
+        || occurred_at < now - time::Duration::days(i64::from(months) * 31)
     {
         tracing::warn!(event = %e["id"], time, "usage event time out of range: stored at the receive time");
         occurred_at = now;
@@ -413,9 +435,10 @@ pub async fn ingest(
         ));
     }
     let now = OffsetDateTime::now_utc();
+    let months = state.retention.months();
     let mut rows = Vec::with_capacity(batch.len());
     for (i, e) in batch.iter().enumerate() {
-        let row = parse_event(e, now).map_err(|why| {
+        let row = parse_event(e, now, months).map_err(|why| {
             ApiError::unprocessable("event_invalid", format!("Event {i} is not valid: {why}"))
                 .field(format!("/{i}"), why)
         })?;
@@ -429,17 +452,26 @@ pub async fn ingest(
 }
 
 /// Drops what is past the retention, once at start and then every hour.
-pub async fn run_retention(pool: PgPool) {
+pub async fn run_retention(state: Arc<AppState>) {
     loop {
-        if let Err(e) = retention(&pool).await {
+        if let Err(e) = retention(&state, OffsetDateTime::now_utc()).await {
             tracing::error!(error = %e, "usage ledger retention failed");
         }
         tokio::time::sleep(Duration::from_secs(3600)).await;
     }
 }
 
-async fn retention(pool: &PgPool) -> anyhow::Result<()> {
-    let cutoff = add_months(month_start(OffsetDateTime::now_utc()), -RETENTION_MONTHS);
+/// One run of the retention at `now`: with 13 months, on any day of December 2026 the
+/// ledger keeps November 2025 to December 2026. The months come from the database, so a
+/// change made through another control plane counts too.
+pub async fn retention(state: &AppState, now: OffsetDateTime) -> anyhow::Result<()> {
+    let settings = crate::api::installation::load_settings(state)
+        .await
+        .map_err(|e| anyhow::anyhow!("cannot read the installation settings: {}", e.detail))?;
+    let months = settings.retention_months();
+    state.retention.set(months);
+    let pool = &state.pool;
+    let cutoff = add_months(month_start(now), -i32::from(months));
     let parts: Vec<String> = sqlx::query_scalar(
         "SELECT c.relname::text FROM pg_inherits i
          JOIN pg_class c ON c.oid = i.inhrelid JOIN pg_class p ON p.oid = i.inhparent
@@ -494,14 +526,14 @@ mod tests {
         ))
         .unwrap();
         let now = at(e["time"].as_str().unwrap());
-        let r = parse_event(&e, now).unwrap();
+        let r = parse_event(&e, now, 13).unwrap();
         assert_eq!(r.cached_input_tokens, 86);
         assert_eq!(r.cost, "0");
         let mut bad = e.clone();
         bad["data"]["usage"]["input_tokens"] = json!(-1);
-        assert!(parse_event(&bad, now).is_err());
+        assert!(parse_event(&bad, now, 13).is_err());
         let mut wrong = e;
         wrong["type"] = json!("other");
-        assert!(parse_event(&wrong, now).is_err());
+        assert!(parse_event(&wrong, now, 13).is_err());
     }
 }

@@ -44,6 +44,7 @@ export function SettingsPage() {
       <EgressCard />
       <NodesCard />
       <NodeLimitCard />
+      <RetentionCard />
       <SigningKeyCard />
     </>
   )
@@ -393,6 +394,85 @@ function NodeLimitCard() {
           )}
         </QueryState>
       </CardContent>
+    </Card>
+  )
+}
+
+/** Months of ledger kept when the installation does not choose (`ledger_retention_months`). */
+const DEFAULT_RETENTION_MONTHS = 13
+
+/**
+ * How many months of usage the ledger keeps. A shorter retention drops the older
+ * months within an hour, and they do not come back: the card asks first.
+ */
+function RetentionCard() {
+  const { t } = useTranslation()
+  const settings = useSettings()
+  const [months, setMonths] = useState<string | null>(null)
+  const [confirming, setConfirming] = useState(false)
+  const saved = settings.data?.data.ledger_retention_months ?? DEFAULT_RETENTION_MONTHS
+  const current = months ?? String(saved)
+  const save = useSaveSettings(t('settings.retention.savedHint'), () => setMonths(null))
+  const err = save.error instanceof ApiError ? save.error : undefined
+  const fieldError = err?.field('/ledger_retention_months')
+  const value = Number(current)
+  const send = () => save.mutate({ ledger_retention_months: value })
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>{t('settings.retention.title')}</CardTitle>
+        <CardDescription>{t('settings.retention.description')}</CardDescription>
+      </CardHeader>
+      <CardContent>
+        <QueryState query={settings} rows={1}>
+          {() => (
+            <form
+              className="grid gap-3"
+              onSubmit={(e) => {
+                e.preventDefault()
+                if (Number.isInteger(value) && value < saved) setConfirming(true)
+                else send()
+              }}
+            >
+              <Field id="ledger-retention" label={t('settings.retention.months')} hint={t('settings.retention.hint')} error={fieldError}>
+                <Input
+                  {...describedBy('ledger-retention', fieldError)}
+                  type="number"
+                  inputMode="numeric"
+                  min={2}
+                  max={120}
+                  step={1}
+                  className="max-w-48 font-mono"
+                  value={current}
+                  onChange={(e) => setMonths(e.target.value)}
+                />
+              </Field>
+              <ProblemAlert error={save.error} />
+              <div className="flex justify-end gap-2">
+                {months !== null && (
+                  <Button type="button" variant="ghost" onClick={() => setMonths(null)}>
+                    {t('common.cancel')}
+                  </Button>
+                )}
+                <Button type="submit" disabled={months === null || !current.trim() || save.isPending}>
+                  {t('common.save')}
+                </Button>
+              </div>
+            </form>
+          )}
+        </QueryState>
+      </CardContent>
+      <ConfirmDialog
+        open={confirming}
+        onOpenChange={setConfirming}
+        title={t('settings.retention.confirmTitle')}
+        description={t('settings.retention.confirmDescription', { months: value })}
+        confirmLabel={t('settings.retention.confirm')}
+        onConfirm={() => {
+          setConfirming(false)
+          send()
+        }}
+      />
     </Card>
   )
 }

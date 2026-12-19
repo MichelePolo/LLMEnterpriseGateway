@@ -19,8 +19,8 @@ lavoro esplorativo dichiarato.
 ## Prossimo passo consigliato
 
 **Fase 7.5** (pacchetto, rilascio e guida per agenti): piano e ADR 0043-0045 accettati il
-2026-12-19, dopo le scelte di Michele; contratti del passo 2 scritti lo stesso giorno, poi il
-codice del passo 3. La 7.4 (più nodi) è fatta il
+2026-12-19, dopo le scelte di Michele; contratti (passo 2) e codice di piano di controllo e
+nodo (passo 3) lo stesso giorno, prossime le immagini (passo 4). La 7.4 (più nodi) è fatta il
 2026-12-19: richieste e richieste contemporanee contate nello store all'ammissione, con
 lease che scadono
 ([ADR-0042](adr/0042-richieste-contate-nello-store-all-ammissione.md)), provate sul PC con
@@ -1181,6 +1181,10 @@ mese precedente. Gli aggregati giornalieri restano senza scadenza.
    - la retention dall'Admin API, anche nella pagina Impostazioni della console;
    - il token di setup in un file;
    - il ritiro ordinato del nodo.
+
+   Fatti il 2026-12-19. Il nodo prima del ritiro perdeva gli eventi ancora nella coda in
+   memoria: ora li scrive su disco e tenta un ultimo invio. Sul PC (`lgw-local`) e nella
+   prova con più nodi l'avviso è a zero, perché non c'è un proxy davanti.
 4. Le immagini: Dockerfile, e un job che le costruisce e le avvia sulle pull request che
    li toccano.
 5. `lgw`:

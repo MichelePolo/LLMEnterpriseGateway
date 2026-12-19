@@ -88,6 +88,7 @@ async fn harness_at(bifrost_url: &str, public_url: &str) -> Option<Harness> {
         tests: Default::default(),
         access: Default::default(),
         console: Default::default(),
+        retention: Default::default(),
     });
     tokio::spawn(compiler::run(state.clone(), publish));
     Some(Harness {
