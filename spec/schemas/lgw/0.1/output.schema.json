@@ -1,0 +1,247 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/MichelePolo/LLMEnterpriseGateway/spec/schemas/lgw/0.1/output.schema.json",
+  "title": "lgw --json output",
+  "description": "The single JSON object that `lgw <command> --json` writes on stdout (docs/spec/lgw.md, ADR-0044). It never holds a secret.",
+  "type": "object",
+  "required": ["schema_version", "ok", "command", "lgw_version", "changed", "exit_code"],
+  "properties": {
+    "schema_version": {"type": "string", "pattern": "^0\\.1\\.[0-9]+$"},
+    "ok": {"type": "boolean"},
+    "command": {
+      "enum": ["check", "install", "status", "upgrade", "rollback", "backup", "restore", "logs", "api", "uninstall", "version"]
+    },
+    "lgw_version": {"$ref": "#/$defs/version"},
+    "changed": {
+      "type": "boolean",
+      "description": "Whether the command changed anything. A repeated successful command gives ok true and changed false."
+    },
+    "exit_code": {"type": "integer", "minimum": 0, "maximum": 6},
+    "result": {"type": "object"},
+    "error": {"$ref": "#/$defs/error"},
+    "warnings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["code", "message"],
+        "properties": {
+          "code": {"$ref": "#/$defs/code"},
+          "message": {"type": "string", "minLength": 1}
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  "additionalProperties": false,
+  "allOf": [
+    {
+      "if": {"properties": {"ok": {"const": true}}},
+      "then": {
+        "required": ["result"],
+        "properties": {"exit_code": {"const": 0}},
+        "not": {"required": ["error"]}
+      },
+      "else": {
+        "required": ["error"],
+        "properties": {"exit_code": {"minimum": 1}}
+      }
+    },
+    {
+      "if": {"properties": {"command": {"const": "check"}}, "required": ["result"]},
+      "then": {"properties": {"result": {"$ref": "#/$defs/check"}}}
+    },
+    {
+      "if": {"properties": {"command": {"const": "install"}}, "required": ["result"]},
+      "then": {"properties": {"result": {"$ref": "#/$defs/install"}}}
+    },
+    {
+      "if": {"properties": {"command": {"const": "status"}}, "required": ["result"]},
+      "then": {"properties": {"result": {"$ref": "#/$defs/status"}}}
+    },
+    {
+      "if": {"properties": {"command": {"enum": ["upgrade", "rollback"]}}, "required": ["result"]},
+      "then": {"properties": {"result": {"$ref": "#/$defs/switch"}}}
+    },
+    {
+      "if": {"properties": {"command": {"enum": ["backup", "restore"]}}, "required": ["result"]},
+      "then": {"properties": {"result": {"$ref": "#/$defs/backup"}}}
+    },
+    {
+      "if": {"properties": {"command": {"const": "logs"}}, "required": ["result"]},
+      "then": {"properties": {"result": {"$ref": "#/$defs/logs"}}}
+    },
+    {
+      "if": {"properties": {"command": {"const": "api"}}, "required": ["result"]},
+      "then": {"properties": {"result": {"$ref": "#/$defs/api"}}}
+    },
+    {
+      "if": {"properties": {"command": {"const": "uninstall"}}, "required": ["result"]},
+      "then": {"properties": {"result": {"$ref": "#/$defs/uninstall"}}}
+    },
+    {
+      "if": {"properties": {"command": {"const": "version"}}, "required": ["result"]},
+      "then": {"properties": {"result": {"$ref": "#/$defs/version_result"}}}
+    },
+    {
+      "if": {"properties": {"command": {"not": {"const": "check"}}, "ok": {"const": false}}},
+      "then": {"not": {"required": ["result"]}}
+    }
+  ],
+  "$defs": {
+    "version": {"type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+(-[0-9A-Za-z.-]+)?$"},
+    "code": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$",
+      "description": "Stable code, `area.reason`; the list is in docs/spec/lgw.md."
+    },
+    "slot": {"enum": ["a", "b"]},
+    "error": {
+      "type": "object",
+      "required": ["code", "message", "remedy"],
+      "properties": {
+        "code": {"$ref": "#/$defs/code"},
+        "message": {"type": "string", "minLength": 1},
+        "remedy": {"type": "string", "minLength": 1},
+        "details": {"type": "object"}
+      },
+      "additionalProperties": false
+    },
+    "check": {
+      "type": "object",
+      "required": ["checks"],
+      "properties": {
+        "checks": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": ["name", "ok", "message"],
+            "properties": {
+              "name": {"type": "string", "minLength": 1},
+              "ok": {"type": "boolean"},
+              "message": {"type": "string", "minLength": 1},
+              "code": {"$ref": "#/$defs/code"},
+              "remedy": {"type": "string", "minLength": 1}
+            },
+            "additionalProperties": false,
+            "if": {"properties": {"ok": {"const": false}}},
+            "then": {"required": ["code", "remedy"]}
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "install": {
+      "type": "object",
+      "required": ["version", "public_url", "active_slot", "setup_completed", "secrets_dir"],
+      "properties": {
+        "version": {"$ref": "#/$defs/version"},
+        "public_url": {"type": "string", "format": "uri"},
+        "active_slot": {"$ref": "#/$defs/slot"},
+        "setup_completed": {"type": "boolean"},
+        "secrets_dir": {"type": "string", "description": "Where the installation secrets are; their contents are never shown."}
+      },
+      "additionalProperties": false
+    },
+    "status": {
+      "type": "object",
+      "required": ["version", "public_url", "tls", "active_slot", "setup_completed", "services"],
+      "properties": {
+        "version": {"$ref": "#/$defs/version"},
+        "public_url": {"type": "string", "format": "uri"},
+        "tls": {"enum": ["acme", "files", "off"]},
+        "active_slot": {"$ref": "#/$defs/slot"},
+        "setup_completed": {"type": "boolean"},
+        "services": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["name", "state"],
+            "properties": {
+              "name": {"type": "string", "minLength": 1},
+              "state": {"enum": ["running", "starting", "restarting", "stopped", "missing"]},
+              "ready": {"type": "boolean", "description": "From the readiness check, for the services that have one."},
+              "port": {"type": "integer", "minimum": 1, "maximum": 65535, "description": "The internal port on 127.0.0.1, when the service has one."}
+            },
+            "additionalProperties": false
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "switch": {
+      "type": "object",
+      "required": ["from", "to", "active_slot"],
+      "properties": {
+        "from": {"$ref": "#/$defs/version"},
+        "to": {"$ref": "#/$defs/version"},
+        "active_slot": {"$ref": "#/$defs/slot"},
+        "backup": {"type": "string", "description": "The database backup taken before the switch."},
+        "database_restored": {"type": "boolean", "description": "Rollback only: whether the database came back from the backup."}
+      },
+      "additionalProperties": false
+    },
+    "backup": {
+      "type": "object",
+      "required": ["file"],
+      "properties": {
+        "file": {"type": "string", "minLength": 1},
+        "bytes": {"type": "integer", "minimum": 0}
+      },
+      "additionalProperties": false
+    },
+    "logs": {
+      "type": "object",
+      "required": ["service", "lines"],
+      "properties": {
+        "service": {"enum": ["control-plane", "gateway", "gateway-a", "gateway-b", "bifrost", "caddy", "postgres", "valkey"]},
+        "lines": {"type": "array", "items": {"type": "string"}}
+      },
+      "additionalProperties": false
+    },
+    "api": {
+      "type": "object",
+      "required": ["status"],
+      "properties": {
+        "status": {"type": "integer", "minimum": 200, "maximum": 399},
+        "body": {
+          "description": "The response body. Every string field the Admin API marks `x-secret` is replaced by {\"saved_to\": <file>}."
+        }
+      },
+      "additionalProperties": false
+    },
+    "uninstall": {
+      "type": "object",
+      "required": ["data_removed"],
+      "properties": {
+        "data_removed": {"type": "boolean"}
+      },
+      "additionalProperties": false
+    },
+    "version_result": {
+      "type": "object",
+      "required": ["lgw", "images"],
+      "properties": {
+        "lgw": {"$ref": "#/$defs/version"},
+        "images": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": ["name", "ref"],
+            "properties": {
+              "name": {"type": "string", "minLength": 1},
+              "ref": {
+                "type": "string",
+                "pattern": "^[^@\\s]+@sha256:[0-9a-f]{64}$",
+                "description": "Image reference pinned by digest (ADR-0045)."
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

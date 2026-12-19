@@ -1,0 +1,18 @@
+{
+  "schema_version": "0.1.0",
+  "ok": true,
+  "command": "install",
+  "lgw_version": "0.2.0",
+  "changed": false,
+  "exit_code": 0,
+  "result": {
+    "version": "0.2.0",
+    "public_url": "http://192.0.2.10:8443",
+    "active_slot": "a",
+    "setup_completed": true,
+    "secrets_dir": "/opt/lgw/secrets"
+  },
+  "warnings": [
+    {"code": "tls.off", "message": "Installazione senza TLS: va bene dietro un proxy che fa il TLS, da dichiarare fra i proxy fidati, o per una prova."}
+  ]
+}

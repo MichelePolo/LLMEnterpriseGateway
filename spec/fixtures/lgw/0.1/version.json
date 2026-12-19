@@ -1,0 +1,37 @@
+{
+  "schema_version": "0.1.0",
+  "ok": true,
+  "command": "version",
+  "lgw_version": "0.2.0",
+  "changed": false,
+  "exit_code": 0,
+  "result": {
+    "lgw": "0.2.0",
+    "images": [
+      {
+        "name": "control-plane",
+        "ref": "ghcr.io/michelepolo/llmenterprisegateway/control-plane@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+      },
+      {
+        "name": "gateway",
+        "ref": "ghcr.io/michelepolo/llmenterprisegateway/gateway@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+      },
+      {
+        "name": "bifrost",
+        "ref": "docker.io/maximhq/bifrost@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+      },
+      {
+        "name": "caddy",
+        "ref": "docker.io/library/caddy@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+      },
+      {
+        "name": "postgres",
+        "ref": "docker.io/library/postgres@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+      },
+      {
+        "name": "valkey",
+        "ref": "docker.io/valkey/valkey@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+      }
+    ]
+  }
+}

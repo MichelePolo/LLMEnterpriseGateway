@@ -18,12 +18,16 @@ contenuto contro secrets.schema.json (ADR-0032), e fa lo stesso con la richiesta
 prove di connessione per un nodo (spec/fixtures/distribution/0.1, ADR-0035), che deve portare
 `typ` lgw-provider-test, e la prova stessa contro ProviderTestJob di distribution.yaml.
 
+Valida gli esempi dell'uscita di `lgw --json` (spec/fixtures/lgw/0.1) e confronta i loro
+codici con le tabelle di docs/spec/lgw.md: ogni codice d'errore e d'avviso usato è in
+tabella, e il codice d'uscita è quello della sua riga.
+
 Ripete i vettori di prova del token della chat (spec/fixtures/chat/0.1/tokens.json, ADR-0036)
 con l'implementazione di riferimento spec/tools/chat_token.py: ognuno deve essere accettato o
 rifiutato con il motivo scritto nel vettore.
 Richiede `cryptography` e PyYAML.
 """
-import json, pathlib, sys
+import json, pathlib, re, sys
 
 import yaml
 from jsonschema import Draft202012Validator
@@ -37,6 +41,7 @@ SETS = [
     ("spec/schemas/snapshot/0.9/snapshot.schema.json", ["spec/fixtures/snapshot/0.9/*.json"]),
     ("spec/schemas/events/0.1/usage.schema.json", ["spec/fixtures/events/0.1/usage-*.json", "spec/fixtures/canonical/0.2/*/expected-usage-event.json"]),
     ("spec/schemas/events/0.1/payload.schema.json", ["spec/fixtures/events/0.1/payload-*.json"]),
+    ("spec/schemas/lgw/0.1/output.schema.json", ["spec/fixtures/lgw/0.1/*.json"]),
 ]
 
 # Schema di una minore, esempi della minore precedente e la versione che li sostituisce
@@ -49,6 +54,8 @@ SECRETS = [
     ("spec/schemas/snapshot/0.9/secrets.schema.json", "spec/fixtures/snapshot/0.9/*.json"),
 ]
 CHAT_TOKENS = "spec/fixtures/chat/0.1/tokens.json"
+LGW_SPEC = "docs/spec/lgw.md"
+LGW_FIXTURES = "spec/fixtures/lgw/0.1/*.json"
 PROVIDER_TESTS = ("spec/schemas/distribution/0.1/provider-test-request.schema.json",
                   "spec/fixtures/distribution/0.1/provider-test-*.json")
 
@@ -182,6 +189,56 @@ def chat_tokens():
     return checked, errors
 
 
+def lgw_tables():
+    """Le tabelle di docs/spec/lgw.md: uscite, errori con la loro uscita, avvisi."""
+    sections, current = {}, None
+    for line in (ROOT / LGW_SPEC).read_text().splitlines():
+        if line.startswith("## "):
+            current = line[3:].strip()
+            sections[current] = []
+        elif current and line.startswith("| `"):
+            sections[current].append([c.strip() for c in line.strip("|").split("|")])
+    exits = {int(r[0].strip("`")) for r in sections.get("Codici d'uscita", [])}
+    errors = {r[0].strip("`"): int(r[1]) for r in sections.get("Codici d'errore", [])}
+    warnings = {r[0].strip("`") for r in sections.get("Codici degli avvisi", [])}
+    return exits, errors, warnings
+
+
+def lgw_codes():
+    """Errori dei codici di lgw: tabelle coerenti, esempi che usano solo codici in tabella."""
+    exits, codes, warnings = lgw_tables()
+    checked = errors = 0
+    pattern = re.compile(r"^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$")
+    if exits != set(range(7)):
+        errors += 1
+        print(f"{LGW_SPEC}: i codici d'uscita devono essere 0-6, non {sorted(exits)}")
+    if not codes or not warnings:
+        errors += 1
+        print(f"{LGW_SPEC}: tabella dei codici d'errore o degli avvisi non trovata")
+    for code, exit_code in codes.items():
+        if not pattern.match(code) or exit_code not in exits - {0}:
+            errors += 1
+            print(f"{LGW_SPEC}: «{code}» con uscita {exit_code} non valido")
+    for f in sorted(ROOT.glob(LGW_FIXTURES)):
+        checked += 1
+        doc = json.loads(f.read_text())
+        where = f.relative_to(ROOT)
+        used = [(doc["error"]["code"], doc["exit_code"])] if "error" in doc else []
+        used += [(c["code"], None) for c in doc.get("result", {}).get("checks", []) if "code" in c]
+        for code, exit_code in used:
+            if code not in codes:
+                errors += 1
+                print(f"{where}: codice d'errore «{code}» assente da {LGW_SPEC}")
+            elif exit_code is not None and codes[code] != exit_code:
+                errors += 1
+                print(f"{where}: «{code}» esce con {codes[code]} secondo {LGW_SPEC}, non {exit_code}")
+        for w in doc.get("warnings", []):
+            if w["code"] not in warnings:
+                errors += 1
+                print(f"{where}: avviso «{w['code']}» assente da {LGW_SPEC}")
+    return checked, errors
+
+
 def main():
     errors = checked = 0
     for schema_path, patterns in SETS:
@@ -194,7 +251,7 @@ def main():
                 for e in validator.iter_errors(json.loads(f.read_text())):
                     errors += 1
                     print(f"{f.relative_to(ROOT)}: {'/'.join(map(str, e.absolute_path))}: {e.message}")
-    for c, e in (previous_minor(), secrets(), provider_tests(), chat_tokens()):
+    for c, e in (previous_minor(), secrets(), provider_tests(), chat_tokens(), lgw_codes()):
         checked += c
         errors += e
     print(f"{checked} documenti controllati, {errors} errori")

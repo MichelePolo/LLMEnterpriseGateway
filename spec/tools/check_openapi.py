@@ -12,6 +12,9 @@ Checks:
   * no mapping has duplicate keys (YAML would silently keep the last one);
   * operationIds are unique and every path parameter is declared;
   * if any operation declares `x-required-role`, every operation does;
+  * every string property named `secret` or `token` carries `x-secret: true`, and no
+    other property does: `lgw api` saves those fields to files instead of printing them
+    (docs/spec/lgw.md);
   * optionally, the dialect fixtures of the canonical model validate against the request
     and response schemas of the inference API (--fixtures DIR).
 
@@ -123,6 +126,8 @@ def check(doc):
             if "x-required-role" not in op:
                 errors.append(f"{m.upper()} {p}: missing x-required-role")
 
+    errors += check_secret_fields(doc)
+
     seen_ids = {}
     for p, item in doc.get("paths", {}).items():
         declared = set(re.findall(r"{([^}]+)}", p))
@@ -146,6 +151,28 @@ def check(doc):
             in_path = {prm["name"] for prm in params if prm.get("in") == "path"}
             if declared != in_path:
                 errors.append(f"{method.upper()} {p}: path params {declared} != declared {in_path}")
+    return errors
+
+
+SECRET_FIELDS = {"secret", "token"}
+
+
+def check_secret_fields(doc):
+    """A string field named `secret` or `token` is a secret shown once, and only those are."""
+    errors = []
+    for path, node in walk(doc):
+        props = node.get("properties") if isinstance(node, dict) else None
+        if not isinstance(props, dict):
+            continue
+        for name, prop in props.items():
+            if not isinstance(prop, dict):
+                continue
+            is_string = prop.get("type") == "string"
+            marked = prop.get("x-secret") is True
+            if name in SECRET_FIELDS and is_string and not marked:
+                errors.append(f"{path}/properties/{name}: string field named {name!r} without x-secret: true")
+            if marked and not (name in SECRET_FIELDS and is_string):
+                errors.append(f"{path}/properties/{name}: x-secret only on string fields named secret or token")
     return errors
 
 

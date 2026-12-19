@@ -1,0 +1,157 @@
+# Specifica: il comando `lgw`
+
+`lgw` installa e gestisce un'installazione su un host
+([ADR-0043](../adr/0043-installazione-di-produzione-con-caddy-e-slot.md),
+[ADR-0044](../adr/0044-comando-lgw.md)). Chi lo usa è con ogni probabilità un agente
+([ADR-0030](../adr/0030-installazione-eseguibile-da-un-agente.md)): il comando non fa
+domande, si può rieseguire, ha un'uscita JSON fissata da uno schema e codici stabili.
+
+Contratto eseguibile:
+[spec/schemas/lgw/0.1/output.schema.json](../../spec/schemas/lgw/0.1/output.schema.json),
+con gli esempi in [spec/fixtures/lgw/0.1/](../../spec/fixtures/lgw/0.1/). I codici d'errore
+e d'uscita di questa pagina sono l'elenco di riferimento: il codice di `lgw` e la pagina di
+diagnosi della guida d'installazione devono avere gli stessi, e un test lo controlla.
+
+## Opzioni comuni
+
+| Opzione | Effetto |
+| --- | --- |
+| `--dir <cartella>` | La cartella dell'installazione, predefinita `/opt/lgw` |
+| `--json` | Su stdout un solo oggetto JSON, descritto sotto. I messaggi di avanzamento vanno su stderr, in testo |
+| `--confirm` | Solo per i comandi H5: senza, il comando spiega cosa farebbe e non fa nulla |
+| `--timeout <secondi>` | Per i comandi che aspettano un servizio pronto (`install`, `upgrade`, `rollback`, `restore`), predefinito `300` |
+
+Senza `--json` l'uscita è testo in italiano, per le persone. La forma del testo non è un
+contratto.
+
+## Comandi
+
+| Comando | H5 | Opzioni proprie |
+| --- | --- | --- |
+| `check` | | Le stesse di `install`: controlla i prerequisiti di quell'installazione |
+| `install` | | `--public-url`, `--tls acme\|files\|off`, `--tls-cert` e `--tls-key` (con `files`), `--acme-email` (facoltativa, con `acme`), `--database-url-file` (database esterno), `--valkey`, `--registry-token-file` |
+| `status` | | |
+| `upgrade` | | `--to <versione>`, obbligatoria |
+| `rollback` | sì | |
+| `backup` | | `--out <file>`, predefinito `backups/<data e ora>.dump` nella cartella |
+| `restore` | sì | `<file>` |
+| `logs` | | `<servizio>`, `--lines <n>` (predefinito `200`), `--since <durata>` |
+| `api` | | `<metodo> <percorso>`, `--body-file`, `--secret-in`, `--secret-out`, `--idempotency-key` |
+| `uninstall` | con `--purge-data` | `--purge-data`: toglie anche database, backup e segreti |
+| `version` | | |
+
+- `install`:
+  - L'URL pubblico decide anche la porta di Caddy; con `--tls off` può essere `http://`.
+  - L'URL del database e il token del registro arrivano da file, mai come valori nella riga
+    di comando, dove `ps` li mostrerebbe.
+  - Le porte interne le sceglie `lgw` fra quelle libere e le ricorda in `state.json`;
+    `status` le mostra.
+- `logs` accetta `control-plane`, `gateway` (lo slot attivo), `gateway-a`, `gateway-b`,
+  `bifrost`, `caddy`, `postgres` e `valkey`.
+- `rollback` decide da solo se serve il ripristino del database: lo serve se il piano di
+  controllo nuovo ha migrato. Il piano che mostra senza `--confirm` lo dice.
+
+## `lgw api` e i segreti
+
+`lgw api` chiama l'Admin API (`/admin/v1` più il percorso) con il token di amministrazione
+dell'installazione, letto da `secrets/` e mai mostrato. Nessuna uscita di `lgw` contiene
+un segreto, e questo vale anche per i corpi delle risposte:
+
+- **Segreti in ingresso.** `--secret-in <puntatore>=<file>` legge il file, toglie
+  l'eventuale a capo finale e mette il valore nel corpo della richiesta al puntatore JSON
+  indicato, per esempio `--secret-in /credential=/opt/lgw/secrets/anthropic`. La persona
+  scrive il file (punto di sosta H2); l'agente non lo apre.
+- **Segreti in uscita.** Le risposte che mostrano un segreto una volta sola (token di
+  accesso, token di un nodo, chiave API, token della chat) lo portano in un campo `secret`
+  o `token`. Nell'Admin API questi campi hanno `x-secret: true`, e la regola è controllata:
+  ogni campo stringa chiamato `secret` o `token` ce l'ha, e nessun altro.
+  - `lgw api` scrive ogni campo del genere in un file nuovo, con permessi `600`: quello
+    indicato da `--secret-out <puntatore>=<file>`, altrimenti
+    `secrets/issued/<data e ora>-<campo>` nella cartella.
+  - Nell'uscita il valore diventa `{"saved_to": "<percorso>"}`.
+  - Se il file non si può scrivere, il segreto non si perde: `lgw` riprova con il file
+    predefinito, e se fallisce anche quello esce con `internal.error` e non stampa il
+    segreto.
+- `--idempotency-key <chiave>` passa l'intestazione `Idempotency-Key`: un agente che
+  ripete una creazione dopo un errore di rete ottiene il primo risultato invece di un
+  secondo oggetto.
+
+## Uscita JSON
+
+Un oggetto, sempre con la stessa forma:
+
+| Campo | Contenuto |
+| --- | --- |
+| `schema_version` | Versione di questo schema, `0.1.x` |
+| `ok` | `true` se il comando è riuscito, anche quando non c'era nulla da fare |
+| `command` | Il comando eseguito |
+| `lgw_version` | La versione di `lgw` |
+| `changed` | `true` se il comando ha cambiato qualcosa. Un comando ripetuto con successo dà `ok: true`, `changed: false` |
+| `exit_code` | Lo stesso codice d'uscita del processo |
+| `result` | Il risultato del comando, con una forma per comando (vedi lo schema). C'è sempre se `ok` è `true`; con `check` c'è anche quando fallisce, con l'esito di ogni controllo |
+| `error` | Solo se `ok` è `false`: `code`, `message`, `remedy` e, per alcuni codici, `details` |
+| `warnings` | Facoltativo: avvisi con `code` e `message`, che non fanno fallire il comando |
+
+`message`, `remedy` e i messaggi degli avvisi sono in italiano, per la persona. L'agente
+decide in base a `code`, che non cambia significato.
+
+## Codici d'uscita
+
+| Codice | Classe |
+| --- | --- |
+| `0` | Riuscito, anche quando non c'era nulla da fare |
+| `1` | Errore interno |
+| `2` | Uso sbagliato: opzioni, argomenti o richiesta non validi |
+| `3` | Conferma necessaria: operazione H5 senza `--confirm` |
+| `4` | Prerequisito mancante sull'host o fuori da `lgw` |
+| `5` | Servizio non pronto entro il tempo massimo |
+| `6` | Conflitto con lo stato dell'installazione |
+
+Il `2` coincide con quello degli errori d'uso della libreria che legge le opzioni.
+
+## Codici d'errore
+
+Forma `area.motivo`, in minuscolo. Un codice pubblicato non cambia significato: se il
+significato cambia, si crea un codice nuovo.
+
+| Codice | Uscita | Quando |
+| --- | --- | --- |
+| `internal.error` | 1 | Un errore imprevisto. `details` porta quello che si sa, senza segreti |
+| `usage.invalid` | 2 | Opzione sconosciuta, valore non valido o argomento mancante |
+| `usage.option_missing` | 2 | Manca un'opzione obbligatoria in questo caso, per esempio `--tls-cert` con `--tls files`. `details.option` la nomina |
+| `release.not_found` | 2 | La versione di `upgrade --to` non esiste |
+| `backup.not_found` | 2 | Il file di `restore` non esiste o non è un backup di `lgw` |
+| `secret.file_unreadable` | 2 | Un file di `--secret-in` o di un'opzione `-file` non si legge o è vuoto. `details.file` lo nomina |
+| `api.request_refused` | 2 | L'Admin API ha risposto con un `4xx`. `details.status` e `details.problem` riportano la risposta |
+| `confirmation.required` | 3 | Operazione H5 senza `--confirm`. `details.plan` elenca cosa farebbe |
+| `os.unsupported` | 4 | Il sistema non è Linux su amd64 |
+| `docker.missing` | 4 | Docker non è installato |
+| `docker.unreachable` | 4 | Il demone Docker non risponde, o l'utente non ha il permesso di usarlo |
+| `compose.missing` | 4 | Il plugin compose manca o è troppo vecchio. Il messaggio dice la versione minima |
+| `port.in_use` | 4 | Una porta necessaria è occupata. `details.port` la nomina |
+| `disk.insufficient` | 4 | Spazio libero insufficiente nella cartella. `details.required_bytes` dice quanto serve |
+| `dir.not_writable` | 4 | La cartella dell'installazione non si può creare o scrivere |
+| `registry.token_missing` | 4 | Il registro delle immagini è privato e manca il file del token |
+| `registry.unauthorized` | 4 | Il registro rifiuta il token |
+| `registry.unreachable` | 4 | Il registro non risponde |
+| `release.checksum_mismatch` | 4 | Il `lgw` scaricato per l'aggiornamento non corrisponde al checksum del rilascio |
+| `tls.files_invalid` | 4 | Con `--tls files`: certificato o chiave mancanti, illeggibili, scaduti o che non combaciano |
+| `database.unreachable` | 4 | Il database esterno non risponde, o rifiuta le credenziali |
+| `control_plane.not_ready` | 5 | Il piano di controllo non è pronto entro il tempo massimo |
+| `node.not_ready` | 5 | Il nodo nuovo non è pronto entro il tempo massimo. Lo slot vecchio resta in servizio; il piano di controllo, aggiornato per primo, resta alla versione nuova, che serve anche i nodi della precedente. `details.slot` nomina lo slot fermato |
+| `database.not_ready` | 5 | Il PostgreSQL della compose non è pronto entro il tempo massimo |
+| `api.unavailable` | 5 | L'Admin API non risponde o risponde con un `5xx` |
+| `install.not_found` | 6 | Nella cartella non c'è un'installazione |
+| `install.options_differ` | 6 | `install` con opzioni diverse dall'installazione esistente. `details.options` nomina quelle diverse. Nulla è cambiato |
+| `install.foreign_files` | 6 | La cartella non è vuota e non contiene un'installazione di `lgw` |
+| `install.locked` | 6 | Un altro `lgw` sta lavorando sulla stessa installazione |
+| `setup.done_elsewhere` | 6 | Il primo avvio risulta già completato da qualcun altro, e `lgw` non ha il token di amministrazione |
+| `upgrade.older_version` | 6 | `upgrade --to` indica una versione più vecchia di quella installata: si torna indietro con `rollback` |
+| `rollback.no_previous` | 6 | Non c'è una versione precedente a cui tornare |
+
+## Codici degli avvisi
+
+| Codice | Quando |
+| --- | --- |
+| `tls.off` | Installazione senza TLS: va bene dietro un proxy che fa il TLS, da dichiarare fra i proxy fidati, o per una prova |
+| `limits.per_node_during_upgrade` | Aggiornamento senza Valkey: mentre i due slot sono accesi, i limiti contano per nodo ([ADR-0043](../adr/0043-installazione-di-produzione-con-caddy-e-slot.md#conseguenze)) |

@@ -1,0 +1,22 @@
+{
+  "schema_version": "0.1.0",
+  "ok": false,
+  "command": "check",
+  "lgw_version": "0.2.0",
+  "changed": false,
+  "exit_code": 4,
+  "result": {
+    "checks": [
+      {"name": "docker", "ok": true, "message": "Docker 29.1 raggiungibile."},
+      {"name": "compose", "ok": true, "message": "Plugin compose 2.40."},
+      {"name": "port 443", "ok": false, "code": "port.in_use", "message": "La porta 443 è occupata da un altro processo.", "remedy": "Libera la porta 443, oppure usa --tls off con un'altra porta dietro il tuo proxy."},
+      {"name": "registry", "ok": true, "message": "Il registro accetta il token."}
+    ]
+  },
+  "error": {
+    "code": "port.in_use",
+    "message": "La porta 443 è occupata da un altro processo.",
+    "remedy": "Libera la porta 443, oppure usa --tls off con un'altra porta dietro il tuo proxy.",
+    "details": {"port": 443}
+  }
+}
