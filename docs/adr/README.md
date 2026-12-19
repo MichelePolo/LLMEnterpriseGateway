@@ -58,3 +58,4 @@ discussione.
 | [0039](0039-modelli-ospitati-in-casa.md) | Modelli ospitati in casa, dal provider e dal deployment | Accettato |
 | [0040](0040-ip-del-client-e-limiti-sul-login.md) | IP del client dietro un proxy e limiti sul login | Accettato, in parte superato da 0041 |
 | [0041](0041-intestazione-dell-indirizzo-del-client.md) | Intestazione dell'indirizzo del client scelta dall'installazione | Accettato |
+| [0042](0042-richieste-contate-nello-store-all-ammissione.md) | Richieste e richieste contemporanee contate nello store all'ammissione, con lease che scadono | Proposto |

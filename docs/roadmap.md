@@ -18,8 +18,10 @@ lavoro esplorativo dichiarato.
 
 ## Prossimo passo consigliato
 
-**Fase 7.3** (sicurezza e console in produzione): piano e ADR 0037-0040 scritti il
-2026-12-18, dopo le scelte di Michele. La 7.1 è fatta e provata sul PC il
+**Fase 7.4** (più nodi): piano e
+[ADR-0042](adr/0042-richieste-contate-nello-store-all-ammissione.md) scritti il 2026-12-19,
+dopo le scelte di Michele. La 7.3 (sicurezza e console in produzione) si è chiusa lo stesso
+giorno. La 7.1 è fatta e provata sul PC il
 2026-12-17, la 7.2 il 2026-12-18 (credenziali dei provider dal nodo, Bifrost senza chiavi
 anche in sviluppo, prova di connessione dalla rete dei nodi). Lo stesso giorno è finita la
 [chat nella console](#chat-nella-console-fatta) ([ADR-0036](adr/0036-chat-nella-console.md)),
@@ -1055,11 +1057,37 @@ servita dal binario.
 - Alla prima richiesta di una chiave, un nodo con lo store dei contatori non ammette più
   del limite, anche se non conosce ancora il totale degli altri nodi.
 - Richieste contemporanee contate sull'insieme dei nodi, con lease che scadono se un nodo
-  cade, oppure un limite dichiarato per nodo. La scelta va in un ADR.
+  cade.
+
+**Scelte di Michele del 2026-12-19**, alle due domande aperte della 7.4
+([ADR-0042](adr/0042-richieste-contate-nello-store-all-ammissione.md)):
+- le richieste si contano nello store all'ammissione, con una chiamata per richiesta, al
+  posto dello scambio di ogni secondo. Così il limite tiene sulla somma dei nodi sempre, non
+  solo alla prima richiesta;
+- le richieste contemporanee prendono un lease nello store, che scade da solo, al posto di
+  un limite dichiarato per nodo.
+
+Se lo store non risponde entro 100 ms, il nodo torna ai propri conteggi: lo store resta
+facoltativo. Token e budget si contano come prima
+([ADR-0024](adr/0024-limiti-e-budget-sui-nodi.md)), perché il loro valore si conosce solo a
+risposta finita.
+
+**Ordine dei lavori.** Nessun contratto cambia: i limiti nello snapshot e nell'Admin API
+restano gli stessi.
+
+1. L'ADR-0042 e questo piano.
+2. Il nodo:
+   - lo script di ammissione sullo store, per richieste, token e lease;
+   - il rinnovo dei lease ogni 5 secondi e il rilascio a fine richiesta;
+   - il tempo massimo e il ripiego sui conteggi del nodo;
+   - le metriche: durata della chiamata allo store e numero dei ripieghi;
+   - i test dello script contro un Valkey vero, anche in CI;
+   - i documenti che l'ADR elenca.
+3. La prova sul PC con due nodi e Valkey, con uno script che si può rieseguire.
 
 **Criterio di uscita:** sul PC, con due nodi e Valkey, un limite di richieste al minuto e
 uno di concorrenza tengono sulla somma dei due nodi. Tengono anche alla prima richiesta e
-dopo lo spegnimento brusco di un nodo.
+dopo lo spegnimento brusco di un nodo: i posti che teneva tornano liberi entro 15 secondi.
 
 ### Fase 7.5: pacchetto, rilascio e guida per agenti
 

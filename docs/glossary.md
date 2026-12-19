@@ -22,6 +22,7 @@ identificatori. Se un concetto non è qui, aggiungilo prima di usarlo.
 | Evento di consumo | `UsageEvent` | Evento CloudEvents emesso a fine chiamata con token, costo, latenza, esito |
 | Filtro | `Filter` | Interceptor della pipeline con fasi `on_request`, `on_response`, `on_stream_chunk` |
 | Impostazione effettiva | `EffectivePolicy` | Il valore più restrittivo lungo la catena organizzazione → progetto → chiave |
+| Lease | `Lease` | Posto di una richiesta in corso nello store dei contatori, per i limiti di richieste contemporanee contati sulla somma dei nodi. Il nodo lo rinnova mentre la richiesta è in corso e lo toglie alla fine; senza rinnovo scade da solo, così i posti di un nodo caduto tornano liberi ([ADR-0042](adr/0042-richieste-contate-nello-store-all-ammissione.md)) |
 | Ledger dei consumi | `UsageLedger` | Registro append-only degli eventi di consumo, base per cruscotti e chargeback |
 | Metadati | `RequestMetadata` | Soggetto, modello, token, costo, latenza, esito: si registrano sempre |
 | Modello canonico | `canonical` | Formato interno, nostro e versionato, di richieste, risposte, eventi di stream e usage |
@@ -40,5 +41,6 @@ identificatori. Se un concetto non è qui, aggiungilo prima di usarlo.
 | Rotta | `Route` | Regola che associa un modello logico a una lista ordinata o pesata di deployment, con fallback |
 | Snapshot | `ConfigSnapshot` | Configurazione compilata, immutabile e versionata, caricata in memoria da ogni nodo |
 | SPI | - | Service Provider Interface: interfaccia che un plugin implementa per estendere il nucleo |
+| Store dei contatori | `CounterStore` | Archivio chiave-valore condiviso dai nodi per rate limit, lease e spesa recente dei budget. Parla il protocollo Redis (Valkey di riferimento) ed è facoltativo: serve con più di un nodo ([ADR-0011](adr/0011-store-contatori-protocollo-redis.md)) |
 | Tenant | `tenant_id` | Identificatore di organizzazione presente su ogni entità |
 | Token della chat | `ChatToken` | JWT breve (15 minuti) firmato dal piano di controllo con cui la chat della console chiama i nodi al posto di una chiave; i nodi lo verificano con le chiavi pubbliche dello snapshot ([ADR-0036](adr/0036-chat-nella-console.md)) |
