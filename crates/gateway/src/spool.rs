@@ -11,10 +11,13 @@
 //! Recorded payloads (ADR-0025) use a second buffer of the same kind, in the `payloads/`
 //! directory below, readable only by the node's user, delivered to
 //! `POST /distribution/v1/payloads` in smaller batches.
+//!
+//! When the node retires, [`last_delivery`] cuts the shipper's wait between attempts and
+//! gives it a few seconds to empty the buffers; what is left waits for the next start.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
 
 use async_trait::async_trait;
@@ -37,6 +40,9 @@ pub struct Spool {
     bytes: AtomicU64,
     seq: AtomicU64,
     wake: Notify,
+    /// Set when the node retires: the shipper stops waiting long between attempts.
+    closing: AtomicBool,
+    closed: Notify,
     max_bytes: u64,
     /// Events per delivery.
     max_events: usize,
@@ -85,6 +91,8 @@ impl Spool {
             bytes: AtomicU64::new(bytes),
             seq: AtomicU64::new(0),
             wake: Notify::new(),
+            closing: AtomicBool::new(false),
+            closed: Notify::new(),
             max_bytes,
             max_events,
             what,
@@ -334,11 +342,40 @@ pub async fn ship(spool: Arc<Spool>, to: Target) {
             }
             Err(e) => {
                 tracing::warn!(error = %e, what = spool.what, pending_bytes = spool.pending_bytes(), retry_in_s = backoff.as_secs(), "not delivered: kept on disk");
-                tokio::time::sleep(backoff).await;
+                // A retiring node has only seconds left: it tries again sooner, and stops
+                // waiting as soon as the retirement starts.
+                let pause = if spool.closing.load(Ordering::Relaxed) {
+                    backoff.min(CLOSING_PAUSE)
+                } else {
+                    backoff
+                };
+                tokio::select! {
+                    () = tokio::time::sleep(pause) => {}
+                    () = spool.closed.notified() => {}
+                }
                 backoff = (backoff * 2).min(Duration::from_secs(30));
             }
         }
     }
+}
+
+/// Pause between attempts of a retiring node.
+const CLOSING_PAUSE: Duration = Duration::from_millis(500);
+
+/// Last delivery before the node stops: the shippers try again at once and the node waits
+/// up to `max` for the buffers to empty. Returns the bytes still waiting, which the next
+/// start with the same directory delivers.
+pub async fn last_delivery(buffers: &[Arc<Spool>], max: Duration) -> u64 {
+    for b in buffers {
+        b.closing.store(true, Ordering::Relaxed);
+        b.closed.notify_waiters();
+    }
+    let left = || buffers.iter().map(|b| b.pending_bytes()).sum::<u64>();
+    let deadline = tokio::time::Instant::now() + max;
+    while left() > 0 && tokio::time::Instant::now() < deadline {
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    left()
 }
 
 #[cfg(test)]
@@ -376,6 +413,55 @@ mod tests {
         spool.write(&events(3)).unwrap();
         let again = Spool::open(&dir, MAX_BYTES).unwrap();
         assert_eq!(again.pending_bytes(), spool.pending_bytes());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// The control plane refuses the first delivery: the shipper waits a second before the
+    /// next one, but the retirement does not wait for it.
+    #[tokio::test]
+    async fn the_last_delivery_does_not_wait_for_the_backoff() {
+        use axum::http::StatusCode as Status;
+        let calls = Arc::new(AtomicU64::new(0));
+        let seen = calls.clone();
+        let app = axum::Router::new().route(
+            "/events",
+            axum::routing::post(move || {
+                let n = seen.fetch_add(1, Ordering::SeqCst);
+                async move {
+                    if n == 0 {
+                        (Status::SERVICE_UNAVAILABLE, String::new())
+                    } else {
+                        (Status::OK, r#"{"accepted":3,"duplicates":0}"#.to_string())
+                    }
+                }
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/events", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+
+        let dir = temp_dir();
+        let spool = Spool::open(&dir, MAX_BYTES).unwrap();
+        spool.write(&events(3)).unwrap();
+        tokio::spawn(ship(
+            spool.clone(),
+            Target {
+                url,
+                token: Secret::new("lgw_node_test"),
+            },
+        ));
+        while calls.load(Ordering::SeqCst) == 0 {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        let started = std::time::Instant::now();
+        let left = last_delivery(std::slice::from_ref(&spool), Duration::from_secs(5)).await;
+        assert_eq!(left, 0);
+        assert!(
+            started.elapsed() < Duration::from_millis(800),
+            "{:?}",
+            started.elapsed()
+        );
+        assert_eq!(calls.load(Ordering::SeqCst), 2);
         std::fs::remove_dir_all(dir).unwrap();
     }
 

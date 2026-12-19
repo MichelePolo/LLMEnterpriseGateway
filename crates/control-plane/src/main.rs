@@ -30,8 +30,24 @@ async fn main() -> anyhow::Result<()> {
     MIGRATOR.run(&pool).await?;
     let vault = Vault::new(&boot.master_key);
     if let Some(token) = compiler::ensure_installation(&pool, &vault).await? {
-        // The one-time setup token is meant to be read in these logs (ADR-0009).
-        tracing::warn!(setup_token = %token, "first-run setup pending: POST /admin/v1/setup with this bearer token");
+        match &boot.setup_token_file {
+            // Installed by `lgw`: the token goes to a private file, never to the log, which
+            // an agent may open for a diagnosis (ADR-0044).
+            Some(path) => {
+                lgw_control_plane::secret_file::write(path, &token).map_err(|e| {
+                    anyhow::anyhow!(
+                        "cannot write the setup token to GATEWAY_SETUP_TOKEN_FILE {}: {e}",
+                        path.display()
+                    )
+                })?;
+                tracing::warn!(file = %path.display(), "first-run setup pending: POST /admin/v1/setup with the bearer token in this file");
+            }
+            // Development: the one-time setup token is meant to be read in these logs
+            // (ADR-0009).
+            None => {
+                tracing::warn!(setup_token = %token, "first-run setup pending: POST /admin/v1/setup with this bearer token")
+            }
+        }
     }
     let (publish, published) = watch::channel(compiler::latest(&pool).await?.map(Arc::new));
     let (stop, shutdown) = watch::channel(false);
@@ -49,14 +65,16 @@ async fn main() -> anyhow::Result<()> {
         tests: Default::default(),
         access: Default::default(),
         console: Default::default(),
+        retention: Default::default(),
     });
     let settings = lgw_control_plane::api::installation::load_settings(&state)
         .await
         .map_err(|e| anyhow::anyhow!("cannot read the installation settings: {}", e.detail))?;
     state.access.set_proxies(&settings);
     state.console.set_gateway(&settings);
+    state.retention.set(settings.retention_months());
     tokio::spawn(compiler::run(state.clone(), publish));
-    tokio::spawn(lgw_control_plane::ledger::run_retention(state.pool.clone()));
+    tokio::spawn(lgw_control_plane::ledger::run_retention(state.clone()));
     tokio::spawn(lgw_control_plane::payload_store::run_retention(
         state.pool.clone(),
     ));

@@ -40,6 +40,7 @@ attesa lunga ([ADR-0014](../adr/0014-distribuzione-snapshot-pull.md)).
 | Piano di controllo irraggiungibile per gli eventi | Eventi su buffer locale su disco, rispediti al ritorno |
 | Store dei contatori giù o lento | Se non risponde entro 100 ms il nodo decide con i propri conteggi per 5 secondi; il limite globale diventa approssimato. I lease di un nodo caduto scadono entro 15 secondi |
 | Sidecar Bifrost giù su un nodo | Il nodo si dichiara non pronto (readiness) e l'edge lo esclude |
+| Nodo fermato (aggiornamento, riavvio) | Ritiro ordinato: per qualche secondo si dichiara non pronto ma serve ancora, così l'edge sposta le richieste nuove; poi chiude le richieste in corso, stream compresi, e scrive su disco gli eventi ([configuration.md](../spec/configuration.md#ritiro-ordinato-del-nodo)) |
 | Provider lento o in errore | Circuit breaker aperto, fallback al deployment successivo della rotta |
 
 Analogia: un'autostrada con caselli telepass. Le auto non chiedono il permesso alla sede

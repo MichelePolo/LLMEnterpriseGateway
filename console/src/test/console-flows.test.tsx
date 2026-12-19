@@ -1021,6 +1021,38 @@ describe('endpoints and documentation', () => {
     })
   })
 
+  it('asks before shortening the ledger retention and saves it with the other settings', async () => {
+    tokenStore.set(ACCESS, false)
+    const egress = [{ cidr_or_host: '10.0.0.0/8' }]
+    const { calls } = mockAdminApi({
+      ...routes(null),
+      'GET /installation/settings': () => ({ body: { egress_allowlist: egress }, headers: { etag: '"1"' } }),
+      'GET /installation/nodes': () => ({ body: { data: [], next_cursor: null } }),
+      'PUT /installation/settings': (_req, body) => ({ body, headers: { etag: '"2"' } }),
+    })
+    await renderApp('/settings')
+    const months = (await screen.findByLabelText('Mesi')) as HTMLInputElement
+    // Absent from the settings: the default.
+    expect(months.value).toBe('13')
+    const save = within(months.closest('form') as HTMLElement).getByRole('button', { name: 'Salva' })
+    // Longer: saved at once.
+    fireEvent.change(months, { target: { value: '24' } })
+    fireEvent.click(save)
+    await waitFor(() => expect(calls.filter((c) => c.method === 'PUT')).toHaveLength(1))
+    expect(calls.find((c) => c.method === 'PUT')?.body).toEqual({ egress_allowlist: egress, ledger_retention_months: 24 })
+    // Shorter than what is saved: nothing leaves without a confirmation.
+    fireEvent.change(months, { target: { value: '6' } })
+    fireEvent.click(save)
+    const dialog = await screen.findByRole('alertdialog')
+    expect(dialog.textContent).toContain('più vecchi di 6 mesi')
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Annulla' }))
+    expect(calls.filter((c) => c.method === 'PUT')).toHaveLength(1)
+    fireEvent.click(save)
+    fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Riduci' }))
+    await waitFor(() => expect(calls.filter((c) => c.method === 'PUT')).toHaveLength(2))
+    expect(calls.filter((c) => c.method === 'PUT')[1].body).toEqual({ egress_allowlist: egress, ledger_retention_months: 6 })
+  })
+
   it('fills the guides with the gateway URL and moves between them without a reload', async () => {
     tokenStore.set(ACCESS, false)
     vi.stubGlobal('scrollTo', vi.fn())

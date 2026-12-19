@@ -304,3 +304,131 @@ async fn price_lists_ledger_and_usage() {
         .await;
     assert_eq!(r.status, 404, "{}", r.body);
 }
+
+/// Noon of the 11th, `back` months before the current one.
+fn months_ago(now: time::OffsetDateTime, back: i32) -> time::OffsetDateTime {
+    let index = now.year() * 12 + i32::from(u8::from(now.month())) - 1 - back;
+    let month = time::Month::try_from(u8::try_from(index.rem_euclid(12) + 1).unwrap()).unwrap();
+    time::Date::from_calendar_date(index.div_euclid(12), month, 11)
+        .unwrap()
+        .with_hms(12, 0, 0)
+        .unwrap()
+        .assume_utc()
+}
+
+#[tokio::test]
+async fn the_ledger_keeps_the_months_the_installation_chooses() {
+    let Some(h) = harness().await else { return };
+    let s = setup(&h).await;
+    let keys = format!(
+        "/admin/v1/organizations/{}/projects/{}/keys",
+        s.org, s.project
+    );
+    let r = h
+        .call("POST", &keys, &s.token, &[], Some(json!({"name": "app"})))
+        .await;
+    let key_id = r.body["id"].as_str().unwrap().to_string();
+    let r = h
+        .call(
+            "POST",
+            "/admin/v1/installation/nodes",
+            &s.token,
+            &[],
+            Some(json!({"name": "n1"})),
+        )
+        .await;
+    let node = r.body["token"].as_str().unwrap().to_string();
+    let now = time::OffsetDateTime::now_utc();
+    let rfc = |t: time::OffsetDateTime| {
+        t.format(&time::format_description::well_known::Rfc3339)
+            .unwrap()
+    };
+    let ingest = |batch: Value| {
+        let (h, node) = (&h, node.clone());
+        async move {
+            let r = h
+                .call("POST", "/distribution/v1/events", &node, &[], Some(batch))
+                .await;
+            assert_eq!(r.status, 200, "{}", r.body);
+        }
+    };
+    let (recent, old) = (months_ago(now, 1), months_ago(now, 4));
+    ingest(json!([
+        event("evt_recent", &s, &key_id, &rfc(recent), Some("0.01")),
+        event("evt_old", &s, &key_id, &rfc(old), Some("0.02")),
+    ]))
+    .await;
+    let count = |sql: &'static str, at: time::OffsetDateTime| {
+        let pool = h.state.pool.clone();
+        async move {
+            sqlx::query_scalar::<_, i64>(sql)
+                .bind(at)
+                .fetch_one(&pool)
+                .await
+                .unwrap()
+        }
+    };
+    let events = "SELECT count(*) FROM usage_events WHERE occurred_at = $1";
+    let hourly =
+        "SELECT count(*) FROM usage_hourly WHERE bucket = date_trunc('hour', $1::timestamptz)";
+    let daily =
+        "SELECT count(*) FROM usage_daily WHERE bucket = date_trunc('day', $1::timestamptz)";
+
+    // 13 months by default: both months stay.
+    lgw_control_plane::ledger::retention(&h.state, now)
+        .await
+        .unwrap();
+    assert_eq!(count(events, old).await, 1);
+
+    // The installation keeps between 2 and 120 months.
+    let etag = h.etag("/admin/v1/installation/settings", &s.token).await;
+    let put = |months: u16, etag: String| {
+        let h = &h;
+        let token = s.token.clone();
+        async move {
+            h.call(
+                "PUT",
+                "/admin/v1/installation/settings",
+                &token,
+                &[("if-match", &etag)],
+                Some(json!({"ledger_retention_months": months})),
+            )
+            .await
+        }
+    };
+    let r = put(1, etag.clone()).await;
+    assert_eq!(r.body["code"], "validation_failed", "{}", r.body);
+    assert_eq!(r.body["errors"][0]["pointer"], "/ledger_retention_months");
+    let r = put(2, etag).await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    assert_eq!(r.body["ledger_retention_months"], 2);
+    assert_eq!(h.state.retention.months(), 2);
+
+    // With 2, the month of four months ago leaves whole, events and hourly aggregates;
+    // its daily aggregates stay.
+    lgw_control_plane::ledger::retention(&h.state, now)
+        .await
+        .unwrap();
+    assert_eq!(count(events, old).await, 0);
+    assert_eq!(count(hourly, old).await, 0);
+    assert_eq!(count(daily, old).await, 1);
+    assert_eq!(count(events, recent).await, 1);
+    assert_eq!(count(hourly, recent).await, 1);
+
+    // An event older than the retention, from a node clock far off, is kept at the time
+    // it arrived instead of reopening a month already dropped.
+    ingest(json!([event(
+        "evt_late",
+        &s,
+        &key_id,
+        &rfc(months_ago(now, 5)),
+        Some("0.03")
+    )]))
+    .await;
+    let at: time::OffsetDateTime =
+        sqlx::query_scalar("SELECT occurred_at FROM usage_events WHERE event_id = 'evt_late'")
+            .fetch_one(&h.state.pool)
+            .await
+            .unwrap();
+    assert!(at > now - time::Duration::minutes(5), "{at}");
+}

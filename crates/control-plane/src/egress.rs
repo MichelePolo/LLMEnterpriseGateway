@@ -29,7 +29,18 @@ pub struct InstallationSettings {
     /// The header the trusted proxies write the client address in (ADR-0041).
     #[serde(default, skip_serializing_if = "ClientAddressHeader::is_default")]
     pub client_address_header: ClientAddressHeader,
+    /// Whole months of usage events and hourly aggregates kept in the ledger; absent means
+    /// [`DEFAULT_RETENTION_MONTHS`]. It does not reach the nodes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ledger_retention_months: Option<u16>,
 }
+
+/// Months of ledger kept when the installation does not choose.
+pub const DEFAULT_RETENTION_MONTHS: u16 = 13;
+/// Shortest retention: the spend of a weekly budget can start in the previous month.
+pub const MIN_RETENTION_MONTHS: u16 = 2;
+/// Longest retention: ten years.
+pub const MAX_RETENTION_MONTHS: u16 = 120;
 
 /// Where the trusted proxies write the client address (ADR-0041). Only this header is
 /// read; the other is ignored even when present.
@@ -53,8 +64,23 @@ impl ClientAddressHeader {
 pub const MIN_MAX_DISCONNECTED_SECONDS: u64 = 300;
 
 impl InstallationSettings {
+    /// Months of ledger the installation keeps.
+    pub fn retention_months(&self) -> u16 {
+        self.ledger_retention_months
+            .unwrap_or(DEFAULT_RETENTION_MONTHS)
+    }
+
     /// Checks the settings, and saves `gateway_url` in its normal form.
     pub fn validate_and_normalize(&mut self) -> ApiResult<()> {
+        if self
+            .ledger_retention_months
+            .is_some_and(|m| !(MIN_RETENTION_MONTHS..=MAX_RETENTION_MONTHS).contains(&m))
+        {
+            return Err(ApiError::validation(
+                "/ledger_retention_months",
+                format!("from {MIN_RETENTION_MONTHS} to {MAX_RETENTION_MONTHS} whole months"),
+            ));
+        }
         if let Some(raw) = self.gateway_url.take() {
             self.gateway_url = Some(gateway_url(&raw)?);
         }
@@ -153,6 +179,19 @@ pub async fn check(settings: &InstallationSettings, org_id: &str, base_url: &str
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_ledger_retention_is_two_to_a_hundred_and_twenty_months() {
+        let check = |months: u16| {
+            let mut s = InstallationSettings {
+                ledger_retention_months: Some(months),
+                ..Default::default()
+            };
+            s.validate_and_normalize().is_ok()
+        };
+        assert!(!check(1) && check(2) && check(120) && !check(121));
+        assert_eq!(InstallationSettings::default().retention_months(), 13);
+    }
 
     #[test]
     fn the_gateway_url_is_saved_in_its_normal_form() {

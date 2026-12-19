@@ -161,6 +161,8 @@ class Node:
             "GATEWAY_SNAPSHOT_PATH": str(home / "snapshot.json"),
             "GATEWAY_SPOOL_DIR": str(home / "events"),
             "GATEWAY_COUNTER_STORE_URL": store,
+            # No proxy in front of these nodes: they stop at once.
+            "GATEWAY_SHUTDOWN_DELAY_SECONDS": "0",
             "RUST_LOG": "info",
         }
         self.proc = subprocess.Popen([gateway], env=env, cwd=home, stdout=self.log,

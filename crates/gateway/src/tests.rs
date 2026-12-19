@@ -321,6 +321,30 @@ async fn readiness_needs_a_snapshot() {
 }
 
 #[tokio::test]
+async fn readiness_ends_with_the_retirement() {
+    let (state, _) = node(&fake_ollama().await).await;
+    let status = |uri: &'static str| {
+        let s = state.clone();
+        async move {
+            app(s)
+                .oneshot(Request::get(uri).body(Body::empty()).unwrap())
+                .await
+                .unwrap()
+                .status()
+        }
+    };
+    assert_eq!(status("/readyz").await, StatusCode::OK);
+    state.retiring.store(true, Ordering::Relaxed);
+    assert_eq!(status("/readyz").await, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(status("/healthz").await, StatusCode::OK);
+    // Still serving during the notice.
+    assert_eq!(
+        call(&state, chat("local-chat", false), Some(KEY)).await.0,
+        StatusCode::OK
+    );
+}
+
+#[tokio::test]
 async fn keys_are_required() {
     let (state, _) = node(&fake_ollama().await).await;
     assert_eq!(

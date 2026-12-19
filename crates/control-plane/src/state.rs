@@ -40,6 +40,8 @@ pub struct AppState {
     pub access: crate::access::Access,
     /// The Content-Security-Policy of the console (ADR-0037), in memory only.
     pub console: crate::console::Policy,
+    /// Months of ledger kept, from the installation settings.
+    pub retention: crate::ledger::Retention,
 }
 
 impl AppState {

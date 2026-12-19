@@ -17,13 +17,16 @@ mod provider_tests;
 mod reassemble;
 mod redact;
 mod responses;
+mod retire;
 mod runtime;
 mod spool;
 mod sync;
 mod telemetry;
 mod translated;
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, RwLock};
+use std::time::Duration;
 
 use axum::extract::{DefaultBodyLimit, Path, State};
 use axum::http::{HeaderMap, StatusCode, header};
@@ -57,6 +60,8 @@ pub struct AppState {
     runtime: RwLock<Option<Arc<Runtime>>>,
     metering: Metering,
     limiter: Arc<limits::Limiter>,
+    /// Set at the first shutdown signal: `/readyz` answers 503 from then on.
+    retiring: Arc<AtomicBool>,
 }
 
 impl AppState {
@@ -65,6 +70,7 @@ impl AppState {
             runtime: RwLock::new(runtime.map(Arc::new)),
             metering,
             limiter: Arc::new(limits::Limiter::new()),
+            retiring: Arc::new(AtomicBool::new(false)),
         }
     }
 
@@ -206,9 +212,13 @@ fn app(state: Arc<AppState>) -> Router {
         .with_state(state)
 }
 
-/// Ready only with a snapshot: the edge must not send traffic to a node that has no
-/// configuration (and, later, whose Bifrost sidecar is down).
+/// Ready only with a snapshot and before the retirement: the edge must not send traffic to
+/// a node that has no configuration or is about to stop (and, later, whose Bifrost
+/// sidecar is down).
 async fn readyz(State(state): State<Arc<AppState>>) -> Response {
+    if state.retiring.load(Ordering::Relaxed) {
+        return (StatusCode::SERVICE_UNAVAILABLE, "retiring").into_response();
+    }
     match state.serving() {
         Ok(_) => (StatusCode::OK, "ready").into_response(),
         Err(e) => (StatusCode::SERVICE_UNAVAILABLE, e.message).into_response(),
@@ -338,6 +348,10 @@ async fn not_implemented() -> Response {
 async fn main() -> anyhow::Result<()> {
     let _telemetry = telemetry::init()?;
     let boot = GatewayBootstrap::from_env(&ProcessEnv)?;
+    // From now on SIGTERM and SIGINT retire the node in order, even during the start.
+    let signals = retire::listen()?;
+    // The disk buffers, for the last delivery when the node stops.
+    let mut buffers = Vec::new();
     let source = format!(
         "/gateway/{}",
         std::env::var("HOSTNAME").unwrap_or_else(|_| "local".into())
@@ -354,6 +368,7 @@ async fn main() -> anyhow::Result<()> {
                 )
             })?;
             tracing::info!(dir = %buffer.dir().display(), pending_bytes = buffer.pending_bytes(), "usage events buffered on disk for the control plane");
+            buffers.push(buffer.clone());
             tokio::spawn(spool::ship(
                 buffer.clone(),
                 spool::Target {
@@ -375,6 +390,7 @@ async fn main() -> anyhow::Result<()> {
                     payload_dir.display()
                 )
             })?;
+            buffers.push(payload_buffer.clone());
             tokio::spawn(spool::ship(
                 payload_buffer.clone(),
                 spool::Target {
@@ -458,28 +474,28 @@ async fn main() -> anyhow::Result<()> {
     }
     let listener = tokio::net::TcpListener::bind(boot.listen).await?;
     tracing::info!(addr = %boot.listen, spi = lgw_spi::SPI_VERSION, "gateway listening");
-    axum::serve(listener, app(state))
-        .with_graceful_shutdown(shutdown_signal())
-        .await?;
-    Ok(())
-}
-
-/// SIGINT (the systemd units, Ctrl-C) or SIGTERM (containers): stop accepting connections
-/// and finish the requests in progress.
-async fn shutdown_signal() {
-    let terminate = async {
-        match tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
-            Ok(mut s) => {
-                s.recv().await;
-            }
-            Err(_) => std::future::pending::<()>().await,
+    let ended = retire::serve(
+        listener,
+        app(state.clone()),
+        state.retiring.clone(),
+        boot.shutdown_delay,
+        signals,
+    )
+    .await?;
+    // The events of the last requests go to disk; then, unless a second signal asked to
+    // stop at once, one last delivery to the control plane.
+    state.metering.flush(Duration::from_secs(5)).await;
+    if ended == retire::Ended::Drained && !buffers.is_empty() {
+        let left = spool::last_delivery(&buffers, Duration::from_secs(10)).await;
+        if left > 0 {
+            tracing::warn!(
+                pending_bytes = left,
+                "events not delivered before stopping: kept on disk for the next start"
+            );
         }
-    };
-    tokio::select! {
-        _ = tokio::signal::ctrl_c() => {}
-        () = terminate => {}
     }
-    tracing::info!("shutting down: finishing the requests in progress");
+    tracing::info!("stopped");
+    Ok(())
 }
 
 #[cfg(test)]

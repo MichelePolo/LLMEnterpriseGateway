@@ -3,7 +3,8 @@
 //! Recording never blocks a request: events go into a bounded channel and a background
 //! task hands them to the sinks in batches. If the channel is full the event is dropped
 //! and logged. Behind the channel, the spool sink (`spool.rs`, ADR-0013) keeps the events
-//! on disk until the control plane confirms them.
+//! on disk until the control plane confirms them. When the node retires,
+//! [`Metering::flush`] waits for the events still in the channel to reach the sinks.
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -12,7 +13,7 @@ use async_trait::async_trait;
 use lgw_canonical::{Dialect, StopReason, Usage, UsageSource};
 use lgw_spi::{CloudEvent, EventSink, SinkError};
 use serde_json::{Value, json};
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, oneshot};
 
 pub const EVENT_TYPE: &str = "lgw.usage.recorded";
 pub const DATA_SCHEMA: &str =
@@ -232,10 +233,37 @@ impl EventSink for StdoutSink {
     }
 }
 
+/// What the channel to the delivery task carries.
+pub(crate) enum Queued<T> {
+    Item(T),
+    /// Answered once everything queued before it has reached the sinks.
+    Flush(oneshot::Sender<()>),
+}
+
+/// Splits what the channel delivered into the items and the flushes to answer after them.
+pub(crate) fn split<T>(queued: &mut Vec<Queued<T>>) -> (Vec<T>, Vec<oneshot::Sender<()>>) {
+    let (mut items, mut flushes) = (Vec::new(), Vec::new());
+    for q in queued.drain(..) {
+        match q {
+            Queued::Item(i) => items.push(i),
+            Queued::Flush(done) => flushes.push(done),
+        }
+    }
+    (items, flushes)
+}
+
+/// Waits until everything queued in `tx` before now has been handled.
+pub(crate) async fn flushed<T>(tx: &mpsc::Sender<Queued<T>>) {
+    let (done, wait) = oneshot::channel();
+    if tx.send(Queued::Flush(done)).await.is_ok() {
+        let _ = wait.await;
+    }
+}
+
 /// Front of the metering pipeline, cheap to clone.
 #[derive(Clone)]
 pub struct Metering {
-    tx: mpsc::Sender<CloudEvent>,
+    tx: mpsc::Sender<Queued<CloudEvent>>,
     source: Arc<str>,
     payloads: Option<crate::capture::Payloads>,
 }
@@ -243,11 +271,12 @@ pub struct Metering {
 impl Metering {
     /// Starts the delivery task.
     pub fn start(source: String, sinks: Vec<Arc<dyn EventSink>>) -> Self {
-        let (tx, mut rx) = mpsc::channel::<CloudEvent>(10_000);
+        let (tx, mut rx) = mpsc::channel::<Queued<CloudEvent>>(10_000);
         tokio::spawn(async move {
-            let mut batch = Vec::with_capacity(100);
-            while rx.recv_many(&mut batch, 100).await > 0 {
-                for sink in &sinks {
+            let mut queued = Vec::with_capacity(100);
+            while rx.recv_many(&mut queued, 100).await > 0 {
+                let (batch, flushes) = split(&mut queued);
+                for sink in sinks.iter().filter(|_| !batch.is_empty()) {
                     for attempt in 0..3u32 {
                         match sink.deliver(&batch).await {
                             Ok(()) => break,
@@ -261,7 +290,9 @@ impl Metering {
                         }
                     }
                 }
-                batch.clear();
+                for done in flushes {
+                    let _ = done.send(());
+                }
             }
         });
         Self {
@@ -275,6 +306,23 @@ impl Metering {
     pub fn with_payloads(mut self, payloads: crate::capture::Payloads) -> Self {
         self.payloads = Some(payloads);
         self
+    }
+
+    /// Waits, at most `max`, for the events and payloads recorded so far to reach the sinks:
+    /// on disk, for a node with a control plane. Called when the node retires.
+    pub async fn flush(&self, max: Duration) {
+        let all = async {
+            if let Some(p) = &self.payloads {
+                p.flush().await;
+            }
+            flushed(&self.tx).await;
+        };
+        if tokio::time::timeout(max, all).await.is_err() {
+            tracing::warn!(
+                waited_s = max.as_secs(),
+                "usage events still in memory when the node stopped: lost"
+            );
+        }
     }
 
     /// Queues a record, and its payload if one was captured; never waits.
@@ -292,7 +340,11 @@ impl Metering {
                 crate::unix_now_i64(),
             );
         }
-        if self.tx.try_send(record.to_event(&self.source)).is_err() {
+        if self
+            .tx
+            .try_send(Queued::Item(record.to_event(&self.source)))
+            .is_err()
+        {
             tracing::warn!(request_id = %record.request_id, "usage event queue full: event dropped");
         }
     }

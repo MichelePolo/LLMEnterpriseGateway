@@ -95,6 +95,9 @@ pub struct ControlPlaneBootstrap {
     pub public_url: String,
     /// `GATEWAY_ADMIN_LISTEN` (default `0.0.0.0:8081`).
     pub listen: SocketAddr,
+    /// `GATEWAY_SETUP_TOKEN_FILE`: where the one-time setup token is written instead of
+    /// the log (ADR-0044). Without it the token goes to the log, as in development.
+    pub setup_token_file: Option<std::path::PathBuf>,
 }
 
 impl ControlPlaneBootstrap {
@@ -111,6 +114,7 @@ impl ControlPlaneBootstrap {
             ),
             public_url: http_url(env, "GATEWAY_PUBLIC_URL")?,
             listen: listen_addr(env, "GATEWAY_ADMIN_LISTEN", "0.0.0.0:8081")?,
+            setup_token_file: env.get("GATEWAY_SETUP_TOKEN_FILE").map(Into::into),
         })
     }
 }
@@ -138,7 +142,17 @@ pub struct GatewayBootstrap {
     /// (Valkey, ADR-0011), as `redis://` or `rediss://`. Without it every node counts on
     /// its own, which is exact with one node.
     pub counter_store_url: Option<Secret>,
+    /// `GATEWAY_SHUTDOWN_DELAY_SECONDS` (0-60, default 5): after the first SIGTERM or
+    /// SIGINT the node reports not ready but keeps serving this long, so that the proxy in
+    /// front moves new requests elsewhere before it stops accepting connections.
+    pub shutdown_delay: std::time::Duration,
 }
+
+/// Default of `GATEWAY_SHUTDOWN_DELAY_SECONDS`: a proxy that checks readiness every
+/// second, as the Caddy of `lgw` does, notices with margin.
+pub const DEFAULT_SHUTDOWN_DELAY_SECONDS: u64 = 5;
+/// Largest `GATEWAY_SHUTDOWN_DELAY_SECONDS`.
+pub const MAX_SHUTDOWN_DELAY_SECONDS: u64 = 60;
 
 impl GatewayBootstrap {
     /// Reads the parameters from `env`.
@@ -159,7 +173,21 @@ impl GatewayBootstrap {
             }
             None => None,
         };
+        let shutdown_delay = match env.get("GATEWAY_SHUTDOWN_DELAY_SECONDS") {
+            None => DEFAULT_SHUTDOWN_DELAY_SECONDS,
+            Some(raw) => raw
+                .parse::<u64>()
+                .ok()
+                .filter(|s| *s <= MAX_SHUTDOWN_DELAY_SECONDS)
+                .ok_or_else(|| BootstrapError::Invalid {
+                    name: "GATEWAY_SHUTDOWN_DELAY_SECONDS",
+                    reason: format!(
+                        "must be a whole number of seconds from 0 to {MAX_SHUTDOWN_DELAY_SECONDS}"
+                    ),
+                })?,
+        };
         Ok(Self {
+            shutdown_delay: std::time::Duration::from_secs(shutdown_delay),
             counter_store_url,
             control_plane_url,
             node_token: env.get("GATEWAY_NODE_TOKEN").map(Secret::new),
@@ -221,6 +249,7 @@ mod tests {
         let cfg = ControlPlaneBootstrap::from_env(&env).unwrap();
         assert_eq!(cfg.public_url, "https://gw.example.com");
         assert_eq!(cfg.listen.port(), 8081);
+        assert!(cfg.setup_token_file.is_none());
         let printed = format!("{cfg:?}");
         assert!(!printed.contains("pw@db") && !printed.contains("not-a-real-key"));
     }
@@ -248,6 +277,7 @@ mod tests {
         assert!(cfg.control_plane_url.is_none());
         assert_eq!(cfg.spool_dir, std::path::PathBuf::from("lgw-events"));
         assert!(cfg.counter_store_url.is_none());
+        assert_eq!(cfg.shutdown_delay, std::time::Duration::from_secs(5));
         let bad = GatewayBootstrap::from_env(&MapEnv(HashMap::from([(
             "GATEWAY_COUNTER_STORE_URL",
             "valkey:6379",
@@ -262,5 +292,30 @@ mod tests {
             near.spool_dir,
             std::path::PathBuf::from("/var/lib/lgw/events")
         );
+    }
+
+    #[test]
+    fn the_shutdown_delay_is_whole_seconds_up_to_a_minute() {
+        let delay = |v: &'static str| {
+            GatewayBootstrap::from_env(&MapEnv(HashMap::from([(
+                "GATEWAY_SHUTDOWN_DELAY_SECONDS",
+                v,
+            )])))
+            .map(|c| c.shutdown_delay.as_secs())
+        };
+        assert_eq!(delay("0"), Ok(0));
+        assert_eq!(delay("60"), Ok(60));
+        for bad in ["61", "-1", "2.5", "5s"] {
+            assert!(
+                matches!(
+                    delay(bad),
+                    Err(BootstrapError::Invalid {
+                        name: "GATEWAY_SHUTDOWN_DELAY_SECONDS",
+                        ..
+                    })
+                ),
+                "{bad}"
+            );
+        }
     }
 }

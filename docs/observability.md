@@ -119,11 +119,15 @@ Registro append-only alimentato dagli eventi, in PostgreSQL dietro un'interfacci
 ([ADR-0012](adr/0012-ledger-consumi-postgresql.md)):
 
 - `usage_events`, una riga per richiesta, partizionata per mese UTC; le partizioni si creano
-  alla prima scrittura del mese e si eliminano dopo 13 mesi.
+  alla prima scrittura del mese e si eliminano intere passati i mesi di
+  `ledger_retention_months`, un'impostazione dell'installazione (da 2 a 120, predefinita 13,
+  oltre al mese in corso). Il controllo gira all'avvio e ogni ora. Un evento più vecchio
+  della retention, per esempio da un nodo con l'orologio sbagliato, si registra all'ora in
+  cui arriva.
 - `usage_event_ids` scarta i doppioni della consegna almeno una volta (35 giorni).
 - `usage_hourly` e `usage_daily`, aggregati aggiornati nella stessa transazione degli eventi:
-  `GET /usage` e la pagina Consumi leggono solo questi. Gli orari si tengono 13 mesi, i
-  giornalieri senza scadenza.
+  `GET /usage` e la pagina Consumi leggono solo questi. Gli orari seguono la retention degli
+  eventi, i giornalieri non scadono.
 - L'ingestione aggiorna anche `last_used_at` delle chiavi.
 
 Base per:

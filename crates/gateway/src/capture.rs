@@ -17,7 +17,7 @@ use lgw_spi::{CloudEvent, EventSink};
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
 
-use crate::metering::{Status, UsageRecord, now_rfc3339};
+use crate::metering::{Queued, Status, UsageRecord, flushed, now_rfc3339, split};
 use crate::reassemble::reassemble;
 use crate::redact::{self, Counts};
 
@@ -215,51 +215,67 @@ impl Job {
 /// Front of the payload pipeline, cheap to clone.
 #[derive(Clone)]
 pub struct Payloads {
-    tx: mpsc::Sender<Job>,
+    tx: mpsc::Sender<Queued<Job>>,
 }
 
 impl Payloads {
     /// Starts the task that redacts captures and hands them to the sink in batches.
     pub fn start(source: String, sink: Arc<dyn EventSink>) -> Self {
-        let (tx, mut rx) = mpsc::channel::<Job>(1000);
+        let (tx, mut rx) = mpsc::channel::<Queued<Job>>(1000);
         let source: Arc<str> = source.into();
         tokio::spawn(async move {
-            let mut jobs = Vec::with_capacity(BATCH);
-            while rx.recv_many(&mut jobs, BATCH).await > 0 {
+            let mut queued = Vec::with_capacity(BATCH);
+            while rx.recv_many(&mut queued, BATCH).await > 0 {
                 let src = source.clone();
-                let batch: Vec<Job> = std::mem::take(&mut jobs);
-                let events = match tokio::task::spawn_blocking(move || {
-                    batch
-                        .into_iter()
-                        .map(|j| j.into_event(&src))
-                        .collect::<Vec<_>>()
-                })
-                .await
-                {
-                    Ok(e) => e,
-                    Err(_) => continue,
-                };
-                for attempt in 0..3u32 {
-                    match sink.deliver(&events).await {
-                        Ok(()) => break,
-                        Err(e) if e.retryable && attempt < 2 => {
-                            tokio::time::sleep(Duration::from_millis(200 << attempt)).await
-                        }
-                        Err(e) => {
-                            tracing::error!(payloads = events.len(), error = %e.message, "payloads lost");
-                            break;
-                        }
-                    }
+                let (batch, flushes) = split(&mut queued);
+                deliver(&sink, src, batch).await;
+                for done in flushes {
+                    let _ = done.send(());
                 }
             }
         });
         Self { tx }
     }
 
-    /// Queues a capture; never waits.
+    /// Waits until the payloads queued so far have reached the sink.
+    pub async fn flush(&self) {
+        flushed(&self.tx).await;
+    }
+
+    /// Queues a capture; never waits. A full queue drops it.
     pub fn record(&self, job: Job) {
-        if self.tx.try_send(job).is_err() {
+        if self.tx.try_send(Queued::Item(job)).is_err() {
             tracing::warn!("payload queue full: payload dropped");
+        }
+    }
+}
+
+/// Redacts a batch of captures and hands it to the sink.
+async fn deliver(sink: &Arc<dyn EventSink>, src: Arc<str>, batch: Vec<Job>) {
+    if batch.is_empty() {
+        return;
+    }
+    let events = match tokio::task::spawn_blocking(move || {
+        batch
+            .into_iter()
+            .map(|j| j.into_event(&src))
+            .collect::<Vec<_>>()
+    })
+    .await
+    {
+        Ok(e) => e,
+        Err(_) => return,
+    };
+    for attempt in 0..3u32 {
+        match sink.deliver(&events).await {
+            Ok(()) => break,
+            Err(e) if e.retryable && attempt < 2 => {
+                tokio::time::sleep(Duration::from_millis(200 << attempt)).await
+            }
+            Err(e) => {
+                tracing::error!(payloads = events.len(), error = %e.message, "payloads lost");
+                break;
+            }
         }
     }
 }
@@ -300,6 +316,40 @@ mod tests {
         let v = jsonschema::validator_for(&schema).unwrap();
         let errors: Vec<String> = v.iter_errors(e).map(|e| e.to_string()).collect();
         assert!(errors.is_empty(), "{errors:?}");
+    }
+
+    /// A sink that takes its time, as a disk under load would.
+    #[derive(Default)]
+    struct SlowSink(std::sync::Mutex<usize>);
+
+    #[async_trait::async_trait]
+    impl EventSink for SlowSink {
+        fn name(&self) -> &str {
+            "slow"
+        }
+        async fn deliver(&self, batch: &[CloudEvent]) -> Result<(), lgw_spi::SinkError> {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            *self.0.lock().unwrap() += batch.len();
+            Ok(())
+        }
+    }
+
+    #[tokio::test]
+    async fn a_retiring_node_waits_for_the_events_and_payloads_in_memory() {
+        let events = Arc::new(SlowSink::default());
+        let payloads = Arc::new(SlowSink::default());
+        let metering =
+            crate::metering::Metering::start("/gateway/test".into(), vec![events.clone()])
+                .with_payloads(Payloads::start("/gateway/test".into(), payloads.clone()));
+        let body = Bytes::from_static(br#"{"model":"local-chat","messages":[]}"#);
+        for _ in 0..3 {
+            let mut rec = record();
+            rec.capture = Capture::decide(Some(&policy(LoggingMode::Full, false)), &body);
+            metering.record(&mut rec);
+        }
+        metering.flush(Duration::from_secs(5)).await;
+        assert_eq!(*events.0.lock().unwrap(), 3);
+        assert_eq!(*payloads.0.lock().unwrap(), 3);
     }
 
     #[test]

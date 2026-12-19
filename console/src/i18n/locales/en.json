@@ -683,6 +683,16 @@
       "none": "No limit",
       "savedHint": "Reaches the nodes with the next snapshot."
     },
+    "retention": {
+      "title": "Ledger retention",
+      "description": "How many months of usage the ledger keeps: the events of single requests and the hourly totals. The daily totals, used by long summaries, are always kept.",
+      "months": "Months",
+      "hint": "From 2 to 120 whole months, besides the current one. Default: 13.",
+      "savedHint": "Applied within an hour.",
+      "confirmTitle": "Shorten the retention?",
+      "confirmDescription": "Within an hour the ledger deletes the events and hourly totals older than {{months}} months, besides the current one. They cannot be recovered; the daily totals stay.",
+      "confirm": "Shorten"
+    },
     "signing": {
       "title": "Snapshot public key",
       "description": "Nodes verify the signature of every snapshot with this key."
