@@ -20,7 +20,8 @@ lavoro esplorativo dichiarato.
 
 **Fase 7.5** (pacchetto, rilascio e guida per agenti): piano e ADR 0043-0045 accettati il
 2026-12-19, dopo le scelte di Michele; contratti (passo 2) e codice di piano di controllo e
-nodo (passo 3) lo stesso giorno, prossime le immagini (passo 4). La 7.4 (più nodi) è fatta il
+nodo (passo 3) e immagini (passo 4) lo stesso giorno, prossimo il comando `lgw` (passo 5).
+La 7.4 (più nodi) è fatta il
 2026-12-19: richieste e richieste contemporanee contate nello store all'ammissione, con
 lease che scadono
 ([ADR-0042](adr/0042-richieste-contate-nello-store-all-ammissione.md)), provate sul PC con
@@ -1187,6 +1188,13 @@ mese precedente. Gli aggregati giornalieri restano senza scadenza.
    prova con più nodi l'avviso è a zero, perché non c'è un proxy davanti.
 4. Le immagini: Dockerfile, e un job che le costruisce e le avvia sulle pull request che
    li toccano.
+
+   Fatte il 2026-12-19: [Dockerfile](../deploy/images/Dockerfile) a più stadi su
+   `distroless/cc` di Debian 13, utente non root, immagini di base e di terzi fissate per
+   digest (`check_security.py` lo controlla). `smoke.py` avvia PostgreSQL, piano di
+   controllo e nodo e li prova fino all'arresto con `docker stop`. In più del piano: il
+   job gira anche su `main` dopo ogni merge che cambia il codice, così una build rotta si
+   vede prima del rilascio ([come](development.md#immagini)).
 5. `lgw`:
    - il crate, con i comandi dell'ADR-0044;
    - la compose con Caddy e i due slot;

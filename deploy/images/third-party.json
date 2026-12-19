@@ -1,0 +1,25 @@
+{
+  "description": "Third-party images of an installation, pinned by digest (ADR-0045). lgw installs exactly these; update them with a pull request, like the CI actions.",
+  "images": {
+    "caddy": {
+      "image": "docker.io/library/caddy",
+      "tag": "2.11.9-alpine",
+      "digest": "sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0"
+    },
+    "postgres": {
+      "image": "docker.io/library/postgres",
+      "tag": "16.16-alpine",
+      "digest": "sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93"
+    },
+    "bifrost": {
+      "image": "docker.io/maximhq/bifrost",
+      "tag": "v2.9.1",
+      "digest": "sha256:f258ac001ad64e708be5b477f1648683cc1edc6dbe693aa48195a0526caa7fac"
+    },
+    "valkey": {
+      "image": "docker.io/valkey/valkey",
+      "tag": "8.1.13-alpine",
+      "digest": "sha256:bed06242130285d540e3ab29a3a4128b72a05aeef0753d89320d5c1bd9a3998f"
+    }
+  }
+}

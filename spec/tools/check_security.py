@@ -12,8 +12,12 @@ Due controlli, senza dipendenze oltre la libreria standard. Esce con codice 1 se
 
 2. Ogni azione dei workflow in .github/workflows è fissata a un commit (40 cifre
    esadecimali), non a un tag o a un ramo, che si possono spostare su altro codice.
+
+3. Ogni immagine da cui partono le nostre (i `FROM` dei Dockerfile in deploy/) e ogni
+   immagine di terzi di un'installazione (deploy/images/third-party.json) è fissata a un
+   digest `sha256:`, per la stessa ragione (ADR-0045).
 """
-import pathlib, re, sys
+import json, pathlib, re, sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 DOC = ROOT / "docs/security.md"
@@ -21,6 +25,11 @@ TABLE = "## Minacce principali"
 CITATION = re.compile(r"`((?:crates|console)/[^`:]+)::([^`]+)`")
 RUST_TEST = re.compile(r"#\[(?:tokio::)?test[^\]]*\]\s*(?:pub )?(?:async )?fn ([a-z0-9_]+)\(")
 USES = re.compile(r"^\s*(?:-\s*)?uses:\s*(\S+)", re.M)
+DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
+ARG = re.compile(r"^ARG\s+(\w+)=(\S+)", re.M | re.I)
+FROM = re.compile(r"^FROM\s+(?:--\S+\s+)*(\S+)(?:\s+AS\s+(\S+))?", re.M | re.I)
+SYNTAX = re.compile(r"^#\s*syntax\s*=\s*(\S+)", re.I)
+THIRD_PARTY = ROOT / "deploy/images/third-party.json"
 
 
 def threats():
@@ -71,14 +80,43 @@ def pinned_actions():
     return checked, errors
 
 
+def pinned_images():
+    errors, checked = [], 0
+    for dockerfile in sorted((ROOT / "deploy").rglob("Dockerfile*")):
+        name = dockerfile.relative_to(ROOT)
+        text = dockerfile.read_text()
+        # A parser directive downloads a frontend image before anything else.
+        syntax = SYNTAX.match(text)
+        if syntax and not DIGEST.search(syntax.group(1).rpartition("@")[2]):
+            errors.append(f"{name}: la direttiva syntax={syntax.group(1)} non è fissata a un digest")
+        args = dict(ARG.findall(text))
+        stages = set()
+        for image, stage in FROM.findall(text):
+            if image.lower() in stages or image == "scratch":
+                continue
+            checked += 1
+            ref = re.sub(r"\$\{?(\w+)\}?", lambda m: args.get(m.group(1), m.group(0)), image)
+            if not DIGEST.fullmatch(ref.rpartition("@")[2]):
+                errors.append(f"{name}: FROM {image} ({ref}) non è fissata a un digest")
+            if stage:
+                stages.add(stage.lower())
+    images = json.loads(THIRD_PARTY.read_text())["images"]
+    for key, image in sorted(images.items()):
+        checked += 1
+        if not DIGEST.fullmatch(image.get("digest", "")):
+            errors.append(f"{THIRD_PARTY.relative_to(ROOT)}: {key} non è fissata a un digest")
+    return checked, errors
+
+
 def main():
     tests, test_errors = cited_tests()
     actions, action_errors = pinned_actions()
-    for e in test_errors + action_errors:
+    images, image_errors = pinned_images()
+    for e in test_errors + action_errors + image_errors:
         print(e)
-    errors = len(test_errors) + len(action_errors)
-    print(f"{tests} test citati e {actions} azioni controllati, {errors} errori")
-    sys.exit(1 if errors or not tests or not actions else 0)
+    errors = len(test_errors) + len(action_errors) + len(image_errors)
+    print(f"{tests} test citati, {actions} azioni e {images} immagini controllati, {errors} errori")
+    sys.exit(1 if errors or not tests or not actions or not images else 0)
 
 
 if __name__ == "__main__":
