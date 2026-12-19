@@ -130,19 +130,14 @@ async fn handle(state: &AppState, client: &reqwest::Client, channel: &Channel, j
     }
 }
 
-/// Opens the request and runs the test, with the Bifrost of the snapshot in use.
+/// Opens the request and runs the test, with the Bifrost this node calls.
 async fn run_test(state: &AppState, channel: &Channel, job: &Job) -> Value {
     match ProviderTestRequest::open(&job.request, &channel.key) {
         Ok(request) => {
             tracing::info!(test = %job.id, family = %request.family, "running a connection test for the control plane");
-            let bifrost = state.current().and_then(|rt| {
-                rt.snapshot
-                    .document
-                    .sidecars
-                    .bifrost
-                    .as_ref()
-                    .map(|s| s.base_url.clone())
-            });
+            let bifrost = state
+                .current()
+                .and_then(|rt| rt.bifrost_url().map(str::to_string));
             request.run(Runner::Node, bifrost.as_deref()).await
         }
         Err(e) => {

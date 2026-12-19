@@ -28,8 +28,9 @@ Nomi confermati dallo scheletro ([`crates/config`](../../crates/config/src/lib.r
 serve l'Admin API, la distribuzione ai nodi e, compilato con la feature `console`, la
 console ([ADR-0037](../adr/0037-console-servita-dal-control-plane.md)), e
 `GATEWAY_BIFROST_URL`, l'indirizzo del sidecar Bifrost scritto negli snapshot, uguale su
-ogni nodo (predefinito `http://127.0.0.1:8090`). `GATEWAY_SETUP_TOKEN_FILE`, facoltativo,
-è il file in cui scrive il token di setup invece del log ([primo avvio](#primo-avvio),
+ogni nodo salvo quelli che hanno il proprio, [sotto](#bifrost-del-nodo) (predefinito
+`http://127.0.0.1:8090`). `GATEWAY_SETUP_TOKEN_FILE`, facoltativo, è il file in cui
+scrive il token di setup invece del log ([primo avvio](#primo-avvio),
 [ADR-0044](../adr/0044-comando-lgw.md)).
 
 Un nodo `gateway` non legge il database: gli servono solo `GATEWAY_CONTROL_PLANE_URL`, da
@@ -59,6 +60,17 @@ eseguire script Lua ed essere un'istanza sola, non un cluster. Il nodo prova a c
 per al massimo 3 secondi prima di servire; se manca o non risponde ogni nodo applica i
 limiti con i propri conteggi e riprova ogni 5 secondi. `GATEWAY_SHUTDOWN_DELAY_SECONDS`
 regola il [ritiro ordinato](#ritiro-ordinato-del-nodo).
+
+### Bifrost del nodo
+
+`GATEWAY_BIFROST_URL`, facoltativo anche sul nodo, è l'indirizzo del suo sidecar Bifrost:
+prende il posto di `sidecars.bifrost` dello snapshot, che è uguale per ogni nodo. Serve
+quando sullo stesso host girano due nodi, ognuno con il suo Bifrost, come i due slot di
+un'installazione di `lgw`
+([ADR-0043](../adr/0043-installazione-di-produzione-con-caddy-e-slot.md)). Vale solo per
+il nodo che lo legge: la copia dello snapshot su disco resta quella firmata. Uno snapshot
+senza `sidecars.bifrost` non ha provider che passano da Bifrost, e il parametro non
+cambia nulla.
 
 ### Ritiro ordinato del nodo
 
