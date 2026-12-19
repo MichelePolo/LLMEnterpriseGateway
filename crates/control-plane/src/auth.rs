@@ -53,18 +53,30 @@ pub struct Principal {
 
 #[derive(Debug, Clone, Default)]
 pub struct RequestMeta {
+    /// The client address behind trusted proxies (ADR-0040), as text for the audit.
     pub ip: Option<String>,
+    /// The same address, for the access limits.
+    pub client: Option<std::net::IpAddr>,
     pub user_agent: Option<String>,
     pub request_id: String,
 }
 
 impl RequestMeta {
     pub fn from_parts(parts: &Parts) -> Self {
+        // Set by the `access::client_address` middleware; the socket address otherwise.
+        let client = parts
+            .extensions
+            .get::<crate::access::ClientAddr>()
+            .map(|c| c.0)
+            .or_else(|| {
+                parts
+                    .extensions
+                    .get::<ConnectInfo<SocketAddr>>()
+                    .map(|c| c.0.ip().to_canonical())
+            });
         Self {
-            ip: parts
-                .extensions
-                .get::<ConnectInfo<SocketAddr>>()
-                .map(|c| c.0.ip().to_string()),
+            ip: client.map(|c| c.to_string()),
+            client,
             user_agent: parts
                 .headers
                 .get(header::USER_AGENT)

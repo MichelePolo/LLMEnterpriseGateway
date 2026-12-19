@@ -5,7 +5,7 @@
 use serde::{Deserialize, Serialize};
 
 pub use lgw_provider_probe::egress::AllowEntry;
-use lgw_provider_probe::egress::{Refusal, is_valid_target, resolve};
+use lgw_provider_probe::egress::{Net, Refusal, is_valid_target, resolve};
 use lgw_provider_probe::request::AllowRule;
 
 use crate::error::{ApiError, ApiResult};
@@ -22,6 +22,30 @@ pub struct InstallationSettings {
     /// The address clients call for inference (ADR-0033). It does not reach the nodes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub gateway_url: Option<String>,
+    /// Reverse proxies in front of the control plane, as CIDR networks (ADR-0040): only
+    /// from them the client address is read from `client_address_header`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub trusted_proxies: Vec<String>,
+    /// The header the trusted proxies write the client address in (ADR-0041).
+    #[serde(default, skip_serializing_if = "ClientAddressHeader::is_default")]
+    pub client_address_header: ClientAddressHeader,
+}
+
+/// Where the trusted proxies write the client address (ADR-0041). Only this header is
+/// read; the other is ignored even when present.
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub enum ClientAddressHeader {
+    #[default]
+    #[serde(rename = "x-forwarded-for")]
+    XForwardedFor,
+    #[serde(rename = "forwarded")]
+    Forwarded,
+}
+
+impl ClientAddressHeader {
+    fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
 }
 
 /// Shortest limit without contact: a few long polls of 30 seconds, with room for a
@@ -56,6 +80,22 @@ impl InstallationSettings {
                     &format!("/egress_allowlist/{i}/ports"),
                     "ports start at 1",
                 ));
+            }
+        }
+        for (i, p) in self.trusted_proxies.iter().enumerate() {
+            let net = Net::parse(p).ok_or_else(|| {
+                ApiError::validation(
+                    &format!("/trusted_proxies/{i}"),
+                    "an IP address or a CIDR network",
+                )
+            })?;
+            // 0.0.0.0/0 or ::/0 would make the control plane believe any client.
+            if net.prefix_len() == 0 {
+                return Err(ApiError::unprocessable(
+                    "trusted_proxy_too_wide",
+                    "A trusted proxy network cannot cover every address.",
+                )
+                .field(format!("/trusted_proxies/{i}"), "prefix length 0"));
             }
         }
         Ok(())

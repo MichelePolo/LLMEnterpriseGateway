@@ -971,6 +971,21 @@ Passo 4 (2026-12-19), i modelli ospitati in casa
 - nella console, «Dove gira il server» sul provider ed «Esecuzione remota» sul deployment,
   accesa da sola per i modelli che l'elenco del server segna come remoti.
 
+Passo 5 (2026-12-19), il login
+([ADR-0040](adr/0040-ip-del-client-e-limiti-sul-login.md),
+[ADR-0041](adr/0041-intestazione-dell-indirizzo-del-client.md)):
+- un middleware decide una volta l'indirizzo del client: quello della connessione, o da un
+  proxy fidato l'intestazione scelta, letta da destra. Lo usano i limiti, l'audit, gli
+  ultimi usi dei token e le richieste di login;
+- i proxy fidati e l'intestazione si leggono all'avvio e dopo ogni modifica delle
+  impostazioni, senza una query per richiesta;
+- un proxy fidato si confronta con l'indirizzo così com'è: diversamente dalle regole di
+  uscita, un indirizzo 6to4 o NAT64 non vale come l'IPv4 che contiene, perché chiunque
+  può usarlo;
+- limiti a secchiello (token bucket) per indirizzo, in memoria; un client IPv6 conta per la
+  sua /64. Oltre il limite `429 rate_limited` con `Retry-After`, nel log;
+- nella console, la scheda «Proxy davanti al piano di controllo» in Installazione.
+
 **Criterio di uscita:** ogni voce ha i suoi test. L'audit delle dipendenze gira in CI senza
 avvisi aperti. [security.md](security.md) elenca per ogni minaccia la difesa e il test che
 la prova.

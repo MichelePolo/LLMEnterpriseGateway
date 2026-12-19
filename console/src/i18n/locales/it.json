@@ -634,6 +634,16 @@
       "hint": "http o https, anche con un percorso; senza credenziali, query o frammento. Vuoto: non impostato.",
       "savedHint": "Endpoint e documentazione mostrano il nuovo indirizzo."
     },
+    "proxies": {
+      "title": "Proxy davanti al piano di controllo",
+      "description": "Se la console e l'Admin API stanno dietro un reverse proxy, indicane gli indirizzi: solo da questi si legge l'indirizzo vero del client, che vale per i limiti di accesso, l'audit e le sessioni.",
+      "networks": "Proxy fidati",
+      "networksHint": "Una rete CIDR o un indirizzo per riga. Vuoto: nessun proxy fidato, vale l'indirizzo della connessione.",
+      "header": "Intestazione con l'indirizzo del client",
+      "headerHint": "Quella che scrivono i tuoi proxy. Si legge solo questa: l'altra si ignora anche quando c'è.",
+      "forwarded": "Forwarded (RFC 7239)",
+      "savedHint": "Vale da subito per le nuove richieste."
+    },
     "egress": {
       "title": "Destinazioni interne consentite",
       "description": "Reti private e loopback che i provider possono raggiungere (Ollama, vLLM, LM Studio interni). Gli indirizzi pubblici non servono; metadati cloud e link-local restano sempre vietati.",

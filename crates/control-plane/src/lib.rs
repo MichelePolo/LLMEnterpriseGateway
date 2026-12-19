@@ -9,6 +9,7 @@ use axum::extract::DefaultBodyLimit;
 use axum::routing::{get, post};
 use tower_http::trace::TraceLayer;
 
+pub mod access;
 pub mod api;
 pub mod audit;
 pub mod auth;
@@ -55,6 +56,10 @@ pub fn app(state: Arc<AppState>) -> Router {
             post(provider_tests::post_result)
                 .layer(DefaultBodyLimit::max(provider_tests::MAX_RESULT)),
         )
+        .layer(axum::middleware::from_fn_with_state(
+            state.clone(),
+            access::client_address,
+        ))
         .layer(TraceLayer::new_for_http())
         .with_state(state)
 }

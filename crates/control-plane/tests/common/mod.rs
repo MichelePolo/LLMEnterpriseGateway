@@ -77,6 +77,7 @@ pub async fn harness_with_bifrost(bifrost_url: &str) -> Option<Harness> {
         oidc: Default::default(),
         shutdown,
         tests: Default::default(),
+        access: Default::default(),
     });
     tokio::spawn(compiler::run(state.clone(), publish));
     Some(Harness {
@@ -103,7 +104,26 @@ impl Harness {
         headers: &[(&str, &str)],
         body: Option<Value>,
     ) -> Res {
+        self.call_from(None, method, path, token, headers, body)
+            .await
+    }
+
+    /// A call that arrives on a socket from `peer`, as the binary sees it
+    /// (`ConnectInfo`); [`Harness::call`] has no socket address, so no access limit.
+    pub async fn call_from(
+        &self,
+        peer: Option<&str>,
+        method: &str,
+        path: &str,
+        token: &str,
+        headers: &[(&str, &str)],
+        body: Option<Value>,
+    ) -> Res {
         let mut req = Request::builder().method(method).uri(path);
+        if let Some(peer) = peer {
+            let addr: std::net::SocketAddr = peer.parse().unwrap();
+            req = req.extension(axum::extract::ConnectInfo(addr));
+        }
         if !token.is_empty() {
             req = req.header("authorization", format!("Bearer {token}"));
         }

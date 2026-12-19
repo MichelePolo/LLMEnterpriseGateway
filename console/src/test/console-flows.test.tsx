@@ -978,6 +978,49 @@ describe('endpoints and documentation', () => {
     )
   })
 
+  it('saves the trusted proxies and the header they write, and shows the line refused', async () => {
+    tokenStore.set(ACCESS, false)
+    const egress = [{ cidr_or_host: '10.0.0.0/8' }]
+    let attempt = 0
+    const { calls } = mockAdminApi({
+      ...routes(null),
+      'GET /installation/settings': () => ({ body: { egress_allowlist: egress }, headers: { etag: '"1"' } }),
+      'GET /installation/nodes': () => ({ body: { data: [], next_cursor: null } }),
+      'PUT /installation/settings': (_req, body) =>
+        ++attempt === 1
+          ? {
+              status: 422,
+              body: {
+                type: 'about:blank',
+                title: 'Unprocessable Entity',
+                status: 422,
+                code: 'trusted_proxy_too_wide',
+                detail: 'A trusted proxy network cannot cover every address.',
+                errors: [{ pointer: '/trusted_proxies/1', message: 'prefix length 0' }],
+              },
+            }
+          : { body, headers: { etag: '"2"' } },
+    })
+    await renderApp('/settings')
+    const networks = await screen.findByLabelText('Proxy fidati')
+    const header = screen.getByLabelText("Intestazione con l'indirizzo del client") as HTMLSelectElement
+    expect(header.value).toBe('x-forwarded-for')
+    const save = within(networks.closest('form') as HTMLElement).getByRole('button', { name: 'Salva' })
+    fireEvent.change(networks, { target: { value: '10.0.0.0/8\n0.0.0.0/0\n' } })
+    fireEvent.click(save)
+    expect(await screen.findByText('prefix length 0')).toBeTruthy()
+    fireEvent.change(networks, { target: { value: ' 10.0.0.0/8 \n\n127.0.0.1/32' } })
+    fireEvent.change(header, { target: { value: 'forwarded' } })
+    fireEvent.click(save)
+    await waitFor(() => expect(calls.filter((c) => c.method === 'PUT')).toHaveLength(2))
+    // The other cards' fields travel unchanged; blank lines are dropped.
+    expect(calls.filter((c) => c.method === 'PUT')[1].body).toEqual({
+      egress_allowlist: egress,
+      trusted_proxies: ['10.0.0.0/8', '127.0.0.1/32'],
+      client_address_header: 'forwarded',
+    })
+  })
+
   it('fills the guides with the gateway URL and moves between them without a reload', async () => {
     tokenStore.set(ACCESS, false)
     vi.stubGlobal('scrollTo', vi.fn())

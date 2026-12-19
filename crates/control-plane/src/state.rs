@@ -36,6 +36,8 @@ pub struct AppState {
     pub shutdown: watch::Receiver<bool>,
     /// Connection tests waiting for a node (ADR-0035), in memory only.
     pub tests: crate::provider_tests::TestHub,
+    /// Trusted proxies and access limits of anonymous callers (ADR-0040), in memory only.
+    pub access: crate::access::Access,
 }
 
 impl AppState {

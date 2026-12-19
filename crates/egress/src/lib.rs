@@ -58,6 +58,32 @@ fn parse_cidr(s: &str) -> Option<(IpAddr, u8)> {
     (len <= max).then_some((addr, len))
 }
 
+/// A CIDR network, or a single address as a network of one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Net {
+    addr: IpAddr,
+    len: u8,
+}
+
+impl Net {
+    /// `addr/len` or a single address; `None` for anything else.
+    pub fn parse(s: &str) -> Option<Self> {
+        parse_cidr(s).map(|(addr, len)| Self { addr, len })
+    }
+
+    pub fn prefix_len(self) -> u8 {
+        self.len
+    }
+
+    /// Whether `ip` is in the network, as written: an IPv4 address is never in an IPv6
+    /// network, nor the other way round. Unlike the egress check, an IPv4 address hidden
+    /// in an IPv6 one (6to4, NAT64) is not unwrapped: a 6to4 client is not the IPv4 host
+    /// it names. Callers turn mapped addresses into IPv4 first (`to_canonical`).
+    pub fn contains(self, ip: IpAddr) -> bool {
+        same_prefix(ip, self.addr, self.len)
+    }
+}
+
 /// The IPv4 address hidden in an IPv6 one (mapped, compatible, NAT64, 6to4), so that an
 /// internal IPv4 cannot hide behind an IPv6 spelling.
 fn embedded_v4(ip: IpAddr) -> IpAddr {
@@ -90,7 +116,12 @@ fn bits(ip: IpAddr) -> (u128, u8) {
 }
 
 fn in_cidr(ip: IpAddr, net: IpAddr, len: u8) -> bool {
-    let (a, wa) = bits(embedded_v4(ip));
+    same_prefix(embedded_v4(ip), net, len)
+}
+
+/// `ip` and `net` share the first `len` bits, with no unwrapping of IPv4 hidden in IPv6.
+fn same_prefix(ip: IpAddr, net: IpAddr, len: u8) -> bool {
+    let (a, wa) = bits(ip);
     let (n, wn) = bits(net);
     if wa != wn {
         return false;
@@ -479,6 +510,23 @@ mod tests {
 
     fn url(s: &str) -> url::Url {
         s.parse().unwrap()
+    }
+
+    #[test]
+    fn a_net_holds_its_addresses_and_no_other_family() {
+        let net = Net::parse("10.0.0.0/8").unwrap();
+        assert_eq!(net.prefix_len(), 8);
+        assert!(net.contains("10.20.30.40".parse().unwrap()));
+        assert!(!net.contains("11.0.0.1".parse().unwrap()));
+        assert!(!net.contains("::ffff:10.0.0.1".parse().unwrap()));
+        // 6to4 of 10.0.0.1: an address anyone can use, not the host in 10.0.0.0/8.
+        assert!(!net.contains("2002:a00:1::1".parse().unwrap()));
+        let one = Net::parse("2001:db8::1").unwrap();
+        assert_eq!(one.prefix_len(), 128);
+        assert!(one.contains("2001:db8::1".parse().unwrap()));
+        for bad in ["10.0.0.0/33", "example.com", "10.0.0.0/x", ""] {
+            assert!(Net::parse(bad).is_none(), "{bad}");
+        }
     }
 
     #[test]

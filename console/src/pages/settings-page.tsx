@@ -18,7 +18,9 @@ import { Button } from '@/components/ui/button'
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
+import { NativeSelect } from '@/components/ui/native-select'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import { Textarea } from '@/components/ui/textarea'
 import { describedBy } from '@/lib/field'
 import { useFormat } from '@/lib/format'
 import { useAction } from '@/lib/use-action'
@@ -38,6 +40,7 @@ export function SettingsPage() {
     <>
       <PageHeader title={t('nav.settings')} description={t('settings.description')} />
       <GatewayUrlCard />
+      <ProxiesCard />
       <EgressCard />
       <NodesCard />
       <NodeLimitCard />
@@ -243,6 +246,89 @@ function GatewayUrlCard() {
                   </Button>
                 )}
                 <Button type="submit" disabled={url === null || save.isPending}>
+                  {t('common.save')}
+                </Button>
+              </div>
+            </form>
+          )}
+        </QueryState>
+      </CardContent>
+    </Card>
+  )
+}
+
+type AddressHeader = NonNullable<Settings['client_address_header']>
+
+/**
+ * The reverse proxies in front of the control plane (ADR-0040, ADR-0041): only from them
+ * the client address is read, from the one header chosen here.
+ */
+function ProxiesCard() {
+  const { t } = useTranslation()
+  const settings = useSettings()
+  const [text, setText] = useState<string | null>(null)
+  const [header, setHeader] = useState<AddressHeader | null>(null)
+  const currentText = text ?? (settings.data?.data.trusted_proxies ?? []).join('\n')
+  const currentHeader = header ?? settings.data?.data.client_address_header ?? 'x-forwarded-for'
+  const reset = () => {
+    setText(null)
+    setHeader(null)
+  }
+  const save = useSaveSettings(t('settings.proxies.savedHint'), reset)
+  const err = save.error instanceof ApiError ? save.error : undefined
+  const lines = currentText
+    .split('\n')
+    .map((l) => l.trim())
+    .filter(Boolean)
+  const fieldError = lines.map((_, i) => err?.field(`/trusted_proxies/${i}`)).find(Boolean)
+  const dirty = text !== null || header !== null
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>{t('settings.proxies.title')}</CardTitle>
+        <CardDescription>{t('settings.proxies.description')}</CardDescription>
+      </CardHeader>
+      <CardContent>
+        <QueryState query={settings} rows={2}>
+          {() => (
+            <form
+              className="grid gap-3"
+              onSubmit={(e) => {
+                e.preventDefault()
+                save.mutate({ trusted_proxies: lines, client_address_header: currentHeader })
+              }}
+            >
+              <div className="grid gap-3 sm:grid-cols-2">
+                <Field id="trusted-proxies" label={t('settings.proxies.networks')} hint={t('settings.proxies.networksHint')} error={fieldError}>
+                  <Textarea
+                    {...describedBy('trusted-proxies', fieldError)}
+                    className="font-mono text-xs"
+                    rows={3}
+                    spellCheck={false}
+                    placeholder={'10.0.0.0/8\n127.0.0.1/32'}
+                    value={currentText}
+                    onChange={(e) => setText(e.target.value)}
+                  />
+                </Field>
+                <Field id="address-header" label={t('settings.proxies.header')} hint={t('settings.proxies.headerHint')}>
+                  <NativeSelect
+                    {...describedBy('address-header')}
+                    value={currentHeader}
+                    onChange={(e) => setHeader(e.target.value as AddressHeader)}
+                  >
+                    <option value="x-forwarded-for">X-Forwarded-For</option>
+                    <option value="forwarded">{t('settings.proxies.forwarded')}</option>
+                  </NativeSelect>
+                </Field>
+              </div>
+              <ProblemAlert error={save.error} />
+              <div className="flex justify-end gap-2">
+                {dirty && (
+                  <Button type="button" variant="ghost" onClick={reset}>
+                    {t('common.cancel')}
+                  </Button>
+                )}
+                <Button type="submit" disabled={!dirty || save.isPending}>
                   {t('common.save')}
                 </Button>
               </div>
