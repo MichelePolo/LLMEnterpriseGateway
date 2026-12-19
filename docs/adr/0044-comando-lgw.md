@@ -1,8 +1,9 @@
 # ADR-0044: Il comando `lgw` per installare e gestire, scritto in Rust
 
-- **Stato:** Proposto
+- **Stato:** Accettato
 - **Data:** 2026-12-19
-- **Decisori:** Michele Polo (scelta del 2026-12-19 alle domande della fase 7.5)
+- **Decisori:** Michele Polo (scelta del 2026-12-19 alle domande della fase 7.5; accettato il
+  2026-12-19)
 
 ## Contesto
 

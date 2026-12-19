@@ -1,8 +1,9 @@
 # ADR-0045: Rilasci con release-please, immagini su GHCR e `lgw` legato alle immagini per digest
 
-- **Stato:** Proposto
+- **Stato:** Accettato
 - **Data:** 2026-12-19
-- **Decisori:** Michele Polo (scelte del 2026-12-19 alle domande della fase 7.5)
+- **Decisori:** Michele Polo (scelte del 2026-12-19 alle domande della fase 7.5; accettato il
+  2026-12-19)
 
 ## Contesto
 

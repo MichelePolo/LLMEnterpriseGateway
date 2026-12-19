@@ -59,6 +59,6 @@ discussione.
 | [0040](0040-ip-del-client-e-limiti-sul-login.md) | IP del client dietro un proxy e limiti sul login | Accettato, in parte superato da 0041 |
 | [0041](0041-intestazione-dell-indirizzo-del-client.md) | Intestazione dell'indirizzo del client scelta dall'installazione | Accettato |
 | [0042](0042-richieste-contate-nello-store-all-ammissione.md) | Richieste e richieste contemporanee contate nello store all'ammissione, con lease che scadono | Accettato |
-| [0043](0043-installazione-di-produzione-con-caddy-e-slot.md) | Installazione di produzione con Caddy davanti e il nodo nuovo accanto al vecchio | Proposto |
-| [0044](0044-comando-lgw.md) | Il comando `lgw` per installare e gestire, scritto in Rust | Proposto |
-| [0045](0045-rilasci-release-please-e-immagini.md) | Rilasci con release-please, immagini su GHCR e `lgw` legato alle immagini per digest | Proposto |
+| [0043](0043-installazione-di-produzione-con-caddy-e-slot.md) | Installazione di produzione con Caddy davanti e il nodo nuovo accanto al vecchio | Accettato |
+| [0044](0044-comando-lgw.md) | Il comando `lgw` per installare e gestire, scritto in Rust | Accettato |
+| [0045](0045-rilasci-release-please-e-immagini.md) | Rilasci con release-please, immagini su GHCR e `lgw` legato alle immagini per digest | Accettato |
