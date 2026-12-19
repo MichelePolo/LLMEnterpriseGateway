@@ -291,7 +291,7 @@ fn admit_route(
 /// Budgets and rate limits of the key's chain: refuses the request with 429 when a level
 /// has no room left, otherwise ties the admission to the record and starts the payload
 /// capture if the key's logging policy records this request.
-pub fn limit(
+pub async fn limit(
     state: &AppState,
     runtime: &Runtime,
     key: &ApiKey,
@@ -301,7 +301,8 @@ pub fn limit(
     record.admission = Some(
         state
             .limiter
-            .admit(&runtime.snapshot, key, crate::unix_now_i64())?,
+            .admit(&runtime.snapshot, key, crate::unix_now_i64())
+            .await?,
     );
     record.capture = Capture::decide(key.logging.as_ref(), body);
     Ok(())

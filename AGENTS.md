@@ -15,8 +15,9 @@ classe ci sono le CLI di coding: Claude Code, Codex CLI e le CLI OpenAI-compatib
 
 **Fase attuale: fase 7 (primo rilascio) in corso; la 7.1 (aggiornamenti senza fermare il
 traffico), la 7.2 (credenziali dei provider), la chat nella console
-([ADR-0036](docs/adr/0036-chat-nella-console.md)) e la 7.3 (sicurezza e console in
-produzione) sono fatte; prossima la 7.4 (più nodi). La fase 6 (MVP) è chiusa.** Chi installa sarà con ogni probabilità un agente:
+([ADR-0036](docs/adr/0036-chat-nella-console.md)), la 7.3 (sicurezza e console in
+produzione) e la 7.4 (più nodi) sono fatte; prossima la 7.5 (pacchetto e guida per
+agenti). La fase 6 (MVP) è chiusa.** Chi installa sarà con ogni probabilità un agente:
 installazione e gestione seguono una guida in Markdown a strati, di prima classe
 ([ADR-0030](docs/adr/0030-installazione-eseguibile-da-un-agente.md)). Il nodo `gateway`
 serve Chat Completions, Messages, Responses (inoltro fedele per Claude Code e Codex) ed
@@ -52,7 +53,9 @@ Violare uno di questi punti richiede un nuovo ADR approvato, non una modifica al
    dashboard è un suo client puro. Nessun file di configurazione da editare a mano, salvo
    i tre parametri di avvio (DB, chiave master, URL pubblico). ([ADR-0006](docs/adr/0006-admin-api-fonte-di-verita.md))
 4. **Piano dati senza stato e fuori dal DB.** Il percorso caldo non interroga database in
-   modo sincrono: legge lo snapshot di configurazione in memoria.
+   modo sincrono: legge lo snapshot di configurazione in memoria. Unica attesa ammessa: con
+   più nodi, una chiamata allo store dei contatori all'ammissione, con tempo massimo e
+   ripiego ([ADR-0042](docs/adr/0042-richieste-contate-nello-store-all-ammissione.md)).
 5. **Piano di controllo fuori dal percorso critico.** Se cade, il traffico continua con
    l'ultimo snapshot noto.
 6. **Multi-tenant dal primo giorno.** Ogni entità porta `tenant_id`

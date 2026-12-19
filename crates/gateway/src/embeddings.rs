@@ -71,10 +71,11 @@ pub async fn embeddings(
         tracing::info!(request_id, fields = ?dropped, "fields not understood by the gateway were not forwarded");
     }
     let mut record = new_embedding_record(&runtime, &key, &request);
-    let (targets, fallback_on) = match admit_embeddings(&runtime, &key, &request, &mut record)
-        .and_then(|t| limit(&state, &runtime, &key, &mut record, &body).map(|()| t))
-    {
-        Ok(t) => t,
+    let (targets, fallback_on) = match admit_embeddings(&runtime, &key, &request, &mut record) {
+        Ok(t) => match limit(&state, &runtime, &key, &mut record, &body).await {
+            Ok(()) => t,
+            Err(e) => return ctx.fail(record, &e),
+        },
         Err(e) => return ctx.fail(record, &e),
     };
     let encoding = request.encoding.unwrap_or_default();

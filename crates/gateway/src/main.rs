@@ -403,28 +403,35 @@ async fn main() -> anyhow::Result<()> {
             .ok()
     }), metering));
     if let Some(url) = &boot.counter_store_url {
-        // A node never waits for the store: it counts on its own until it connects
-        // (ADR-0011), then shares its counts.
-        let (url, st) = (url.clone(), state.clone());
-        tokio::spawn(async move {
-            let mut warned = false;
-            loop {
-                match counters::Valkey::connect(url.expose()).await {
-                    Ok(store) => {
-                        tracing::info!("rate limits and budgets shared through the counter store");
-                        limits::run_store(st, Arc::new(store)).await;
-                        return;
-                    }
-                    Err(e) => {
-                        if !warned {
-                            tracing::warn!(error = %e, "counter store unreachable: limits counted on this node only");
-                            warned = true;
-                        }
+        // One try before serving, so that the first requests are already counted on the
+        // sum of the nodes (ADR-0042). A node never waits longer for the store: it counts
+        // on its own until it connects (ADR-0011), then shares its counts.
+        let connect =
+            |url: lgw_config::Secret| async move { counters::Valkey::connect(url.expose()).await };
+        let first = tokio::time::timeout(std::time::Duration::from_secs(3), connect(url.clone()))
+            .await
+            .unwrap_or_else(|_| Err("no answer in time".to_string()));
+        let serve = |state: Arc<AppState>, store: counters::Valkey| {
+            tracing::info!("rate limits and budgets shared through the counter store");
+            state.limiter.use_store(Arc::new(store));
+            tokio::spawn(limits::run_store(state));
+        };
+        match first {
+            Ok(store) => serve(state.clone(), store),
+            Err(e) => {
+                tracing::warn!(error = %e, "counter store unreachable: limits counted on this node only");
+                let (url, st) = (url.clone(), state.clone());
+                tokio::spawn(async move {
+                    loop {
                         tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+                        if let Ok(store) = connect(url.clone()).await {
+                            serve(st, store);
+                            return;
+                        }
                     }
-                }
+                });
             }
-        });
+        }
     }
     match pull {
         Some(src) => {

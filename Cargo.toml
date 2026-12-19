@@ -79,7 +79,7 @@ base64 = "0.23"
 url = "2"
 openidconnect = { version = "4.1", default-features = false }
 regex = "1"
-redis = { version = "1.8", default-features = false, features = ["tokio-comp", "connection-manager", "tokio-rustls-comp", "tls-rustls-webpki-roots"] }
+redis = { version = "1.8", default-features = false, features = ["tokio-comp", "connection-manager", "script", "tokio-rustls-comp", "tls-rustls-webpki-roots"] }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

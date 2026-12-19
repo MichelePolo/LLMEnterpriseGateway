@@ -25,6 +25,12 @@ const TOKEN_BOUNDS: [f64; 14] = [
     16777216.0, 67108864.0,
 ];
 
+/// Bucket boundaries of the call to the counter store at admission, in seconds: from a
+/// tenth of a millisecond to the time limit of the call.
+const STORE_BOUNDS: [f64; 10] = [
+    0.0001, 0.00025, 0.0005, 0.001, 0.0025, 0.005, 0.01, 0.025, 0.05, 0.1,
+];
+
 /// `lgw.model` of a request that resolved no logical model: that name comes from the
 /// client and must not add series.
 pub const OTHER_MODEL: &str = "_OTHER";
@@ -105,6 +111,7 @@ pub struct Metrics {
     embeddings_duration: Histogram<f64>,
     embeddings_input: Histogram<u64>,
     requests: Counter<u64>,
+    store_admission: Histogram<f64>,
     _sync_age: ObservableGauge<f64>,
 }
 
@@ -164,6 +171,12 @@ impl Metrics {
                 .with_unit("{request}")
                 .with_description("Inference requests received by the node")
                 .build(),
+            store_admission: meter
+                .f64_histogram("lgw.counter_store.admission.duration")
+                .with_unit("s")
+                .with_description("Duration of the call to the counter store at admission")
+                .with_boundaries(STORE_BOUNDS.to_vec())
+                .build(),
             _sync_age: meter
                 .f64_observable_gauge("lgw.config.sync.age")
                 .with_unit("s")
@@ -220,6 +233,16 @@ impl Metrics {
             outcome,
             record.error_category.as_deref(),
             record.logical_model.as_deref(),
+        );
+    }
+
+    /// One call to the counter store at admission (ADR-0042). `outcome` is `admitted`,
+    /// `refused`, or `fallback` when the store did not answer and the node decided with
+    /// its own counts.
+    pub fn store_admission(&self, duration: Duration, outcome: &'static str) {
+        self.store_admission.record(
+            duration.as_secs_f64(),
+            &[KeyValue::new("lgw.outcome", outcome)],
         );
     }
 
