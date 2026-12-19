@@ -1,0 +1,57 @@
+name: Immagini
+
+# Builds the control plane and gateway images and starts them (deploy/images/smoke.py).
+# A release build of both binaries takes several minutes, so pull requests run it only
+# when they touch the images or the toolchain; after a merge into main it runs whenever
+# the code changed, so a build broken by the code shows up before the release.
+on:
+  pull_request:
+    paths:
+      - deploy/images/**
+      - .dockerignore
+      - .github/workflows/images.yml
+      - Cargo.lock
+      - rust-toolchain.toml
+  push:
+    branches: [main]
+    paths:
+      - crates/**
+      - console/**
+      - spec/**
+      - Cargo.toml
+      - Cargo.lock
+      - deploy/images/**
+      - .dockerignore
+      - .github/workflows/images.yml
+  workflow_dispatch:
+
+# Every action is pinned to a commit, with its version in the comment (docs/development.md,
+# "Verifiche"); the images are pinned to a digest in the Dockerfile and in third-party.json.
+permissions:
+  contents: read
+
+concurrency:
+  group: images-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  images:
+    name: Immagini (build e avvio)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - name: Build control-plane
+        run: >-
+          docker build -f deploy/images/Dockerfile --target control-plane
+          --build-arg REVISION=${{ github.sha }} -t lgw/control-plane:smoke .
+      - name: Build gateway
+        run: >-
+          docker build -f deploy/images/Dockerfile --target gateway
+          --build-arg REVISION=${{ github.sha }} -t lgw/gateway:smoke .
+      - name: Sizes
+        run: docker image ls 'lgw/*'
+      - name: Smoke test
+        run: python3 deploy/images/smoke.py

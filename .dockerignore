@@ -1,0 +1,14 @@
+# Only what the images need goes into the build context (deploy/images/Dockerfile): no
+# local files, secrets or build outputs.
+*
+!Cargo.toml
+!Cargo.lock
+!crates/
+!spec/
+!console/
+console/node_modules/
+console/dist/
+console/src/api/*.d.ts
+**/target/
+**/__pycache__/
+**/*.local

@@ -180,7 +180,9 @@ suoi motivi. I valori finti dei test, che gitleaks prenderebbe per segreti, stan
 fornitore negli stessi file si trova lo stesso.
 
 Le azioni della CI sono fissate al loro commit, non a un tag che si può spostare, e
-`spec/tools/check_security.py` rifiuta in CI un'azione che non lo è.
+`spec/tools/check_security.py` rifiuta in CI un'azione che non lo è. Lo stesso vale per
+le immagini: quelle da cui partono le nostre e quelle di terzi di un'installazione sono
+fissate al loro digest. Le nostre girano come utente non root.
 
 ## Minacce principali (prima lista)
 
@@ -214,3 +216,4 @@ tabella non torna vera.
 | Dipendenza con una vulnerabilità nota, non più mantenuta o con una licenza che non possiamo usare | `cargo deny check` e `npm audit` a ogni modifica e ogni lunedì; ogni eccezione è scritta con il suo motivo in `deny.toml`, e una che non serve più ferma il controllo ([Dipendenze e segreti](#dipendenze-e-segreti)) | Il job «Dipendenze e segreti» di `.github/workflows/security.yml` |
 | Un segreto finisce nel repository | gitleaks su ogni commit della storia, con le regole per le chiavi dei fornitori e una per chiavi e token del gateway; `deploy/dev/compose.override.yaml` e i file `*.local` sono ignorati da git | Lo stesso job |
 | Un'azione della CI cambia codice sotto lo stesso tag | Ogni azione fissata al suo commit; `cargo-deny` e gitleaks scaricati e confrontati con il loro hash; permessi del job in sola lettura | `spec/tools/check_security.py` rifiuta un'azione fissata a un tag |
+| Un'immagine di base o di terzi cambia sotto lo stesso tag | Immagini fissate al loro digest nel Dockerfile e in `deploy/images/third-party.json`; le nostre girano come utente non root | `spec/tools/check_security.py` rifiuta un'immagine senza digest; `deploy/images/smoke.py` rifiuta un'immagine che gira come root |

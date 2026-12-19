@@ -26,6 +26,7 @@ Le scelte di fondo sono negli ADR [0002](adr/0002-rust-e-react.md),
 | `crates/dev-oidc` | Binario `dev-oidc`: identity provider OIDC finto per sviluppo e test, solo su loopback ([uso](#login-oidc-in-locale)) |
 | `console/` | Console React (componente 16) |
 | `deploy/dev/` | Docker compose delle dipendenze di sviluppo e parametri di esempio |
+| `deploy/images/` | Dockerfile delle immagini di `control-plane` e `gateway`, digest delle immagini di terzi e prova delle immagini ([sotto](#immagini)) |
 | `spec/` | Contratti eseguibili: JSON Schema, OpenAPI, casi, script di verifica |
 
 I crate di libreria si chiamano `lgw-*`. Un nuovo plugin è un nuovo crate che implementa
@@ -315,10 +316,11 @@ python3 spec/tools/validate_documents.py          # snapshot ed eventi di consum
 cd console && npm run lint && npm run typecheck && npm test && npm run build
 cargo clippy -p lgw-control-plane --all-targets --features console -- -D warnings
 cargo test -p lgw-control-plane --features console --test console   # dopo la build della console
-python3 spec/tools/check_security.py              # test citati in security.md, azioni fissate
+python3 spec/tools/check_security.py              # test citati in security.md, azioni e immagini fissate
 ```
 
-Dipendenze e segreti hanno un workflow loro, [sotto](#sicurezza-di-dipendenze-e-ci).
+Dipendenze e segreti hanno un workflow loro, [sotto](#sicurezza-di-dipendenze-e-ci); le
+immagini anche, [sotto](#immagini).
 
 `crates/control-plane/tests/admin_api.rs` prova l'Admin API e la distribuzione su un
 PostgreSQL vero, creando un database nuovo per ogni test (lo saltano se
@@ -376,6 +378,49 @@ gh api repos/actions/checkout/commits/v5 --jq .sha
 
 `cargo-deny` e gitleaks si aggiornano cambiando versione e hash in `security.yml`; l'hash
 è quello pubblicato con la release.
+
+**Immagini fissate.** Le immagini di base del Dockerfile e quelle di terzi di
+un'installazione (Caddy, PostgreSQL, Bifrost, Valkey, in
+[third-party.json](../deploy/images/third-party.json)) puntano a un digest, con il tag
+accanto. Per aggiornarne una si legge il digest del tag nuovo e si sostituiscono tag e
+digest; `check_security.py` rifiuta un'immagine senza digest:
+
+```bash
+docker buildx imagetools inspect docker.io/library/postgres:<tag> --format '{{json .Manifest.Digest}}'
+```
+
+## Immagini
+
+Il [Dockerfile](../deploy/images/Dockerfile) costruisce le due immagini del gateway
+([ADR-0045](adr/0045-rilasci-release-please-e-immagini.md)), dalla radice del repository:
+
+```bash
+docker build -f deploy/images/Dockerfile --target control-plane -t lgw/control-plane:smoke .
+docker build -f deploy/images/Dockerfile --target gateway -t lgw/gateway:smoke .
+python3 deploy/images/smoke.py                     # le avvia e le prova
+```
+
+- Uno stadio costruisce la console, uno compila i due binari con
+  `cargo build --release --locked`: il `control-plane` ha la console dentro
+  ([ADR-0037](adr/0037-console-servita-dal-control-plane.md)).
+- Le immagini finali sono `distroless/cc` di Debian 13: la libreria C, i certificati e
+  nient'altro, senza shell. Girano come utente 65532, non root, e non dichiarano volumi.
+- Il `gateway` tiene la copia dello snapshot e il buffer degli eventi in `/var/lib/lgw`.
+- Il Rust della build è quello dell'immagine, non lo `stable` di `rust-toolchain.toml`:
+  così la stessa build dà lo stesso binario anche fra un mese.
+- Il contesto della build è un elenco di ciò che entra
+  ([.dockerignore](../.dockerignore)): crate, `spec/` e console, nessun file locale.
+
+`smoke.py` avvia PostgreSQL, il piano di controllo e un nodo in container e controlla:
+utente non root, console con la Content-Security-Policy, token di setup nel file con
+permessi 600 e non nel log, setup e registrazione del nodo, snapshot firmato arrivato al
+nodo, arresto con `docker stop` e codice 0. Segreti casuali, in file temporanei, mai
+stampati; alla fine rimuove tutto.
+
+In CI lo fa [images.yml](../.github/workflows/images.yml): sulle pull request che toccano
+le immagini, `Cargo.lock` o il toolchain, e su `main` dopo ogni merge che cambia il codice.
+La build in release dei due binari dura parecchi minuti, per questo non gira su ogni pull
+request.
 
 ## Console
 
