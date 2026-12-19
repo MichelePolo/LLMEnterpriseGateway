@@ -1085,6 +1085,22 @@ restano gli stessi.
    - i documenti che l'ADR elenca.
 3. La prova sul PC con due nodi e Valkey, con uno script che si può rieseguire.
 
+Passo 2 (2026-12-19), il nodo:
+- `CounterStore` ha tre operazioni nuove: l'ammissione, il rinnovo e il rilascio dei
+  lease. Su Valkey sono due script Lua e un `ZREM`; lo store in memoria dei test segue lo
+  stesso contratto, provato su tutti e due;
+- l'ammissione diventa asincrona. Il nodo rifiuta da solo quando gli basta quello che sa,
+  altrimenti chiede allo store. Se lo store non risponde in 100 ms decide con i propri
+  conteggi e non chiede per 5 secondi;
+- un solo compito di sfondo fa lo scambio di ogni secondo, rinnova i lease ogni 5 secondi
+  e toglie quelli delle richieste finite appena finiscono. Una richiesta abbandonata mentre
+  il nodo aspetta lo store restituisce il suo lease;
+- all'avvio il nodo prova a collegarsi allo store per al massimo 3 secondi prima di
+  servire, così le prime richieste contano già sulla somma dei nodi;
+- la metrica `lgw.counter_store.admission.duration`, con l'esito;
+- in CI un servizio Valkey per i test degli script, che due mutazioni dello script fanno
+  fallire.
+
 **Criterio di uscita:** sul PC, con due nodi e Valkey, un limite di richieste al minuto e
 uno di concorrenza tengono sulla somma dei due nodi. Tengono anche alla prima richiesta e
 dopo lo spegnimento brusco di un nodo: i posti che teneva tornano liberi entro 15 secondi.

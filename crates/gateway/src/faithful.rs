@@ -319,14 +319,15 @@ pub async fn serve(
     if let Err(e) = check_tenant_scope(body, d.stateful) {
         return ctx.fail(record, &e);
     }
-    let (targets, fallback_on) = match admit(runtime, key, request, &mut record)
-        .and_then(|(t, f)| {
-            let usable = usable_targets(t, d.dialect, &request.model, d.translated.is_some())?;
-            Ok((usable, f))
-        })
-        .and_then(|t| limit(ctx.state, runtime, key, &mut record, body).map(|()| t))
-    {
-        Ok(t) => t,
+    let usable = admit(runtime, key, request, &mut record).and_then(|(t, f)| {
+        let usable = usable_targets(t, d.dialect, &request.model, d.translated.is_some())?;
+        Ok((usable, f))
+    });
+    let (targets, fallback_on) = match usable {
+        Ok(t) => match limit(ctx.state, runtime, key, &mut record, body).await {
+            Ok(()) => t,
+            Err(e) => return ctx.fail(record, &e),
+        },
         Err(e) => return ctx.fail(record, &e),
     };
     for (i, t) in targets.iter().enumerate() {

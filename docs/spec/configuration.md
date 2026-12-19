@@ -51,8 +51,11 @@ registrati, leggibile solo dall'utente del nodo
 ([ADR-0025](../adr/0025-cattura-e-archivio-dei-payload.md)). `GATEWAY_COUNTER_STORE_URL` (`redis://` o
 `rediss://`, facoltativo) è lo store dei contatori condiviso fra i nodi
 ([ADR-0011](../adr/0011-store-contatori-protocollo-redis.md),
-[ADR-0024](../adr/0024-limiti-e-budget-sui-nodi.md)): serve con più di un nodo; se manca o
-non risponde ogni nodo applica i limiti con i propri conteggi.
+[ADR-0024](../adr/0024-limiti-e-budget-sui-nodi.md),
+[ADR-0042](../adr/0042-richieste-contate-nello-store-all-ammissione.md)): serve con più di un nodo. Deve
+eseguire script Lua ed essere un'istanza sola, non un cluster. Il nodo prova a collegarsi
+per al massimo 3 secondi prima di servire; se manca o non risponde ogni nodo applica i
+limiti con i propri conteggi e riprova ogni 5 secondi.
 
 ## Stato desiderato e versioni
 

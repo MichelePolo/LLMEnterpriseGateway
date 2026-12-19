@@ -89,10 +89,11 @@ pub async fn chat_completions(
         tracing::info!(request_id, fields = ?options.dropped_fields, "fields not understood by the gateway were not forwarded");
     }
     let mut record = new_record(&runtime, &key, &request, Dialect::ChatCompletions);
-    let (targets, fallback_on) = match admit(&runtime, &key, &request, &mut record)
-        .and_then(|t| limit(&state, &runtime, &key, &mut record, &body).map(|()| t))
-    {
-        Ok(t) => t,
+    let (targets, fallback_on) = match admit(&runtime, &key, &request, &mut record) {
+        Ok(t) => match limit(&state, &runtime, &key, &mut record, &body).await {
+            Ok(()) => t,
+            Err(e) => return ctx.fail(record, &e),
+        },
         Err(e) => return ctx.fail(record, &e),
     };
     let input_chars = body.len();

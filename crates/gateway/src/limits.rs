@@ -1,11 +1,19 @@
-//! Budgets and rate limits on the node (ADR-0024).
+//! Budgets and rate limits on the node (ADR-0024, ADR-0042).
 //!
-//! Every check runs in memory on the request path; nothing waits for the network.
+//! Without a counter store every check runs in memory: one node counts alone and is exact.
+//! With a store the limits hold on the sum of the nodes:
 //!
-//! - **Rate limits** count in fixed windows (`window_seconds`) per level of the key's chain.
-//!   With a counter store, a background task pushes the node's counts every second and
-//!   reads back the total of every node; between two syncs a node adds what it counted
-//!   itself. Concurrent requests are counted per node only.
+//! - **Requests and concurrent requests** are counted in the store at admission, with one
+//!   atomic call that checks every limit of the key's chain first. A request in flight
+//!   holds a lease per level with a limit of concurrent requests; the node writes its
+//!   leases again every [`RENEW_EVERY`] seconds and removes them when the request ends, so
+//!   the slots of a node that dies come back when its leases expire. If the store does not
+//!   answer within [`ASK_TIMEOUT`] the node decides with its own counts and does not ask
+//!   again for [`ASK_AGAIN_AFTER`] seconds.
+//! - **Tokens** count in fixed windows (`window_seconds`) when the response ends. A
+//!   background task pushes the node's counts every second and reads back the total of
+//!   every node; between two syncs a node adds what it counted itself. The admission
+//!   reads the total from the store when the node does not know it yet.
 //! - **Budgets** add the spend of the period from the ledger (the baseline the control
 //!   plane computes up to its `cutoff`) to what was spent after the cutoff: the node's own
 //!   10-second buckets or, with a store, the buckets of every node. A request is refused
@@ -15,16 +23,18 @@
 //!   was spent after the `cutoff` of the ledger, before the budget existed.
 
 use std::collections::{BTreeMap, HashMap};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
+use std::time::{Duration, Instant};
 
 use lgw_canonical::{CanonicalError, ErrorCategory, Usage};
-use lgw_config::{ApiKey, BudgetPeriod, LimitLevel, OnExhausted, RateMetric, Snapshot, money};
+use lgw_config::{
+    ApiKey, BudgetPeriod, LimitLevel, LimitSet, OnExhausted, RateLimit, RateMetric, Snapshot, money,
+};
 use serde::Deserialize;
 use time::OffsetDateTime;
 
-use crate::counters::{Add, CounterStore};
+use crate::counters::{Add, Check, CounterStore, LEASE_TTL_MS, Lease};
 
 /// A level of a key's chain.
 pub type Scope = (LimitLevel, String);
@@ -45,6 +55,16 @@ const UNBUDGETED_KEEP: i64 = 600;
 const STORE_SPEND_TTL_UNBUDGETED: u64 = 2 * 3600;
 /// How long a rate limit stays watched after its last request on this node.
 const WATCH_FOR: i64 = 600;
+/// How long an admission waits for the store before the node decides on its own.
+const ASK_TIMEOUT: Duration = Duration::from_millis(100);
+/// After a store that did not answer an admission, the node does not ask for this many
+/// seconds: a slow store costs one wait, not one per request.
+const ASK_AGAIN_AFTER: i64 = 5;
+/// Seconds between two renewals of the leases of the requests in flight: a third of
+/// their lifetime, so that two renewals may be lost.
+const RENEW_EVERY: u64 = 5;
+/// Leases written by one renewal call, to keep each script short on the store.
+const RENEW_BATCH: usize = 500;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 struct WinKey {
@@ -95,16 +115,41 @@ struct Inner {
     /// before this node counts anything in it, so that a key this node served a minute
     /// ago starts from the total of every node.
     watched: HashMap<(Scope, RateMetric, u64), i64>,
+    /// Leases of the requests in flight on this node, by sequence number, with the levels
+    /// that limit concurrent requests. The store forgets a lease that is not written again.
+    leases: HashMap<u64, Vec<Scope>>,
+    /// Leases of finished requests, to remove from the store, and when they ended.
+    released: Vec<(Instant, Lease)>,
 }
 
 /// The limiter of one node.
-#[derive(Debug, Default)]
 pub struct Limiter {
     inner: Mutex<Inner>,
-    /// A store is configured.
-    has_store: AtomicBool,
+    /// The counter store, once the node is connected to it.
+    store: OnceLock<Arc<dyn CounterStore>>,
     /// The last sync with the store worked.
     store_ok: AtomicBool,
+    /// Unix time before which admissions do not ask the store.
+    ask_after: AtomicI64,
+    /// Names the leases of this process: a restarted node inherits none.
+    instance: String,
+    lease_seq: AtomicU64,
+    /// Wakes the background task when a lease is to be removed.
+    wake: tokio::sync::Notify,
+}
+
+impl Default for Limiter {
+    fn default() -> Self {
+        Self {
+            inner: Mutex::default(),
+            store: OnceLock::new(),
+            store_ok: AtomicBool::new(false),
+            ask_after: AtomicI64::new(i64::MIN),
+            instance: uuid::Uuid::new_v4().simple().to_string(),
+            lease_seq: AtomicU64::new(0),
+            wake: tokio::sync::Notify::new(),
+        }
+    }
 }
 
 fn at(unix: i64) -> OffsetDateTime {
@@ -178,12 +223,73 @@ fn floor(t: i64, step: i64) -> i64 {
     t - t.rem_euclid(step)
 }
 
+/// Width of a window in seconds, never zero.
+fn width(window: u64) -> i64 {
+    i64::try_from(window).unwrap_or(i64::MAX).max(1)
+}
+
+/// Key of a window in the store.
+fn window_key(k: &WinKey) -> String {
+    format!(
+        "lgw:rl:{}:{}:{}:{}:{}",
+        level_name(k.scope.0),
+        k.scope.1,
+        metric_name(k.metric),
+        k.window,
+        k.index
+    )
+}
+
+/// Seconds a window lives in the store: past its end and the one after.
+fn window_ttl(window: u64) -> u64 {
+    window.saturating_mul(2).saturating_add(60)
+}
+
+/// Sorted set with the leases of the requests in flight on a level, in the store.
+fn slots_key(scope: &Scope) -> String {
+    format!("lgw:cc:{}:{}", level_name(scope.0), scope.1)
+}
+
+/// The 429 of a rate limit with no room left.
+fn over(scope: &Scope, r: &RateLimit, now: i64) -> CanonicalError {
+    if r.metric == RateMetric::ConcurrentRequests {
+        return refused(
+            ErrorCategory::RateLimited,
+            1,
+            format!(
+                "Troppe richieste contemporanee: il limite {} è {}",
+                level_it(scope.0),
+                r.limit
+            ),
+        );
+    }
+    let w = width(r.window_seconds);
+    let end = (now.div_euclid(w) + 1) * w;
+    refused(
+        ErrorCategory::RateLimited,
+        end - now,
+        format!(
+            "Limite {} raggiunto: {} {} ogni {} secondi",
+            level_it(scope.0),
+            r.limit,
+            metric_it(r.metric),
+            r.window_seconds
+        ),
+    )
+}
+
 impl Win {
     fn count(&self, store_ok: bool) -> u64 {
         match (store_ok, self.shared) {
             (true, Some(s)) => s + self.in_flight + self.pending,
             _ => self.local,
         }
+    }
+
+    /// Takes a total read from the store. Inside a window the total only grows, so an
+    /// older answer that arrives late never lowers what the node knows.
+    fn learn(&mut self, total: u64) {
+        self.shared = Some(self.shared.map_or(total, |s| s.max(total)));
     }
 }
 
@@ -265,16 +371,66 @@ impl Inner {
     }
 
     fn window(&mut self, scope: &Scope, metric: RateMetric, window: u64, now: i64) -> &mut Win {
-        let w = i64::try_from(window).unwrap_or(i64::MAX).max(1);
         self.windows
-            .entry(WinKey {
-                scope: scope.clone(),
-                metric,
-                window,
-                index: now.div_euclid(w),
-            })
+            .entry(win_key(scope, metric, window, now))
             .or_default()
     }
+}
+
+fn win_key(scope: &Scope, metric: RateMetric, window: u64, now: i64) -> WinKey {
+    WinKey {
+        scope: scope.clone(),
+        metric,
+        window,
+        index: now.div_euclid(width(window)),
+    }
+}
+
+/// The rate limits of the chain as checks for the store, each with its level and limit.
+/// Empty when there is nothing to ask: no request to count, no slot to take, and no window
+/// of tokens whose total this node does not know yet.
+fn to_ask(
+    inner: &mut Inner,
+    sets: &[(Scope, &LimitSet)],
+    now: i64,
+) -> Vec<(Check, Scope, RateLimit)> {
+    let mut needed = false;
+    let mut asked = Vec::new();
+    for (scope, set) in sets {
+        for r in &set.rate_limits {
+            let key = || window_key(&win_key(scope, r.metric, r.window_seconds, now));
+            let check = match r.metric {
+                RateMetric::ConcurrentRequests => {
+                    needed = true;
+                    Check::Concurrent {
+                        key: slots_key(scope),
+                        limit: r.limit,
+                    }
+                }
+                RateMetric::Requests => {
+                    needed = true;
+                    Check::Requests {
+                        key: key(),
+                        limit: r.limit,
+                        ttl: window_ttl(r.window_seconds),
+                    }
+                }
+                _ => {
+                    let known = inner
+                        .window(scope, r.metric, r.window_seconds, now)
+                        .shared
+                        .is_some();
+                    needed |= !known;
+                    Check::Tokens {
+                        key: key(),
+                        limit: r.limit,
+                    }
+                }
+            };
+            asked.push((check, scope.clone(), r.clone()));
+        }
+    }
+    if needed { asked } else { Vec::new() }
 }
 
 /// What a request was admitted with: it releases its concurrency slots when dropped and
@@ -282,6 +438,8 @@ impl Inner {
 pub struct Admission {
     limiter: Arc<Limiter>,
     concurrent: Vec<Scope>,
+    /// The lease that holds those slots in the store, when there is one.
+    lease: Option<u64>,
     token_windows: Vec<(Scope, RateMetric, u64)>,
     /// Every level of the key's chain, with the currency of its budget if it has one.
     spend: Vec<(Scope, Option<String>)>,
@@ -303,8 +461,8 @@ impl Admission {
         if self.observed.swap(true, Ordering::AcqRel) {
             return;
         }
-        let has_store = self.limiter.has_store.load(Ordering::Relaxed);
-        let mut inner = self.limiter.inner.lock().expect("limiter lock poisoned");
+        let has_store = self.limiter.store.get().is_some();
+        let mut inner = self.limiter.lock();
         if let Some(u) = usage {
             let input = u.input_tokens
                 + u.cache_read_tokens.unwrap_or(0)
@@ -352,12 +510,49 @@ impl Drop for Admission {
         if self.concurrent.is_empty() {
             return;
         }
-        let mut inner = self.limiter.inner.lock().expect("limiter lock poisoned");
+        let mut inner = self.limiter.lock();
         for scope in &self.concurrent {
             if let Some(c) = inner.concurrent.get_mut(scope) {
                 *c = c.saturating_sub(1);
             }
         }
+        let Some(seq) = self.lease else {
+            return;
+        };
+        // The slot is free for the other nodes as soon as the store drops the lease: the
+        // background task does it at once, off the path of the response.
+        inner.leases.remove(&seq);
+        let lease = self.limiter.lease_name(seq);
+        let ended = Instant::now();
+        for scope in &self.concurrent {
+            inner
+                .released
+                .push((ended, (slots_key(scope), lease.clone())));
+        }
+        drop(inner);
+        self.limiter.wake.notify_one();
+    }
+}
+
+/// The lease of an admission the store has not answered yet. If the call is abandoned
+/// (the client went away) or fails after the store ran it, the lease would hold its slot
+/// until it expires: dropping this removes it.
+struct Asked<'a> {
+    limiter: &'a Limiter,
+    leases: Vec<Lease>,
+}
+
+impl Drop for Asked<'_> {
+    fn drop(&mut self) {
+        if self.leases.is_empty() {
+            return;
+        }
+        let ended = Instant::now();
+        self.limiter
+            .lock()
+            .released
+            .extend(self.leases.drain(..).map(|l| (ended, l)));
+        self.limiter.wake.notify_one();
     }
 }
 
@@ -388,10 +583,47 @@ impl Limiter {
         Self::default()
     }
 
+    fn lock(&self) -> MutexGuard<'_, Inner> {
+        self.inner.lock().expect("limiter lock poisoned")
+    }
+
+    fn lease_name(&self, seq: u64) -> String {
+        format!("{}:{seq}", self.instance)
+    }
+
+    fn next_lease(&self) -> u64 {
+        self.lease_seq.fetch_add(1, Ordering::Relaxed)
+    }
+
+    /// The store, if admissions may ask it now: connected, answering the background sync
+    /// and not just found silent by an admission.
+    fn asking(&self, now: i64) -> Option<&Arc<dyn CounterStore>> {
+        let store = self.store.get()?;
+        (self.store_ok.load(Ordering::Relaxed) && now >= self.ask_after.load(Ordering::Relaxed))
+            .then_some(store)
+    }
+
+    /// The store did not answer an admission: the node counts on its own for a while.
+    fn silent(&self, now: i64, error: &str) {
+        let before = self
+            .ask_after
+            .swap(now + ASK_AGAIN_AFTER, Ordering::Relaxed);
+        if before <= now {
+            tracing::warn!(
+                error,
+                "counter store did not answer an admission: limits counted on this node for {ASK_AGAIN_AFTER} seconds"
+            );
+        }
+    }
+
     /// Checks the limits of every level of the key's chain and takes a request slot. The
     /// admission also records the spend of every level, even one without limits: a budget
     /// created later counts it (see [`UNBUDGETED_KEEP`]).
-    pub fn admit(
+    ///
+    /// With a counter store the requests and the concurrent requests are checked and
+    /// counted there, on the sum of the nodes (ADR-0042): one call, bounded by
+    /// [`ASK_TIMEOUT`]. A store that does not answer leaves the decision to this node.
+    pub async fn admit(
         self: &Arc<Self>,
         snapshot: &Snapshot,
         key: &ApiKey,
@@ -400,25 +632,108 @@ impl Limiter {
         let mut admission = Admission {
             limiter: self.clone(),
             concurrent: Vec::new(),
+            lease: None,
             token_windows: Vec::new(),
             spend: chain(key).into_iter().map(|scope| (scope, None)).collect(),
             observed: AtomicBool::new(false),
         };
-        let sets: Vec<_> = chain(key)
+        let sets: Vec<(Scope, &LimitSet)> = chain(key)
             .into_iter()
             .filter_map(|scope| snapshot.limits(scope.0, &scope.1).map(|l| (scope, l)))
             .collect();
         if sets.is_empty() {
             return Ok(Arc::new(admission));
         }
+        // What this node knows may be enough to refuse, and then the store is not asked:
+        // a key that insists past its limit costs no call. Without a store to ask, what
+        // the node knows is the whole decision.
+        let (store, asked) = {
+            let mut inner = self.lock();
+            self.check(&mut inner, &sets, &mut admission.spend, now, true)?;
+            let asked = self
+                .asking(now)
+                .map(|store| (store, to_ask(&mut inner, &sets, now)))
+                .filter(|(_, asked)| !asked.is_empty());
+            match asked {
+                Some(a) => a,
+                None => {
+                    self.take(&mut inner, &sets, &mut admission, now, None);
+                    return Ok(Arc::new(admission));
+                }
+            }
+        };
+        let checks: Vec<Check> = asked.iter().map(|a| a.0.clone()).collect();
+        let seq = self.next_lease();
+        let lease = self.lease_name(seq);
+        let mut pending = Asked {
+            limiter: self,
+            leases: checks
+                .iter()
+                .filter_map(|c| match c {
+                    Check::Concurrent { key, .. } => Some((key.clone(), lease.clone())),
+                    _ => None,
+                })
+                .collect(),
+        };
+        let started = Instant::now();
+        let verdict = match tokio::time::timeout(ASK_TIMEOUT, store.admit(&checks, &lease)).await {
+            Ok(Ok(verdict)) => Some(verdict),
+            Ok(Err(e)) => {
+                self.silent(now, &e);
+                None
+            }
+            Err(_) => {
+                self.silent(now, "no answer in time");
+                None
+            }
+        };
+        let outcome = match &verdict {
+            Some(v) if v.refused.is_some() => "refused",
+            Some(_) => "admitted",
+            None => "fallback",
+        };
+        crate::metrics::get().store_admission(started.elapsed(), outcome);
+        let mut inner = self.lock();
+        let Some(verdict) = verdict else {
+            // The node decides with its own counts, as without a store. Other requests
+            // may have been admitted meanwhile: check again. The lease asked for is
+            // removed from the store, in case the call ran there.
+            self.check(&mut inner, &sets, &mut admission.spend, now, false)?;
+            self.take(&mut inner, &sets, &mut admission, now, None);
+            return Ok(Arc::new(admission));
+        };
+        // Admitted: the lease now belongs to the admission. Refused: none was taken.
+        pending.leases.clear();
+        for ((_, scope, r), total) in asked.iter().zip(&verdict.totals) {
+            if r.metric != RateMetric::ConcurrentRequests {
+                inner
+                    .window(scope, r.metric, r.window_seconds, now)
+                    .learn(*total);
+            }
+        }
+        if let Some((_, scope, r)) = verdict.refused.and_then(|i| asked.get(i)) {
+            return Err(over(scope, r, now));
+        }
+        self.take(&mut inner, &sets, &mut admission, now, Some(seq));
+        Ok(Arc::new(admission))
+    }
+
+    /// Refuses the request if what this node knows leaves no room: an exhausted budget, a
+    /// window whose count reached its limit, as many requests of its own in flight as a
+    /// limit of concurrent requests. Counts nothing: a refused request takes nothing.
+    fn check(
+        &self,
+        inner: &mut Inner,
+        sets: &[(Scope, &LimitSet)],
+        spend: &mut [(Scope, Option<String>)],
+        now: i64,
+        budgets: bool,
+    ) -> Result<(), CanonicalError> {
         let store_ok = self.store_ok.load(Ordering::Relaxed);
-        let has_store = self.has_store.load(Ordering::Relaxed);
-        let mut inner = self.inner.lock().expect("limiter lock poisoned");
-        // Check everything first, then count: a refused request takes nothing.
-        for (scope, set) in &sets {
-            if let Some(b) = &set.budget {
+        for (scope, set) in sets {
+            if let Some(b) = set.budget.as_ref().filter(|_| budgets) {
                 inner.budgets.insert(scope.clone(), b.period);
-                if let Some(e) = admission.spend.iter_mut().find(|(s, _)| s == scope) {
+                if let Some(e) = spend.iter_mut().find(|(s, _)| s == scope) {
                     e.1 = Some(b.currency.clone());
                 }
                 let amount = money::parse(&b.amount).unwrap_or(0);
@@ -447,49 +762,42 @@ impl Limiter {
                 }
             }
             for r in &set.rate_limits {
-                if r.metric == RateMetric::ConcurrentRequests {
-                    let current = inner.concurrent.get(scope).copied().unwrap_or(0);
-                    if current >= r.limit {
-                        return Err(refused(
-                            ErrorCategory::RateLimited,
-                            1,
-                            format!(
-                                "Troppe richieste contemporanee: il limite {} è {}",
-                                level_it(scope.0),
-                                r.limit
-                            ),
-                        ));
+                let full = if r.metric == RateMetric::ConcurrentRequests {
+                    inner.concurrent.get(scope).copied().unwrap_or(0) >= r.limit
+                } else {
+                    inner
+                        .watched
+                        .insert((scope.clone(), r.metric, r.window_seconds), now);
+                    let count = inner
+                        .window(scope, r.metric, r.window_seconds, now)
+                        .count(store_ok);
+                    match r.metric {
+                        RateMetric::Requests => count + 1 > r.limit,
+                        _ => count >= r.limit,
                     }
-                    continue;
-                }
-                inner
-                    .watched
-                    .insert((scope.clone(), r.metric, r.window_seconds), now);
-                let count = inner
-                    .window(scope, r.metric, r.window_seconds, now)
-                    .count(store_ok);
-                let over = match r.metric {
-                    RateMetric::Requests => count + 1 > r.limit,
-                    _ => count >= r.limit,
                 };
-                if over {
-                    let w = i64::try_from(r.window_seconds).unwrap_or(i64::MAX).max(1);
-                    let end = (now.div_euclid(w) + 1) * w;
-                    return Err(refused(
-                        ErrorCategory::RateLimited,
-                        end - now,
-                        format!(
-                            "Limite {} raggiunto: {} {} ogni {} secondi",
-                            level_it(scope.0),
-                            r.limit,
-                            metric_it(r.metric),
-                            r.window_seconds
-                        ),
-                    ));
+                if full {
+                    return Err(over(scope, r, now));
                 }
             }
         }
-        for (scope, set) in &sets {
+        Ok(())
+    }
+
+    /// Counts an admitted request on this node. `lease` is the lease the store gave it:
+    /// the store then counted the request already, so the node does not push it again.
+    /// Without one, a node with a store pushes its count at the next sync and names a
+    /// lease of its own, written to the store at the next renewal.
+    fn take(
+        &self,
+        inner: &mut Inner,
+        sets: &[(Scope, &LimitSet)],
+        admission: &mut Admission,
+        now: i64,
+        lease: Option<u64>,
+    ) {
+        let has_store = self.store.get().is_some();
+        for (scope, set) in sets {
             for r in &set.rate_limits {
                 match r.metric {
                     RateMetric::ConcurrentRequests => {
@@ -499,7 +807,7 @@ impl Limiter {
                     RateMetric::Requests => {
                         let w = inner.window(scope, r.metric, r.window_seconds, now);
                         w.local += 1;
-                        if has_store {
+                        if has_store && lease.is_none() {
                             w.pending += 1;
                         }
                     }
@@ -509,7 +817,11 @@ impl Limiter {
                 }
             }
         }
-        Ok(Arc::new(admission))
+        if has_store && !admission.concurrent.is_empty() {
+            let seq = lease.unwrap_or_else(|| self.next_lease());
+            inner.leases.insert(seq, admission.concurrent.clone());
+            admission.lease = Some(seq);
+        }
     }
 
     /// Replaces the spend baseline with a newer one from the control plane.
@@ -527,7 +839,7 @@ impl Limiter {
                 ))
             })
             .collect();
-        let mut inner = self.inner.lock().expect("limiter lock poisoned");
+        let mut inner = self.lock();
         if inner.baseline.as_ref().is_some_and(|b| b.cutoff > cutoff) {
             return;
         }
@@ -574,13 +886,13 @@ impl Limiter {
                     .map(|b| ((l.level, l.id.clone()), b.period))
             })
             .collect();
-        self.inner.lock().expect("limiter lock poisoned").budgets = budgets;
+        self.lock().budgets = budgets;
     }
 
     /// True if a budget of the snapshot is missing from the baseline (a budget created
     /// after the last download): the baseline is then downloaded at once.
     pub fn baseline_misses(&self, snapshot: &Snapshot) -> bool {
-        let inner = self.inner.lock().expect("limiter lock poisoned");
+        let inner = self.lock();
         let Some(b) = &inner.baseline else {
             return snapshot.document.limits.iter().any(|l| l.budget.is_some());
         };
@@ -592,19 +904,70 @@ impl Limiter {
         })
     }
 
-    /// Declares that a counter store is in use.
-    pub fn use_store(&self) {
-        self.has_store.store(true, Ordering::Relaxed);
+    /// Starts using a counter store the node has just connected to: admissions ask it
+    /// from now on.
+    pub fn use_store(&self, store: Arc<dyn CounterStore>) {
+        if self.store.set(store).is_ok() {
+            self.store_ok.store(true, Ordering::Relaxed);
+        }
+    }
+
+    /// Writes again the leases of the requests in flight on this node: each lives for
+    /// [`LEASE_TTL_MS`] more, and one the store lost comes back.
+    pub async fn renew(&self) {
+        let Some(store) = self.store.get() else {
+            return;
+        };
+        let leases: Vec<Lease> = self
+            .lock()
+            .leases
+            .iter()
+            .flat_map(|(seq, scopes)| {
+                let lease = self.lease_name(*seq);
+                scopes
+                    .iter()
+                    .map(move |scope| (slots_key(scope), lease.clone()))
+            })
+            .collect();
+        for batch in leases.chunks(RENEW_BATCH) {
+            if let Err(e) = store.renew(batch).await {
+                tracing::debug!(error = %e, "leases not renewed");
+                return;
+            }
+        }
+    }
+
+    /// Removes from the store the leases of the requests that ended. One the store did
+    /// not take is tried again, until it would have expired by itself.
+    pub async fn release(&self) {
+        let Some(store) = self.store.get() else {
+            return;
+        };
+        let ended = std::mem::take(&mut self.lock().released);
+        if ended.is_empty() {
+            return;
+        }
+        let leases: Vec<Lease> = ended.iter().map(|(_, lease)| lease.clone()).collect();
+        if let Err(e) = store.release(&leases).await {
+            tracing::debug!(error = %e, "leases not removed");
+            let lifetime = Duration::from_millis(LEASE_TTL_MS);
+            self.lock()
+                .released
+                .extend(ended.into_iter().filter(|(at, _)| at.elapsed() < lifetime));
+        }
     }
 
     /// One exchange with the store: push what this node counted, read back the totals.
-    pub async fn sync(&self, store: &dyn CounterStore, now: i64) {
+    pub async fn sync(&self, now: i64) {
+        let Some(store) = self.store.get() else {
+            return;
+        };
         let mut adds: Vec<Add> = Vec::new();
         let mut win_keys: Vec<WinKey> = Vec::new();
         let mut reads: Vec<String> = Vec::new();
         let mut read_plan: Vec<(Scope, i64, usize)> = Vec::new();
         {
-            let mut inner = self.inner.lock().expect("limiter lock poisoned");
+            let mut inner = self.lock();
             Self::compact(&mut inner, now);
             inner.watched.retain(|_, seen| *seen + WATCH_FOR > now);
             let watched: Vec<_> = inner.watched.keys().cloned().collect();
@@ -620,16 +983,9 @@ impl Limiter {
                 w.in_flight += w.pending;
                 w.pending = 0;
                 adds.push((
-                    format!(
-                        "lgw:rl:{}:{}:{}:{}:{}",
-                        level_name(k.scope.0),
-                        k.scope.1,
-                        metric_name(k.metric),
-                        k.window,
-                        k.index
-                    ),
+                    window_key(k),
                     i64::try_from(w.in_flight).unwrap_or(i64::MAX),
-                    k.window.saturating_mul(2).saturating_add(60),
+                    window_ttl(k.window),
                 ));
                 win_keys.push(k.clone());
             }
@@ -680,13 +1036,13 @@ impl Limiter {
             Ok::<_, String>((totals, values))
         }
         .await;
-        let mut inner = self.inner.lock().expect("limiter lock poisoned");
+        let mut inner = self.lock();
         match result {
             Ok((totals, values)) => {
                 for (k, total) in win_keys.iter().zip(&totals) {
                     if let Some(w) = inner.windows.get_mut(k) {
                         w.in_flight = 0;
-                        w.shared = Some(u64::try_from(*total).unwrap_or(0));
+                        w.learn(u64::try_from(*total).unwrap_or(0));
                     }
                 }
                 for s in inner.spend.values_mut() {
@@ -722,18 +1078,34 @@ impl Limiter {
     }
 }
 
-/// Syncs with the counter store every second, forever.
-pub async fn run_store(state: Arc<crate::AppState>, store: Arc<dyn CounterStore>) {
+/// The background exchanges with the counter store, forever: the sync every second, the
+/// renewal of the leases every [`RENEW_EVERY`] seconds and as soon as the store is back,
+/// the removal of a lease as soon as its request ends.
+///
+/// One task does all three, one at a time: a lease is never written again after it was
+/// removed.
+pub async fn run_store(state: Arc<crate::AppState>) {
     let limiter = state.limiter.clone();
-    limiter.use_store();
     let mut tick = tokio::time::interval(Duration::from_secs(1));
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    let mut seconds: u64 = 0;
     loop {
-        tick.tick().await;
-        if let Some(rt) = state.current() {
-            limiter.watch_budgets(&rt.snapshot);
+        tokio::select! {
+            _ = tick.tick() => {
+                if let Some(rt) = state.current() {
+                    limiter.watch_budgets(&rt.snapshot);
+                }
+                let was_ok = limiter.store_ok.load(Ordering::Relaxed);
+                limiter.sync(crate::unix_now_i64()).await;
+                let back = !was_ok && limiter.store_ok.load(Ordering::Relaxed);
+                if back || seconds.is_multiple_of(RENEW_EVERY) {
+                    limiter.renew().await;
+                }
+                seconds += 1;
+                limiter.release().await;
+            }
+            () = limiter.wake.notified() => limiter.release().await,
         }
-        limiter.sync(store.as_ref(), crate::unix_now_i64()).await;
     }
 }
 
@@ -826,54 +1198,66 @@ mod tests {
         }
     }
 
-    #[test]
-    fn requests_are_counted_per_window() {
+    /// Two nodes sharing one store.
+    fn nodes(store: &Arc<Memory>) -> (Arc<Limiter>, Arc<Limiter>) {
+        let (n1, n2) = (Arc::new(Limiter::new()), Arc::new(Limiter::new()));
+        n1.use_store(store.clone());
+        n2.use_store(store.clone());
+        (n1, n2)
+    }
+
+    fn asked(store: &Memory) -> u64 {
+        store.admissions.load(Ordering::Relaxed)
+    }
+
+    #[tokio::test]
+    async fn requests_are_counted_per_window() {
         let snap = snapshot(serde_json::json!([{
             "level": "key", "id": "key_example0001", "organization_id": "org_default01",
             "rate_limits": [{"metric": "requests", "limit": 2, "window_seconds": 60}]
         }]));
         let k = key(&snap);
         let l = Arc::new(Limiter::new());
-        assert!(l.admit(&snap, &k, NOW).is_ok());
-        assert!(l.admit(&snap, &k, NOW + 1).is_ok());
-        let e = l.admit(&snap, &k, NOW + 2).unwrap_err();
+        assert!(l.admit(&snap, &k, NOW).await.is_ok());
+        assert!(l.admit(&snap, &k, NOW + 1).await.is_ok());
+        let e = l.admit(&snap, &k, NOW + 2).await.unwrap_err();
         assert_eq!(e.category, ErrorCategory::RateLimited);
         assert_eq!(e.retry_after, Some(58));
         // A new window starts from zero.
-        assert!(l.admit(&snap, &k, NOW + 60).is_ok());
+        assert!(l.admit(&snap, &k, NOW + 60).await.is_ok());
     }
 
-    #[test]
-    fn concurrency_is_released_when_the_request_ends() {
+    #[tokio::test]
+    async fn concurrency_is_released_when_the_request_ends() {
         let snap = snapshot(serde_json::json!([{
             "level": "project", "id": "prj_default01", "organization_id": "org_default01",
             "rate_limits": [{"metric": "concurrent_requests", "limit": 1, "window_seconds": 1}]
         }]));
         let k = key(&snap);
         let l = Arc::new(Limiter::new());
-        let first = l.admit(&snap, &k, NOW).unwrap();
-        assert!(l.admit(&snap, &k, NOW).is_err());
+        let first = l.admit(&snap, &k, NOW).await.unwrap();
+        assert!(l.admit(&snap, &k, NOW).await.is_err());
         drop(first);
-        assert!(l.admit(&snap, &k, NOW).is_ok());
+        assert!(l.admit(&snap, &k, NOW).await.is_ok());
     }
 
-    #[test]
-    fn tokens_count_after_the_response() {
+    #[tokio::test]
+    async fn tokens_count_after_the_response() {
         let snap = snapshot(serde_json::json!([{
             "level": "key", "id": "key_example0001", "organization_id": "org_default01",
             "rate_limits": [{"metric": "total_tokens", "limit": 1000, "window_seconds": 60}]
         }]));
         let k = key(&snap);
         let l = Arc::new(Limiter::new());
-        let a = l.admit(&snap, &k, NOW).unwrap();
+        let a = l.admit(&snap, &k, NOW).await.unwrap();
         a.observe(Some(&usage(700, 400)), None, NOW + 1);
         a.observe(Some(&usage(700, 400)), None, NOW + 1); // counted once
-        let e = l.admit(&snap, &k, NOW + 2).unwrap_err();
+        let e = l.admit(&snap, &k, NOW + 2).await.unwrap_err();
         assert!(e.message.contains("1000 token"), "{}", e.message);
     }
 
-    #[test]
-    fn budget_adds_baseline_and_local_spend() {
+    #[tokio::test]
+    async fn budget_adds_baseline_and_local_spend() {
         let snap = snapshot(serde_json::json!([{
             "level": "organization", "id": "org_default01", "organization_id": "org_default01",
             "budget": {"amount": "10", "currency": "USD", "period": "month"}
@@ -894,17 +1278,17 @@ mod tests {
             },
             NOW,
         );
-        let a = l.admit(&snap, &k, NOW).unwrap();
+        let a = l.admit(&snap, &k, NOW).await.unwrap();
         a.observe(None, Some((money::parse("1.5").unwrap(), "USD")), NOW);
-        assert!(l.admit(&snap, &k, NOW).is_ok());
-        let b = l.admit(&snap, &k, NOW).unwrap();
+        assert!(l.admit(&snap, &k, NOW).await.is_ok());
+        let b = l.admit(&snap, &k, NOW).await.unwrap();
         // Spend in another currency never counts.
         b.observe(None, Some((money::parse("5").unwrap(), "EUR")), NOW);
-        assert!(l.admit(&snap, &k, NOW).is_ok());
+        assert!(l.admit(&snap, &k, NOW).await.is_ok());
         b.observe(None, None, NOW);
-        let c = l.admit(&snap, &k, NOW).unwrap();
+        let c = l.admit(&snap, &k, NOW).await.unwrap();
         c.observe(None, Some((money::parse("0.5").unwrap(), "USD")), NOW + 5);
-        let e = l.admit(&snap, &k, NOW + 6).unwrap_err();
+        let e = l.admit(&snap, &k, NOW + 6).await.unwrap_err();
         assert_eq!(e.category, ErrorCategory::QuotaExceeded);
         // Until the next month: 2027-01-01T00:00:00Z.
         assert_eq!(e.retry_after, Some(1_798_761_600 - 1_797_175_206));
@@ -922,43 +1306,241 @@ mod tests {
             },
             NOW + 70,
         );
-        assert!(l.admit(&snap, &k, NOW + 71).is_ok());
+        assert!(l.admit(&snap, &k, NOW + 71).await.is_ok());
     }
 
     #[tokio::test]
-    async fn store_shares_counts_between_nodes() {
+    async fn requests_hold_on_the_sum_of_the_nodes_from_the_first_request() {
+        let snap = snapshot(serde_json::json!([{
+            "level": "key", "id": "key_example0001", "organization_id": "org_default01",
+            "rate_limits": [{"metric": "requests", "limit": 3, "window_seconds": 60}]
+        }]));
+        let k = key(&snap);
+        let store = Arc::new(Memory::default());
+        let (n1, n2) = nodes(&store);
+        // No sync at all: every admission asks the store.
+        n1.admit(&snap, &k, NOW).await.unwrap();
+        n1.admit(&snap, &k, NOW).await.unwrap();
+        // The first request of the key on node 2 already sees the two of node 1.
+        n2.admit(&snap, &k, NOW).await.unwrap();
+        let e = n2.admit(&snap, &k, NOW).await.unwrap_err();
+        assert_eq!(e.category, ErrorCategory::RateLimited, "{}", e.message);
+        let e = n1.admit(&snap, &k, NOW + 1).await.unwrap_err();
+        assert_eq!(e.retry_after, Some(59));
+        // The store counted each admitted request once, and no refused one.
+        assert_eq!(
+            store.value(&format!(
+                "lgw:rl:key:key_example0001:requests:60:{}",
+                NOW / 60
+            )),
+            3
+        );
+        n1.sync(NOW + 1).await;
+        assert_eq!(
+            store.value(&format!(
+                "lgw:rl:key:key_example0001:requests:60:{}",
+                NOW / 60
+            )),
+            3,
+            "the sync does not push again what the store counted"
+        );
+        // Once a node knows the window is full it refuses without asking.
+        let before = asked(&store);
+        assert!(n1.admit(&snap, &k, NOW + 2).await.is_err());
+        assert!(n2.admit(&snap, &k, NOW + 2).await.is_err());
+        assert_eq!(asked(&store), before);
+        // The next window asks again.
+        assert!(n2.admit(&snap, &k, NOW + 60).await.is_ok());
+    }
+
+    #[tokio::test]
+    async fn tokens_counted_by_another_node_hold_from_the_first_request() {
+        let snap = snapshot(serde_json::json!([{
+            "level": "key", "id": "key_example0001", "organization_id": "org_default01",
+            "rate_limits": [{"metric": "total_tokens", "limit": 1000, "window_seconds": 60}]
+        }]));
+        let k = key(&snap);
+        let store = Arc::new(Memory::default());
+        let (n1, n2) = nodes(&store);
+        n2.admit(&snap, &k, NOW)
+            .await
+            .unwrap()
+            .observe(Some(&usage(700, 400)), None, NOW);
+        n2.sync(NOW).await;
+        // Node 1 has never seen the key: it reads the total at admission.
+        let e = n1.admit(&snap, &k, NOW + 1).await.unwrap_err();
+        assert!(e.message.contains("1000 token"), "{}", e.message);
+        // A window whose total the node knows is not asked again.
+        let before = asked(&store);
+        assert!(n1.admit(&snap, &k, NOW + 1).await.is_err());
+        assert_eq!(asked(&store), before);
+    }
+
+    #[tokio::test]
+    async fn concurrent_requests_hold_on_the_sum_of_the_nodes() {
+        let snap = snapshot(serde_json::json!([{
+            "level": "project", "id": "prj_default01", "organization_id": "org_default01",
+            "rate_limits": [{"metric": "concurrent_requests", "limit": 2, "window_seconds": 1}]
+        }]));
+        let k = key(&snap);
+        let store = Arc::new(Memory::default());
+        let (n1, n2) = nodes(&store);
+        let a = n1.admit(&snap, &k, NOW).await.unwrap();
+        let _b = n2.admit(&snap, &k, NOW).await.unwrap();
+        let e = n2.admit(&snap, &k, NOW).await.unwrap_err();
+        assert!(e.message.contains("contemporanee"), "{}", e.message);
+        assert!(n1.admit(&snap, &k, NOW).await.is_err());
+        // The end of a request frees its slot for every node once the lease is removed.
+        drop(a);
+        assert_eq!(n1.lock().released.len(), 1);
+        n1.release().await;
+        assert_eq!(store.value("lgw:cc:project:prj_default01"), 1);
+        assert!(n2.admit(&snap, &k, NOW).await.is_ok());
+    }
+
+    #[tokio::test]
+    async fn the_slots_of_a_dead_node_come_back_when_its_leases_expire() {
+        let snap = snapshot(serde_json::json!([{
+            "level": "organization", "id": "org_default01", "organization_id": "org_default01",
+            "rate_limits": [{"metric": "concurrent_requests", "limit": 3, "window_seconds": 1}]
+        }]));
+        let k = key(&snap);
+        let store = Arc::new(Memory::default());
+        let (n1, n2) = nodes(&store);
+        // Node 1 takes two slots and dies: nobody renews or removes its leases.
+        let dead = [
+            n1.admit(&snap, &k, NOW).await.unwrap(),
+            n1.admit(&snap, &k, NOW).await.unwrap(),
+        ];
+        let alive = n2.admit(&snap, &k, NOW).await.unwrap();
+        assert!(n2.admit(&snap, &k, NOW).await.is_err());
+        // Node 2 renews its lease within its lifetime; those of node 1 run out.
+        let ttl = store.lease_ttl_ms;
+        store.now_ms.store(ttl * 2 / 3, Ordering::Relaxed);
+        n2.renew().await;
+        store.now_ms.store(ttl + 1, Ordering::Relaxed);
+        let one = n2.admit(&snap, &k, NOW + 16).await.unwrap();
+        let two = n2.admit(&snap, &k, NOW + 16).await.unwrap();
+        assert!(
+            n2.admit(&snap, &k, NOW + 16).await.is_err(),
+            "the renewed lease still holds its slot"
+        );
+        drop((dead, alive, one, two));
+    }
+
+    #[tokio::test]
+    async fn a_store_that_lost_its_leases_gets_them_back_at_the_renewal() {
+        let snap = snapshot(serde_json::json!([{
+            "level": "key", "id": "key_example0001", "organization_id": "org_default01",
+            "rate_limits": [{"metric": "concurrent_requests", "limit": 1, "window_seconds": 1}]
+        }]));
+        let k = key(&snap);
+        let store = Arc::new(Memory::default());
+        let (n1, n2) = nodes(&store);
+        let held = n1.admit(&snap, &k, NOW).await.unwrap();
+        store.flush();
+        n1.renew().await;
+        assert!(n2.admit(&snap, &k, NOW).await.is_err());
+        drop(held);
+    }
+
+    #[tokio::test]
+    async fn a_silent_store_leaves_the_decision_to_the_node() {
+        let snap = snapshot(serde_json::json!([{
+            "level": "key", "id": "key_example0001", "organization_id": "org_default01",
+            "rate_limits": [
+                {"metric": "requests", "limit": 2, "window_seconds": 60},
+                {"metric": "concurrent_requests", "limit": 5, "window_seconds": 1}
+            ]
+        }]));
+        let k = key(&snap);
+        let store = Arc::new(Memory::default());
+        let (n1, _) = nodes(&store);
+        store.hang.store(true, Ordering::Relaxed);
+        let started = Instant::now();
+        let first = n1.admit(&snap, &k, NOW).await.unwrap();
+        assert!(started.elapsed() >= ASK_TIMEOUT);
+        assert!(started.elapsed() < ASK_TIMEOUT * 5);
+        // The lease asked for is removed in case the store ran the call; the request
+        // holds one of its own, written at the next renewal.
+        assert_eq!(n1.lock().released.len(), 1);
+        assert_eq!(n1.lock().leases.len(), 1);
+        // For a while the node does not ask and counts on its own.
+        let _second = n1.admit(&snap, &k, NOW + 1).await.unwrap();
+        assert!(n1.admit(&snap, &k, NOW + 1).await.is_err());
+        assert_eq!(asked(&store), 1);
+        // The store answers again: what the node counted reaches it at the next sync.
+        store.hang.store(false, Ordering::Relaxed);
+        n1.sync(NOW + 2).await;
+        n1.renew().await;
+        n1.release().await;
+        assert_eq!(
+            store.value(&format!(
+                "lgw:rl:key:key_example0001:requests:60:{}",
+                NOW / 60
+            )),
+            2
+        );
+        assert_eq!(store.value("lgw:cc:key:key_example0001"), 2);
+        drop(first);
+        n1.release().await;
+        assert_eq!(store.value("lgw:cc:key:key_example0001"), 1);
+        // The window is full and the node knows it: refused without asking.
+        assert!(n1.admit(&snap, &k, NOW + 7).await.is_err());
+        assert_eq!(asked(&store), 1);
+        // Past the pause, a request with room to check asks the store again.
+        assert!(n1.admit(&snap, &k, NOW + 60).await.is_ok());
+        assert_eq!(asked(&store), 2);
+    }
+
+    #[tokio::test]
+    async fn an_abandoned_admission_gives_its_lease_back() {
+        let snap = snapshot(serde_json::json!([{
+            "level": "key", "id": "key_example0001", "organization_id": "org_default01",
+            "rate_limits": [{"metric": "concurrent_requests", "limit": 1, "window_seconds": 1}]
+        }]));
+        let k = key(&snap);
+        let store = Arc::new(Memory::default());
+        let (n1, _) = nodes(&store);
+        store.hang.store(true, Ordering::Relaxed);
+        // The client goes away while the node waits for the store.
+        let gone = tokio::time::timeout(Duration::from_millis(10), n1.admit(&snap, &k, NOW)).await;
+        assert!(gone.is_err());
+        assert_eq!(n1.lock().released.len(), 1);
+        assert!(n1.lock().leases.is_empty());
+    }
+
+    #[tokio::test]
+    async fn budgets_are_shared_and_a_store_down_leaves_each_node_its_own_counts() {
         let snap = snapshot(serde_json::json!([{
             "level": "key", "id": "key_example0001", "organization_id": "org_default01",
             "rate_limits": [{"metric": "requests", "limit": 3, "window_seconds": 60}],
             "budget": {"amount": "1", "currency": "USD", "period": "day"}
         }]));
         let k = key(&snap);
-        let store = Memory::default();
-        let (n1, n2) = (Arc::new(Limiter::new()), Arc::new(Limiter::new()));
-        n1.use_store();
-        n2.use_store();
+        let store = Arc::new(Memory::default());
+        let (n1, n2) = nodes(&store);
         for _ in 0..2 {
-            n1.admit(&snap, &k, NOW).unwrap();
+            n1.admit(&snap, &k, NOW).await.unwrap();
         }
-        let a = n2.admit(&snap, &k, NOW).unwrap();
+        let a = n2.admit(&snap, &k, NOW).await.unwrap();
         a.observe(None, Some((money::parse("1").unwrap(), "USD")), NOW);
-        n1.sync(&store, NOW).await;
-        n2.sync(&store, NOW).await;
-        n1.sync(&store, NOW).await;
-        // Three requests across the two nodes, and the budget spent on the other node.
-        let e = n1.admit(&snap, &k, NOW + 1).unwrap_err();
+        n2.sync(NOW).await;
+        n1.sync(NOW).await;
+        // The budget spent on the other node.
+        let e = n1.admit(&snap, &k, NOW + 1).await.unwrap_err();
         assert_eq!(e.category, ErrorCategory::QuotaExceeded, "{}", e.message);
         // With the store down a node falls back to its own counts.
         store.down.store(true, Ordering::Relaxed);
-        n1.sync(&store, NOW + 2).await;
+        n1.sync(NOW + 2).await;
         assert!(
-            n1.admit(&snap, &k, NOW + 3).is_ok(),
+            n1.admit(&snap, &k, NOW + 3).await.is_ok(),
             "n1 counted two requests itself"
         );
-        let e = n1.admit(&snap, &k, NOW + 3).unwrap_err();
+        let e = n1.admit(&snap, &k, NOW + 3).await.unwrap_err();
         assert_eq!(e.category, ErrorCategory::RateLimited, "{}", e.message);
         assert!(
-            n2.admit(&snap, &k, NOW + 3).is_err(),
+            n2.admit(&snap, &k, NOW + 3).await.is_err(),
             "n2 spent the budget itself"
         );
     }
@@ -993,13 +1575,13 @@ mod tests {
         }
     }
 
-    #[test]
-    fn a_new_budget_counts_the_spend_from_before_it_existed() {
+    #[tokio::test]
+    async fn a_new_budget_counts_the_spend_from_before_it_existed() {
         // The key spends 1.5 USD while no level has limits...
         let free = snapshot(serde_json::json!([]));
         let k = key(&free);
         let l = Arc::new(Limiter::new());
-        let a = l.admit(&free, &k, NOW).unwrap();
+        let a = l.admit(&free, &k, NOW).await.unwrap();
         a.observe(None, Some((money::parse("1.5").unwrap(), "USD")), NOW);
         // ...then the project gets a 2 USD budget. The ledger knows 1 USD up to a minute
         // ago: the 1.5 USD after its cutoff are only on this node.
@@ -1018,7 +1600,7 @@ mod tests {
             ),
             NOW + 20,
         );
-        let e = l.admit(&budgeted, &k, NOW + 20).unwrap_err();
+        let e = l.admit(&budgeted, &k, NOW + 20).await.unwrap_err();
         assert_eq!(e.category, ErrorCategory::QuotaExceeded, "{}", e.message);
     }
 
@@ -1026,17 +1608,15 @@ mod tests {
     async fn a_new_budget_counts_what_other_nodes_spent_before_it_existed() {
         let free = snapshot(serde_json::json!([]));
         let k = key(&free);
-        let store = Memory::default();
-        let (n1, n2) = (Arc::new(Limiter::new()), Arc::new(Limiter::new()));
-        n1.use_store();
-        n2.use_store();
+        let store = Arc::new(Memory::default());
+        let (n1, n2) = nodes(&store);
         // Node 2 spends 1.5 USD with no budget anywhere and pushes it to the store.
-        n2.admit(&free, &k, NOW).unwrap().observe(
+        n2.admit(&free, &k, NOW).await.unwrap().observe(
             None,
             Some((money::parse("1.5").unwrap(), "USD")),
             NOW,
         );
-        n2.sync(&store, NOW).await;
+        n2.sync(NOW).await;
         // A 2 USD daily budget appears; node 1 has spent nothing itself.
         let budgeted = snapshot(serde_json::json!([{
             "level": "project", "id": "prj_default01", "organization_id": "org_default01",
@@ -1054,26 +1634,22 @@ mod tests {
             ),
             NOW + 1,
         );
-        n1.sync(&store, NOW + 1).await;
-        let e = n1.admit(&budgeted, &k, NOW + 2).unwrap_err();
+        n1.sync(NOW + 1).await;
+        let e = n1.admit(&budgeted, &k, NOW + 2).await.unwrap_err();
         assert_eq!(e.category, ErrorCategory::QuotaExceeded, "{}", e.message);
     }
 
-    #[test]
-    fn spend_without_a_budget_is_forgotten_after_a_while() {
+    #[tokio::test]
+    async fn spend_without_a_budget_is_forgotten_after_a_while() {
         let free = snapshot(serde_json::json!([]));
         let k = key(&free);
         let l = Arc::new(Limiter::new());
-        l.admit(&free, &k, NOW).unwrap().observe(
+        l.admit(&free, &k, NOW).await.unwrap().observe(
             None,
             Some((money::parse("1").unwrap(), "USD")),
             NOW,
         );
-        assert_eq!(
-            l.inner.lock().unwrap().spend.len(),
-            3,
-            "key, project, organization"
-        );
+        assert_eq!(l.lock().spend.len(), 3, "key, project, organization");
         l.apply_baseline(
             &SpendDoc {
                 cutoff: "2026-12-13T15:20:00Z".into(),
@@ -1081,6 +1657,6 @@ mod tests {
             },
             NOW + UNBUDGETED_KEEP + BUCKET,
         );
-        assert!(l.inner.lock().unwrap().spend.is_empty());
+        assert!(l.lock().spend.is_empty());
     }
 }

@@ -52,7 +52,9 @@ Violare uno di questi punti richiede un nuovo ADR approvato, non una modifica al
    dashboard è un suo client puro. Nessun file di configurazione da editare a mano, salvo
    i tre parametri di avvio (DB, chiave master, URL pubblico). ([ADR-0006](docs/adr/0006-admin-api-fonte-di-verita.md))
 4. **Piano dati senza stato e fuori dal DB.** Il percorso caldo non interroga database in
-   modo sincrono: legge lo snapshot di configurazione in memoria.
+   modo sincrono: legge lo snapshot di configurazione in memoria. Unica attesa ammessa: con
+   più nodi, una chiamata allo store dei contatori all'ammissione, con tempo massimo e
+   ripiego ([ADR-0042](docs/adr/0042-richieste-contate-nello-store-all-ammissione.md)).
 5. **Piano di controllo fuori dal percorso critico.** Se cade, il traffico continua con
    l'ultimo snapshot noto.
 6. **Multi-tenant dal primo giorno.** Ogni entità porta `tenant_id`

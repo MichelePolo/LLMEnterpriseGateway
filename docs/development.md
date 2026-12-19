@@ -65,7 +65,8 @@ I container di sviluppo hanno `restart: unless-stopped`: ripartono da soli dopo 
 di Docker o della macchina, finché non li si ferma con `docker compose stop` o `down`.
 
 Con più nodi serve anche lo store dei contatori: `--profile multinode` avvia Valkey, che i nodi
-trovano con `GATEWAY_COUNTER_STORE_URL=redis://127.0.0.1:6379`.
+trovano con `GATEWAY_COUNTER_STORE_URL=redis://127.0.0.1:6379`. Gli stessi indirizzo e
+profilo servono ai test dello store vero (`LGW_TEST_COUNTER_STORE_URL`, [sotto](#verifiche)).
 
 ### Bifrost in locale
 
@@ -287,7 +288,8 @@ Le stesse che esegue la CI ([.github/workflows/ci.yml](../.github/workflows/ci.y
 cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
 LGW_TEST_DATABASE_URL=postgres://gateway:gateway-dev@127.0.0.1:5432/gateway \
-  cargo test --workspace                           # con i test su PostgreSQL vero
+LGW_TEST_COUNTER_STORE_URL=redis://127.0.0.1:6379 \
+  cargo test --workspace                           # con PostgreSQL e Valkey veri
 python3 spec/tools/validate_documents.py          # snapshot ed eventi di consumo
 cd console && npm run lint && npm run typecheck && npm test && npm run build
 cargo clippy -p lgw-control-plane --all-targets --features console -- -D warnings
@@ -302,6 +304,11 @@ PostgreSQL vero, creando un database nuovo per ogni test (lo saltano se
 `LGW_TEST_DATABASE_URL` manca; in CI c'è un servizio PostgreSQL). Le query sono SQLx a
 runtime, senza le macro che controllano il SQL alla compilazione: la build non ha bisogno
 di un database.
+
+`crates/gateway/src/counters.rs` prova gli script dello store dei contatori su un Valkey
+vero quando c'è `LGW_TEST_COUNTER_STORE_URL` (in CI c'è un servizio Valkey): ogni
+esecuzione usa chiavi sue, `lgw:test:<uuid>:*`, che scadono da sole. Lo stesso contratto
+gira sempre sullo store in memoria che usano gli altri test del limiter.
 
 Ogni file in `tests/` diventa un eseguibile intero, con dentro tutto il crate: con le
 informazioni di debug complete la build riempie il disco del runner. Per questo la CI

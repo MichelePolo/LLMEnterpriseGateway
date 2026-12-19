@@ -19,10 +19,14 @@ attesa lunga ([ADR-0014](../adr/0014-distribuzione-snapshot-pull.md)).
   sostituisce in modo atomico quando ne arriva uno nuovo.
 - **Metering asincrono.** Il conteggio dei token si chiude a fine stream, l'evento parte
   sul bus senza bloccare la risposta.
-- **Rate limit a due livelli.** Contatori locali a finestra fissa su ogni nodo,
-  sincronizzati ogni secondo con lo store condiviso; la spesa dei budget parte dal ledger
-  ([ADR-0024](../adr/0024-limiti-e-budget-sui-nodi.md)). Si accetta un piccolo sforamento in
-  cambio di zero latenza.
+- **Rate limit sulla somma dei nodi.** Con un nodo solo i contatori stanno in memoria e
+  sono esatti. Con più nodi, richieste e richieste contemporanee si contano nello store
+  condiviso all'ammissione, con una sola chiamata atomica e lease che scadono se un nodo
+  cade ([ADR-0042](../adr/0042-richieste-contate-nello-store-all-ammissione.md)): costa un'andata e ritorno, 0,03 ms
+  sul PC, solo per le chiavi che hanno questi limiti. Token e spesa si conoscono a risposta
+  finita: si contano in memoria e si scambiano con lo store ogni secondo, e la spesa dei
+  budget parte dal ledger ([ADR-0024](../adr/0024-limiti-e-budget-sui-nodi.md)). Lì si
+  accetta un piccolo sforamento.
 - **Streaming end-to-end.** SSE con backpressure; il gateway non bufferizza mai una
   risposta intera.
 - **Isolamento dei guasti.** Pool di connessioni per provider (bulkhead), timeout e
@@ -34,7 +38,7 @@ attesa lunga ([ADR-0014](../adr/0014-distribuzione-snapshot-pull.md)).
 | --- | --- |
 | Piano di controllo giù | Il traffico continua con l'ultimo snapshot; la console non è disponibile |
 | Piano di controllo irraggiungibile per gli eventi | Eventi su buffer locale su disco, rispediti al ritorno |
-| Store dei contatori giù | Solo bucket locali; il limite globale diventa approssimato |
+| Store dei contatori giù o lento | Se non risponde entro 100 ms il nodo decide con i propri conteggi per 5 secondi; il limite globale diventa approssimato. I lease di un nodo caduto scadono entro 15 secondi |
 | Sidecar Bifrost giù su un nodo | Il nodo si dichiara non pronto (readiness) e l'edge lo esclude |
 | Provider lento o in errore | Circuit breaker aperto, fallback al deployment successivo della rotta |
 

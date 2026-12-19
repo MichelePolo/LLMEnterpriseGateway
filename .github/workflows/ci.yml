@@ -50,9 +50,17 @@ jobs:
         options: >-
           --health-cmd "pg_isready -U gateway -d gateway"
           --health-interval 5s --health-timeout 5s --health-retries 10
+      valkey:
+        image: valkey/valkey:8-alpine
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "valkey-cli ping"
+          --health-interval 5s --health-timeout 5s --health-retries 10
     env:
       # Integration tests of the control plane create one database per test.
       LGW_TEST_DATABASE_URL: postgres://gateway:gateway-ci@127.0.0.1:5432/gateway
+      # The scripts of the counter store run on a real Valkey (ADR-0042).
+      LGW_TEST_COUNTER_STORE_URL: redis://127.0.0.1:6379
       # Every file in tests/ links into a whole executable: with full debug info the build
       # fills the disk of the runner. Line tables keep file and line in the backtraces.
       CARGO_PROFILE_DEV_DEBUG: line-tables-only
