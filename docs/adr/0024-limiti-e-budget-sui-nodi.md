@@ -1,6 +1,6 @@
 # ADR-0024: Limiti e budget applicati sui nodi, spesa ricalcolata dal ledger
 
-- **Stato:** Accettato
+- **Stato:** Accettato; in parte superato da [ADR-0042](0042-richieste-contate-nello-store-all-ammissione.md)
 - **Data:** 2026-12-13
 - **Decisori:** Michele Polo (scelte 3A e 4A della fase 6.4)
 
