@@ -17,6 +17,7 @@ members = [
     "crates/egress",
     "crates/dev-oidc",
     "crates/policy",
+    "crates/lgw-cli",
 ]
 
 [workspace.package]
@@ -79,6 +80,8 @@ base64 = "0.23"
 url = "2"
 openidconnect = { version = "4.1", default-features = false }
 regex = "1"
+clap = { version = "4.6", features = ["derive"] }
+rustix = { version = "1", features = ["fs"] }
 redis = { version = "1.8", default-features = false, features = ["tokio-comp", "connection-manager", "script", "tokio-rustls-comp", "tls-rustls-webpki-roots"] }
 
 [workspace.lints.rust]

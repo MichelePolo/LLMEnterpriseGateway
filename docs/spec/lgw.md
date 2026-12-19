@@ -40,8 +40,13 @@ contratto.
 | `uninstall` | con `--purge-data` | `--purge-data`: toglie anche database, backup e segreti |
 | `version` | | |
 
+- `check` esegue tutti i controlli e li riporta tutti, anche dopo il primo che non passa:
+  una sola esecuzione mostra tutto da sistemare. Il comando fallisce con il primo
+  controllo fallito, il cui codice decide l'uscita. Non crea e non cambia nulla.
 - `install`:
-  - L'URL pubblico decide anche la porta di Caddy; con `--tls off` può essere `http://`.
+  - L'URL pubblico decide anche le porte di Caddy. Con `acme` e `files` sono la 80 e
+    quella dell'URL, la 443 se l'URL non la indica. Con `--tls off` l'URL può essere
+    `http://` e Caddy prende solo la sua porta, la 80 se l'URL non la indica.
   - L'URL del database e il token del registro arrivano da file, mai come valori nella riga
     di comando, dove `ps` li mostrerebbe.
   - Le porte interne le sceglie `lgw` fra quelle libere e le ricorda in `state.json`;
@@ -94,6 +99,10 @@ Un oggetto, sempre con la stessa forma:
 
 `message`, `remedy` e i messaggi degli avvisi sono in italiano, per la persona. L'agente
 decide in base a `code`, che non cambia significato.
+
+Con `--json` anche un errore d'uso è un oggetto, con `usage.invalid`. Fa eccezione un
+comando sconosciuto, che non ha un nome da mettere in `command`: stdout resta vuoto,
+stderr spiega e l'uscita è `2`.
 
 ## Codici d'uscita
 

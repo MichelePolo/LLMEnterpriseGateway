@@ -1,0 +1,257 @@
+//! The `lgw` binary as an agent sees it: one JSON object on stdout, valid against
+//! spec/schemas/lgw/0.1, with the exit code it declares, and no secret anywhere.
+
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::TcpListener;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+
+use serde_json::{Value, json};
+
+const SCHEMA: &str = include_str!("../../../spec/schemas/lgw/0.1/output.schema.json");
+
+fn lgw(args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_lgw"))
+        .args(args)
+        .output()
+        .expect("lgw runs")
+}
+
+/// The object on stdout, checked against the schema and against the exit code.
+fn object(out: &Output) -> Value {
+    let stdout = String::from_utf8(out.stdout.clone()).unwrap();
+    assert_eq!(stdout.lines().count(), 1, "one line on stdout: {stdout}");
+    let value: Value = serde_json::from_str(&stdout).unwrap();
+    let schema: Value = serde_json::from_str(SCHEMA).unwrap();
+    let validator = jsonschema::validator_for(&schema).unwrap();
+    let errors: Vec<String> = validator
+        .iter_errors(&value)
+        .map(|e| format!("{e} at {}", e.instance_path()))
+        .collect();
+    assert!(errors.is_empty(), "{errors:?} in {value}");
+    assert_eq!(value["exit_code"], out.status.code().unwrap(), "{value}");
+    value
+}
+
+fn temp(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("lgw-cli-it-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+#[test]
+fn version_lists_pinned_images() {
+    let out = lgw(&["version", "--json"]);
+    let v = object(&out);
+    assert_eq!(v["ok"], true);
+    assert_eq!(v["result"]["lgw"], v["lgw_version"]);
+    let names: Vec<&str> = v["result"]["images"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|i| i["name"].as_str().unwrap())
+        .collect();
+    assert!(
+        names.ends_with(&["bifrost", "caddy", "postgres", "valkey"]),
+        "{names:?}"
+    );
+}
+
+#[test]
+fn usage_errors_are_objects_with_exit_code_2() {
+    let v = object(&lgw(&["--json", "api", "GET"]));
+    assert_eq!(
+        (v["command"].as_str(), v["error"]["code"].as_str()),
+        (Some("api"), Some("usage.invalid"))
+    );
+    let v = object(&lgw(&["check", "--json", "--tls", "acme"]));
+    assert_eq!(v["error"]["code"], "usage.option_missing");
+    assert_eq!(v["error"]["details"]["option"], "--public-url");
+    let v = object(&lgw(&[
+        "check",
+        "--json",
+        "--public-url",
+        "http://gw.example.com",
+        "--tls",
+        "acme",
+    ]));
+    assert_eq!(v["error"]["code"], "usage.invalid");
+    // An unknown command has no object: clap explains, and the exit code is still 2.
+    let out = lgw(&["--json", "frobnicate"]);
+    assert_eq!(out.status.code(), Some(2));
+    assert!(out.stdout.is_empty());
+}
+
+#[test]
+fn check_reports_every_check_on_this_host() {
+    let dir = temp("check");
+    let target = dir.join("opt/lgw");
+    let out = lgw(&[
+        "check",
+        "--json",
+        "--dir",
+        target.to_str().unwrap(),
+        "--public-url",
+        "http://127.0.0.1:1",
+        "--tls",
+        "off",
+    ]);
+    let v = object(&out);
+    let names: Vec<&str> = v["result"]["checks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| c["name"].as_str().unwrap())
+        .collect();
+    assert!(
+        names.starts_with(&["sistema", "docker"])
+            && names.contains(&"cartella")
+            && names.contains(&"porta 1"),
+        "{names:?}"
+    );
+    assert!(!target.exists(), "check creates nothing");
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn api_without_an_installation_is_a_conflict() {
+    let dir = temp("noinstall");
+    let v = object(&lgw(&[
+        "api",
+        "GET",
+        "/organizations",
+        "--json",
+        "--dir",
+        dir.to_str().unwrap(),
+    ]));
+    assert_eq!(
+        (v["error"]["code"].as_str(), v["exit_code"].as_i64()),
+        (Some("install.not_found"), Some(6))
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// A control plane that answers one request with `body`, and hands back the request.
+fn one_answer(status: u16, body: &'static str) -> (u16, std::thread::JoinHandle<String>) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let handle = std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        let mut reader = BufReader::new(stream.try_clone().unwrap());
+        let mut head = String::new();
+        let mut length = 0;
+        loop {
+            let mut line = String::new();
+            reader.read_line(&mut line).unwrap();
+            if let Some(v) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+                length = v.trim().parse().unwrap();
+            }
+            head.push_str(&line);
+            if line == "\r\n" {
+                break;
+            }
+        }
+        let mut body_in = vec![0; length];
+        reader.read_exact(&mut body_in).unwrap();
+        write!(
+            stream,
+            "HTTP/1.1 {status} X\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+            body.len()
+        )
+        .unwrap();
+        head + &String::from_utf8(body_in).unwrap()
+    });
+    (port, handle)
+}
+
+fn installation(root: &Path, port: u16) {
+    std::fs::create_dir_all(root.join("secrets")).unwrap();
+    std::fs::write(
+        root.join("state.json"),
+        json!({"version": "0.1.0", "ports": {"control_plane": port}}).to_string(),
+    )
+    .unwrap();
+    std::fs::write(root.join("secrets/admin-token"), "lgw_adm_integration\n").unwrap();
+}
+
+#[test]
+fn api_saves_the_secrets_of_the_answer_and_prints_none() {
+    let (port, request) = one_answer(
+        201,
+        r#"{"id":"tok_01","name":"ci","secret":"lgw_adm_issued_secret_value"}"#,
+    );
+    let root = temp("api");
+    installation(&root, port);
+    let credential = root.join("credential");
+    std::fs::write(&credential, "sk-person-wrote-this\n").unwrap();
+    let out = lgw(&[
+        "api",
+        "POST",
+        "/me/tokens",
+        "--json",
+        "--dir",
+        root.to_str().unwrap(),
+        "--secret-in",
+        &format!("/note={}", credential.display()),
+    ]);
+    let v = object(&out);
+    let everything = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    for secret in [
+        "lgw_adm_issued_secret_value",
+        "sk-person-wrote-this",
+        "lgw_adm_integration",
+    ] {
+        assert!(
+            !everything.contains(secret),
+            "{secret} leaked: {everything}"
+        );
+    }
+    let saved = v["result"]["body"]["secret"]["saved_to"].as_str().unwrap();
+    assert_eq!(
+        std::fs::read_to_string(saved).unwrap(),
+        "lgw_adm_issued_secret_value\n"
+    );
+    assert_eq!(
+        (v["changed"].as_bool(), v["result"]["status"].as_i64()),
+        (Some(true), Some(201))
+    );
+    let sent = request.join().unwrap();
+    assert!(sent.starts_with("POST /admin/v1/me/tokens HTTP/1.1"));
+    assert!(
+        sent.ends_with(r#"{"note":"sk-person-wrote-this"}"#),
+        "{sent}"
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn api_reports_a_refusal_with_the_problem() {
+    let (port, _request) = one_answer(
+        422,
+        r#"{"type":"about:blank","title":"Unprocessable","status":422,"detail":"name is required"}"#,
+    );
+    let root = temp("refused");
+    installation(&root, port);
+    let v = object(&lgw(&[
+        "api",
+        "POST",
+        "/organizations",
+        "--json",
+        "--dir",
+        root.to_str().unwrap(),
+    ]));
+    assert_eq!(
+        (v["error"]["code"].as_str(), v["exit_code"].as_i64()),
+        (Some("api.request_refused"), Some(2))
+    );
+    assert_eq!(
+        v["error"]["details"]["problem"]["detail"],
+        "name is required"
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}
