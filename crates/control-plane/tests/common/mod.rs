@@ -58,6 +58,15 @@ pub async fn empty_database() -> Option<sqlx::PgPool> {
 
 /// A harness whose `GATEWAY_BIFROST_URL` is `bifrost_url` (a fake Bifrost of the test).
 pub async fn harness_with_bifrost(bifrost_url: &str) -> Option<Harness> {
+    harness_at(bifrost_url, "http://localhost:5173").await
+}
+
+/// A harness whose `GATEWAY_PUBLIC_URL` is `public_url`.
+pub async fn harness_with_public_url(public_url: &str) -> Option<Harness> {
+    harness_at("http://127.0.0.1:8090", public_url).await
+}
+
+async fn harness_at(bifrost_url: &str, public_url: &str) -> Option<Harness> {
     let pool = empty_database().await?;
     MIGRATOR.run(&pool).await.unwrap();
     let vault = Vault::new(&Secret::new("integration-test-master-key-000000"));
@@ -73,11 +82,12 @@ pub async fn harness_with_bifrost(bifrost_url: &str) -> Option<Harness> {
         compile: Arc::new(Notify::new()),
         published,
         bifrost_url: bifrost_url.into(),
-        public_url: "http://localhost:5173".into(),
+        public_url: public_url.into(),
         oidc: Default::default(),
         shutdown,
         tests: Default::default(),
         access: Default::default(),
+        console: Default::default(),
     });
     tokio::spawn(compiler::run(state.clone(), publish));
     Some(Harness {

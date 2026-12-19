@@ -46,6 +46,18 @@ cargo run -p lgw-gateway                              # nodo su 127.0.0.1:8088 (
 cd console && npm install && npm run dev              # console su localhost:5173
 ```
 
+In sviluppo la console la serve Vite. Fuori dallo sviluppo la serve il `control-plane`
+dallo stesso indirizzo dell'Admin API, con la console compilata dentro il binario
+([ADR-0037](adr/0037-console-servita-dal-control-plane.md)):
+
+```bash
+(cd console && npm run build)                              # prima la build della console
+cargo run -p lgw-control-plane --features console          # console e Admin API su 8081
+```
+
+Senza la feature `console` il binario serve solo le API, così `cargo build` e i test non
+chiedono npm. La build cerca `console/dist`; `LGW_CONSOLE_DIST` indica un'altra cartella.
+
 Per usare il gateway nel lavoro di tutti i giorni c'è un ambiente separato, che lo sviluppo
 non tocca: [daily-use.md](daily-use.md).
 
@@ -278,6 +290,8 @@ LGW_TEST_DATABASE_URL=postgres://gateway:gateway-dev@127.0.0.1:5432/gateway \
   cargo test --workspace                           # con i test su PostgreSQL vero
 python3 spec/tools/validate_documents.py          # snapshot ed eventi di consumo
 cd console && npm run lint && npm run typecheck && npm test && npm run build
+cargo clippy -p lgw-control-plane --all-targets --features console -- -D warnings
+cargo test -p lgw-control-plane --features console --test console   # dopo la build della console
 ```
 
 `crates/control-plane/tests/admin_api.rs` prova l'Admin API e la distribuzione su un
@@ -378,6 +392,16 @@ all'accesso.
 su `localhost:5173` e inoltra `/admin` alla porta 8081; `npm run preview` fa lo stesso con
 la build di produzione. Al primo avvio la console mostra la procedura guidata: il token di
 setup è nel log del `control-plane`.
+
+**Niente script in linea.** In produzione la console esce con una Content-Security-Policy
+che ammette script solo dai suoi file ([ADR-0037](adr/0037-console-servita-dal-control-plane.md)):
+niente `<script>` con codice in `index.html`, niente `eval`, niente gestori negli
+attributi. Il tema lo applica `public/theme-init.js` prima del primo disegno, e
+`src/theme/` lo tiene poi in riga senza librerie che rendono script. Gli stili in linea
+sono ammessi. Una chiamata verso un'origine nuova va aggiunta a `connect-src` in
+`crates/control-plane/src/console.rs`: oggi ci sono solo la console stessa e l'URL del
+gateway. `src/test/theme.test.tsx` controlla `index.html`; i test del `control-plane`
+controllano le intestazioni e, con la feature, la pagina compilata.
 
 **Test.** `src/test/console-flows.test.tsx` percorre la console intera con un'Admin API
 finta (`src/test/helpers.tsx`): procedura guidata, accesso, fine della sessione su `401`,

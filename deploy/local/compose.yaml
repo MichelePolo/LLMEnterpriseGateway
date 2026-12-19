@@ -6,7 +6,8 @@
 #   docker compose -p lgw-local --env-file ~/.config/lgw/compose.env \
 #     -f deploy/local/compose.yaml up -d
 #
-# The control plane and the node run as systemd user services, not here.
+# The control plane and the node run as systemd user services, not here. The control plane
+# serves the console too, from its own binary (ADR-0037).
 name: lgw-local
 
 services:
@@ -46,21 +47,6 @@ services:
       - ./bifrost-config.json:/app/data/config.json:ro
     tmpfs:
       - /app/data:mode=1777,size=256m
-
-  # The built console, plus /admin forwarded to the control plane: the same origin the
-  # Vite dev server gives, so the OIDC callback and the session cookie work unchanged.
-  console:
-    restart: unless-stopped
-    image: caddy:2-alpine
-    network_mode: host
-    environment:
-      LGW_CONSOLE_PORT: ${LGW_CONSOLE_PORT:-9173}
-      LGW_ADMIN_UPSTREAM: 127.0.0.1:${LGW_ADMIN_PORT:-9081}
-    volumes:
-      - ./Caddyfile:/etc/caddy/Caddyfile:ro
-      # The parent directory, not the console itself: lgw-local swaps the console
-      # directory on promote and a bind mount would keep pointing at the old one.
-      - ${LGW_WWW_DIR:?run lgw-local install first}:/srv:ro
 
 volumes:
   postgres-data:

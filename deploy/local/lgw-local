@@ -20,8 +20,8 @@ BIN_LINKS=$HOME/.local/bin
 
 DB_PORT=5434
 BIFROST_PORT=9090
+# The control plane: console, Admin API and distribution on one origin (ADR-0037).
 CONSOLE_PORT=9173
-ADMIN_PORT=9081
 GATEWAY_PORT=9088
 SERVICES=(lgw-control-plane lgw-gateway)
 
@@ -75,16 +75,13 @@ LGW_DB_PORT=$DB_PORT
 LGW_BIFROST_SETUP_TOKEN=$(random 24)
 LGW_BIFROST_ADMIN_PASSWORD=$(random 24)
 LGW_BIFROST_PORT=$BIFROST_PORT
-LGW_CONSOLE_PORT=$CONSOLE_PORT
-LGW_ADMIN_PORT=$ADMIN_PORT
-LGW_WWW_DIR=$DATA/www
 EOF
         # The master key seals every secret in the database: a dump is useless without it.
         secret_write "$CONF/control-plane.env" <<EOF
 GATEWAY_DATABASE_URL=postgres://gateway:$db_password@127.0.0.1:$DB_PORT/gateway
 GATEWAY_MASTER_KEY=$(random 48)
 GATEWAY_PUBLIC_URL=http://localhost:$CONSOLE_PORT
-GATEWAY_ADMIN_LISTEN=127.0.0.1:$ADMIN_PORT
+GATEWAY_ADMIN_LISTEN=127.0.0.1:$CONSOLE_PORT
 GATEWAY_BIFROST_URL=http://127.0.0.1:$BIFROST_PORT
 RUST_LOG=info
 EOF
@@ -99,10 +96,19 @@ ensure_bifrost_admin() {
     say "password d'amministratore di Bifrost aggiunta a $CONF/compose.env"
 }
 
+# Installations from before ADR-0037 ran the control plane on a port of its own, behind
+# Caddy: it now listens where the console is, and the node finds it there.
+move_control_plane_to_console_port() {
+    grep -qx "GATEWAY_ADMIN_LISTEN=127.0.0.1:$CONSOLE_PORT" "$CONF/control-plane.env" && return
+    sed -i "s|^GATEWAY_ADMIN_LISTEN=.*|GATEWAY_ADMIN_LISTEN=127.0.0.1:$CONSOLE_PORT|" "$CONF/control-plane.env"
+    sed -i "s|^GATEWAY_CONTROL_PLANE_URL=.*|GATEWAY_CONTROL_PLANE_URL=http://127.0.0.1:$CONSOLE_PORT|" "$CONF/gateway.env"
+    say "il piano di controllo passa alla porta della console ($CONSOLE_PORT) e la serve lui: Caddy esce (ADR-0037)"
+}
+
 write_gateway_env() {
     secret_write "$CONF/gateway.env" <<EOF
 GATEWAY_LISTEN=127.0.0.1:$GATEWAY_PORT
-GATEWAY_CONTROL_PLANE_URL=http://127.0.0.1:$ADMIN_PORT
+GATEWAY_CONTROL_PLANE_URL=http://127.0.0.1:$CONSOLE_PORT
 GATEWAY_NODE_TOKEN=$(cat "$CONF/node-token")
 GATEWAY_SNAPSHOT_PUBLIC_KEY=$(cat "$CONF/snapshot-public-key")
 GATEWAY_SNAPSHOT_PATH=$DATA/node/snapshot.json
@@ -136,8 +142,7 @@ build() { # ref
         git -C "$src" checkout --quiet --detach --force "$1"
     fi
     say "build di $1 ($(git -C "$src" log -1 --format='%h %s'))"
-    (cd "$src" && CARGO_TARGET_DIR=$CACHE/target cargo build --release --locked \
-        -p lgw-control-plane -p lgw-gateway)
+    # The console first: the control plane embeds its build (ADR-0037).
     local lock
     lock=$(sha256sum "$src/console/package-lock.json" | cut -d' ' -f1)
     if [[ ! -d $src/console/node_modules || $(cat "$CACHE/console-lock" 2>/dev/null) != "$lock" ]]; then
@@ -145,26 +150,36 @@ build() { # ref
         echo "$lock" >"$CACHE/console-lock"
     fi
     (cd "$src/console" && npm run build)
+    build_binaries
+}
+
+# The two binaries, the control plane with the console inside. Up to date, it costs a
+# second: `promote-built` calls it again, because the `build` of an lgw-local from before
+# ADR-0037 compiles the control plane without the console.
+build_binaries() {
+    (cd "$CACHE/src" && CARGO_TARGET_DIR=$CACHE/target cargo build --release --locked \
+        -p lgw-control-plane -p lgw-gateway --features lgw-control-plane/console)
 }
 
 # Copies the build into $DATA, keeping the previous one for `rollback`. Renames are
 # atomic: a running process keeps the binary it started with until it restarts.
 stage() {
     local src=$CACHE/src
-    mkdir -p "$DATA/bin/prev" "$DATA/www" "$DATA/deploy" "$DATA/clients" "$DATA/node" "$DATA/backups"
+    mkdir -p "$DATA/bin/prev" "$DATA/deploy" "$DATA/clients" "$DATA/node" "$DATA/backups"
     chmod 700 "$DATA" "$DATA/node" "$DATA/backups"
     local b
     for b in control-plane gateway; do
         [[ -f $DATA/bin/$b ]] && cp -p "$DATA/bin/$b" "$DATA/bin/prev/$b"
         cp "$CACHE/target/release/$b" "$DATA/bin/$b.new" && mv "$DATA/bin/$b.new" "$DATA/bin/$b"
     done
-    rm -rf "$DATA/www/console.new" "$DATA/www/console.prev"
-    cp -r "$src/console/dist" "$DATA/www/console.new"
-    [[ -d $DATA/www/console ]] && mv "$DATA/www/console" "$DATA/www/console.prev"
-    mv "$DATA/www/console.new" "$DATA/www/console"
+    # Says that the control plane of a build serves the console by itself: `rollback`
+    # cannot go back to one that needed Caddy.
+    rm -f "$DATA/bin/prev/console-embedded"
+    [[ -f $DATA/bin/console-embedded ]] && cp "$DATA/bin/console-embedded" "$DATA/bin/prev/"
+    touch "$DATA/bin/console-embedded"
     [[ -f $DATA/VERSION ]] && cp "$DATA/VERSION" "$DATA/bin/prev/VERSION"
-    # cp, not mv: Compose bind-mounts the Caddyfile and must keep seeing the same file.
-    cp "$src/deploy/local/compose.yaml" "$src/deploy/local/Caddyfile" "$src/deploy/local/bifrost-config.json" \
+    # cp, not mv: Compose bind-mounts bifrost-config.json and must keep seeing the same file.
+    cp "$src/deploy/local/compose.yaml" "$src/deploy/local/bifrost-config.json" \
         "$src/deploy/local/configure.py" "$DATA/deploy/"
     cp "$src/deploy/local/lgw-local" "$DATA/lgw-local.new" && mv "$DATA/lgw-local.new" "$DATA/lgw-local"
     cp "$src"/deploy/local/bin/* "$DATA/clients/"
@@ -198,10 +213,12 @@ drop_old_bifrost() {
 
 restart_services() {
     drop_old_bifrost
-    compose up -d --wait
-    compose restart console >/dev/null
+    # --remove-orphans: the Caddy container of the builds before ADR-0037 goes, and frees
+    # the port the control plane listens on now. Its files go with it.
+    compose up -d --wait --remove-orphans
+    rm -rf "$DATA/www" "$DATA/deploy/Caddyfile"
     systemctl --user restart "${SERVICES[@]}"
-    wait_http "http://127.0.0.1:$ADMIN_PORT/healthz" 60 || die "il piano di controllo non risponde: lgw-local logs control-plane"
+    wait_http "http://127.0.0.1:$CONSOLE_PORT/healthz" 60 || die "il piano di controllo non risponde: lgw-local logs control-plane"
     wait_http "http://127.0.0.1:$GATEWAY_PORT/readyz" 60 || die "il nodo non è pronto: lgw-local logs gateway"
     console_ok || die "la console non risponde su http://localhost:$CONSOLE_PORT"
 }
@@ -236,15 +253,15 @@ cmd_install() {
     ensure_bifrost_admin
     build "$ref"
     stage
-    say "avvio di PostgreSQL, Bifrost e console"
+    say "avvio di PostgreSQL e Bifrost"
     compose up -d --wait
 
     say "avvio del piano di controllo"
     local since
     since=$(date '+%Y-%m-%d %H:%M:%S')
     systemctl --user enable --now lgw-control-plane >/dev/null
-    wait_http "http://127.0.0.1:$ADMIN_PORT/healthz" 120 || die "il piano di controllo non risponde: lgw-local logs control-plane"
-    if ! curl -fsS "http://127.0.0.1:$ADMIN_PORT/admin/v1/setup" | grep -q '"required":true'; then
+    wait_http "http://127.0.0.1:$CONSOLE_PORT/healthz" 120 || die "il piano di controllo non risponde: lgw-local logs control-plane"
+    if ! curl -fsS "http://127.0.0.1:$CONSOLE_PORT/admin/v1/setup" | grep -q '"required":true'; then
         die "setup già completato ma configurazione incompleta: lgw-local reset, poi di nuovo install"
     fi
     SETUP_TOKEN_FILE=$(mktemp "$CONF/setup-token.XXXXXX")
@@ -257,7 +274,7 @@ cmd_install() {
     [[ -n $google_id ]] && extra+=(--google-client-id "$google_id" --google-client-secret-file "$google_secret")
     [[ -n $anthropic_key ]] && extra+=(--anthropic-key-file "$anthropic_key")
     [[ -n $openai_key ]] && extra+=(--openai-key-file "$openai_key")
-    python3 "$DATA/deploy/configure.py" --control-plane "http://127.0.0.1:$ADMIN_PORT" \
+    python3 "$DATA/deploy/configure.py" --control-plane "http://127.0.0.1:$CONSOLE_PORT" \
         --gateway-url "http://127.0.0.1:$GATEWAY_PORT" \
         --setup-token-file "$SETUP_TOKEN_FILE" --email "$email" --out "$CONF" \
         --monthly-budget "$budget" "${extra[@]}"
@@ -302,7 +319,9 @@ cmd_promote() {
 
 # Internal: the second half of `promote`, run by the lgw-local of the new build.
 cmd_promote_built() {
+    build_binaries
     ensure_bifrost_admin
+    move_control_plane_to_console_port
     # Migrations run when the new control plane starts and cannot be undone by a rollback.
     cmd_backup
     stage
@@ -313,16 +332,12 @@ cmd_promote_built() {
 
 cmd_rollback() {
     [[ -f $DATA/bin/prev/gateway ]] || die "nessuna build precedente"
+    [[ -f $DATA/bin/prev/console-embedded ]] \
+        || die "la build precedente serviva la console con Caddy, che non c'è più (ADR-0037): vedi «Tornare a una build con Caddy» in docs/daily-use.md"
     local b
     for b in control-plane gateway; do
         cp "$DATA/bin/prev/$b" "$DATA/bin/$b.new" && mv "$DATA/bin/$b.new" "$DATA/bin/$b"
     done
-    if [[ -d $DATA/www/console.prev ]]; then
-        rm -rf "$DATA/www/console.new"
-        mv "$DATA/www/console" "$DATA/www/console.new"
-        mv "$DATA/www/console.prev" "$DATA/www/console"
-        mv "$DATA/www/console.new" "$DATA/www/console.prev"
-    fi
     [[ -f $DATA/bin/prev/VERSION ]] && cp "$DATA/bin/prev/VERSION" "$DATA/VERSION"
     restart_services || die "la build precedente non parte: se la nuova ha migrato il database, ripristina il backup fatto prima del promote (lgw-local restore)"
     say "tornato a: $(cat "$DATA/VERSION")"

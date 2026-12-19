@@ -77,6 +77,8 @@ pub async fn put_settings(
     tx.commit().await?;
     // The trusted proxies apply here at once (ADR-0040).
     state.access.set_proxies(&settings);
+    // So does the origin of the gateway in the console's Content-Security-Policy (ADR-0037).
+    state.console.set_gateway(&settings);
     // The limit without contact and the egress rules reach the nodes in the snapshot.
     state.config_changed();
     Ok(resource(StatusCode::OK, revision + 1, None, None, value))

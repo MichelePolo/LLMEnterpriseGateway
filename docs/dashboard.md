@@ -84,3 +84,13 @@ sola lettura, non provider, utenti e installazione.
 
 Design system, build, routing e lingue sono decisi ([ADR-0017](adr/0017-console-shadcn-palette-semantica.md),
 [development.md](development.md#console)): shadcn/ui, Vite, React Router, italiano e inglese.
+
+**Come si serve.** La console compilata sta dentro il binario del `control-plane`, che la
+serve dallo stesso indirizzo dell'Admin API
+([ADR-0037](adr/0037-console-servita-dal-control-plane.md)): console e API sono sempre della
+stessa versione. Ogni percorso che non è un'API riceve il suo file o, per le pagine come
+`/chat`, `index.html`; un percorso sconosciuto sotto `/admin` o `/distribution` riceve il
+`404` delle API. I file con l'hash nel nome restano nella cache del browser, `index.html`
+no. Le risposte portano la Content-Security-Policy e le altre intestazioni descritte in
+[security.md](security.md#console-nel-browser). La compressione e il TLS li fa il reverse
+proxy davanti al piano di controllo.

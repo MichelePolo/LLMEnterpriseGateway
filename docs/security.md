@@ -83,6 +83,34 @@ La chat della console chiama i nodi con un token breve al posto di una chiave
 - Non si revoca uno per uno: togliere un utente ferma la sua chat entro la scadenza,
   spegnere la chat dell'organizzazione la ferma al primo snapshot nuovo.
 
+## Console nel browser
+
+La console tiene in memoria il token d'accesso personale e il token della chat: uno script
+iniettato nella pagina potrebbe leggerli. Il `control-plane` la serve dal suo binario con
+queste intestazioni ([ADR-0037](adr/0037-console-servita-dal-control-plane.md)).
+
+Sulle risposte della console, la Content-Security-Policy:
+
+```
+default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline';
+img-src 'self' data: blob:; font-src 'self'; connect-src 'self' <origine di gateway_url>;
+object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'
+```
+
+- Gli script partono solo dai file della console: niente codice nella pagina, niente
+  `eval`. Uno script iniettato non parte.
+- Le chiamate vanno solo alla console stessa e all'origine dell'URL del gateway, che serve
+  alla chat. Si legge dalle impostazioni dell'installazione e un cambio vale subito.
+- Gli stili in linea sono ammessi, perché le librerie dell'interfaccia li usano; uno stile
+  non esegue codice.
+
+Su tutte le risposte, API comprese: `X-Content-Type-Options: nosniff`,
+`Referrer-Policy: no-referrer`, `Cross-Origin-Opener-Policy: same-origin`,
+`X-Frame-Options: DENY`, `Permissions-Policy` senza fotocamera, microfono e posizione, e
+`Strict-Transport-Security` di un anno quando l'URL pubblico è in https.
+
+In sviluppo, con Vite, queste intestazioni non ci sono.
+
 ## Segreti dei vendor
 
 - Custoditi dietro il Secret Vault Port: implementazione iniziale cifrata nel DB con la
@@ -133,7 +161,7 @@ richiesta e risposta, fuori da queste regole
 | Minaccia | Contromisura |
 | --- | --- |
 | Furto di una chiave client | Hash, prefisso per secret scanning, limiti per chiave, revoca rapida |
-| Furto del token della chat (XSS nella console, estensione del browser) | Scadenza di 15 minuti, solo due endpoint, regole del progetto, solo in memoria. Il rendering con mdlib-pure senza HTML grezzo e la Content-Security-Policy della 7.3 riducono la superficie XSS ([ADR-0036](adr/0036-chat-nella-console.md)) |
+| Furto del token della chat (XSS nella console, estensione del browser) | Scadenza di 15 minuti, solo due endpoint, regole del progetto, solo in memoria. Il rendering con mdlib-pure senza HTML grezzo e la Content-Security-Policy della console, che ammette script solo dai suoi file, riducono la superficie XSS ([ADR-0036](adr/0036-chat-nella-console.md), [Console nel browser](#console-nel-browser)) |
 | Token della chat falsificato o riusato altrove | Firma Ed25519 con `kid` noto, header e claims esatti (niente `alg: none`), emittente e destinatario fissi, durata massima controllata dal nodo, progetto dell'organizzazione del token. Un rifiuto è un `401` uguale per ogni motivo |
 | Un sito qualunque usa il browser di un utente per chiamare il nodo (CORS) | CORS solo per l'origine della console, solo sui due endpoint della chat, mai con credenziali del browser: il token viaggia in un header, che un altro sito non conosce |
 | Esfiltrazione di dati attraverso quello che scrive il modello (un allegato con istruzioni che fanno scrivere un'immagine con i dati nell'indirizzo) | Nella chat le immagini scritte dal modello non si caricano, compaiono come link; i link si aprono senza `Referer`; niente HTML grezzo né URL `javascript:` |
@@ -141,6 +169,7 @@ richiesta e risposta, fuori da queste regole
 | Abuso di costi | Budget a cascata, rate limit, allarmi |
 | Esfiltrazione di chiavi vendor | Vault, cifratura, nessun segreto in log o export |
 | Prompt con dati sensibili registrati | Default solo metadati, redazione, retention. Dalla 7.3 la risposta di uno stream si redige ricomposta, come JSON, così un dato spezzato fra due eventi non sfugge ([observability.md](observability.md#payload-store)) |
+| La console incorporata in un altro sito per far cliccare l'utente (clickjacking) | `frame-ancestors 'none'` e `X-Frame-Options: DENY` su ogni risposta ([Console nel browser](#console-nel-browser)) |
 | Accesso amministrativo non autorizzato | OIDC con sessioni brevi in cookie `HttpOnly` e header anti-CSRF, token di accesso personali con scadenza e revoca, RBAC + policy, audit |
 | Prompt injection verso strumenti | Fuori perimetro del primo rilascio; filtri guardrail come estensione |
 | Fuga di informazioni interne negli header (organizzazione del provider, nome della chiave, limiti) | Header di risposta in lista bianca nell'adattatore ([spec/bifrost.md](spec/bifrost.md#regole-per-ladattatore-bifrost)) |

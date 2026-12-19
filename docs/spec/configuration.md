@@ -24,7 +24,9 @@ schema dell'export della configurazione.
 | URL pubblico | `GATEWAY_PUBLIC_URL` | Serve per i redirect OIDC e i link |
 
 Nomi confermati dallo scheletro ([`crates/config`](../../crates/config/src/lib.rs)). Il
-`control-plane` legge anche `GATEWAY_ADMIN_LISTEN` (predefinito `0.0.0.0:8081`) e
+`control-plane` legge anche `GATEWAY_ADMIN_LISTEN` (predefinito `0.0.0.0:8081`), dove
+serve l'Admin API, la distribuzione ai nodi e, compilato con la feature `console`, la
+console ([ADR-0037](../adr/0037-console-servita-dal-control-plane.md)), e
 `GATEWAY_BIFROST_URL`, l'indirizzo del sidecar Bifrost scritto negli snapshot, uguale su
 ogni nodo (predefinito `http://127.0.0.1:8090`).
 

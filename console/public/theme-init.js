@@ -1,6 +1,6 @@
 // Applies the saved theme before the first paint, to avoid a flash of the wrong theme.
 // Kept as an external file (not inline) so that a strict Content-Security-Policy works.
-// Must match the storage key and values used by ThemeProvider (src/theme/theme-provider.tsx).
+// Must match the storage key, the values and the rule of src/theme/theme.ts.
 ;(function () {
   try {
     var saved = localStorage.getItem('lgw-theme') || 'system'

@@ -75,7 +75,7 @@ class Admin:
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--control-plane", default="http://127.0.0.1:9081")
+    ap.add_argument("--control-plane", default="http://127.0.0.1:9173")
     ap.add_argument("--gateway-url", default="http://127.0.0.1:9088", help="the node, as clients call it")
     ap.add_argument("--setup-token-file", required=True)
     ap.add_argument("--email", required=True, help="administrator, the same email as the Google account")
