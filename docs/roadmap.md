@@ -936,6 +936,21 @@ Passo 2 (2026-12-18), i contratti:
 - in [configuration.md](spec/configuration.md) l'avvio del nodo solo in HTTPS, salvo il
   loopback, e nello schema Cedar il commento di `local`.
 
+Passo 3, prima parte (2026-12-19), la rete del nodo:
+- snapshot 0.9 nel codice: il piano di controllo scrive sempre la lista di uscita, anche
+  vuota; il nodo legge la 0.9 e, dalla copia su disco, la 0.8. Lo schema 0.8 esce dal
+  repository, l'esempio 0.8 resta per la minore precedente;
+- le regole di uscita passano da `provider-probe` al nuovo crate `lgw-egress`, con un
+  resolver che tiene solo gli indirizzi ammessi per l'organizzazione del provider. Un IP
+  scritto nell'URL si controlla prima della richiesta;
+- un adattatore `openai_compatible` per organizzazione, con le sue regole e senza il proxy
+  delle variabili d'ambiente;
+- `egress_denied` arriva al client come una connessione fallita, e per il fallback conta
+  come `connect_error`;
+- con un URL del piano di controllo `http://` fuori dal loopback il nodo non parte. Il
+  controllo di prima confrontava l'inizio della stringa e prendeva per locale anche
+  `http://127.0.0.1.example.com`.
+
 **Criterio di uscita:** ogni voce ha i suoi test. L'audit delle dipendenze gira in CI senza
 avvisi aperti. [security.md](security.md) elenca per ogni minaccia la difesa e il test che
 la prova.

@@ -1,6 +1,6 @@
 [package]
 name = "lgw-provider-probe"
-description = "Connection test of a provider and the egress rules it obeys, shared by the control plane and the nodes (ADR-0035)."
+description = "Connection test of a provider, shared by the control plane and the nodes (ADR-0035)."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -9,6 +9,7 @@ publish.workspace = true
 
 [dependencies]
 lgw-config.workspace = true
+lgw-egress.workspace = true
 lgw-adapter-bifrost.workspace = true
 jsonschema.workspace = true
 reqwest.workspace = true

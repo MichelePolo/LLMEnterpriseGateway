@@ -222,7 +222,7 @@ async fn node_with(
 
 /// The example snapshot pointed at the fake providers, changed by `edit`.
 async fn snapshot_with(ollama_url: &str, edit: impl FnOnce(&mut Value)) -> Snapshot {
-    let raw = include_str!("../../../spec/fixtures/snapshot/0.8/example.json")
+    let raw = include_str!("../../../spec/fixtures/snapshot/0.9/example.json")
         .replace(
             "sha256:0000000000000000000000000000000000000000000000000000000000000000",
             &lgw_config::hash_api_key(KEY),
@@ -231,6 +231,10 @@ async fn snapshot_with(ollama_url: &str, edit: impl FnOnce(&mut Value)) -> Snaps
         .replace("http://127.0.0.1:8090", &fake_bifrost().await);
     // An OpenAI deployment for the Responses dialect, which the example snapshot lacks.
     let mut doc: Value = serde_json::from_str(&raw).unwrap();
+    // The fake providers listen on loopback, on ports chosen at random: the egress rules
+    // allow loopback on every port, and every call to them goes through the rules.
+    doc["installation"]["egress_allowlist"] =
+        json!([{"cidr_or_host": "127.0.0.1/32", "organization_ids": ["org_default01"]}]);
     let mut provider = doc["providers"][0].clone();
     provider["id"] = json!("prv_openai0001");
     provider["family"] = json!("openai");
@@ -410,6 +414,36 @@ async fn falls_back_to_anthropic_when_ollama_is_down() {
     assert_eq!(attempts.len(), 2);
     assert_eq!(attempts[0]["error_category"], "provider_error");
     assert_eq!(ev[0].data["deployment"]["provider_family"], "anthropic");
+}
+
+/// A destination the egress rules refuse is not called, and the route moves on as after a
+/// failed connection (ADR-0038). A snapshot without the rules (before 0.9) is not checked.
+#[tokio::test]
+async fn the_egress_rules_move_the_request_to_the_next_target() {
+    let ollama = fake_ollama().await;
+    let (state, sink) = node_with(&ollama, |doc| {
+        doc["installation"]["egress_allowlist"] = json!([]);
+    })
+    .await;
+    let (status, _, body) = call(&state, chat("local-chat", false), Some(KEY)).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert!(body.contains("Da Claude"), "{body}");
+    let ev = events(&sink, 1).await;
+    let attempts = ev[0].data["attempts"].as_array().unwrap().clone();
+    assert_eq!(attempts.len(), 2);
+    assert_eq!(attempts[0]["deployment_id"], "dep_ollamanimble");
+    assert_eq!(attempts[0]["error_category"], "provider_error");
+
+    let (state, _) = node_with(&ollama, |doc| {
+        doc["installation"]
+            .as_object_mut()
+            .unwrap()
+            .remove("egress_allowlist");
+    })
+    .await;
+    let (status, _, body) = call(&state, chat("local-chat", false), Some(KEY)).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert!(body.contains("Ciao"), "unchecked, Ollama answers: {body}");
 }
 
 #[tokio::test]

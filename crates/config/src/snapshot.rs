@@ -1,4 +1,4 @@
-//! Configuration snapshot of the data plane (schema `spec/schemas/snapshot/0.8`).
+//! Configuration snapshot of the data plane (schema `spec/schemas/snapshot/0.9`).
 //!
 //! A node keeps one [`Snapshot`] in memory and serves every request from it, without
 //! touching a database (invariant 4). Loading validates the document against the JSON
@@ -13,15 +13,15 @@ use time::OffsetDateTime;
 /// JSON Schema of the snapshot, compiled into the binary so that a node never accepts a
 /// document the control plane could not have produced.
 pub const SNAPSHOT_SCHEMA: &str =
-    include_str!("../../../spec/schemas/snapshot/0.8/snapshot.schema.json");
+    include_str!("../../../spec/schemas/snapshot/0.9/snapshot.schema.json");
 
 /// The `schema_version` this release reads from the control plane and compiles.
-pub const SNAPSHOT_SCHEMA_VERSION: &str = "0.8.0";
+pub const SNAPSHOT_SCHEMA_VERSION: &str = "0.9.0";
 
 /// The previous minor version, read only from a node's own disk copy (ADR-0031): a minor
 /// version only adds optional fields whose absence means the previous behaviour, so the
 /// current schema accepts it once `schema_version` is replaced.
-pub const PREVIOUS_SNAPSHOT_SCHEMA_VERSION: &str = "0.7.0";
+pub const PREVIOUS_SNAPSHOT_SCHEMA_VERSION: &str = "0.8.0";
 
 /// Why a snapshot was refused.
 #[derive(Debug, thiserror::Error)]
@@ -97,6 +97,24 @@ pub struct Installation {
     /// answers no CORS, as in 0.7.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub chat: Option<ChatSettings>,
+    /// The installation egress allowlist, with the organizations of each entry (0.9,
+    /// ADR-0038). The node applies it at every connection to a self-hosted provider.
+    /// Absent: no check, as in 0.8; empty: checked, and no private address is allowed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub egress_allowlist: Option<Vec<EgressRule>>,
+}
+
+/// One entry of the egress allowlist (0.9).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EgressRule {
+    /// A CIDR network, or a host name compared with the one in the provider URL.
+    pub cidr_or_host: String,
+    /// Allowed ports; empty means all.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ports: Vec<u16>,
+    /// Organizations that may use the entry; empty means all.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub organization_ids: Vec<String>,
 }
 
 /// What a node needs to accept console chat tokens (0.8).
@@ -868,8 +886,8 @@ impl Snapshot {
 mod tests {
     use super::*;
 
-    const EXAMPLE: &str = include_str!("../../../spec/fixtures/snapshot/0.8/example.json");
-    const PREVIOUS: &str = include_str!("../../../spec/fixtures/snapshot/0.7/example.json");
+    const EXAMPLE: &str = include_str!("../../../spec/fixtures/snapshot/0.9/example.json");
+    const PREVIOUS: &str = include_str!("../../../spec/fixtures/snapshot/0.8/example.json");
 
     fn with_key(key: &str) -> Vec<u8> {
         EXAMPLE
@@ -884,17 +902,35 @@ mod tests {
     fn the_previous_minor_is_read_only_from_the_disk_copy() {
         let from_cp = Snapshot::from_json(PREVIOUS.as_bytes()).unwrap_err();
         assert!(
-            matches!(&from_cp, SnapshotError::Version { found, .. } if found == "0.7.0"),
+            matches!(&from_cp, SnapshotError::Version { found, .. } if found == "0.8.0"),
             "{from_cp}"
         );
         let disk = Snapshot::from_disk_copy(PREVIOUS.as_bytes()).unwrap();
-        assert_eq!(disk.document.schema_version, "0.7.0");
-        assert!(disk.chat().is_none(), "0.7 has no chat");
-        assert!(disk.document.projects.is_empty(), "0.7 has no projects");
+        assert_eq!(disk.document.schema_version, "0.8.0");
+        assert!(
+            disk.document.installation.egress_allowlist.is_none(),
+            "0.8 has no egress rules: the node does not check"
+        );
 
-        let older = PREVIOUS.replace("\"0.7.0\"", "\"0.6.0\"");
+        let older = PREVIOUS.replace("\"0.8.0\"", "\"0.7.0\"");
         let err = Snapshot::from_disk_copy(older.as_bytes()).unwrap_err();
         assert!(matches!(err, SnapshotError::Version { .. }), "{err}");
+    }
+
+    #[test]
+    fn the_installation_carries_the_egress_rules() {
+        let snap = Snapshot::from_json(EXAMPLE.as_bytes()).unwrap();
+        let rules = snap
+            .document
+            .installation
+            .egress_allowlist
+            .as_deref()
+            .unwrap();
+        assert_eq!(rules.len(), 2);
+        assert_eq!(rules[0].cidr_or_host, "127.0.0.1/32");
+        assert_eq!(rules[0].ports, [11434]);
+        assert_eq!(rules[0].organization_ids, ["org_default01"]);
+        assert!(rules[1].ports.is_empty() && rules[1].organization_ids.is_empty());
     }
 
     #[test]

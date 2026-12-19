@@ -7,17 +7,22 @@
 
 use std::collections::HashMap;
 use std::pin::Pin;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use eventsource_stream::Eventsource;
 use futures::{Stream, StreamExt};
 use lgw_canonical::{CanonicalError, ErrorCategory, ProviderErrorDetail, ProviderFamily};
+use lgw_egress::{Refusal, Rules};
 use lgw_spi::{RawBody, RawResponse};
 use serde_json::Value;
 
 /// `provider.code` of a connection failure (route condition `connect_error`).
 pub const CONNECT_ERROR: &str = "connect_error";
+
+/// `provider.code` of a connection the egress rules refused (ADR-0038). For `fallback_on`
+/// it counts as `connect_error`.
+pub const EGRESS_DENIED: &str = "egress_denied";
 
 /// One SSE event from the provider.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -29,24 +34,67 @@ pub struct SseEvent {
 /// Stream of SSE events with the stream timeouts applied.
 pub type SseStream = Pin<Box<dyn Stream<Item = Result<SseEvent, CanonicalError>> + Send>>;
 
-/// HTTP clients keyed by connect timeout (reqwest sets it per client), reused across
-/// requests so that connections are pooled.
+/// HTTP clients keyed by connect timeout (reqwest sets it per client) and, with egress
+/// rules, by port, reused across requests so that connections are pooled. Redirects are
+/// never followed.
 #[derive(Debug, Default)]
 pub struct HttpClients {
-    clients: Mutex<HashMap<u64, reqwest::Client>>,
+    clients: Mutex<HashMap<(u64, u16), reqwest::Client>>,
+    direct: bool,
+    rules: Option<Rules>,
 }
 
 impl HttpClients {
-    /// Client with this connect timeout.
+    /// Clients for servers chosen by an organization admin (ADR-0038). They ignore the
+    /// proxy of the environment, which would connect in their place; with `rules` they
+    /// connect only to the addresses the egress rules allow, checked at every connection.
+    pub fn direct(rules: Option<Rules>) -> Self {
+        Self {
+            direct: true,
+            rules,
+            ..Self::default()
+        }
+    }
+
+    /// Client with this connect timeout, without egress rules: for the sidecars.
     pub fn get(&self, connect_ms: u64) -> reqwest::Client {
+        self.cached(connect_ms, 0, false)
+    }
+
+    /// Client for a request to `url`. With egress rules a host written as an IP address
+    /// is checked here, because no resolver sees it; a name is checked by the resolver of
+    /// the client, at every connection.
+    pub fn client(
+        &self,
+        connect_ms: u64,
+        url: &str,
+        family: ProviderFamily,
+    ) -> Result<reqwest::Client, CanonicalError> {
+        let Some(rules) = &self.rules else {
+            return Ok(self.get(connect_ms));
+        };
+        let parsed = reqwest::Url::parse(url).map_err(|_| invalid_address(family))?;
+        let port = rules.check_url(&parsed).map_err(|r| match r {
+            Refusal::Denied(why) => egress_denied(&why, family),
+            Refusal::Invalid(_) | Refusal::Unresolved(_) => invalid_address(family),
+        })?;
+        Ok(self.cached(connect_ms, port, true))
+    }
+
+    fn cached(&self, connect_ms: u64, port: u16, with_rules: bool) -> reqwest::Client {
         let mut map = self.clients.lock().expect("client cache poisoned");
-        map.entry(connect_ms)
+        map.entry((connect_ms, port))
             .or_insert_with(|| {
-                reqwest::Client::builder()
+                let mut b = reqwest::Client::builder()
                     .connect_timeout(Duration::from_millis(connect_ms))
-                    .redirect(reqwest::redirect::Policy::none())
-                    .build()
-                    .expect("HTTP client")
+                    .redirect(reqwest::redirect::Policy::none());
+                if self.direct {
+                    b = b.no_proxy();
+                }
+                if let (true, Some(rules)) = (with_rules, &self.rules) {
+                    b = b.dns_resolver(Arc::new(rules.resolver(port)));
+                }
+                b.build().expect("HTTP client")
             })
             .clone()
     }
@@ -180,9 +228,38 @@ fn error(
     }
 }
 
+/// Error for a connection the egress rules refused. The reason, with the address, goes to
+/// the log; the client gets the message of a failed connection, without network details.
+pub fn egress_denied(reason: &str, family: ProviderFamily) -> CanonicalError {
+    tracing::warn!(reason, family = ?family, "connection refused by the egress rules");
+    let mut err = error(
+        ErrorCategory::ProviderError,
+        true,
+        "cannot connect to the provider",
+        family,
+    );
+    if let Some(p) = err.provider.as_mut() {
+        p.code = Some(EGRESS_DENIED.into());
+    }
+    err
+}
+
+/// Error for a provider address that is not a valid URL: a configuration problem, logged.
+fn invalid_address(family: ProviderFamily) -> CanonicalError {
+    tracing::error!(family = ?family, "the provider address is not a valid http or https URL");
+    error(
+        ErrorCategory::ProviderError,
+        false,
+        "the provider address is not valid: a gateway configuration problem",
+        family,
+    )
+}
+
 /// Error for a transport failure (no HTTP response).
 pub fn transport_error(e: &reqwest::Error, family: ProviderFamily) -> CanonicalError {
-    if e.is_timeout() {
+    if let Some(d) = lgw_egress::denied(e) {
+        egress_denied(&d.0, family)
+    } else if e.is_timeout() {
         error(
             ErrorCategory::Timeout,
             true,

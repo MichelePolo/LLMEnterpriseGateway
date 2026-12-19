@@ -1,9 +1,9 @@
-//! `lgw-provider-probe`: the connection test of a provider and the egress rules it obeys,
-//! shared by the control plane and the nodes (ADR-0035). A node runs a test with its own
-//! network, DNS and Bifrost; the control plane runs it when no node can. The egress rules
-//! will also serve the DNS check at every connection of the nodes (roadmap 7.3).
+//! `lgw-provider-probe`: the connection test of a provider, shared by the control plane and
+//! the nodes (ADR-0035). A node runs a test with its own network, DNS and Bifrost; the
+//! control plane runs it when no node can. The egress rules it obeys live in `lgw-egress`,
+//! re-exported as [`egress`].
 
-pub mod egress;
+pub use lgw_egress as egress;
 pub mod probe;
 pub mod request;
 

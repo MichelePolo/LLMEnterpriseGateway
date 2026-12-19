@@ -8,7 +8,7 @@ use std::sync::Arc;
 use async_trait::async_trait;
 
 use lgw_adapter_bifrost::{BifrostAdapter, BifrostConfig};
-use lgw_adapter_common::CONNECT_ERROR;
+use lgw_adapter_common::{CONNECT_ERROR, EGRESS_DENIED};
 use lgw_adapter_openai_compatible::OpenAiCompatibleAdapter;
 use lgw_canonical::{
     CanonicalError, CanonicalRequest, CanonicalResponse, Dialect, EmbeddingRequest,
@@ -16,6 +16,7 @@ use lgw_canonical::{
 };
 use lgw_config::secrets::NodeKey;
 use lgw_config::{AdapterKind, FallbackOn, LogicalModel, ProviderFamily, RouteTarget, Snapshot};
+use lgw_egress::{AllowEntry, Rules};
 use lgw_policy::{Engine, EngineError, Principal, RequestContext};
 use lgw_spi::{
     AdapterDescriptor, Candidate, Credential, Deployment, DeploymentHints, EventStream, Health,
@@ -33,10 +34,59 @@ pub struct Target {
     pub price: Option<lgw_config::Price>,
 }
 
+/// The adapter of the self-hosted providers. With the egress rules of the snapshot there is
+/// one per organization, because the rules depend on the organization that owns the
+/// provider (ADR-0038); a snapshot without them (before 0.9) gets one for all, unchecked.
+enum SelfHosted {
+    Unchecked(Arc<OpenAiCompatibleAdapter>),
+    PerOrganization(HashMap<String, Arc<OpenAiCompatibleAdapter>>),
+}
+
+impl SelfHosted {
+    fn new(snapshot: &Snapshot) -> Self {
+        let Some(list) = &snapshot.document.installation.egress_allowlist else {
+            return Self::Unchecked(Arc::new(OpenAiCompatibleAdapter::new()));
+        };
+        let allowlist: Arc<[AllowEntry]> = list
+            .iter()
+            .map(|r| AllowEntry {
+                cidr_or_host: r.cidr_or_host.clone(),
+                ports: r.ports.clone(),
+                organization_ids: r.organization_ids.clone(),
+                note: None,
+            })
+            .collect();
+        let adapters = snapshot
+            .document
+            .providers
+            .iter()
+            .filter(|p| p.adapter == AdapterKind::OpenaiCompatible)
+            .map(|p| p.organization_id.as_str())
+            .collect::<std::collections::HashSet<_>>()
+            .into_iter()
+            .map(|org| {
+                let rules = Rules::new(allowlist.clone(), org);
+                (
+                    org.to_string(),
+                    Arc::new(OpenAiCompatibleAdapter::with_egress(rules)),
+                )
+            })
+            .collect();
+        Self::PerOrganization(adapters)
+    }
+
+    fn for_organization(&self, org_id: &str) -> Option<Arc<OpenAiCompatibleAdapter>> {
+        match self {
+            Self::Unchecked(a) => Some(a.clone()),
+            Self::PerOrganization(map) => map.get(org_id).cloned(),
+        }
+    }
+}
+
 /// Snapshot and adapters of a node.
 pub struct Runtime {
     pub snapshot: Snapshot,
-    openai_compatible: Arc<OpenAiCompatibleAdapter>,
+    self_hosted: SelfHosted,
     bifrost: Option<Arc<BifrostAdapter>>,
     strategies: Vec<Box<dyn RoutingStrategy>>,
     /// Access policies of the snapshot, compiled once (ADR-0026).
@@ -219,8 +269,8 @@ impl Runtime {
             }))
         });
         Ok(Self {
+            self_hosted: SelfHosted::new(&snapshot),
             snapshot,
-            openai_compatible: Arc::new(OpenAiCompatibleAdapter::new()),
             bifrost,
             strategies: vec![Box::new(PriorityStrategy)],
             policies,
@@ -232,7 +282,9 @@ impl Runtime {
         let d = self.snapshot.deployment(deployment_id)?;
         let p = self.snapshot.provider(&d.provider_id)?;
         let mut adapter: Arc<dyn ProviderAdapter> = match p.adapter {
-            AdapterKind::OpenaiCompatible => self.openai_compatible.clone(),
+            AdapterKind::OpenaiCompatible => {
+                self.self_hosted.for_organization(&p.organization_id)?
+            }
             AdapterKind::Bifrost => self.bifrost.clone()?,
         };
         let credential = self.credentials.get(&p.id).cloned();
@@ -488,8 +540,12 @@ pub fn should_fall_back(err: &CanonicalError, fallback_on: &[FallbackOn]) -> boo
         ErrorCategory::Timeout => FallbackOn::Timeout,
         ErrorCategory::RateLimited => FallbackOn::RateLimited,
         ErrorCategory::ProviderOverloaded => FallbackOn::Overloaded,
+        // A connection the egress rules refused is a connection that could not be made.
         ErrorCategory::ProviderError
-            if err.provider.as_ref().and_then(|p| p.code.as_deref()) == Some(CONNECT_ERROR) =>
+            if matches!(
+                err.provider.as_ref().and_then(|p| p.code.as_deref()),
+                Some(CONNECT_ERROR | EGRESS_DENIED)
+            ) =>
         {
             FallbackOn::ConnectError
         }
@@ -577,6 +633,12 @@ mod tests {
         };
         assert!(should_fall_back(&connect, &[FallbackOn::ConnectError]));
         assert!(!should_fall_back(&connect, &[FallbackOn::Timeout]));
+        let mut egress = connect.clone();
+        if let Some(p) = egress.provider.as_mut() {
+            p.code = Some(EGRESS_DENIED.into());
+        }
+        assert!(should_fall_back(&egress, &[FallbackOn::ConnectError]));
+        assert!(!should_fall_back(&egress, &[FallbackOn::ServerError]));
         let bad = CanonicalError {
             category: ErrorCategory::InvalidRequest,
             retryable: false,

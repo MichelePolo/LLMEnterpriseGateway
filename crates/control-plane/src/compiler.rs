@@ -9,8 +9,9 @@ use bytes::Bytes;
 use ed25519_dalek::SigningKey;
 use lgw_config::secrets::{Jwe, MAX_CREDENTIAL_CHARS, NodeKey, ProviderSecret, SecretsContent};
 use lgw_config::{
-    AdapterKind, ApiKey, Capabilities, Deployment, Installation, KeyStatus, LogicalModel, Price,
-    Provider, Route, RouteTarget, SidecarAddress, Sidecars, Snapshot, SnapshotDocument,
+    AdapterKind, ApiKey, Capabilities, Deployment, EgressRule, Installation, KeyStatus,
+    LogicalModel, Price, Provider, Route, RouteTarget, SidecarAddress, Sidecars, Snapshot,
+    SnapshotDocument,
 };
 use serde_json::Value;
 use sqlx::{PgPool, Row};
@@ -608,6 +609,19 @@ async fn compile(state: &AppState, only_if_changed: bool) -> anyhow::Result<Opti
         installation: Installation {
             node_max_disconnected_seconds: settings.node_max_disconnected_seconds,
             chat: chat_settings(&mut tx, &state.public_url).await?,
+            // Always present, even empty: the nodes check every connection to a
+            // self-hosted provider (ADR-0038). The notes stay in the control plane.
+            egress_allowlist: Some(
+                settings
+                    .egress_allowlist
+                    .iter()
+                    .map(|e| EgressRule {
+                        cidr_or_host: e.cidr_or_host.clone(),
+                        ports: e.ports.clone(),
+                        organization_ids: e.organization_ids.clone(),
+                    })
+                    .collect(),
+            ),
         },
         secrets: seal_secrets(previous_secrets, &credentials, &recipients),
         providers: providers_out,
