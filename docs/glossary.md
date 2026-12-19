@@ -24,6 +24,7 @@ identificatori. Se un concetto non è qui, aggiungilo prima di usarlo.
 | Impostazione effettiva | `EffectivePolicy` | Il valore più restrittivo lungo la catena organizzazione → progetto → chiave |
 | Lease | `Lease` | Posto di una richiesta in corso nello store dei contatori, per i limiti di richieste contemporanee contati sulla somma dei nodi. Il nodo lo rinnova mentre la richiesta è in corso e lo toglie alla fine; senza rinnovo scade da solo, così i posti di un nodo caduto tornano liberi ([ADR-0042](adr/0042-richieste-contate-nello-store-all-ammissione.md)) |
 | Ledger dei consumi | `UsageLedger` | Registro append-only degli eventi di consumo, base per cruscotti e chargeback |
+| `lgw` | `lgw-cli` | Comando che installa e gestisce un'installazione su un host: non fa domande, ha `--json` e codici d'errore stabili, non stampa segreti ([ADR-0044](adr/0044-comando-lgw.md)). Diverso da `lgw-local`, che sul PC di sviluppo compila dai sorgenti |
 | Metadati | `RequestMetadata` | Soggetto, modello, token, costo, latenza, esito: si registrano sempre |
 | Modello canonico | `canonical` | Formato interno, nostro e versionato, di richieste, risposte, eventi di stream e usage |
 | Modello logico | `LogicalModel` | Nome stabile esposto ai client (es. `coding-top`) che il router traduce in deployment |
@@ -39,6 +40,7 @@ identificatori. Se un concetto non è qui, aggiungilo prima di usarlo.
 | Proxy fidato | `trusted_proxies` | Rete di un reverse proxy davanti al piano di controllo, da cui si accetta l'indirizzo del client scritto nell'intestazione scelta dall'installazione, `X-Forwarded-For` o `Forwarded` ([ADR-0040](adr/0040-ip-del-client-e-limiti-sul-login.md), [ADR-0041](adr/0041-intestazione-dell-indirizzo-del-client.md)) |
 | Regole di uscita | `egress` | Destinazioni che i provider ospitati in casa e gli identity provider possono raggiungere: indirizzi pubblici sì, privati solo dalla lista dell'installazione, metadati del cloud mai; si controllano a ogni connessione ([ADR-0038](adr/0038-controlli-di-rete-a-ogni-connessione.md)) |
 | Rotta | `Route` | Regola che associa un modello logico a una lista ordinata o pesata di deployment, con fallback |
+| Slot | `slot` | Uno dei due posti, `a` e `b`, in cui gira il nodo di un host, ciascuno con il suo Bifrost e le sue porte. All'aggiornamento il nodo nuovo parte nello slot libero e il vecchio si ritira quando il nuovo è pronto ([ADR-0043](adr/0043-installazione-di-produzione-con-caddy-e-slot.md)) |
 | Snapshot | `ConfigSnapshot` | Configurazione compilata, immutabile e versionata, caricata in memoria da ogni nodo |
 | SPI | - | Service Provider Interface: interfaccia che un plugin implementa per estendere il nucleo |
 | Store dei contatori | `CounterStore` | Archivio chiave-valore condiviso dai nodi per rate limit, lease e spesa recente dei budget. Parla il protocollo Redis (Valkey di riferimento) ed è facoltativo: serve con più di un nodo ([ADR-0011](adr/0011-store-contatori-protocollo-redis.md)) |

@@ -18,7 +18,8 @@ lavoro esplorativo dichiarato.
 
 ## Prossimo passo consigliato
 
-**Fase 7.5** (pacchetto, rilascio e guida per agenti). La 7.4 (più nodi) è fatta il
+**Fase 7.5** (pacchetto, rilascio e guida per agenti): piano e ADR 0043-0045 scritti il
+2026-12-19, dopo le scelte di Michele. La 7.4 (più nodi) è fatta il
 2026-12-19: richieste e richieste contemporanee contate nello store all'ammissione, con
 lease che scadono
 ([ADR-0042](adr/0042-richieste-contate-nello-store-all-ammissione.md)), provate sul PC con
@@ -1138,14 +1139,63 @@ risponde.
 - `INSTALL.md` e `docs/install/` come dice l'ADR-0030, con i comandi dei passi eseguiti in
   CI in un ambiente pulito.
 - Retention del ledger impostabile dall'Admin API.
-- Visibilità del repository e delle immagini, oggi private. Va decisa da Michele prima del
-  primo rilascio pubblico.
+
+**Scelte di Michele del 2026-12-19**, alle domande aperte della 7.5:
+- Caddy davanti a tutto, con il TLS. All'aggiornamento il nodo nuovo parte accanto al
+  vecchio, in un secondo slot, e il vecchio si ritira solo quando il nuovo è pronto
+  ([ADR-0043](adr/0043-installazione-di-produzione-con-caddy-e-slot.md));
+- piano di controllo, nodi e Caddy sulla rete dell'host, su 127.0.0.1, come `lgw-local`:
+  la regola della 7.3 sul nodo solo in HTTPS resta com'è (ADR-0043);
+- il comando `lgw` in Rust, con `--json`, codici stabili e i segreti solo in file
+  ([ADR-0044](adr/0044-comando-lgw.md));
+- repository, release e immagini privati fino alla decisione della 7.6; le prove usano un
+  token di sola lettura in un file
+  ([ADR-0045](adr/0045-rilasci-release-please-e-immagini.md));
+- la retention del ledger è una per tutta l'installazione, in mesi interi: le partizioni
+  mensili si buttano via intere;
+- immagini e `lgw` solo per amd64, arm64 dopo;
+- la prova finale in una VM QEMU sul PC, prima con Claude Code e poi con Codex, con Ollama
+  del PC come provider.
+
+**Retention.** `ledger_retention_months` fra le impostazioni dell'installazione, gestita
+dall'admin di installazione con l'audit. Vale per gli eventi e per gli aggregati orari; il
+default resta 13. Il minimo è 2, perché la spesa di un budget settimanale può partire dal
+mese precedente. Gli aggregati giornalieri restano senza scadenza.
+
+**Ordine dei lavori**, come nella 7.3 e nella 7.4: ADR, contratti, codice.
+
+1. Gli ADR 0043-0045 e questo piano.
+2. I contratti:
+   - Admin API: `ledger_retention_months`;
+   - in [configuration.md](spec/configuration.md): `GATEWAY_SETUP_TOKEN_FILE` del piano di
+     controllo e il ritiro ordinato del nodo, con il suo parametro;
+   - il JSON Schema dell'uscita di `lgw` e l'elenco dei codici d'uscita e d'errore.
+3. Piano di controllo e nodo:
+   - la retention dall'Admin API, anche nella pagina Impostazioni della console;
+   - il token di setup in un file;
+   - il ritiro ordinato del nodo.
+4. Le immagini: Dockerfile, e un job che le costruisce e le avvia sulle pull request che
+   li toccano.
+5. `lgw`:
+   - il crate, con i comandi dell'ADR-0044;
+   - la compose con Caddy e i due slot;
+   - i test, e in CI un'installazione e un aggiornamento veri fra due build.
+6. release-please e il job del rilascio; il primo rilascio di prova, privato.
+7. `INSTALL.md` e `docs/install/`, con i passi eseguiti in CI.
+8. La prova con un agente:
+   - una VM QEMU sul PC, creata e buttata via da uno script;
+   - Claude Code, poi Codex;
+   - due rilasci, per provare anche l'aggiornamento.
+
+   Ogni deviazione corregge la guida, e la prova si ripete.
 
 **Criterio di uscita:** un agente di coding in una macchina pulita parte con il solo
 indirizzo del rilascio. Installa, configura un provider e una chiave dall'Admin API, fa una
 richiesta e aggiorna alla release successiva senza perdere traffico. Chiede alla persona
 solo nei punti di sosta H1–H5 dell'ADR-0030, e non legge né stampa segreti. Ogni deviazione
-diventa una correzione della guida, e la prova si ripete finché non ce ne sono.
+diventa una correzione della guida, e la prova si ripete finché non ce ne sono. Finché il
+repository è privato, l'agente riceve anche un file con un token di sola lettura, che non
+apre.
 
 ### Fase 7.6: misure e prove finali
 
@@ -1156,6 +1206,9 @@ diventa una correzione della guida, e la prova si ripete finché non ce ne sono.
 - xAI con una chiave vera: Bifrost fedele, poi le capacità `supports_n` e
   `supports_freeform_tools`. La chiave la inserisce Michele.
 - La propagazione delle tracce verso il sidecar Bifrost ([observability.md](observability.md)).
+- La visibilità di repository, release e immagini, oggi privati: la decide Michele prima
+  del primo rilascio pubblico. Con tutto pubblico, la guida perde il passo del token di
+  sola lettura ([ADR-0045](adr/0045-rilasci-release-please-e-immagini.md)).
 
 **Criterio di uscita:** i numeri sono pubblicati con il metodo per ripeterli. xAI risponde
 con la chiave vera e le due domande aperte su xAI si chiudono. Poi esce il primo rilascio
