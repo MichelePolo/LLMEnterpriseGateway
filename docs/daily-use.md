@@ -13,9 +13,9 @@ non condivide nulla con quello di sviluppo ([development.md](development.md)):
 | Avvio | `cargo run`, `npm run dev` | servizi systemd utente, ripartono da soli |
 | PostgreSQL | 5432, progetto Compose `lgw-dev` | 5434, progetto `lgw-local`, volume suo |
 | Bifrost | 8090, lo stesso file, senza stato | 9090, senza stato: solo un file, senza chiavi |
-| Piano di controllo | 8081 | 9081 |
+| Piano di controllo | 8081 | 9173 |
 | Nodo | 8088 | 9088 |
-| Console | 5173 (Vite) | 9173 (build servita da Caddy) |
+| Console | 5173 (Vite) | 9173, dentro il binario del piano di controllo |
 | Segreti | `deploy/dev/*.local` | `~/.config/lgw`, solo per l'utente |
 
 Analogia Oracle: è come avere un'istanza di esercizio accanto a quella di sviluppo. Lo
@@ -52,9 +52,10 @@ deploy/local/lgw-local install --email <la tua email Google>
 ```
 
 Lo script genera i segreti in `~/.config/lgw` (permessi 600), compila `main` in un
-worktree separato (`~/.cache/lgw/src`), copia binari e console in `~/.local/share/lgw`,
-avvia PostgreSQL, Bifrost e la console con Compose e piano di controllo e nodo come servizi
-systemd utente. Poi completa il setup con l'Admin API (`deploy/local/configure.py`)
+worktree separato (`~/.cache/lgw/src`), copia i binari in `~/.local/share/lgw`, avvia
+PostgreSQL e Bifrost con Compose e piano di controllo e nodo come servizi systemd utente.
+La console sta dentro il binario del piano di controllo, che la serve dalla stessa porta
+dell'Admin API ([ADR-0037](adr/0037-console-servita-dal-control-plane.md)). Poi completa il setup con l'Admin API (`deploy/local/configure.py`)
 leggendo il token monouso dal log del piano di controllo, e imposta l'URL del gateway che
 la console mostra ai client. Alla fine mette in
 `~/.local/bin` i comandi `lgw-local`, `claude-gw`, `codex-gw` e `aider-gw`.
@@ -185,6 +186,36 @@ un ripristino recupera i dati ma non i segreti (per esempio quello del client Go
 database e cancella i token emessi. Le chiavi dei provider stanno nel database: dopo un
 `reset` si danno di nuovo a `install` o dalla console.
 
+### Console dal piano di controllo (7.3)
+
+Dalla 7.3 il piano di controllo serve la console dal suo binario, con le intestazioni di
+sicurezza ([ADR-0037](adr/0037-console-servita-dal-control-plane.md)). Su un'installazione
+fatta prima, il primo `lgw-local promote` di una versione con questo cambio:
+
+- compila la console e poi il piano di controllo con la console dentro;
+- sposta il piano di controllo dalla porta 9081 alla 9173, quella della console, e dice al
+  nodo di cercarlo lì (`control-plane.env` e `gateway.env`);
+- toglie il container di Caddy e i suoi file (`~/.local/share/lgw/www`).
+
+L'indirizzo della console resta http://localhost:9173, quindi l'URL di reindirizzamento
+registrato in Google non cambia. Chi chiamava l'Admin API su 9081, per esempio uno script,
+ora la trova su 9173.
+
+#### Tornare a una build con Caddy
+
+`lgw-local rollback` rimette solo i binari, e si rifiuta se la build precedente è di prima
+di questo cambio: il suo piano di controllo non serve la console, e Caddy non c'è più. Per
+tornarci davvero:
+
+1. in `~/.config/lgw/control-plane.env` rimetti `GATEWAY_ADMIN_LISTEN=127.0.0.1:9081`;
+2. in `~/.config/lgw/gateway.env` rimetti
+   `GATEWAY_CONTROL_PLANE_URL=http://127.0.0.1:9081`;
+3. `lgw-local promote --ref <commit di prima>`: continua con lo script di quel commit, che
+   rimette Caddy e la console in `www`.
+
+Se nel frattempo una migrazione ha cambiato il database, serve anche il backup fatto prima
+del `promote`, come per ogni ritorno indietro.
+
 ### Chiavi dei provider dal gateway (7.2)
 
 Dalla 7.2 il nodo manda a ogni richiesta la chiave salvata nel provider, come chiave diretta
@@ -215,8 +246,7 @@ in quest'ordine, perché ogni passo lascia il gateway funzionante:
    - Il vecchio volume `lgw-local_bifrost-data` resta: contiene la vecchia configurazione e
      il registro con i testi delle richieste salvati fin lì. Quando il gateway risponde,
      si cancella con `docker volume rm lgw-local_bifrost-data`. La cancellazione non si
-     annulla; `rollback` non ne ha bisogno, perché rimette binari e console ma non il
-     compose.
+     annulla; `rollback` non ne ha bisogno, perché rimette i binari ma non il compose.
 
 Sul PC i passi 1-4 sono fatti il 2026-12-18, con le chiavi di Anthropic, OpenAI e Google
 salvate nei provider e tolte da Bifrost. Lo stesso giorno il vecchio volume

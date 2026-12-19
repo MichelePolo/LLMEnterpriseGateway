@@ -997,6 +997,20 @@ Passo 6 (2026-12-19), la redazione degli stream:
 - nella console, la nota «ricomposta dallo stream» e, per gli stream redatti senza
   risposta, il perché.
 
+Passo 7 (2026-12-19), la console dal piano di controllo
+([ADR-0037](adr/0037-console-servita-dal-control-plane.md)):
+- con la feature `console` la build della console entra nel binario del `control-plane`:
+  uno script di build elenca `console/dist`, senza dipendenze nuove. Ogni percorso che non
+  è un'API riceve il suo file o `index.html`; un file con l'hash nel nome che manca è un
+  `404`, non la pagina;
+- la Content-Security-Policy sulle risposte della console, con l'origine dell'URL del
+  gateway in `connect-src` appena lo si salva, e le altre intestazioni su ogni risposta;
+- la console perde next-themes, che rendeva uno script in linea: il tema lo tiene un
+  provider nostro;
+- `lgw-local` senza Caddy: il piano di controllo ascolta sulla porta della console, e un
+  `promote` sposta da solo un'installazione di prima;
+- la CI compila e prova il piano di controllo con la console dentro.
+
 **Criterio di uscita:** ogni voce ha i suoi test. L'audit delle dipendenze gira in CI senza
 avvisi aperti. [security.md](security.md) elenca per ogni minaccia la difesa e il test che
 la prova.

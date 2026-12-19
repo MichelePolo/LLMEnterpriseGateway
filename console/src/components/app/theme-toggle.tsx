@@ -1,5 +1,4 @@
 import { Monitor, Moon, Sun } from 'lucide-react'
-import { useTheme } from 'next-themes'
 import { useTranslation } from 'react-i18next'
 
 import { Button } from '@/components/ui/button'
@@ -12,14 +11,14 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
-import { THEMES, type Theme } from '@/theme/theme-provider'
+import { isTheme, THEMES, type Theme, useTheme } from '@/theme/theme'
 
 const icons = { light: Sun, dark: Moon, system: Monitor } satisfies Record<Theme, unknown>
 
 export function ThemeToggle() {
   const { t } = useTranslation()
-  const { theme = 'system', setTheme } = useTheme()
-  const Current = icons[(theme as Theme) in icons ? (theme as Theme) : 'system']
+  const { theme, setTheme } = useTheme()
+  const Current = icons[theme]
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -30,7 +29,7 @@ export function ThemeToggle() {
       <DropdownMenuContent align="end">
         <DropdownMenuLabel>{t('theme.label')}</DropdownMenuLabel>
         <DropdownMenuSeparator />
-        <DropdownMenuRadioGroup value={theme} onValueChange={setTheme}>
+        <DropdownMenuRadioGroup value={theme} onValueChange={(value) => isTheme(value) && setTheme(value)}>
           {THEMES.map((value) => {
             const Icon = icons[value]
             return (

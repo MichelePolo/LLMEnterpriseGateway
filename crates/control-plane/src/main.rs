@@ -48,11 +48,13 @@ async fn main() -> anyhow::Result<()> {
         shutdown,
         tests: Default::default(),
         access: Default::default(),
+        console: Default::default(),
     });
     let settings = lgw_control_plane::api::installation::load_settings(&state)
         .await
         .map_err(|e| anyhow::anyhow!("cannot read the installation settings: {}", e.detail))?;
     state.access.set_proxies(&settings);
+    state.console.set_gateway(&settings);
     tokio::spawn(compiler::run(state.clone(), publish));
     tokio::spawn(lgw_control_plane::ledger::run_retention(state.pool.clone()));
     tokio::spawn(lgw_control_plane::payload_store::run_retention(
@@ -60,7 +62,12 @@ async fn main() -> anyhow::Result<()> {
     ));
 
     let listener = tokio::net::TcpListener::bind(boot.listen).await?;
-    tracing::info!(addr = %boot.listen, public_url = %boot.public_url, "control-plane listening");
+    tracing::info!(
+        addr = %boot.listen,
+        public_url = %boot.public_url,
+        console = lgw_control_plane::console::embedded().is_some(),
+        "control-plane listening"
+    );
     axum::serve(
         listener,
         app(state).into_make_service_with_connect_info::<SocketAddr>(),

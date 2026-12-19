@@ -38,6 +38,8 @@ pub struct AppState {
     pub tests: crate::provider_tests::TestHub,
     /// Trusted proxies and access limits of anonymous callers (ADR-0040), in memory only.
     pub access: crate::access::Access,
+    /// The Content-Security-Policy of the console (ADR-0037), in memory only.
+    pub console: crate::console::Policy,
 }
 
 impl AppState {
