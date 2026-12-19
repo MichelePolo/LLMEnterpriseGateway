@@ -52,7 +52,10 @@ esce dalla memoria; strumenti a testo libero evitati a monte con `supports_freef
 
 | Domanda | Blocca | Note |
 | --- | --- | --- |
-| Retention del ledger configurabile dall'Admin API (oggi fissa: eventi e aggregati orari 13 mesi, giornalieri senza scadenza) | Fase 7.5 | Un'impostazione di installazione basterebbe; va deciso se per organizzazione |
+| Retention del ledger configurabile dall'Admin API (oggi fissa: eventi e aggregati orari 13 mesi, giornalieri senza scadenza) | Fase 7.5 | Deciso, da realizzare: una per tutta l'installazione, in mesi interi, minimo 2 (scelta di Michele del 2026-12-19, [roadmap](roadmap.md#fase-75-pacchetto-rilascio-e-guida-per-agenti)) |
+| Immagini e `lgw` per arm64 | Dopo il primo rilascio | Solo amd64 nella 7.5 ([ADR-0045](adr/0045-rilasci-release-please-e-immagini.md)): con il repository privato i runner arm di GitHub sono a pagamento |
+| Attestazioni di provenienza delle immagini e di `lgw` | Dopo il primo rilascio | Con il repository privato richiedono GitHub Enterprise; oggi c'è `SHA256SUMS` nella release ([ADR-0045](adr/0045-rilasci-release-please-e-immagini.md)) |
+| Nodi su altri host: la pagina della guida, con l'URL pubblico in HTTPS e Valkey condiviso | Dopo il primo rilascio | L'installazione della 7.5 è su un host solo ([ADR-0043](adr/0043-installazione-di-produzione-con-caddy-e-slot.md)) |
 | Consumi per utente: gli eventi non portano ancora `tenant.user_id` | Dopo la 6.4 | Servirà quando le chiavi personali o l'inoltro dell'identità dell'utente finale lo renderanno disponibile. La chat della console lo porta già per le sue richieste, dal 2026-12-18 ([ADR-0036](adr/0036-chat-nella-console.md)) |
 | La panoramica mostra una revoca come «Modifica chiave API»: l'elenco delle versioni di configurazione deve portare l'azione dell'audit (`key.revoked`)? | No | Oggi `ConfigVersion` conosce solo creazione, modifica ed eliminazione; cambiarlo tocca il contratto dell'Admin API |
 | La creazione di una chiave dalla console non chiede il progetto: va sempre nel progetto predefinito | Più progetti per org | Con più progetti serve un selettore nel dialogo o la creazione dalla pagina del progetto |
