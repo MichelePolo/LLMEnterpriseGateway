@@ -95,6 +95,7 @@ function DeploymentForm({
   const [name, setName] = useState(deployment?.name ?? '')
   const [upstream, setUpstream] = useState(deployment?.upstream_model ?? '')
   const [enabled, setEnabled] = useState(deployment?.enabled ?? true)
+  const [remoteExecution, setRemoteExecution] = useState(deployment?.remote_execution ?? false)
   const [caps, setCaps] = useState<Record<BoolCap, Tri>>(
     () => Object.fromEntries(BOOLEAN_CAPABILITIES.map((c) => [c, toTri(overrides[c])])) as Record<BoolCap, Tri>,
   )
@@ -119,6 +120,8 @@ function DeploymentForm({
     setContextWindow((m.capabilities.context_window ?? overrides.context_window)?.toString() ?? '')
     setMaxContext((m.capabilities.max_context_window ?? overrides.max_context_window)?.toString() ?? '')
     setMaxOutput((m.capabilities.max_output_tokens ?? overrides.max_output_tokens)?.toString() ?? '')
+    // A model that runs elsewhere (an Ollama cloud model) is not local (ADR-0039).
+    setRemoteExecution(m.remote_host ? true : (deployment?.remote_execution ?? false))
     setPicked(m)
   }
   const defaultLabel = (c: BoolCap) => {
@@ -146,13 +149,22 @@ function DeploymentForm({
     return out as Capabilities
   }
 
+  // Self-hosted servers have a default context and can run a model elsewhere (an Ollama
+  // cloud model); Bifrost lists the context of each model.
+  const selfHosted = via === 'direct'
   const mutation = useMutation({
     mutationFn: async () => {
       if (!deployment) {
         return call(
           adminApi.POST('/organizations/{org_id}/providers/{provider_id}/deployments', {
             params: { path: { org_id: orgId, provider_id: providerId }, header: { 'Idempotency-Key': idem.current } },
-            body: { name: name.trim(), upstream_model: upstream.trim(), enabled, capabilities: capabilityBody(false) },
+            body: {
+              name: name.trim(),
+              upstream_model: upstream.trim(),
+              enabled,
+              capabilities: capabilityBody(false),
+              ...(selfHosted && { remote_execution: remoteExecution }),
+            },
           }),
         )
       }
@@ -164,7 +176,13 @@ function DeploymentForm({
         adminApi.PATCH('/organizations/{org_id}/providers/{provider_id}/deployments/{deployment_id}', {
           params: { path, header: { 'If-Match': etagOf(cur.response) } },
           headers: MERGE_PATCH,
-          body: { name: name.trim(), upstream_model: upstream.trim(), enabled, capabilities: capabilityBody(true) },
+          body: {
+            name: name.trim(),
+            upstream_model: upstream.trim(),
+            enabled,
+            capabilities: capabilityBody(true),
+            ...(selfHosted && { remote_execution: remoteExecution }),
+          },
         }),
       )
     },
@@ -176,8 +194,6 @@ function DeploymentForm({
     },
   })
   const err = mutation.error instanceof ApiError ? mutation.error : undefined
-  // Self-hosted servers have a default context; Bifrost lists the context of each model.
-  const selfHosted = via === 'direct'
   const contextHint = !selfHosted
     ? undefined
     : defaultContextWindow
@@ -224,6 +240,17 @@ function DeploymentForm({
         <Switch id="d-enabled" checked={enabled} onCheckedChange={setEnabled} />
         <Label htmlFor="d-enabled">{t('deployments.field.enabled')}</Label>
       </div>
+      {selfHosted && (
+        <div className="grid gap-1">
+          <div className="flex items-center gap-2">
+            <Switch id="d-remote" checked={remoteExecution} onCheckedChange={setRemoteExecution} aria-describedby="d-remote-hint" />
+            <Label htmlFor="d-remote">{t('deployments.field.remoteExecution')}</Label>
+          </div>
+          <p id="d-remote-hint" className="text-muted-foreground text-xs">
+            {t('deployments.form.remoteExecutionHint')}
+          </p>
+        </div>
+      )}
       <fieldset className="grid gap-3">
         <legend className="mb-1 text-sm font-medium">{t('deployments.form.capabilities')}</legend>
         <p className="text-muted-foreground -mt-1 text-xs">{t('deployments.form.capabilitiesHint')}</p>

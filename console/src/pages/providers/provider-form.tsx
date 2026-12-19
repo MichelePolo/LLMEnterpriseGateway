@@ -88,9 +88,16 @@ function ProviderForm({
   const [headers, setHeaders] = useState(formatHeaderLines(provider?.extra_headers))
   const [timeouts, setTimeouts] = useState<Timeouts>({ ...DEFAULT_TIMEOUTS, ...provider?.timeouts })
   const [contextDefault, setContextDefault] = useState(provider?.default_context_window?.toString() ?? '')
+  const [onPremisesChoice, setOnPremises] = useState<'' | 'yes' | 'no'>(
+    provider ? (provider.on_premises ? 'yes' : 'no') : '',
+  )
   const [advanced, setAdvanced] = useState(false)
 
   const selfHosted = SELF_HOSTED.includes(family)
+  // ADR-0039: openai_compatible may be either, so the admin must choose; the other
+  // self-hosted families start in house. Vendor families are never in house.
+  const onPremisesValue = onPremisesChoice || (family === 'openai_compatible' ? '' : 'yes')
+  const onPremises = selfHosted && onPremisesValue === 'yes'
   // Only self-hosted servers have a default context (Bifrost lists the context of each model).
   const contextValue = selfHosted && contextDefault.trim() ? Number(contextDefault) : null
   // An empty URL on a vendor family means "keep the vendor default".
@@ -110,6 +117,7 @@ function ProviderForm({
               name: name.trim(),
               family,
               ...(baseUrl.trim() && { base_url: baseUrl.trim() }),
+              ...(selfHosted && { on_premises: onPremises }),
               ...(credential && { credential }),
               ...(Object.keys(extra).length > 0 && { extra_headers: extra }),
               ...(contextValue !== null && { default_context_window: contextValue }),
@@ -129,6 +137,7 @@ function ProviderForm({
           timeouts: { ...DEFAULT_TIMEOUTS, ...current.data.timeouts },
           extra_headers: current.data.extra_headers ?? {},
           default_context_window: current.data.default_context_window ?? null,
+          on_premises: current.data.on_premises,
         },
         {
           name: name.trim(),
@@ -137,6 +146,7 @@ function ProviderForm({
           timeouts,
           extra_headers: extra,
           default_context_window: contextValue,
+          on_premises: selfHosted ? onPremises : current.data.on_premises,
         },
       )
       // Removed headers must be sent as null to be deleted by the merge patch.
@@ -227,6 +237,28 @@ function ProviderForm({
           onChange={(e) => setBaseUrl(e.target.value)}
         />
       </Field>
+      {selfHosted && (
+        <Field
+          id="p-onprem"
+          label={t('providers.field.onPremises')}
+          hint={family === 'openai_compatible' ? t('providers.form.onPremisesChoose') : t('providers.form.onPremisesHint')}
+        >
+          <NativeSelect
+            {...describedBy('p-onprem')}
+            required
+            value={onPremisesValue}
+            onChange={(e) => setOnPremises(e.target.value as 'yes' | 'no')}
+          >
+            {onPremisesValue === '' && (
+              <option value="" disabled>
+                {t('providers.form.onPremisesPlaceholder')}
+              </option>
+            )}
+            <option value="yes">{t('providers.onPremises.yes')}</option>
+            <option value="no">{t('providers.onPremises.no')}</option>
+          </NativeSelect>
+        </Field>
+      )}
       <Field
         id="p-cred"
         label={t('providers.field.credential')}

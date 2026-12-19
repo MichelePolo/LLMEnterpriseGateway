@@ -109,6 +109,8 @@ function ProviderDetail({ orgId, providerId }: { orgId: string; providerId: stri
                   </dd>
                   {p.traffic.via === 'direct' && (
                     <>
+                      <dt className="text-muted-foreground">{t('providers.field.onPremises')}</dt>
+                      <dd>{p.on_premises ? t('providers.onPremises.yes') : t('providers.onPremises.no')}</dd>
                       <dt className="text-muted-foreground">{t('providers.field.defaultContextWindow')}</dt>
                       <dd>{tokens(p.default_context_window)}</dd>
                     </>
@@ -182,7 +184,12 @@ function ProviderDetail({ orgId, providerId }: { orgId: string; providerId: stri
               <TableBody>
                 {list.map((d) => (
                   <TableRow key={d.id}>
-                    <TableCell className="font-medium">{d.name}</TableCell>
+                    <TableCell className="font-medium">
+                      <span className="flex flex-wrap items-center gap-2">
+                        {d.name}
+                        {d.remote_execution && <StatusBadge tone="warning">{t('deployments.remoteBadge')}</StatusBadge>}
+                      </span>
+                    </TableCell>
                     <TableCell className="font-mono text-xs">{d.upstream_model}</TableCell>
                     <TableCell>
                       <div className="flex flex-wrap gap-1">

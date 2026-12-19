@@ -1,8 +1,7 @@
 # Specifica: configurazione, snapshot e primo avvio
 
 **Stato: snapshot v0.9 e protocollo di distribuzione implementati; il nodo legge la v0.9 e,
-dalla sua copia su disco, la v0.8. Della 0.9 il codice usa per ora la lista di uscita:
-`on_premises` e `remote_execution` arrivano con il passo 4 della 7.3**
+dalla sua copia su disco, la v0.8**
 ([JSON Schema](../../spec/schemas/snapshot/0.9/snapshot.schema.json),
 [esempio](../../spec/fixtures/snapshot/0.9/example.json),
 [contratto della distribuzione](../../spec/openapi/distribution.yaml)). Da specificare:

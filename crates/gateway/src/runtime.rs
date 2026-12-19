@@ -503,6 +503,7 @@ impl Runtime {
                         model: &model.name,
                         family: p.family,
                         upstream_model: &d.upstream_model,
+                        local: lgw_config::is_local(p, d),
                     },
                     &gate.context,
                 );

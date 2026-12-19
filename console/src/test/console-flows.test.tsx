@@ -424,6 +424,7 @@ describe('providers', () => {
     name: 'Ollama',
     family: 'ollama',
     base_url: 'http://127.0.0.1:11434',
+    on_premises: true,
     credential: { configured: false },
     timeouts: { connect_ms: 2000, first_byte_ms: 120000, stream_idle_ms: 300000, total_ms: 900000 },
     enabled: true,
@@ -467,8 +468,47 @@ describe('providers', () => {
     fireEvent.change(screen.getByLabelText('Tipo'), { target: { value: 'google' } })
     fireEvent.click(screen.getByRole('button', { name: 'Crea' }))
     await waitFor(() => expect(calls.some((c) => c.method === 'POST' && c.path.endsWith('/providers'))).toBe(true))
+    // A vendor family is never in house: the form does not ask, nor send it.
+    expect(calls.find((c) => c.method === 'POST' && c.path.endsWith('/providers'))?.body).not.toHaveProperty('on_premises')
     expect(await screen.findByText(/finché non ne ha uno, nessun modello logico lo può usare/)).toBeTruthy()
     expect(screen.getAllByRole('button', { name: 'Aggiungi deployment' })).toHaveLength(2)
+  })
+
+  it('asks where an OpenAI-compatible server runs, and starts Ollama in house', async () => {
+    tokenStore.set(ACCESS, false)
+    const { calls } = mockAdminApi({
+      'GET /setup': () => ({ body: { required: false } }),
+      'GET /me': () => ({ body: ME }),
+      ...ORG_READS,
+      'GET /organizations/org_0000000001/providers': () => ({ body: { data: [], next_cursor: null } }),
+      'POST /organizations/org_0000000001/providers': (_req, body) => ({
+        status: 201,
+        body: { ...PROVIDER, id: 'prv_0000000009', ...(body as object) },
+      }),
+      'GET /organizations/org_0000000001/providers/prv_0000000009': () => ({ body: PROVIDER }),
+      'GET /organizations/org_0000000001/providers/prv_0000000009/deployments': () => ({
+        body: { data: [], next_cursor: null },
+      }),
+    })
+    await renderApp('/providers')
+    fireEvent.click((await screen.findAllByRole('button', { name: 'Aggiungi provider' }))[0])
+    const where = (await screen.findByLabelText('Dove gira il server')) as HTMLSelectElement
+    // Ollama, the first family offered, starts in house.
+    expect(where.value).toBe('yes')
+    // openai_compatible may be either: no default, the admin chooses.
+    fireEvent.change(screen.getByLabelText('Tipo'), { target: { value: 'openai_compatible' } })
+    expect(where.value).toBe('')
+    expect(where.required).toBe(true)
+    expect(screen.getByText(/può essere in casa o di un fornitore esterno/)).toBeTruthy()
+    fireEvent.change(where, { target: { value: 'no' } })
+    fireEvent.change(screen.getByLabelText('Nome'), { target: { value: 'Terzi' } })
+    fireEvent.change(screen.getByLabelText('URL base'), { target: { value: 'https://llm.example.com' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Crea' }))
+    await waitFor(() => expect(calls.some((c) => c.method === 'POST' && c.path.endsWith('/providers'))).toBe(true))
+    expect(calls.find((c) => c.method === 'POST' && c.path.endsWith('/providers'))?.body).toMatchObject({
+      family: 'openai_compatible',
+      on_premises: false,
+    })
   })
 
   it('shows the configuration warnings of a model in its form', async () => {
@@ -569,14 +609,18 @@ describe('providers', () => {
     await waitFor(() => expect(tests()).toBe(2))
     expect(screen.getByRole('option', { name: 'minimax-m3:cloud · remoto' })).toBeTruthy()
 
-    // A cloud model is flagged: its requests leave the server.
+    // A cloud model is flagged: its requests leave the server, so it is not local.
+    const remote = screen.getByRole('switch', { name: 'Esecuzione remota' })
+    expect(remote.getAttribute('aria-checked')).toBe('false')
     fireEvent.change(choice, { target: { value: 'minimax-m3:cloud' } })
     expect(await screen.findByText(/le richieste proseguono verso https:\/\/ollama.com:443/)).toBeTruthy()
+    expect(remote.getAttribute('aria-checked')).toBe('true')
 
     fireEvent.change(choice, { target: { value: 'qwen4:64k' } })
     expect((screen.getByLabelText('Nome') as HTMLInputElement).value).toBe('qwen4:64k')
     expect(tools.value).toBe('yes')
     expect(screen.queryByText(/le richieste proseguono/)).toBeNull()
+    expect(remote.getAttribute('aria-checked')).toBe('false')
 
     fireEvent.click(screen.getByRole('button', { name: 'Crea' }))
     await waitFor(() => expect(calls.some((c) => c.method === 'POST' && c.path.endsWith('/deployments'))).toBe(true))
@@ -594,6 +638,7 @@ describe('providers', () => {
         context_window: 65536,
         max_context_window: 1048576,
       },
+      remote_execution: false,
     })
   })
 

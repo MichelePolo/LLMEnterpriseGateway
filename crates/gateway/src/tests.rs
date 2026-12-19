@@ -1298,6 +1298,35 @@ async fn access_policies_filter_targets_and_refuse_with_403() {
     assert_eq!(attempts.len(), 1);
     assert_eq!(attempts[0]["deployment_id"], "dep_ollamanimble");
 
+    // The same Ollama model is not local any more when it runs outside, or when the
+    // provider is not in house (ADR-0039): every target of the route is forbidden.
+    fn set(doc: &mut Value, list: &str, id: &str, field: &str, value: bool) {
+        let items = doc[list].as_array_mut().unwrap();
+        let item = items.iter_mut().find(|i| i["id"] == id).unwrap();
+        item[field] = json!(value);
+    }
+    let outside: [fn(&mut Value); 2] = [
+        |doc| {
+            set(
+                doc,
+                "deployments",
+                "dep_ollamanimble",
+                "remote_execution",
+                true,
+            )
+        },
+        |doc| set(doc, "providers", "prv_ollama0001", "on_premises", false),
+    ];
+    for edit in outside {
+        let (state, _) = node_with(&ollama, |doc| {
+            only_local(doc);
+            edit(doc);
+        })
+        .await;
+        let (status, _, out) = call(&state, chat("local-chat", false), Some(KEY)).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{out}");
+    }
+
     // A snapshot whose policies do not compile is refused.
     let bad = snapshot_with(&ollama, |doc| {
         doc["policies"][0]["source"] = json!("permit (principal, action, resource);");

@@ -37,17 +37,6 @@ pub fn schema() -> &'static Schema {
     &SCHEMA
 }
 
-/// True for the families hosted in house.
-pub fn is_local(family: ProviderFamily) -> bool {
-    matches!(
-        family,
-        ProviderFamily::Ollama
-            | ProviderFamily::Vllm
-            | ProviderFamily::Lmstudio
-            | ProviderFamily::OpenaiCompatible
-    )
-}
-
 /// One problem found in a policy source, with its position when known (1-based).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Diagnostic {
@@ -282,6 +271,9 @@ pub struct Target<'a> {
     pub model: &'a str,
     pub family: ProviderFamily,
     pub upstream_model: &'a str,
+    /// `resource.local`: the provider is hosted in house and the deployment runs there
+    /// (ADR-0039, [`lgw_config::is_local`]).
+    pub local: bool,
 }
 
 /// Outcome for one target.
@@ -426,10 +418,7 @@ impl Engine {
                 "provider".into(),
                 RestrictedExpression::new_string(target.family.as_str().into()),
             ),
-            (
-                "local".into(),
-                RestrictedExpression::new_bool(is_local(target.family)),
-            ),
+            ("local".into(), RestrictedExpression::new_bool(target.local)),
             (
                 "upstream_model".into(),
                 RestrictedExpression::new_string(target.upstream_model.into()),
@@ -489,6 +478,7 @@ mod tests {
             model: "coding",
             family,
             upstream_model: "m",
+            local: family.self_hosted(),
         }
     }
 
@@ -521,6 +511,12 @@ mod tests {
         assert!(!remote.allowed);
         assert_eq!(remote.policy_ids, ["pol_1"]);
         assert!(e.check(who(), target(ProviderFamily::Ollama), &ctx).allowed);
+        // A cloud model behind the Ollama in house is not local.
+        let cloud = Target {
+            local: false,
+            ..target(ProviderFamily::Ollama)
+        };
+        assert!(!e.check(who(), cloud, &ctx).allowed);
         // Another project of the same organization is not touched.
         let other = Principal {
             project_id: "prj_2",

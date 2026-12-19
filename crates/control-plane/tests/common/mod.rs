@@ -30,8 +30,8 @@ pub async fn harness() -> Option<Harness> {
     harness_with_bifrost("http://127.0.0.1:8090").await
 }
 
-/// A harness whose `GATEWAY_BIFROST_URL` is `bifrost_url` (a fake Bifrost of the test).
-pub async fn harness_with_bifrost(bifrost_url: &str) -> Option<Harness> {
+/// A new, empty database without migrations, or `None` without `LGW_TEST_DATABASE_URL`.
+pub async fn empty_database() -> Option<sqlx::PgPool> {
     let Ok(url) = std::env::var("LGW_TEST_DATABASE_URL") else {
         eprintln!("LGW_TEST_DATABASE_URL not set: skipping database test");
         return None;
@@ -53,6 +53,12 @@ pub async fn harness_with_bifrost(bifrost_url: &str) -> Option<Harness> {
         .connect(&format!("{base}/{db}"))
         .await
         .unwrap();
+    Some(pool)
+}
+
+/// A harness whose `GATEWAY_BIFROST_URL` is `bifrost_url` (a fake Bifrost of the test).
+pub async fn harness_with_bifrost(bifrost_url: &str) -> Option<Harness> {
+    let pool = empty_database().await?;
     MIGRATOR.run(&pool).await.unwrap();
     let vault = Vault::new(&Secret::new("integration-test-master-key-000000"));
     let setup_token = compiler::ensure_installation(&pool, &vault)

@@ -479,7 +479,8 @@ pub async fn evaluate(
             continue;
         };
         let Some(r) = sqlx::query(
-            "SELECT d.upstream_model, p.family FROM deployments d JOIN providers p ON p.id = d.provider_id
+            "SELECT d.upstream_model, d.remote_execution, p.family, p.on_premises
+             FROM deployments d JOIN providers p ON p.id = d.provider_id
              WHERE d.id = $1 AND d.organization_id = $2",
         )
         .bind(dep_id)
@@ -494,6 +495,9 @@ pub async fn evaluate(
             continue;
         };
         let upstream: String = r.try_get("upstream_model")?;
+        // The same rule as the node (ADR-0039, `lgw_config::is_local`).
+        let local =
+            r.try_get::<bool, _>("on_premises")? && !r.try_get::<bool, _>("remote_execution")?;
         let v = engine.check(
             principal,
             Target {
@@ -501,6 +505,7 @@ pub async fn evaluate(
                 model: &input.model,
                 family,
                 upstream_model: &upstream,
+                local,
             },
             &ctx,
         );
@@ -509,7 +514,7 @@ pub async fn evaluate(
         targets.push(json!({
             "deployment_id": dep_id,
             "provider": family.as_str(),
-            "local": lgw_policy::is_local(family),
+            "local": local,
             "upstream_model": upstream,
             "allowed": v.allowed,
             "policy_ids": v.policy_ids,

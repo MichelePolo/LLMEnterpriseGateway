@@ -232,7 +232,8 @@
       "enabled": "Attivo",
       "extraHeaders": "Header aggiuntivi",
       "traffic": "I nodi chiamano",
-      "defaultContextWindow": "Contesto predefinito del server (token)"
+      "defaultContextWindow": "Contesto predefinito del server (token)",
+      "onPremises": "Dove gira il server"
     },
     "timeouts": {
       "connect_ms": "Connessione (ms)",
@@ -259,7 +260,10 @@
       "contextNotShown": "Nessun modello caricato lo mostra. Fai una richiesta a un modello senza num_ctx, con un massimo più alto del predefinito, e riprova entro qualche minuto.",
       "contextReadFailed": "Non è stato possibile leggere il server: scrivi il valore a mano.",
       "egressHint": "La destinazione non è consentita: chiedi all'amministratore di installazione di aggiungerla.",
-      "egressHintAdmin": "Aggiungi l'indirizzo alle destinazioni interne consentite in"
+      "egressHintAdmin": "Aggiungi l'indirizzo alle destinazioni interne consentite in",
+      "onPremisesPlaceholder": "Scegli…",
+      "onPremisesHint": "Le policy considerano locali solo i modelli dei server in casa. Scegli «Gestito da terzi» se il server lo gestisce un fornitore esterno.",
+      "onPremisesChoose": "Un server compatibile con OpenAI può essere in casa o di un fornitore esterno: scegli tu. Le policy considerano locali solo i modelli dei server in casa."
     },
     "deleted": "Provider eliminato",
     "deleteTitle": "Eliminare {{name}}?",
@@ -304,7 +308,11 @@
         "unknown_other": "{{count}} ore senza traffico"
       }
     },
-    "bifrostNoCredential": "Questo provider non ha una credenziale: i nodi usano le chiavi salvate in Bifrost, condivise da tutta l'installazione, e senza quelle il fornitore risponde non configurato. Salva qui la chiave del fornitore."
+    "bifrostNoCredential": "Questo provider non ha una credenziale: i nodi usano le chiavi salvate in Bifrost, condivise da tutta l'installazione, e senza quelle il fornitore risponde non configurato. Salva qui la chiave del fornitore.",
+    "onPremises": {
+      "yes": "In casa",
+      "no": "Gestito da terzi"
+    }
   },
   "deployments": {
     "title": "Deployment",
@@ -318,7 +326,8 @@
       "name": "Nome",
       "upstreamModel": "Modello del provider",
       "context": "Contesto",
-      "enabled": "Attivo"
+      "enabled": "Attivo",
+      "remoteExecution": "Esecuzione remota"
     },
     "form": {
       "createTitle": "Nuovo deployment",
@@ -331,7 +340,8 @@
       "capDefaultValue": "Predefinito ({{value}})",
       "contextInherited": "Vuoto: il predefinito del server ({{value}} token), non oltre il massimo del modello.",
       "contextUnknown": "Vuoto: sconosciuto, finché il provider non ha un contesto predefinito del server.",
-      "maxContextHint": "Quanto il modello sa gestire, letto dal server. Limita il predefinito del provider."
+      "maxContextHint": "Quanto il modello sa gestire, letto dal server. Limita il predefinito del provider.",
+      "remoteExecutionHint": "Il modello gira fuori anche se il server è in casa, come i modelli cloud di Ollama: per le policy non è locale."
     },
     "deleted": "Deployment eliminato",
     "deleteTitle": "Eliminare {{name}}?",
@@ -343,7 +353,7 @@
       "placeholder": "Scegli un modello",
       "empty": "Il server non elenca modelli.",
       "remoteTag": "remoto",
-      "remote": "Questo modello non gira sul server: le richieste proseguono verso {{host}}. Per le policy conta comunque come modello locale.",
+      "remote": "Questo modello non gira sul server: le richieste proseguono verso {{host}}. Per questo l'esecuzione remota è accesa e le policy non lo considerano locale.",
       "error": {
         "unreachable": "Il server non accetta connessioni dal piano di controllo.",
         "dns_error": "Il nome del server non si risolve.",
@@ -369,7 +379,8 @@
         "nodeNamed": "Prova fatta dal nodo {{name}}, con la sua rete.",
         "control_plane": "Prova fatta dal piano di controllo: nessun nodo collegato poteva farla."
       }
-    }
+    },
+    "remoteBadge": "esecuzione remota"
   },
   "capability": {
     "chat": "Chat",
