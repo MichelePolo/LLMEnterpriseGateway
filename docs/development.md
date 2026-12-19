@@ -68,6 +68,27 @@ Con più nodi serve anche lo store dei contatori: `--profile multinode` avvia Va
 trovano con `GATEWAY_COUNTER_STORE_URL=redis://127.0.0.1:6379`. Gli stessi indirizzo e
 profilo servono ai test dello store vero (`LGW_TEST_COUNTER_STORE_URL`, [sotto](#verifiche)).
 
+### Prova con più nodi
+
+```bash
+docker compose -f deploy/dev/compose.yaml --profile multinode up -d valkey
+python3 deploy/dev/multinode_check.py
+```
+
+Lo script prova il criterio di uscita della fase 7.4
+([ADR-0042](adr/0042-richieste-contate-nello-store-all-ammissione.md)). Avvia un provider
+finto, con un modello `fast` che risponde subito e uno `slow` che tiene la richiesta
+aperta, e due nodi sullo stesso snapshot e sullo stesso Valkey. Poi controlla tre cose:
+- una raffica divisa fra i due nodi rispetta un limite di richieste al minuto;
+- un limite di richieste contemporanee vale sulla somma dei nodi;
+- dopo il `SIGKILL` di un nodo i suoi posti tornano liberi entro 15 secondi.
+
+Le chiavi sono nuove a ogni esecuzione, quindi lo si può rieseguire subito. Tutto il resto
+vive in una cartella temporanea, cancellata alla fine (`--keep` la tiene, con i log dei
+nodi). Senza opzioni rifà la build di debug del nodo; `--gateway` ne prova un altro
+binario, `--store` un altro store. Esce con 0 se tutti i controlli passano. Non tocca
+l'ambiente di tutti i giorni né lo snapshot di sviluppo.
+
 ### Bifrost in locale
 
 Il Bifrost di sviluppo è quello dell'installazione: lo configura solo

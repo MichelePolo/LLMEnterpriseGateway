@@ -15,8 +15,9 @@ classe ci sono le CLI di coding: Claude Code, Codex CLI e le CLI OpenAI-compatib
 
 **Fase attuale: fase 7 (primo rilascio) in corso; la 7.1 (aggiornamenti senza fermare il
 traffico), la 7.2 (credenziali dei provider), la chat nella console
-([ADR-0036](docs/adr/0036-chat-nella-console.md)) e la 7.3 (sicurezza e console in
-produzione) sono fatte; prossima la 7.4 (più nodi). La fase 6 (MVP) è chiusa.** Chi installa sarà con ogni probabilità un agente:
+([ADR-0036](docs/adr/0036-chat-nella-console.md)), la 7.3 (sicurezza e console in
+produzione) e la 7.4 (più nodi) sono fatte; prossima la 7.5 (pacchetto e guida per
+agenti). La fase 6 (MVP) è chiusa.** Chi installa sarà con ogni probabilità un agente:
 installazione e gestione seguono una guida in Markdown a strati, di prima classe
 ([ADR-0030](docs/adr/0030-installazione-eseguibile-da-un-agente.md)). Il nodo `gateway`
 serve Chat Completions, Messages, Responses (inoltro fedele per Claude Code e Codex) ed

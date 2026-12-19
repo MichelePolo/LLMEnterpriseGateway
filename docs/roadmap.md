@@ -14,13 +14,15 @@ lavoro esplorativo dichiarato.
 | 5. Proof of concept verticale | Una chiave, Chat Completions in streaming via Bifrost verso Ollama e Anthropic, evento di consumo, traccia OpenTelemetry | Demo ripetibile con docker compose; misure di overhead | Fatto (Anthropic via passthrough di Bifrost e Ollama con l'adattatore nativo, come da [ADR-0018](adr/0018-bifrost-rotte-passthrough.md); [prova](development.md#prova-del-poc)) |
 | 5b. CLI di coding | Claude Code via Messages con inoltro fedele, Codex CLI via Responses, una CLI Chat Completions | Sessioni reali registrate funzionanti ([clients.md](clients.md#criteri-di-accettazione)) | Fatto (Codex e Aider verificati in sessioni reali; la prova reale di Claude Code è rinviata a quando ci sarà credito API pagato, scelta di Michele del 2026-12-13) |
 | 6. MVP | Tutte le funzioni del perimetro del primo rilascio ([vision.md](vision.md#perimetro)), in sei sotto-fasi | Un criterio per sotto-fase (sotto) | Fatto il 2026-12-16 (6.3 provata con Google, 6.4 sul PC il 2026-12-14, 6.5 e 6.6 il 2026-12-16; xAI solo con un provider finto, la prova vera passa alla 7.6) |
-| 7. Primo rilascio | Aggiornamenti senza fermare il traffico, credenziali dall'Admin API, chat nella console, sicurezza, più nodi, pacchetto e guida d'installazione per agenti ([ADR-0030](adr/0030-installazione-eseguibile-da-un-agente.md)), misure finali | Un criterio per sotto-fase (sotto); il primo rilascio pubblico chiude la fase | In corso: piano scritto il 2026-12-16, 7.1 fatta il 2026-12-17, 7.2 e chat nella console il 2026-12-18, 7.3 il 2026-12-19 |
+| 7. Primo rilascio | Aggiornamenti senza fermare il traffico, credenziali dall'Admin API, chat nella console, sicurezza, più nodi, pacchetto e guida d'installazione per agenti ([ADR-0030](adr/0030-installazione-eseguibile-da-un-agente.md)), misure finali | Un criterio per sotto-fase (sotto); il primo rilascio pubblico chiude la fase | In corso: piano scritto il 2026-12-16, 7.1 fatta il 2026-12-17, 7.2 e chat nella console il 2026-12-18, 7.3 il 2026-12-19, 7.4 lo stesso giorno |
 
 ## Prossimo passo consigliato
 
-**Fase 7.4** (più nodi): piano e
-[ADR-0042](adr/0042-richieste-contate-nello-store-all-ammissione.md) scritti il 2026-12-19,
-dopo le scelte di Michele. La 7.3 (sicurezza e console in produzione) si è chiusa lo stesso
+**Fase 7.5** (pacchetto, rilascio e guida per agenti). La 7.4 (più nodi) è fatta il
+2026-12-19: richieste e richieste contemporanee contate nello store all'ammissione, con
+lease che scadono
+([ADR-0042](adr/0042-richieste-contate-nello-store-all-ammissione.md)), provate sul PC con
+due nodi e Valkey. La 7.3 (sicurezza e console in produzione) si è chiusa lo stesso
 giorno. La 7.1 è fatta e provata sul PC il
 2026-12-17, la 7.2 il 2026-12-18 (credenziali dei provider dal nodo, Bifrost senza chiavi
 anche in sviluppo, prova di connessione dalla rete dei nodi). Lo stesso giorno è finita la
@@ -1101,9 +1103,26 @@ Passo 2 (2026-12-19), il nodo:
 - in CI un servizio Valkey per i test degli script, che due mutazioni dello script fanno
   fallire.
 
+Passo 3 (2026-12-19), la prova sul PC: `deploy/dev/multinode_check.py`
+([development.md](development.md#prova-con-più-nodi)) avvia un provider finto e due nodi
+sullo stesso Valkey, con chiavi nuove a ogni esecuzione. Con il nodo di questo passo:
+- una raffica di 12 richieste contemporanee, 6 per nodo, su un limite di 6 al minuto: ne
+  passano 6, ed era la prima richiesta della chiave su tutti e due i nodi;
+- con 3 richieste lente in corso, 2 su un nodo e 1 sull'altro, e un limite di 3
+  contemporanee, una quarta riceve 429 su tutti e due;
+- dopo il `SIGKILL` del primo nodo i suoi posti restano occupati, poi tornano liberi dopo
+  15,1 secondi: il lease più recente era stato scritto un attimo prima.
+
+Con il binario precedente (`d6c46f8`) la stessa prova fallisce in 6 controlli su 12: nella
+raffica passano tutte e 12, e la concorrenza si conta per nodo.
+
 **Criterio di uscita:** sul PC, con due nodi e Valkey, un limite di richieste al minuto e
 uno di concorrenza tengono sulla somma dei due nodi. Tengono anche alla prima richiesta e
 dopo lo spegnimento brusco di un nodo: i posti che teneva tornano liberi entro 15 secondi.
+
+**Stato (2026-12-19):** soddisfatto, con lo script del passo 3. Resta approssimato quello
+che l'ADR-0042 lascia approssimato: token, budget e ogni limite mentre lo store non
+risponde.
 
 ### Fase 7.5: pacchetto, rilascio e guida per agenti
 

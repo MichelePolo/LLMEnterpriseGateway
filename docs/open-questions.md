@@ -46,8 +46,6 @@ esce dalla memoria; strumenti a testo libero evitati a monte con `supports_freef
 | Elenco e revoca delle sessioni aperte (proprie e, per gli admin, dei membri) | Dopo la 6.3 | Oggi una sessione finisce con il logout, la scadenza, la rimozione del membro o la disattivazione del provider |
 | Interruttore di organizzazione per vietare i token personali ai membri | Dopo la 6.3 | |
 | Soglie di avviso dei budget (`alert_thresholds`): che evento producono e chi lo riceve (email, webhook, console)? | Dopo la 6.4 | Le soglie si salvano e arrivano nello snapshot; oggi il nodo registra nei log solo il budget esaurito con `alert_only` ([ADR-0024](adr/0024-limiti-e-budget-sui-nodi.md)) |
-| Prima richiesta di una chiave su un nodo con lo store dei contatori: il nodo non conosce ancora il totale degli altri nodi e può ammettere più del limite per circa un secondo | Fase 7.4 | Deciso, da realizzare: il nodo chiede allo store all'ammissione ([ADR-0042](adr/0042-richieste-contate-nello-store-all-ammissione.md)) |
-| Richieste contemporanee contate per nodo, non sull'insieme dei nodi | Fase 7.4 | Deciso, da realizzare: lease nello store che scadono se il nodo cade ([ADR-0042](adr/0042-richieste-contate-nello-store-all-ammissione.md)) |
 | Store dei contatori in modalità cluster: lo script di ammissione tocca insieme le chiavi di chiave, progetto e organizzazione, che in un cluster starebbero su nodi diversi | Dopo il primo rilascio | Oggi serve un'istanza sola, con replica e failover ([ADR-0042](adr/0042-richieste-contate-nello-store-all-ammissione.md)). Una strada: lo stesso hash tag per tutte le chiavi di un'organizzazione |
 
 ## Dashboard
