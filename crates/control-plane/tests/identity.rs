@@ -817,3 +817,141 @@ async fn an_organization_admin_provider_cannot_take_over_the_installation_admin(
     let me = raw(&h, "GET", "/admin/v1/me", &[&admin], &[], None).await;
     assert_eq!(me.body["installation_admin"], true, "{}", me.body);
 }
+
+/// The setup token makes the first administrator and nothing else: before, only the right
+/// one is taken; after, not even that one.
+#[tokio::test]
+async fn the_setup_token_works_once_and_only_for_who_has_it() {
+    let Some(h) = harness().await else { return };
+    let admin = |email: &str| Some(json!({"administrator": {"email": email}}));
+    let administrators = || async {
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM users WHERE installation_admin")
+            .fetch_one(&h.state.pool)
+            .await
+            .unwrap()
+    };
+
+    // Made up, or missing: no administrator, and the real token is still good.
+    let r = h
+        .call(
+            "POST",
+            "/admin/v1/setup",
+            "lgw_setup_made-up",
+            &[],
+            admin("intruder@example.com"),
+        )
+        .await;
+    assert_eq!(r.status, 401, "{}", r.body);
+    let r = raw(
+        &h,
+        "POST",
+        "/admin/v1/setup",
+        &[],
+        &[],
+        admin("intruder@example.com"),
+    )
+    .await;
+    assert_eq!(r.status, 401, "{}", r.body);
+    assert_eq!(administrators().await, 0);
+
+    let r = h
+        .call(
+            "POST",
+            "/admin/v1/setup",
+            &h.setup_token,
+            &[],
+            admin("admin@example.com"),
+        )
+        .await;
+    assert_eq!(r.status, 201, "{}", r.body);
+
+    // Used: the same token makes no second administrator, and it is gone from the
+    // database, hash included.
+    let r = h
+        .call(
+            "POST",
+            "/admin/v1/setup",
+            &h.setup_token,
+            &[],
+            admin("second@example.com"),
+        )
+        .await;
+    assert_eq!(
+        (r.status.as_u16(), r.body["code"].as_str()),
+        (409, Some("setup_completed")),
+        "{}",
+        r.body
+    );
+    assert_eq!(administrators().await, 1);
+    let kept: bool = sqlx::query_scalar("SELECT setup_token_hash IS NOT NULL FROM installation")
+        .fetch_one(&h.state.pool)
+        .await
+        .unwrap();
+    assert!(!kept);
+    // Nor does it open the Admin API.
+    let r = h
+        .call("GET", "/admin/v1/me", &h.setup_token, &[], None)
+        .await;
+    assert_eq!(r.status, 401);
+}
+
+async fn sql(h: &Harness, statement: &'static str) {
+    sqlx::query(statement).execute(&h.state.pool).await.unwrap();
+}
+
+/// A session ends at its expiry and after two hours without a request, an access token at
+/// its expiry: checked at every request, not only when they are made.
+#[tokio::test]
+async fn sessions_and_tokens_end_at_their_expiry() {
+    let Some(h) = harness().await else { return };
+    let idp = dev_oidc(vec![user("sub-admin", "admin@example.com", &[])]).await;
+    let (token, ..) = prepared(&h, &idp).await;
+    let session = login(&h, json!({"email": "admin@example.com"}))
+        .await
+        .unwrap();
+    let with_session = || async {
+        raw(&h, "GET", "/admin/v1/me", &[&session], &[], None)
+            .await
+            .status
+            .as_u16()
+    };
+    let with_token = || async {
+        h.call("GET", "/admin/v1/me", &token, &[], None)
+            .await
+            .status
+            .as_u16()
+    };
+    assert_eq!((with_session().await, with_token().await), (200, 200));
+
+    sql(
+        &h,
+        "UPDATE sessions SET last_seen_at = now() - interval '2 hours 1 minute'",
+    )
+    .await;
+    assert_eq!(with_session().await, 401, "idle for more than two hours");
+    sql(
+        &h,
+        "UPDATE sessions SET last_seen_at = now() - interval '1 hour 59 minutes'",
+    )
+    .await;
+    assert_eq!(with_session().await, 200);
+    sql(
+        &h,
+        "UPDATE sessions SET expires_at = now() - interval '1 second'",
+    )
+    .await;
+    assert_eq!(with_session().await, 401, "past its twelve hours");
+
+    sql(
+        &h,
+        "UPDATE access_tokens SET expires_at = now() - interval '1 second'",
+    )
+    .await;
+    assert_eq!(with_token().await, 401);
+    sql(
+        &h,
+        "UPDATE access_tokens SET expires_at = now() + interval '1 day', revoked_at = now()",
+    )
+    .await;
+    assert_eq!(with_token().await, 401, "revoked, whatever its expiry");
+}

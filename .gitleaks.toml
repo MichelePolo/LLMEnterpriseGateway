@@ -1,0 +1,57 @@
+# gitleaks: no secret in the repository, in any commit (docs/security.md, "Dipendenze e
+# segreti"). The CI reads the whole history with `gitleaks git --log-opts=--all`.
+
+title = "LLM Enterprise Gateway"
+
+[extend]
+# The rules of gitleaks for the keys of the vendors, plus ours below.
+useDefault = true
+
+# Keys of the gateway, access tokens, node tokens, setup tokens and sessions: a prefix and
+# 40 letters and digits (crypto.rs, random_secret). The values in the tests are shorter on
+# purpose, so nothing made up for a test has this shape.
+[[rules]]
+id = "lgw-token"
+description = "A key or a token of the LLM Enterprise Gateway"
+regex = '''\blgw_(?:adm_|node_|setup_|ses_)?[A-Za-z0-9]{40}\b'''
+keywords = ["lgw_"]
+
+# What follows is not a secret. Each entry names its rule and its files: a real key of a
+# vendor in the same files is still found.
+
+[[allowlists]]
+description = "Test vectors of the chat token, signed with the key of the fixtures"
+targetRules = ["jwt"]
+paths = ['''^spec/fixtures/chat/''']
+
+[[allowlists]]
+description = "Example credentials sealed with the keys of the fixtures (the JWE of snapshots and provider tests)"
+targetRules = ["generic-api-key"]
+condition = "AND"
+paths = ['''^spec/fixtures/(?:snapshot|distribution)/''']
+regexTarget = "line"
+regexes = ['''"encrypted_key":''']
+
+[[allowlists]]
+description = "Made-up tokens of the console tests"
+targetRules = ["generic-api-key"]
+condition = "AND"
+paths = ['''^console/src/test/''']
+regexTarget = "line"
+regexes = ['''const (?:ACCESS|CHAT_TOKEN) = ''']
+
+[[allowlists]]
+description = "The sample the redactor is tested with"
+targetRules = ["aws-access-token"]
+condition = "AND"
+paths = ['''^crates/gateway/src/redact\.rs$''']
+# Written as a pattern: spelled out, this file would be a finding too.
+regexes = ['''AKIA[A-P]{16}''']
+
+[[allowlists]]
+description = "Not keys: an identifier in a test, and empty shell variables"
+targetRules = ["generic-api-key"]
+condition = "AND"
+paths = ['''^crates/config/src/snapshot\.rs$''', '''^deploy/local/lgw-local$''']
+regexTarget = "line"
+regexes = ['''key\.project_id, "prj_''', '''google_secret="" ''']

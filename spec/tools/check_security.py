@@ -1,0 +1,85 @@
+"""Controlla che docs/security.md e la CI dicano il vero sulla sicurezza.
+
+Uso: python3 spec/tools/check_security.py
+
+Due controlli, senza dipendenze oltre la libreria standard. Esce con codice 1 se trova errori.
+
+1. La tabella «Minacce principali» di docs/security.md ha per ogni minaccia la contromisura e
+   il test che la prova. Ogni test nominato come `file::nome` deve esistere ancora: per un
+   file Rust una funzione con quel nome marcata `#[test]` o `#[tokio::test]`, per un file
+   della console un test con quel titolo. Un test rinominato o tolto ferma la CI finché la
+   tabella non torna vera.
+
+2. Ogni azione dei workflow in .github/workflows è fissata a un commit (40 cifre
+   esadecimali), non a un tag o a un ramo, che si possono spostare su altro codice.
+"""
+import pathlib, re, sys
+
+ROOT = pathlib.Path(__file__).resolve().parents[2]
+DOC = ROOT / "docs/security.md"
+TABLE = "## Minacce principali"
+CITATION = re.compile(r"`((?:crates|console)/[^`:]+)::([^`]+)`")
+RUST_TEST = re.compile(r"#\[(?:tokio::)?test[^\]]*\]\s*(?:pub )?(?:async )?fn ([a-z0-9_]+)\(")
+USES = re.compile(r"^\s*(?:-\s*)?uses:\s*(\S+)", re.M)
+
+
+def threats():
+    """Le righe della tabella delle minacce: (minaccia, contromisura, test)."""
+    text = DOC.read_text()
+    section = text[text.index(TABLE):]
+    rows = []
+    for line in section.split("\n"):
+        if not line.startswith("| ") or line.startswith(("| Minaccia", "| ---")):
+            continue
+        rows.append([c.strip() for c in line.strip().strip("|").split(" | ")])
+    return rows
+
+
+def cited_tests():
+    errors, checked = [], 0
+    rows = threats()
+    if not rows:
+        errors.append("docs/security.md: la tabella delle minacce è vuota")
+    for cells in rows:
+        if len(cells) != 3 or not all(cells):
+            errors.append(f"docs/security.md: «{cells[0][:60]}» non ha minaccia, contromisura e test")
+            continue
+        for path, name in CITATION.findall(cells[2]):
+            checked += 1
+            file = ROOT / path
+            if not file.is_file():
+                errors.append(f"docs/security.md: {path} non esiste (citato per «{cells[0][:40]}»)")
+            elif path.endswith(".rs"):
+                if name not in RUST_TEST.findall(file.read_text()):
+                    errors.append(f"docs/security.md: {path} non ha il test {name}")
+            elif name not in file.read_text():
+                errors.append(f"docs/security.md: {path} non ha un test «{name}»")
+    return checked, errors
+
+
+def pinned_actions():
+    errors, checked = [], 0
+    for workflow in sorted((ROOT / ".github/workflows").glob("*.y*ml")):
+        for action in USES.findall(workflow.read_text()):
+            checked += 1
+            # A local action (./path) is the code of this repository at this commit.
+            if action.startswith("./"):
+                continue
+            ref = action.rpartition("@")[2]
+            if not re.fullmatch(r"[0-9a-f]{40}", ref):
+                errors.append(f"{workflow.relative_to(ROOT)}: {action} non è fissata a un commit")
+    return checked, errors
+
+
+def main():
+    tests, test_errors = cited_tests()
+    actions, action_errors = pinned_actions()
+    for e in test_errors + action_errors:
+        print(e)
+    errors = len(test_errors) + len(action_errors)
+    print(f"{tests} test citati e {actions} azioni controllati, {errors} errori")
+    sys.exit(1 if errors or not tests or not actions else 0)
+
+
+if __name__ == "__main__":
+    main()

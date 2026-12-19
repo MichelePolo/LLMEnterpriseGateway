@@ -300,7 +300,157 @@ fn check_control_plane_url(base: &str) -> anyhow::Result<()> {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Mutex;
+
+    use axum::Router;
+    use axum::extract::State;
+    use axum::http::HeaderMap;
+    use axum::response::{IntoResponse, Response};
+    use axum::routing::get;
+    use ed25519_dalek::SigningKey;
+
     use super::*;
+    use crate::metering::Metering;
+
+    /// The token of the first node of the fixtures, which opens their credentials.
+    const NODE_TOKEN: &str = "lgw_node_fixture-not-a-secret-0001";
+
+    /// The example snapshot at a version of choice.
+    fn document(version: u64) -> Vec<u8> {
+        let mut doc: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../spec/fixtures/snapshot/0.9/example.json"
+        ))
+        .unwrap();
+        doc["version"] = version.into();
+        doc.to_string().into_bytes()
+    }
+
+    /// What the fake control plane answers: a body and its signature header, if any.
+    type Served = Arc<Mutex<(Vec<u8>, Option<String>)>>;
+
+    async fn serve_snapshot(State(served): State<Served>) -> Response {
+        let (body, signature) = served.lock().unwrap().clone();
+        let mut headers = HeaderMap::new();
+        if let Some(signature) = signature {
+            headers.insert(SIGNATURE_HEADER, signature.parse().unwrap());
+        }
+        (headers, body).into_response()
+    }
+
+    #[tokio::test]
+    async fn a_node_applies_only_a_signed_snapshot_newer_than_its_own() {
+        let key = SigningKey::from_bytes(&[7; 32]);
+        let someone_else = SigningKey::from_bytes(&[8; 32]);
+        let served = Served::default();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let app = Router::new()
+            .route("/distribution/v1/snapshot", get(serve_snapshot))
+            .with_state(served.clone());
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+
+        let path = scratch();
+        let src = Source {
+            url: format!("http://{addr}/distribution/v1/snapshot?wait=30"),
+            token: Secret::new(NODE_TOKEN),
+            key: key.verifying_key(),
+            path: Some(path.clone()),
+            node_key: NodeKey::from_token(NODE_TOKEN),
+        };
+        let state = AppState::new(None, Metering::start("/gateway/test".into(), vec![]));
+        let client = reqwest::Client::new();
+        let serve = |body: &[u8], signature: Option<String>| {
+            *served.lock().unwrap() = (body.to_vec(), signature);
+        };
+        let in_use = || state.current().map(|rt| rt.snapshot.version());
+
+        // Signed by someone else, not signed, changed after the signature: refused, and
+        // nothing reaches the memory of the node or its disk.
+        let v5 = document(5);
+        serve(&v5, Some(signing::sign(&someone_else, &v5)));
+        assert!(poll(&state, &src, &client).await.is_err());
+        serve(&v5, None);
+        assert!(poll(&state, &src, &client).await.is_err());
+        serve(&document(6), Some(signing::sign(&key, &v5)));
+        assert!(poll(&state, &src, &client).await.is_err());
+        assert_eq!(in_use(), None);
+        assert!(
+            !path.exists(),
+            "an unverified snapshot never becomes the disk copy"
+        );
+
+        // Signed with the key of the installation: applied, and kept with its signature.
+        serve(&v5, Some(signing::sign(&key, &v5)));
+        assert!(matches!(
+            poll(&state, &src, &client).await,
+            Ok(Outcome::Applied)
+        ));
+        assert_eq!(in_use(), Some(5));
+        assert_eq!(std::fs::read(&path).unwrap(), v5);
+        assert!(sig_path(&path).exists());
+
+        // An older one, or the same again, signed as it should be: the version never
+        // goes back, so a snapshot from before a revocation cannot be played again.
+        for old in [4, 5] {
+            let body = document(old);
+            serve(&body, Some(signing::sign(&key, &body)));
+            let refusal = poll(&state, &src, &client)
+                .await
+                .err()
+                .expect("refused")
+                .to_string();
+            assert!(refusal.contains("not newer"), "{refusal}");
+        }
+        assert_eq!(in_use(), Some(5));
+        assert_eq!(
+            std::fs::read(&path).unwrap(),
+            v5,
+            "the disk copy stays the one in use"
+        );
+
+        let v6 = document(6);
+        serve(&v6, Some(signing::sign(&key, &v6)));
+        assert!(matches!(
+            poll(&state, &src, &client).await,
+            Ok(Outcome::Applied)
+        ));
+        assert_eq!(in_use(), Some(6));
+        std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn the_disk_copy_is_read_only_with_the_signature_of_the_installation() {
+        let key = SigningKey::from_bytes(&[7; 32]);
+        let someone_else = SigningKey::from_bytes(&[8; 32]);
+        let path = scratch();
+        let boot = GatewayBootstrap {
+            control_plane_url: None,
+            node_token: None,
+            snapshot_public_key: None,
+            listen: "127.0.0.1:0".parse().unwrap(),
+            snapshot_path: Some(path.clone()),
+            spool_dir: path.parent().unwrap().to_path_buf(),
+            counter_store_url: None,
+        };
+        let verifying = key.verifying_key();
+        let loaded = || load_disk(&boot, Some(&verifying)).map(|s| s.version());
+
+        let body = document(5);
+        save(&path, &body, &signing::sign(&key, &body)).unwrap();
+        assert_eq!(loaded(), Some(5));
+
+        // Edited on disk, with the signature of before.
+        std::fs::write(&path, document(6)).unwrap();
+        assert_eq!(loaded(), None);
+        // Signed, but not by the installation.
+        save(&path, &body, &signing::sign(&someone_else, &body)).unwrap();
+        assert_eq!(loaded(), None);
+        // Without its signature.
+        save(&path, &body, &signing::sign(&key, &body)).unwrap();
+        std::fs::remove_file(sig_path(&path)).unwrap();
+        assert_eq!(loaded(), None);
+        std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
+    }
 
     #[test]
     fn the_control_plane_is_reached_over_https_or_on_loopback() {
