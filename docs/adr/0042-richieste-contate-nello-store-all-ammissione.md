@@ -118,8 +118,9 @@ si libera da solo.
 - I posti di un nodo morto restano occupati fino a 15 secondi. Lo stesso vale per un
   lease che il nodo non riesce a togliere perché lo store non risponde.
 - Se lo store perde i dati, i lease tornano entro 5 secondi. Le finestre in corso
-  ripartono da zero nello store: fino alla loro fine ogni nodo rifiuta solo quando il suo
-  conteggio raggiunge il limite.
+  ripartono da zero nello store. Fino alla loro fine, un nodo che ne conosceva già il
+  totale continua a rifiutare da quel totale, che dentro una finestra non scende mai; gli
+  altri contano da zero.
 - Lo store deve eseguire script Lua, come fanno Valkey, Redis e i servizi gestiti
   compatibili. Deve essere un'istanza sola, con la replica e il failover che offre chi lo
   gestisce. La modalità cluster non è supportata: lo script tocca insieme le chiavi di tre
