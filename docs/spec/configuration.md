@@ -28,7 +28,9 @@ Nomi confermati dallo scheletro ([`crates/config`](../../crates/config/src/lib.r
 serve l'Admin API, la distribuzione ai nodi e, compilato con la feature `console`, la
 console ([ADR-0037](../adr/0037-console-servita-dal-control-plane.md)), e
 `GATEWAY_BIFROST_URL`, l'indirizzo del sidecar Bifrost scritto negli snapshot, uguale su
-ogni nodo (predefinito `http://127.0.0.1:8090`).
+ogni nodo (predefinito `http://127.0.0.1:8090`). `GATEWAY_SETUP_TOKEN_FILE`, facoltativo,
+è il file in cui scrive il token di setup invece del log ([primo avvio](#primo-avvio),
+[ADR-0044](../adr/0044-comando-lgw.md)).
 
 Un nodo `gateway` non legge il database: gli servono solo `GATEWAY_CONTROL_PLANE_URL`, da
 cui scarica lo snapshot, `GATEWAY_LISTEN` (predefinito `0.0.0.0:8080`) e
@@ -55,7 +57,34 @@ registrati, leggibile solo dall'utente del nodo
 [ADR-0042](../adr/0042-richieste-contate-nello-store-all-ammissione.md)): serve con più di un nodo. Deve
 eseguire script Lua ed essere un'istanza sola, non un cluster. Il nodo prova a collegarsi
 per al massimo 3 secondi prima di servire; se manca o non risponde ogni nodo applica i
-limiti con i propri conteggi e riprova ogni 5 secondi.
+limiti con i propri conteggi e riprova ogni 5 secondi. `GATEWAY_SHUTDOWN_DELAY_SECONDS`
+regola il [ritiro ordinato](#ritiro-ordinato-del-nodo).
+
+### Ritiro ordinato del nodo
+
+Al primo SIGTERM o SIGINT il nodo si ritira in tre tempi
+([ADR-0043](../adr/0043-installazione-di-produzione-con-caddy-e-slot.md)):
+
+1. **Avviso.** `/readyz` risponde subito `503`, e il nodo continua a servire come prima,
+   anche le connessioni nuove, per `GATEWAY_SHUTDOWN_DELAY_SECONDS` secondi. È il tempo
+   perché il proxy davanti se ne accorga e mandi le richieste nuove a un altro nodo.
+   `/healthz` resta `200`: il processo è vivo.
+2. **Chiusura.** Il nodo smette di accettare connessioni e aspetta la fine delle richieste
+   in corso, stream compresi, senza un tempo massimo suo.
+3. **Eventi.** Scrive nel buffer su disco gli eventi di consumo ancora in memoria, poi
+   tenta un ultimo invio al piano di controllo, per al massimo 10 secondi, ed esce con
+   codice `0`. Quello che non è partito resta nel buffer e parte al prossimo avvio con la
+   stessa cartella.
+
+Il tempo massimo lo decide chi gestisce il processo: la compose di `lgw` aspetta, prima
+del SIGKILL, quanto può durare una richiesta verso un provider. Un secondo segnale durante
+il ritiro salta le attese: il nodo chiude le connessioni ancora aperte, scrive su disco gli
+eventi in memoria ed esce.
+
+`GATEWAY_SHUTDOWN_DELAY_SECONDS` è un intero fra `0` e `60`, predefinito `5`; un altro
+valore ferma l'avvio con un messaggio. Con `0` il nodo salta l'avviso, come prima della
+fase 7.5. Il predefinito copre un proxy che controlla `/readyz` ogni secondo, come il Caddy
+di `lgw`, con margine.
 
 ## Stato desiderato e versioni
 
@@ -349,7 +378,15 @@ Prima della pubblicazione lo snapshot intero passa gli stessi controlli del nodo
 ## Primo avvio
 
 1. Il `control-plane` parte con i tre parametri e applica le migrazioni del database.
-2. Se non esiste un amministratore, genera un **token monouso** e lo stampa nei log.
+2. Se non esiste un amministratore, genera un **token monouso**, nuovo a ogni avvio finché
+   il setup non è completo. Lo stampa nei log, oppure, con `GATEWAY_SETUP_TOKEN_FILE`, lo
+   scrive in quel file:
+   - il file si sostituisce in modo atomico, con permessi `600`, e la cartella deve esistere;
+   - nel log resta solo che il setup è in attesa e il percorso del file, mai il token;
+   - se il file non si può scrivere, il `control-plane` non parte, con un messaggio che dice
+     il percorso;
+   - a setup completo non scrive nulla. Il file lo cancella chi l'ha letto: `lgw install`
+     lo fa appena ha completato il setup.
 3. La dashboard mostra la procedura guidata, accessibile solo con quel token.
 4. La procedura crea il primo amministratore, l'organizzazione e il progetto `default`, e
    configura il login Google (client id, secret, domini ammessi).

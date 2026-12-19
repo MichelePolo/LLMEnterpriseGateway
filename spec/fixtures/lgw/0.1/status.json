@@ -1,0 +1,24 @@
+{
+  "schema_version": "0.1.0",
+  "ok": true,
+  "command": "status",
+  "lgw_version": "0.2.0",
+  "changed": false,
+  "exit_code": 0,
+  "result": {
+    "version": "0.2.0",
+    "public_url": "https://llm.example.com",
+    "tls": "acme",
+    "active_slot": "a",
+    "setup_completed": true,
+    "services": [
+      {"name": "caddy", "state": "running"},
+      {"name": "control-plane", "state": "running", "ready": true, "port": 47081},
+      {"name": "gateway-a", "state": "running", "ready": true, "port": 47181},
+      {"name": "bifrost-a", "state": "running", "port": 47191},
+      {"name": "gateway-b", "state": "missing"},
+      {"name": "bifrost-b", "state": "missing"},
+      {"name": "postgres", "state": "running", "port": 47432}
+    ]
+  }
+}

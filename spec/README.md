@@ -22,7 +22,8 @@ poi questi file, nello stesso commit.
 | [schemas/distribution/0.1/](schemas/distribution/0.1/provider-test-request.schema.json), [fixtures/distribution/0.1/](fixtures/distribution/0.1/) | Contenuto in chiaro della prova di connessione cifrata per un nodo, ed esempi cifrati per un nodo d'esempio ([prosa](../docs/spec/configuration.md#prove-di-connessione-dai-nodi), [ADR-0035](../docs/adr/0035-prova-di-connessione-eseguita-da-un-nodo.md)) |
 | [fixtures/snapshot/0.9/](fixtures/snapshot/0.9/example.json), [fixtures/events/0.1/](fixtures/events/0.1/) | Esempi validi degli schemi. [fixtures/snapshot/0.8/](fixtures/snapshot/0.8/example.json) serve a controllare che la minore precedente sia ancora valida ([ADR-0031](../docs/adr/0031-compatibilita-snapshot-ed-eta-massima.md)) e ai test del nodo, che la legge dalla copia su disco. [fixtures/snapshot/0.6/](fixtures/snapshot/0.6/example.json) e [0.7](fixtures/snapshot/0.7/example.json) sono solo le sorgenti dei generatori: `snapshot_secrets.py` ne ricava l'esempio 0.7, `chat_token.py` dal 0.7 quello 0.8. L'esempio 0.9 è il 0.8 con i soli campi della 0.9, scritti a mano |
 | [tools/check_security.py](tools/check_security.py) | Controlla che ogni test nominato nella tabella delle minacce di [security.md](../docs/security.md) esista ancora e che ogni azione della CI sia fissata a un commit |
-| [tools/validate_documents.py](tools/validate_documents.py) | Valida snapshot ed eventi di consumo, compresi gli eventi attesi dei casi canonici, apre `secrets` degli esempi e rifà la verifica dei casi di prova dei token della chat |
+| [schemas/lgw/0.1/](schemas/lgw/0.1/output.schema.json), [fixtures/lgw/0.1/](fixtures/lgw/0.1/) | Uscita di `lgw --json`, con esempi dei casi più comuni ([prosa](../docs/spec/lgw.md), [ADR-0044](../docs/adr/0044-comando-lgw.md)) |
+| [tools/validate_documents.py](tools/validate_documents.py) | Valida snapshot ed eventi di consumo, compresi gli eventi attesi dei casi canonici, apre `secrets` degli esempi, rifà la verifica dei casi di prova dei token della chat e controlla che gli esempi di `lgw` usino solo codici della sua specifica |
 | [tools/chat_token.py](tools/chat_token.py) | Implementazione di riferimento del token della chat (JWT EdDSA): firma, verifica con i motivi di rifiuto, e genera l'esempio dello snapshot 0.8 e i casi di prova con chiavi derivate da stringhe pubbliche, che non sono segreti |
 | [tools/snapshot_secrets.py](tools/snapshot_secrets.py) | Implementazione di riferimento di `secrets` (JWE per nodo, [ADR-0032](../docs/adr/0032-credenziali-dei-provider-iniettate-dal-nodo.md)): genera l'esempio 0.7 con i token finti dei nodi d'esempio |
 
@@ -58,7 +59,8 @@ python3 spec/tools/validate_documents.py
 
 `check_openapi.py` (richiede anche PyYAML) non è un validatore OpenAPI completo: controlla
 versione, riferimenti interni, validità di ogni schema come JSON Schema 2020-12, unicità degli
-`operationId`, parametri di percorso, chiavi YAML duplicate, presenza di `x-required-role`, e valida i file dei dialetti dei casi contro gli schemi
+`operationId`, parametri di percorso, chiavi YAML duplicate, presenza di `x-required-role`,
+`x-secret` su ogni campo stringa chiamato `secret` o `token` e solo su quelli, e valida i file dei dialetti dei casi contro gli schemi
 dell'API. Un linter standard (ad esempio Redocly o Spectral) lo sostituirà in CI.
 
 Linter standard (configurazione in [redocly.yaml](../redocly.yaml)):

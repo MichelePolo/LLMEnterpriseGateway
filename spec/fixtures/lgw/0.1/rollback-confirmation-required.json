@@ -1,0 +1,21 @@
+{
+  "schema_version": "0.1.0",
+  "ok": false,
+  "command": "rollback",
+  "lgw_version": "0.3.0",
+  "changed": false,
+  "exit_code": 3,
+  "error": {
+    "code": "confirmation.required",
+    "message": "Il ritorno alla 0.2.0 ripristina il database dal backup del 2026-12-19 alle 10:02: le modifiche fatte dopo si perdono.",
+    "remedy": "Chiedi conferma alla persona; con il suo consenso ripeti il comando con --confirm.",
+    "details": {
+      "plan": [
+        "ferma il piano di controllo 0.3.0",
+        "ripristina il database da /opt/lgw/backups/20261219-100212.dump",
+        "avvia il piano di controllo 0.2.0",
+        "avvia il nodo 0.2.0 nello slot a e ritira lo slot b"
+      ]
+    }
+  }
+}

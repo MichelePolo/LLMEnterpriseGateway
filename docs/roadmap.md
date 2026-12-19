@@ -18,8 +18,9 @@ lavoro esplorativo dichiarato.
 
 ## Prossimo passo consigliato
 
-**Fase 7.5** (pacchetto, rilascio e guida per agenti): piano e ADR 0043-0045 scritti il
-2026-12-19, dopo le scelte di Michele. La 7.4 (più nodi) è fatta il
+**Fase 7.5** (pacchetto, rilascio e guida per agenti): piano e ADR 0043-0045 accettati il
+2026-12-19, dopo le scelte di Michele; contratti del passo 2 scritti lo stesso giorno, poi il
+codice del passo 3. La 7.4 (più nodi) è fatta il
 2026-12-19: richieste e richieste contemporanee contate nello store all'ammissione, con
 lease che scadono
 ([ADR-0042](adr/0042-richieste-contate-nello-store-all-ammissione.md)), provate sul PC con
@@ -1170,6 +1171,12 @@ mese precedente. Gli aggregati giornalieri restano senza scadenza.
    - in [configuration.md](spec/configuration.md): `GATEWAY_SETUP_TOKEN_FILE` del piano di
      controllo e il ritiro ordinato del nodo, con il suo parametro;
    - il JSON Schema dell'uscita di `lgw` e l'elenco dei codici d'uscita e d'errore.
+
+   Scritti il 2026-12-19: [lgw.md](spec/lgw.md) con lo schema e gli esempi in
+   `spec/schemas/lgw/0.1`, [ritiro ordinato](spec/configuration.md#ritiro-ordinato-del-nodo)
+   con `GATEWAY_SHUTDOWN_DELAY_SECONDS`. In più del piano: `lgw api` non stampa i segreti
+   delle risposte, li salva in file; i campi che li portano hanno `x-secret` nell'Admin
+   API, e `check_openapi.py` controlla la regola.
 3. Piano di controllo e nodo:
    - la retention dall'Admin API, anche nella pagina Impostazioni della console;
    - il token di setup in un file;

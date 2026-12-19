@@ -1,0 +1,23 @@
+{
+  "schema_version": "0.1.0",
+  "ok": true,
+  "command": "api",
+  "lgw_version": "0.2.0",
+  "changed": true,
+  "exit_code": 0,
+  "result": {
+    "status": 201,
+    "body": {
+      "id": "key_01JFA2C3D4E5",
+      "organization_id": "org_01HZX3K9QW8T",
+      "project_id": "prj_01HZX3K9QW9A",
+      "name": "claude-code",
+      "prefix": "lgw_ab12",
+      "last_four": "9f3c",
+      "status": "active",
+      "secret": {
+        "saved_to": "/home/agent/.config/lgw/claude-code-key"
+      }
+    }
+  }
+}

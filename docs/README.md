@@ -36,6 +36,7 @@ interroghi solo `DBA_TABLES` o `DBA_INDEXES` a seconda di cosa cerchi.
 | [spec/spi.md](spec/spi.md) | Interfacce di estensione: ProviderAdapter, Filter, RoutingStrategy, EventSink | Trait v0.1 in bozza |
 | [spec/bifrost.md](spec/bifrost.md) | Cosa Bifrost lascia passare intatto, rotte e regole dell'adattatore | Verificato su v2.9.1 |
 | [spec/configuration.md](spec/configuration.md) | Snapshot di configurazione, distribuzione ai nodi, versioni, export/import, primo avvio | Snapshot v0.6 e distribuzione; export da specificare |
+| [spec/lgw.md](spec/lgw.md) | Il comando `lgw`: opzioni, uscita `--json`, codici d'uscita e d'errore, segreti in `lgw api` | v0.1, da realizzare nella fase 7.5 |
 
 ## Livello 2: aree trasversali
 

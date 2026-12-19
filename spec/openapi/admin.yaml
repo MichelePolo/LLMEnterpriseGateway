@@ -2757,6 +2757,20 @@ components:
             - type: integer
               minimum: 300
             - type: 'null'
+        ledger_retention_months:
+          type: integer
+          minimum: 2
+          maximum: 120
+          default: 13
+          description: |
+            Whole months of usage events and hourly aggregates kept in the ledger; daily
+            aggregates never expire. Events are partitioned by month and a month leaves
+            whole: with 13, on any day of December 2026 the ledger keeps November 2025 to
+            December 2026. The minimum of 2 keeps the spend of a weekly budget that started
+            in the previous month. The maximum of 120 is ten years. Absent means the default.
+            A lower value drops the older months at the next retention run, within an hour,
+            and they do not come back: the console asks for confirmation. It does not reach
+            the nodes.
         gateway_url:
           description: |
             The address clients call for inference (ADR-0033): a node, or the load balancer
@@ -2797,6 +2811,7 @@ components:
       required: [token, token_type, expires_at, organization_id, project_id]
       properties:
         token:
+          x-secret: true
           type: string
           description: |
             The JWT, sent to the nodes as `Authorization: Bearer <token>`, only on
@@ -2999,6 +3014,7 @@ components:
           required: [secret]
           properties:
             secret:
+              x-secret: true
               type: string
               description: The full token. Returned only once, at creation.
     AccessTokenPage:
@@ -3052,6 +3068,7 @@ components:
           required: [token]
           properties:
             token:
+              x-secret: true
               type: string
               description: The full node token. Returned only once, at creation.
     NodePage:
@@ -3283,6 +3300,7 @@ components:
           required: [secret]
           properties:
             secret:
+              x-secret: true
               type: string
               description: The full key. Returned only once, at creation or rotation.
     ApiKeyPage:

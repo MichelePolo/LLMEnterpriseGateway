@@ -1,0 +1,23 @@
+{
+  "schema_version": "0.1.0",
+  "ok": false,
+  "command": "api",
+  "lgw_version": "0.2.0",
+  "changed": false,
+  "exit_code": 2,
+  "error": {
+    "code": "api.request_refused",
+    "message": "L'Admin API ha rifiutato la richiesta: 422 egress_denied.",
+    "remedy": "Correggi la richiesta secondo il problema riportato in details; per una destinazione interna aggiungila prima alla lista di uscita dell'installazione.",
+    "details": {
+      "status": 422,
+      "problem": {
+        "type": "about:blank",
+        "title": "Destination not allowed",
+        "status": 422,
+        "code": "egress_denied",
+        "detail": "10.20.0.5:8000 is a private address not in the installation egress allowlist."
+      }
+    }
+  }
+}

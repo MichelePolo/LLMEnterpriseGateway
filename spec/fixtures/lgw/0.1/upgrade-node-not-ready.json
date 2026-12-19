@@ -1,0 +1,22 @@
+{
+  "schema_version": "0.1.0",
+  "ok": false,
+  "command": "upgrade",
+  "lgw_version": "0.3.0",
+  "changed": true,
+  "exit_code": 5,
+  "error": {
+    "code": "node.not_ready",
+    "message": "Il piano di controllo è già alla 0.3.0, ma il nodo 0.3.0 dello slot b non è diventato pronto in 300 secondi: lo slot a resta in servizio con il nodo 0.2.0.",
+    "remedy": "Leggi il log con «lgw logs gateway-b» e cerca il motivo nella pagina di diagnosi; poi ripeti «lgw upgrade --to 0.3.0».",
+    "details": {
+      "slot": "b"
+    }
+  },
+  "warnings": [
+    {
+      "code": "limits.per_node_during_upgrade",
+      "message": "Senza Valkey, mentre i due slot erano accesi i limiti hanno contato per nodo."
+    }
+  ]
+}
