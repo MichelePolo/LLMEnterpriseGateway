@@ -15,6 +15,8 @@ pub struct ApiError {
     /// Extension members of the problem, such as the `diagnostics` of a policy.
     /// Boxed: most errors have none, and `ApiError` travels in every `Result`.
     pub extensions: Option<Box<serde_json::Map<String, serde_json::Value>>>,
+    /// Seconds for `Retry-After`, with `429 rate_limited`.
+    pub retry_after: Option<u64>,
 }
 
 pub type ApiResult<T> = Result<T, ApiError>;
@@ -27,6 +29,19 @@ impl ApiError {
             detail: detail.into(),
             errors: Vec::new(),
             extensions: None,
+            retry_after: None,
+        }
+    }
+
+    /// Too many attempts from the client address (ADR-0040).
+    pub fn rate_limited(retry_after: u64) -> Self {
+        Self {
+            retry_after: Some(retry_after.max(1)),
+            ..Self::new(
+                StatusCode::TOO_MANY_REQUESTS,
+                "rate_limited",
+                "Too many attempts from this address: try again later.",
+            )
         }
     }
 
@@ -143,11 +158,16 @@ impl ApiError {
 
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
-        (
+        let mut res = (
             self.status,
             [(header::CONTENT_TYPE, "application/problem+json")],
             self.body().to_string(),
         )
-            .into_response()
+            .into_response();
+        if let Some(s) = self.retry_after {
+            res.headers_mut()
+                .insert(header::RETRY_AFTER, header::HeaderValue::from(s));
+        }
+        res
     }
 }

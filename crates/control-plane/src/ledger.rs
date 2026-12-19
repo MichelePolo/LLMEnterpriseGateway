@@ -355,6 +355,7 @@ async fn store(pool: &PgPool, rows: &[Row]) -> ApiResult<(usize, usize)> {
         for policy in &r.policy_ids {
             let meta = crate::auth::RequestMeta {
                 ip: None,
+                client: None,
                 user_agent: None,
                 request_id: r.request_id.clone(),
             };

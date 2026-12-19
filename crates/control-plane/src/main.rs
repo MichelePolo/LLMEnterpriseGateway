@@ -47,7 +47,12 @@ async fn main() -> anyhow::Result<()> {
         oidc: Default::default(),
         shutdown,
         tests: Default::default(),
+        access: Default::default(),
     });
+    let settings = lgw_control_plane::api::installation::load_settings(&state)
+        .await
+        .map_err(|e| anyhow::anyhow!("cannot read the installation settings: {}", e.detail))?;
+    state.access.set_proxies(&settings);
     tokio::spawn(compiler::run(state.clone(), publish));
     tokio::spawn(lgw_control_plane::ledger::run_retention(state.pool.clone()));
     tokio::spawn(lgw_control_plane::payload_store::run_retention(

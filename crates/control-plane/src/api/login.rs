@@ -15,6 +15,7 @@ use sqlx::postgres::PgRow;
 use sqlx::{PgConnection, Row};
 use time::{Duration, OffsetDateTime};
 
+use crate::access::Limit;
 use crate::audit::{self, Event};
 use crate::auth::{Credential, Principal, RequestMeta, SESSION_COOKIE, SESSION_LIFETIME, cookie};
 use crate::crypto::{hash_token, new_id, random_secret};
@@ -137,6 +138,7 @@ pub async fn start(
     caller: Caller,
     Json(body): Json<Value>,
 ) -> ApiResult<Response> {
+    state.access.check(Limit::Login, caller.meta.client)?;
     let input: LoginInput = parse_body(body)?;
     let email = input.email.as_deref().map(|e| e.trim().to_lowercase());
     if let Some(e) = &email
@@ -311,6 +313,9 @@ pub async fn callback(
     caller: Caller,
     Query(q): Query<CallbackQuery>,
 ) -> Response {
+    if let Err(e) = state.access.check(Limit::Callback, caller.meta.client) {
+        return e.into_response();
+    }
     match finish(&state, &caller, q).await {
         Ok((token, return_to)) => redirect(&state, &return_to, Some(&token)),
         Err(Ok(code)) => failed(&state, code),

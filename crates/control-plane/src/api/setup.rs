@@ -12,6 +12,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::Row;
 
+use crate::access::Limit;
 use crate::audit::{self, Change, Event};
 use crate::auth::{RequestMeta, bearer};
 use crate::crypto::{hash_token, new_id, new_token};
@@ -80,6 +81,7 @@ pub async fn complete(
     caller: SetupCaller,
     Json(body): Json<Value>,
 ) -> ApiResult<Response> {
+    state.access.check(Limit::Setup, caller.meta.client)?;
     let req: SetupRequest = parse_body(body)?;
     let token = caller
         .token

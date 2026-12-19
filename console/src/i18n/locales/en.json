@@ -634,6 +634,16 @@
       "hint": "http or https, a path is allowed; no credentials, query or fragment. Empty: not set.",
       "savedHint": "Endpoints and documentation show the new address."
     },
+    "proxies": {
+      "title": "Proxies in front of the control plane",
+      "description": "If the console and the Admin API sit behind a reverse proxy, list its addresses: only from them is the real client address read, which the access limits, the audit and the sessions use.",
+      "networks": "Trusted proxies",
+      "networksHint": "One CIDR network or address per line. Empty: no proxy is trusted, the connection address counts.",
+      "header": "Header with the client address",
+      "headerHint": "The one your proxies write. Only this one is read: the other is ignored even when present.",
+      "forwarded": "Forwarded (RFC 7239)",
+      "savedHint": "Applies at once to new requests."
+    },
     "egress": {
       "title": "Allowed internal destinations",
       "description": "Private and loopback networks providers may reach (internal Ollama, vLLM, LM Studio). Public addresses need no entry; cloud metadata and link-local are always refused.",
