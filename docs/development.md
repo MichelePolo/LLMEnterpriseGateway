@@ -292,7 +292,10 @@ python3 spec/tools/validate_documents.py          # snapshot ed eventi di consum
 cd console && npm run lint && npm run typecheck && npm test && npm run build
 cargo clippy -p lgw-control-plane --all-targets --features console -- -D warnings
 cargo test -p lgw-control-plane --features console --test console   # dopo la build della console
+python3 spec/tools/check_security.py              # test citati in security.md, azioni fissate
 ```
+
+Dipendenze e segreti hanno un workflow loro, [sotto](#sicurezza-di-dipendenze-e-ci).
 
 `crates/control-plane/tests/admin_api.rs` prova l'Admin API e la distribuzione su un
 PostgreSQL vero, creando un database nuovo per ogni test (lo saltano se
@@ -309,6 +312,42 @@ e alla fine del job stampa lo spazio rimasto.
 ogni caso contro lo JSON Schema, controlla che i tipi Rust lo rileggano e lo riscrivano
 identico e verifica le regole d'ordine degli stream. Se cambia lo schema, i tipi devono
 cambiare nello stesso commit.
+
+## Sicurezza di dipendenze e CI
+
+[security.yml](../.github/workflows/security.yml) gira a ogni modifica e ogni lunedì
+mattina. Per rifare i suoi controlli in locale servono
+[cargo-deny](https://github.com/EmbarkStudios/cargo-deny) e
+[gitleaks](https://github.com/gitleaks/gitleaks), nelle versioni scritte nel workflow:
+
+```bash
+cargo deny --locked check -D advisory-not-detected -D license-not-encountered
+(cd console && npm audit)
+gitleaks git --log-opts=--all --redact .           # ogni commit, non solo l'ultimo
+```
+
+- **Un avviso su una dipendenza.** Prima si aggiorna la dipendenza. Se un aggiornamento non
+  c'è e l'avviso non ci riguarda, si aggiunge a `ignore` in [deny.toml](../deny.toml) con
+  il motivo e con ciò che deve cambiare perché la voce se ne vada. Quando non corrisponde
+  più a niente il controllo fallisce, e la voce si toglie.
+- **Una licenza nuova.** Entra in `allow` solo se chiede al più la nota di copyright.
+- **Un valore finto che gitleaks segnala.** Si aggiunge a
+  [.gitleaks.toml](../.gitleaks.toml) una voce con la sua regola e i suoi file, mai un
+  percorso intero senza regola. I token finti dei test restano più corti di quelli veri
+  (40 caratteri dopo il prefisso), così la regola `lgw-token` non li prende.
+- **Un test citato in [security.md](security.md) cambia nome.** `check_security.py` ferma la
+  CI finché la tabella delle minacce non nomina quello nuovo.
+
+**Azioni fissate.** Ogni `uses:` dei workflow punta a un commit, con la versione nel
+commento. Per aggiornarne una si legge il commit del tag nuovo e si sostituiscono hash e
+commento:
+
+```bash
+gh api repos/actions/checkout/commits/v5 --jq .sha
+```
+
+`cargo-deny` e gitleaks si aggiornano cambiando versione e hash in `security.yml`; l'hash
+è quello pubblicato con la release.
 
 ## Console
 

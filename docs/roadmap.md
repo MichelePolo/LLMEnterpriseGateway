@@ -14,7 +14,7 @@ lavoro esplorativo dichiarato.
 | 5. Proof of concept verticale | Una chiave, Chat Completions in streaming via Bifrost verso Ollama e Anthropic, evento di consumo, traccia OpenTelemetry | Demo ripetibile con docker compose; misure di overhead | Fatto (Anthropic via passthrough di Bifrost e Ollama con l'adattatore nativo, come da [ADR-0018](adr/0018-bifrost-rotte-passthrough.md); [prova](development.md#prova-del-poc)) |
 | 5b. CLI di coding | Claude Code via Messages con inoltro fedele, Codex CLI via Responses, una CLI Chat Completions | Sessioni reali registrate funzionanti ([clients.md](clients.md#criteri-di-accettazione)) | Fatto (Codex e Aider verificati in sessioni reali; la prova reale di Claude Code è rinviata a quando ci sarà credito API pagato, scelta di Michele del 2026-12-13) |
 | 6. MVP | Tutte le funzioni del perimetro del primo rilascio ([vision.md](vision.md#perimetro)), in sei sotto-fasi | Un criterio per sotto-fase (sotto) | Fatto il 2026-12-16 (6.3 provata con Google, 6.4 sul PC il 2026-12-14, 6.5 e 6.6 il 2026-12-16; xAI solo con un provider finto, la prova vera passa alla 7.6) |
-| 7. Primo rilascio | Aggiornamenti senza fermare il traffico, credenziali dall'Admin API, chat nella console, sicurezza, più nodi, pacchetto e guida d'installazione per agenti ([ADR-0030](adr/0030-installazione-eseguibile-da-un-agente.md)), misure finali | Un criterio per sotto-fase (sotto); il primo rilascio pubblico chiude la fase | In corso: piano scritto il 2026-12-16, 7.1 fatta il 2026-12-17, 7.2 e chat nella console il 2026-12-18 |
+| 7. Primo rilascio | Aggiornamenti senza fermare il traffico, credenziali dall'Admin API, chat nella console, sicurezza, più nodi, pacchetto e guida d'installazione per agenti ([ADR-0030](adr/0030-installazione-eseguibile-da-un-agente.md)), misure finali | Un criterio per sotto-fase (sotto); il primo rilascio pubblico chiude la fase | In corso: piano scritto il 2026-12-16, 7.1 fatta il 2026-12-17, 7.2 e chat nella console il 2026-12-18, 7.3 il 2026-12-19 |
 
 ## Prossimo passo consigliato
 
@@ -1011,9 +1011,42 @@ Passo 7 (2026-12-19), la console dal piano di controllo
   `promote` sposta da solo un'installazione di prima;
 - la CI compila e prova il piano di controllo con la console dentro.
 
+Passo 8 (2026-12-19), la revisione di sicurezza:
+- un workflow a parte, a ogni modifica e ogni lunedì: cargo-deny (avvisi, licenze, origini),
+  `npm audit` e gitleaks su ogni commit della storia. cargo-deny e gitleaks si scaricano
+  dalle loro release e si confrontano con il loro hash;
+- due avvisi senza un aggiornamento possibile, registrati in `deny.toml` con il motivo:
+  `rsa` 0.9 (il piano di controllo verifica solo firme) e `chrono`, non più mantenuto, che
+  arrivano con `openidconnect`. Una voce che non serve più ferma il controllo;
+- nessun segreto nella storia: le 38 segnalazioni di gitleaks erano vettori di prova ed
+  esempi, ora elencati uno per uno in `.gitleaks.toml`, che ha anche una regola per chiavi
+  e token del gateway;
+- le azioni della CI fissate al loro commit;
+- in [security.md](security.md) la colonna dei test, e `spec/tools/check_security.py` che
+  in CI controlla che ogni test nominato esista e che ogni azione sia fissata;
+- i test che mancavano:
+  - il nodo applica solo uno snapshot firmato e più nuovo del suo, e rilegge la copia su
+    disco solo con la sua firma;
+  - un redirect di un provider non si segue;
+  - il token di setup vale una volta sola;
+  - sessioni e token finiscono alla scadenza;
+  - il token della chat non entra negli archivi del browser;
+- tre contromisure di security.md descrivevano cose che non esistono ancora, e ora lo
+  dicono: l'avviso delle soglie dei budget, l'export della configurazione, rollback e
+  import.
+
+Fuori da questo passo, per la 7.5 che dà alla CI il permesso di pubblicare: gli strumenti
+Python e `@redocly/cli` che la CI installa non sono fissati per hash, e la toolchain Rust
+segue `stable`. Le azioni fissate si aggiornano a mano
+([come](development.md#sicurezza-di-dipendenze-e-ci)).
+
 **Criterio di uscita:** ogni voce ha i suoi test. L'audit delle dipendenze gira in CI senza
 avvisi aperti. [security.md](security.md) elenca per ogni minaccia la difesa e il test che
 la prova.
+
+**Stato (2026-12-19):** soddisfatto. Il passaggio da Caddy al binario è provato sul PC con
+`lgw-local promote`. Resta da rifare a mano il login completo con Google dalla console
+servita dal binario.
 
 ### Fase 7.4: più nodi
 

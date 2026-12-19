@@ -148,6 +148,10 @@ describe('the console chat', () => {
     // The node gets no CSRF header (it is not the Admin API) and the Admin API never gets the chat token.
     expect(post?.csrf).toBeNull()
     expect(calls.filter((c) => !c.path.startsWith('/v1/')).every((c) => c.auth !== `Bearer ${CHAT_TOKEN}`)).toBe(true)
+    // It lives in memory only: no storage of the browser holds it, and no cookie.
+    const stored = [sessionStorage, localStorage].flatMap((s) => Object.keys(s).map((k) => s.getItem(k) ?? ''))
+    expect(stored.length).toBeGreaterThan(0)
+    expect([...stored, document.cookie].some((v) => v.includes(CHAT_TOKEN))).toBe(false)
     expect(post?.body).toEqual({
       model: 'claude-fast',
       max_tokens: 32000,

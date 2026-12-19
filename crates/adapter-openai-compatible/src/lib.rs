@@ -539,6 +539,69 @@ data: [DONE]\n\n";
         }
     }
 
+    /// A provider cannot send the node somewhere else: its redirect is an answer like any
+    /// other, and the place it names never gets the request, nor the credential in it.
+    #[tokio::test]
+    async fn a_redirect_is_never_followed() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        use lgw_egress::{AllowEntry, Rules};
+
+        static REACHED: AtomicUsize = AtomicUsize::new(0);
+        async fn serve(app: Router) -> String {
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let addr = listener.local_addr().unwrap();
+            tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+            format!("http://{addr}")
+        }
+        let elsewhere = serve(Router::new().fallback(|| async {
+            REACHED.fetch_add(1, Ordering::SeqCst);
+            "not for the node"
+        }))
+        .await;
+        let location = format!("{elsewhere}/v1/chat/completions");
+        let provider = serve(Router::new().route(
+            "/v1/chat/completions",
+            post(move || {
+                let location = location.clone();
+                // 307 asks to send the same request again, body and headers included.
+                async move {
+                    (
+                        axum::http::StatusCode::TEMPORARY_REDIRECT,
+                        [("location", location)],
+                    )
+                }
+            }),
+        ))
+        .await;
+
+        // Loopback is allowed on every port: only the redirect is in the way.
+        let adapter = OpenAiCompatibleAdapter::with_egress(Rules::new(
+            vec![AllowEntry {
+                cidr_or_host: "127.0.0.1/32".into(),
+                ports: Vec::new(),
+                organization_ids: vec!["org_a".into()],
+                note: None,
+            }]
+            .into(),
+            "org_a",
+        ));
+        let err = adapter
+            .complete(&deployment(provider.clone()), request())
+            .await
+            .unwrap_err();
+        assert_eq!(err.provider.unwrap().http_status, Some(307));
+        let mut streamed = request();
+        streamed.stream = true;
+        assert!(
+            adapter
+                .stream(&deployment(provider), streamed)
+                .await
+                .is_err()
+        );
+        assert_eq!(REACHED.load(Ordering::SeqCst), 0);
+    }
+
     fn embedding_request(model: &str) -> EmbeddingRequest {
         serde_json::from_value(serde_json::json!({
             "id": "req_e1",
