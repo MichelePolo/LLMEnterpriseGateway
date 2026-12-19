@@ -1170,8 +1170,17 @@ async fn payloads_follow_the_logging_policy() {
     )
     .await;
     assert_eq!(status, StatusCode::OK);
-    let got = events(&payload_sink, 3).await;
-    assert_eq!(got.len(), 3);
+    let (status, _, _) = call_at(
+        &state,
+        "/v1/responses",
+        codex_body("local-chat", true),
+        Some(KEY),
+        &[],
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let got = events(&payload_sink, 4).await;
+    assert_eq!(got.len(), 4);
     let first = &got[0].data;
     assert_eq!(got[0].kind, "lgw.payload.captured");
     assert_eq!(
@@ -1184,23 +1193,41 @@ async fn payloads_follow_the_logging_policy() {
         first["response"]["content"]["choices"][0]["message"]["content"],
         "Ciao"
     );
-    let streamed = &got[1].data;
-    assert_eq!(streamed["response"]["encoding"], "text");
-    assert!(
-        streamed["response"]["content"]
-            .as_str()
-            .unwrap()
-            .ends_with("data: [DONE]\n\n"),
-        "{streamed}"
+    // Streams are saved reassembled, as the dialect answers without streaming.
+    let streamed = &got[1].data["response"];
+    assert_eq!(streamed["encoding"], "json", "{streamed}");
+    assert_eq!(streamed["reassembled"], true);
+    assert_eq!(streamed["content"]["object"], "chat.completion");
+    assert_eq!(
+        streamed["content"]["choices"][0]["message"]["content"],
+        "Ciao"
     );
+    assert_eq!(streamed["content"]["choices"][0]["finish_reason"], "stop");
     let faithful = &got[2].data;
     assert_eq!(faithful["dialect"], "messages");
-    assert!(
-        faithful["response"]["content"]
-            .as_str()
-            .unwrap()
-            .contains("message_stop")
+    let message = &faithful["response"]["content"];
+    assert_eq!(faithful["response"]["reassembled"], true);
+    assert_eq!(message["type"], "message");
+    assert_eq!(
+        message["content"],
+        json!([{"type": "text", "text": "Ciao"}])
     );
+    assert_eq!(message["stop_reason"], "end_turn");
+    assert_eq!(message["usage"]["input_tokens"], 20);
+    assert_eq!(message["usage"]["output_tokens"], 5);
+    assert_eq!(
+        faithful["response"]["size_bytes"],
+        ANTHROPIC_SSE.len(),
+        "the size is the stream's"
+    );
+    let responses = &got[3].data["response"];
+    assert_eq!(responses["reassembled"], true, "{responses}");
+    assert_eq!(responses["content"]["status"], "completed");
+    assert_eq!(
+        responses["content"]["output"][0]["content"][0]["text"],
+        "Leggo."
+    );
+    assert_eq!(responses["content"]["output"][1]["type"], "function_call");
     let schema: Value = serde_json::from_str(include_str!(
         "../../../spec/schemas/events/0.1/payload.schema.json"
     ))

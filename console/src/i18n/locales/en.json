@@ -1275,6 +1275,8 @@
       "request": "Request",
       "response": "Response",
       "noResponse": "No response: the request failed before.",
+      "noResponseStream": "No response: the request failed before, or the stream could not be put back together and with redaction on it is not stored.",
+      "reassembled": "put back together from the stream",
       "truncated": "cut at 1 MB",
       "audited": "This read is recorded in the audit log.",
       "vectorsOmitted": "vectors omitted",

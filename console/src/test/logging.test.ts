@@ -39,5 +39,6 @@ describe('payloads', () => {
     expect(bodyNotes(t, plain)).toEqual([])
     expect(bodyNotes(t, { ...plain, omitted: ['vectors'] })).toEqual(['vettori omessi'])
     expect(bodyNotes(t, { ...plain, truncated: true, omitted: ['vectors'] })).toEqual(['tagliato a 1 MB', 'vettori omessi'])
+    expect(bodyNotes(t, { ...plain, reassembled: true, truncated: true })).toEqual(['ricomposta dallo stream', 'tagliato a 1 MB'])
   })
 })

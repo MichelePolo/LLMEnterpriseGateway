@@ -36,10 +36,12 @@ export function bodyText(b: Body): string {
   return b.encoding === 'json' ? JSON.stringify(b.content, null, 2) : String(b.content ?? '')
 }
 
-/** What the size line of a body says besides the size: cut, vectors left out. */
+/** What the size line of a body says besides the size: put back together from a stream, cut, vectors left out. */
 // oxlint-disable-next-line react/only-export-components
 export function bodyNotes(t: TFunction, b: Body): string[] {
   const notes: string[] = []
+  // A stream is stored as the body the dialect gives without streaming (payload schema 0.1.2).
+  if (b.reassembled) notes.push(t('payloads.dialog.reassembled'))
   if (b.truncated) notes.push(t('payloads.dialog.truncated'))
   // An embeddings response is stored without its vectors (docs/spec/canonical-model.md#embedding).
   if (b.omitted?.includes('vectors')) notes.push(t('payloads.dialog.vectorsOmitted'))
@@ -200,7 +202,7 @@ function PayloadDialog({ summary, onOpenChange }: { summary: Summary; onOpenChan
               {p.response ? (
                 <BodyView label={t('payloads.dialog.response')} body={p.response} />
               ) : (
-                <p className="text-muted-foreground">{t('payloads.dialog.noResponse')}</p>
+                <p className="text-muted-foreground">{t(p.stream && p.redacted ? 'payloads.dialog.noResponseStream' : 'payloads.dialog.noResponse')}</p>
               )}
               <p className="text-muted-foreground text-xs">{t('payloads.dialog.audited')}</p>
             </div>
