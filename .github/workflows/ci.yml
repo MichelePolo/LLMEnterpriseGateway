@@ -49,6 +49,10 @@ jobs:
     env:
       # Integration tests of the control plane create one database per test.
       LGW_TEST_DATABASE_URL: postgres://gateway:gateway-ci@127.0.0.1:5432/gateway
+      # Every file in tests/ links into a whole executable: with full debug info the build
+      # fills the disk of the runner. Line tables keep file and line in the backtraces.
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
+      CARGO_PROFILE_TEST_DEBUG: line-tables-only
     steps:
       - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@stable
@@ -69,6 +73,9 @@ jobs:
         working-directory: console
       - run: cargo clippy -p lgw-control-plane --all-targets --features console --locked -- -D warnings
       - run: cargo test -p lgw-control-plane --features console --locked --test console
+      - name: Disk left on the runner
+        if: always()
+        run: df -h /
 
   console:
     name: Console (lint, tipi, test, build)

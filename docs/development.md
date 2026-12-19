@@ -300,6 +300,11 @@ PostgreSQL vero, creando un database nuovo per ogni test (lo saltano se
 runtime, senza le macro che controllano il SQL alla compilazione: la build non ha bisogno
 di un database.
 
+Ogni file in `tests/` diventa un eseguibile intero, con dentro tutto il crate: con le
+informazioni di debug complete la build riempie il disco del runner. Per questo la CI
+compila con `CARGO_PROFILE_DEV_DEBUG=line-tables-only` (nei backtrace restano file e riga)
+e alla fine del job stampa lo spazio rimasto.
+
 `crates/canonical/tests/fixtures.rs` è il gemello Rust di `validate_canonical.py`: valida
 ogni caso contro lo JSON Schema, controlla che i tipi Rust lo rileggano e lo riscrivano
 identico e verifica le regole d'ordine degli stream. Se cambia lo schema, i tipi devono
@@ -308,8 +313,8 @@ cambiare nello stesso commit.
 ## Console
 
 **Stack:** Vite, React, TypeScript, Tailwind CSS 4, componenti
-[shadcn/ui](https://ui.shadcn.com) (stile `radix-nova`), React Router, i18next,
-next-themes, client dell'Admin API generato con openapi-typescript e openapi-fetch.
+[shadcn/ui](https://ui.shadcn.com) (stile `radix-nova`), React Router, i18next, client
+dell'Admin API generato con openapi-typescript e openapi-fetch.
 
 **Palette semantica.** I colori stanno solo in `console/src/index.css`, come ruoli:
 `background`, `foreground`, `primary`, `secondary`, `muted`, `accent`, `border` e i ruoli
