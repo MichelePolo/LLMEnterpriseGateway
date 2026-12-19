@@ -23,6 +23,7 @@ Le scelte di fondo sono negli ADR [0002](adr/0002-rust-e-react.md),
 | `crates/policy` | Policy Cedar: schema del gateway (`spec/cedar/`), validazione e valutazione, usate da nodo e piano di controllo ([ADR-0026](adr/0026-policy-cedar-sulle-destinazioni.md)) |
 | `crates/gateway` | Binario `gateway`: nodo del piano dati (componenti 2-8): autenticazione, routing con fallback, metering, tracce, pull dello snapshot firmato |
 | `crates/control-plane` | Binario `control-plane`: Admin API su PostgreSQL (migrazioni in `migrations/`), compilazione e distribuzione dello snapshot (componenti 9-15) |
+| `crates/lgw-cli` | Binario `lgw`: installa e gestisce un'installazione su un host, per persone e agenti ([sotto](#il-comando-lgw), [contratto](spec/lgw.md)) |
 | `crates/dev-oidc` | Binario `dev-oidc`: identity provider OIDC finto per sviluppo e test, solo su loopback ([uso](#login-oidc-in-locale)) |
 | `console/` | Console React (componente 16) |
 | `deploy/dev/` | Docker compose delle dipendenze di sviluppo e parametri di esempio |
@@ -421,6 +422,34 @@ In CI lo fa [images.yml](../.github/workflows/images.yml): sulle pull request ch
 le immagini, `Cargo.lock` o il toolchain, e su `main` dopo ogni merge che cambia il codice.
 La build in release dei due binari dura parecchi minuti, per questo non gira su ogni pull
 request.
+
+## Il comando `lgw`
+
+`lgw` ([ADR-0044](adr/0044-comando-lgw.md), [contratto](spec/lgw.md)) è il comando che
+installa e gestisce un'installazione su un server, con le immagini dei rilasci. È diverso
+da `lgw-local` ([daily-use.md](daily-use.md)), lo script del PC di Michele che compila
+dai sorgenti.
+
+```bash
+cargo build -p lgw-cli                              # target/debug/lgw
+target/debug/lgw version
+target/debug/lgw check --dir /tmp/lgw-prova --public-url http://127.0.0.1:8443 --tls off
+```
+
+- Le immagini di `control-plane` e `gateway` le conosce dalla build: il job del rilascio
+  compila `lgw` con `LGW_CONTROL_PLANE_IMAGE` e `LGW_GATEWAY_IMAGE`, fissate per digest.
+  Senza, è una build di sviluppo: `version` elenca solo le immagini di terzi, e i comandi
+  che installano escono con `internal.error`.
+- Le immagini di terzi vengono da [third-party.json](../deploy/images/third-party.json),
+  letto alla compilazione.
+- I codici d'errore e d'uscita stanno in `crates/lgw-cli/src/report.rs`. Un test li
+  confronta con le tabelle di [lgw.md](spec/lgw.md), e i test in `crates/lgw-cli/tests`
+  eseguono il binario e validano ogni uscita `--json` contro lo schema.
+- I test non toccano l'host: Docker, porte e disco passano da un trait che i test
+  sostituiscono, Admin API e registro da un server finto su 127.0.0.1.
+
+Comandi già pronti: `version`, `check` e `api`. Gli altri arrivano con i prossimi passi
+della 7.5.
 
 ## Console
 

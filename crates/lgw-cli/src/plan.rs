@@ -1,0 +1,303 @@
+//! The options of `install` and `check`, validated: what installation they describe.
+//! Wrong or missing options stop here, before anything touches the host.
+
+use std::path::PathBuf;
+
+use serde_json::json;
+use url::{Host, Url};
+
+use crate::cli::{InstallArgs, Tls};
+use crate::dir::{Secret, read_secret_file};
+use crate::report::{Code, Failure};
+
+#[derive(Debug)]
+#[allow(
+    dead_code,
+    reason = "install, in the next step, reads the fields that check does not"
+)]
+pub struct Plan {
+    pub public_url: Url,
+    pub tls: Tls,
+    /// Certificate and key, with `--tls files`.
+    pub tls_files: Option<(PathBuf, PathBuf)>,
+    pub acme_email: Option<String>,
+    /// An external database instead of the PostgreSQL of the compose.
+    pub database_url: Option<Secret>,
+    pub valkey: bool,
+    pub registry_token: Option<Secret>,
+}
+
+fn missing(option: &str, why: &str) -> Failure {
+    Failure::new(
+        Code::UsageOptionMissing,
+        format!("Manca l'opzione {option}: {why}."),
+        format!("Aggiungi {option} e riprova."),
+    )
+    .with_details(json!({ "option": option }))
+}
+
+fn invalid(message: impl Into<String>, remedy: impl Into<String>) -> Failure {
+    Failure::new(Code::UsageInvalid, message, remedy)
+}
+
+impl Plan {
+    pub fn from_args(args: &InstallArgs) -> Result<Plan, Failure> {
+        let raw = args.public_url.as_deref().ok_or_else(|| {
+            missing(
+                "--public-url",
+                "è l'indirizzo da cui si raggiunge il gateway",
+            )
+        })?;
+        let tls = args
+            .tls
+            .ok_or_else(|| missing("--tls", "scegli acme, files oppure off"))?;
+        let public_url = public_url(raw, tls)?;
+
+        let tls_files = match tls {
+            Tls::Files => {
+                let cert = args
+                    .tls_cert
+                    .clone()
+                    .ok_or_else(|| missing("--tls-cert", "serve con --tls files"))?;
+                let key = args
+                    .tls_key
+                    .clone()
+                    .ok_or_else(|| missing("--tls-key", "serve con --tls files"))?;
+                Some((cert, key))
+            }
+            _ if args.tls_cert.is_some() || args.tls_key.is_some() => {
+                return Err(invalid(
+                    "--tls-cert e --tls-key valgono solo con --tls files.",
+                    "Togli --tls-cert e --tls-key, oppure usa --tls files.",
+                ));
+            }
+            _ => None,
+        };
+        if args.acme_email.is_some() && tls != Tls::Acme {
+            return Err(invalid(
+                "--acme-email vale solo con --tls acme.",
+                "Togli --acme-email, oppure usa --tls acme.",
+            ));
+        }
+        if let Some(email) = &args.acme_email
+            && !looks_like_email(email)
+        {
+            return Err(invalid(
+                format!("--acme-email «{email}» non è un indirizzo email."),
+                "Indica un indirizzo valido.",
+            ));
+        }
+
+        let database_url = match &args.database_url_file {
+            Some(file) => {
+                let url = read_secret_file(file, "--database-url-file")?;
+                let scheme_ok = ["postgres://", "postgresql://"]
+                    .iter()
+                    .any(|s| url.expose().starts_with(s));
+                if !scheme_ok {
+                    // The value is a secret: the message names the file, never the content.
+                    return Err(invalid(
+                        format!(
+                            "Il file {} non contiene un URL postgres:// o postgresql://.",
+                            file.display()
+                        ),
+                        "Scrivi nel file l'URL del database, su una riga.",
+                    ));
+                }
+                Some(url)
+            }
+            None => None,
+        };
+        let registry_token = match &args.registry_token_file {
+            Some(file) => Some(read_secret_file(file, "--registry-token-file")?),
+            None => None,
+        };
+
+        Ok(Plan {
+            public_url,
+            tls,
+            tls_files,
+            acme_email: args.acme_email.clone(),
+            database_url,
+            valkey: args.valkey,
+            registry_token,
+        })
+    }
+
+    /// The ports Caddy takes on the host. With TLS, 80 (certificates, redirect to HTTPS)
+    /// and the port of the URL; without, the port of the URL, 80 if it names none.
+    pub fn public_ports(&self) -> Vec<u16> {
+        match self.tls {
+            Tls::Acme | Tls::Files => {
+                let https = self.public_url.port().unwrap_or(443);
+                if https == 80 {
+                    vec![80]
+                } else {
+                    vec![80, https]
+                }
+            }
+            Tls::Off => vec![self.public_url.port().unwrap_or(80)],
+        }
+    }
+}
+
+fn public_url(raw: &str, tls: Tls) -> Result<Url, Failure> {
+    let remedy = "Indica l'URL come https://gateway.example.com, senza percorso.";
+    let url = Url::parse(raw)
+        .map_err(|_| invalid(format!("--public-url «{raw}» non è un URL."), remedy))?;
+    if !matches!(url.scheme(), "http" | "https") {
+        return Err(invalid(
+            format!("--public-url «{raw}» deve essere http:// o https://."),
+            remedy,
+        ));
+    }
+    if url.path() != "/"
+        || url.query().is_some()
+        || url.fragment().is_some()
+        || !url.username().is_empty()
+    {
+        return Err(invalid(
+            format!("--public-url «{raw}» deve essere solo schema, nome e porta."),
+            remedy,
+        ));
+    }
+    if tls != Tls::Off && url.scheme() != "https" {
+        return Err(invalid(
+            format!("Con --tls {} l'URL pubblico è https://.", tls_name(tls)),
+            "Usa https:// nell'URL, oppure --tls off se il TLS lo fa un proxy davanti.",
+        ));
+    }
+    if tls == Tls::Acme && !is_public_name(&url) {
+        return Err(invalid(
+            "Con --tls acme serve un nome pubblico nel DNS, non un indirizzo IP o localhost.",
+            "Usa un nome che punta a questo host, oppure --tls files o --tls off.",
+        ));
+    }
+    Ok(url)
+}
+
+fn tls_name(tls: Tls) -> &'static str {
+    match tls {
+        Tls::Acme => "acme",
+        Tls::Files => "files",
+        Tls::Off => "off",
+    }
+}
+
+fn is_public_name(url: &Url) -> bool {
+    match url.host() {
+        Some(Host::Domain(name)) => {
+            name != "localhost" && !name.ends_with(".localhost") && name.contains('.')
+        }
+        _ => false,
+    }
+}
+
+fn looks_like_email(s: &str) -> bool {
+    matches!(s.split_once('@'), Some((user, domain)) if !user.is_empty() && domain.contains('.') && !s.contains(char::is_whitespace))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn args(url: &str, tls: Tls) -> InstallArgs {
+        InstallArgs {
+            public_url: Some(url.into()),
+            tls: Some(tls),
+            ..InstallArgs::default()
+        }
+    }
+
+    fn code(args: &InstallArgs) -> Code {
+        Plan::from_args(args).unwrap_err().code
+    }
+
+    #[test]
+    fn the_public_url_decides_the_ports_of_caddy() {
+        let ports = |url: &str, tls| Plan::from_args(&args(url, tls)).unwrap().public_ports();
+        assert_eq!(ports("https://gw.example.com", Tls::Acme), [80, 443]);
+        assert_eq!(ports("https://gw.example.com:8443/", Tls::Acme), [80, 8443]);
+        assert_eq!(ports("http://gw.example.com:8080", Tls::Off), [8080]);
+        assert_eq!(ports("http://127.0.0.1", Tls::Off), [80]);
+        assert_eq!(ports("https://gw.example.com", Tls::Off), [80]);
+    }
+
+    #[test]
+    fn missing_options_are_named() {
+        let mut a = args("https://gw.example.com", Tls::Acme);
+        a.public_url = None;
+        let f = Plan::from_args(&a).unwrap_err();
+        assert_eq!(
+            (f.code, f.details.unwrap()["option"].as_str()),
+            (Code::UsageOptionMissing, Some("--public-url"))
+        );
+        let mut a = args("https://gw.example.com", Tls::Acme);
+        a.tls = None;
+        assert_eq!(code(&a), Code::UsageOptionMissing);
+        let mut a = args("https://gw.example.com", Tls::Files);
+        a.tls_cert = Some("/etc/ssl/gw.pem".into());
+        let f = Plan::from_args(&a).unwrap_err();
+        assert_eq!(f.details.unwrap()["option"], "--tls-key");
+    }
+
+    #[test]
+    fn options_that_contradict_each_other_are_refused() {
+        assert_eq!(
+            code(&args("http://gw.example.com", Tls::Acme)),
+            Code::UsageInvalid
+        );
+        assert_eq!(
+            code(&args("https://10.0.0.5", Tls::Acme)),
+            Code::UsageInvalid
+        );
+        assert_eq!(
+            code(&args("https://localhost", Tls::Acme)),
+            Code::UsageInvalid
+        );
+        assert_eq!(
+            code(&args("https://gw.example.com/lgw", Tls::Acme)),
+            Code::UsageInvalid
+        );
+        assert_eq!(
+            code(&args("ftp://gw.example.com", Tls::Off)),
+            Code::UsageInvalid
+        );
+        assert_eq!(code(&args("gw.example.com", Tls::Off)), Code::UsageInvalid);
+        let mut a = args("http://gw.example.com", Tls::Off);
+        a.tls_cert = Some("/etc/ssl/gw.pem".into());
+        assert_eq!(code(&a), Code::UsageInvalid);
+        let mut a = args("https://gw.example.com", Tls::Files);
+        (a.tls_cert, a.tls_key) = (Some("c".into()), Some("k".into()));
+        a.acme_email = Some("ops@example.com".into());
+        assert_eq!(code(&a), Code::UsageInvalid);
+        let mut a = args("https://gw.example.com", Tls::Acme);
+        a.acme_email = Some("ops".into());
+        assert_eq!(code(&a), Code::UsageInvalid);
+    }
+
+    #[test]
+    fn secret_files_are_read_without_showing_them() {
+        let dir = std::env::temp_dir().join(format!("lgw-cli-plan-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("db");
+        let mut a = args("https://gw.example.com", Tls::Acme);
+        a.database_url_file = Some(file.clone());
+        assert_eq!(code(&a), Code::SecretFileUnreadable);
+        std::fs::write(&file, "mysql://user:hunter2@db/x\n").unwrap();
+        let f = Plan::from_args(&a).unwrap_err();
+        assert_eq!(f.code, Code::UsageInvalid);
+        assert!(
+            !format!("{f:?}").contains("hunter2"),
+            "the content of a secret file never shows"
+        );
+        std::fs::write(&file, "postgres://user:hunter2@db/x\n").unwrap();
+        let plan = Plan::from_args(&a).unwrap();
+        assert_eq!(
+            plan.database_url.as_ref().unwrap().expose(),
+            "postgres://user:hunter2@db/x"
+        );
+        assert!(!format!("{plan:?}").contains("hunter2"));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+}

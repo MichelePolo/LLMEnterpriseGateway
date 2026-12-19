@@ -20,7 +20,8 @@ lavoro esplorativo dichiarato.
 
 **Fase 7.5** (pacchetto, rilascio e guida per agenti): piano e ADR 0043-0045 accettati il
 2026-12-19, dopo le scelte di Michele; contratti (passo 2) e codice di piano di controllo e
-nodo (passo 3) e immagini (passo 4) lo stesso giorno, prossimo il comando `lgw` (passo 5).
+nodo (passo 3) e immagini (passo 4) lo stesso giorno; il comando `lgw` (passo 5) è a un
+quarto: `version`, `check` e `api`.
 La 7.4 (più nodi) è fatta il
 2026-12-19: richieste e richieste contemporanee contate nello store all'ammissione, con
 lease che scadono
@@ -1199,6 +1200,13 @@ mese precedente. Gli aggregati giornalieri restano senza scadenza.
    - il crate, con i comandi dell'ADR-0044;
    - la compose con Caddy e i due slot;
    - i test, e in CI un'installazione e un aggiornamento veri fra due build.
+
+   In quattro pull request. La prima, fatta il 2026-12-19: il crate `lgw-cli` con
+   l'uscita del contratto, i codici confrontati con [lgw.md](spec/lgw.md) da un test, e i
+   comandi `version`, `check` e `api` ([come](development.md#il-comando-lgw)). Poi
+   `install`, `status`, `logs` e `uninstall` con la compose e Caddy; poi `upgrade`,
+   `rollback`, `backup` e `restore` con gli slot; infine l'installazione e l'aggiornamento
+   veri in CI.
 6. release-please e il job del rilascio; il primo rilascio di prova, privato.
 7. `INSTALL.md` e `docs/install/`, con i passi eseguiti in CI.
 8. La prova con un agente:

@@ -3,6 +3,9 @@
 Un gateway sempre acceso sul PC dello sviluppatore, da usare nel lavoro di tutti i giorni
 con Claude Code, Codex e Aider: la prova più seria del prodotto è usarlo davvero
 (dogfooding). Non è un'installazione di produzione: tutto ascolta solo su `127.0.0.1`.
+Lo gestisce lo script `lgw-local`, che compila dai sorgenti. Un server invece si installa
+con il comando `lgw` e le immagini di un rilascio
+([ADR-0044](adr/0044-comando-lgw.md), [come](development.md#il-comando-lgw)).
 
 Requisito principale: **lo sviluppo non deve romperlo.** Per questo l'ambiente quotidiano
 non condivide nulla con quello di sviluppo ([development.md](development.md)):
