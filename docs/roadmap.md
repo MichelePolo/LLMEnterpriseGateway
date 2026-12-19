@@ -958,6 +958,19 @@ Passo 3, seconda parte (2026-12-19), il client OIDC del piano di controllo:
 - il tetto di 1 MiB si conta mentre la risposta arriva: prima il corpo si leggeva tutto e
   si misurava dopo.
 
+Passo 4 (2026-12-19), i modelli ospitati in casa
+([ADR-0039](adr/0039-modelli-ospitati-in-casa.md)):
+- la migrazione dà ai provider esistenti `on_premises` secondo la regola per famiglia di
+  prima, `openai_compatible` compreso, e ai deployment `remote_execution` falso: nessuna
+  policy cambia comportamento. Un vincolo del database rifiuta un fornitore in casa;
+- l'Admin API legge e scrive i due campi, con `422 on_premises_not_allowed` e
+  `422 on_premises_required`;
+- lo snapshot li porta, il nodo e il simulatore calcolano `resource.local` con
+  `on_premises && !remote_execution`; senza i campi, come nella copia 0.8 su disco, vale
+  la regola per famiglia;
+- nella console, «Dove gira il server» sul provider ed «Esecuzione remota» sul deployment,
+  accesa da sola per i modelli che l'elenco del server segna come remoti.
+
 **Criterio di uscita:** ogni voce ha i suoi test. L'audit delle dipendenze gira in CI senza
 avvisi aperti. [security.md](security.md) elenca per ogni minaccia la difesa e il test che
 la prova.

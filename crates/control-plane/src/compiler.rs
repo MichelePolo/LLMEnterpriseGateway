@@ -376,6 +376,7 @@ async fn compile(state: &AppState, only_if_changed: bool) -> anyhow::Result<Opti
             timeouts: serde_json::from_value(r.try_get("timeouts")?)?,
             extra_headers,
             has_credential: sealed.is_some(),
+            on_premises: Some(r.try_get("on_premises")?),
         };
         if fits(&schemas.provider, "provider", &id, &item) {
             if let Some(c) = sealed.and_then(|s| provider_credential(&state.vault, &id, &s)) {
@@ -412,6 +413,7 @@ async fn compile(state: &AppState, only_if_changed: bool) -> anyhow::Result<Opti
             provider_id,
             upstream_model: r.try_get("upstream_model")?,
             capabilities: snapshot_caps(&caps, &r.try_get::<String, _>("family")?, server_default),
+            remote_execution: r.try_get("remote_execution")?,
         };
         if fits(&schemas.deployment, "deployment", &item.id.clone(), &item) {
             deployments_out.push(item);

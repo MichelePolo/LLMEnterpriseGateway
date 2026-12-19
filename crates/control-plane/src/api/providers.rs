@@ -122,6 +122,8 @@ struct ProviderInput {
     #[serde(default)]
     base_url: Option<String>,
     #[serde(default)]
+    on_premises: Option<bool>,
+    #[serde(default)]
     credential: Option<String>,
     #[serde(default)]
     extra_headers: BTreeMap<String, String>,
@@ -148,6 +150,24 @@ impl ProviderInput {
                 "only for self-hosted families",
             )),
             _ => Ok(()),
+        }
+    }
+
+    /// `on_premises` to store (ADR-0039): never for the vendor families, a choice the
+    /// admin must make for `openai_compatible`, true by default for the other
+    /// self-hosted families.
+    fn on_premises(&self, family: &str) -> ApiResult<bool> {
+        match (self_hosted(family), self.on_premises) {
+            (false, Some(true)) => Err(ApiError::unprocessable(
+                "on_premises_not_allowed",
+                "The vendor families are never hosted in house.",
+            )),
+            (false, _) => Ok(false),
+            (true, None) if family == "openai_compatible" => Err(ApiError::unprocessable(
+                "on_premises_required",
+                "Say whether the openai_compatible server is hosted in house (on_premises).",
+            )),
+            (true, v) => Ok(v.unwrap_or(true)),
         }
     }
 }
@@ -192,6 +212,7 @@ fn provider_json(r: &PgRow, bifrost_url: &str, health: Value) -> ApiResult<Value
         "capability_defaults": family_defaults(&family),
         "base_url": base_url,
         "family": family,
+        "on_premises": r.try_get::<bool, _>("on_premises")?,
         "credential": {
             "configured": configured,
             "last_four": r.try_get::<Option<String>, _>("credential_last_four")?,
@@ -287,6 +308,7 @@ pub async fn create(
         let input: ProviderInput = parse_body(body)?;
         input.validate(&input.family)?;
         let base_url = destination(&state, &org_id, &input.family, input.base_url.as_deref()).await?;
+        let on_premises = input.on_premises(&input.family)?;
         let id = new_id("prv");
         let sealed = input
             .credential
@@ -297,8 +319,8 @@ pub async fn create(
         let row = sqlx::query(
             "INSERT INTO providers (id, organization_id, name, family, base_url, credential_enc,
                 credential_last_four, credential_updated_at, extra_headers, timeouts, enabled,
-                default_context_window)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, CASE WHEN $6 IS NULL THEN NULL ELSE now() END, $8, $9, $10, $11)
+                default_context_window, on_premises)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, CASE WHEN $6 IS NULL THEN NULL ELSE now() END, $8, $9, $10, $11, $12)
              RETURNING *",
         )
         .bind(&id)
@@ -312,6 +334,7 @@ pub async fn create(
         .bind(json!(input.timeouts))
         .bind(input.enabled)
         .bind(input.default_context_window.map(i64::from))
+        .bind(on_premises)
         .fetch_one(&mut *tx)
         .await?;
         let reason = change_reason(&headers);
@@ -400,6 +423,7 @@ pub async fn patch(
             k.as_str(),
             "name"
                 | "base_url"
+                | "on_premises"
                 | "credential"
                 | "extra_headers"
                 | "default_context_window"
@@ -422,6 +446,7 @@ pub async fn patch(
         "extra_headers": row.try_get::<Value, _>("extra_headers")?,
         "timeouts": row.try_get::<Value, _>("timeouts")?,
         "enabled": row.try_get::<bool, _>("enabled")?,
+        "on_premises": row.try_get::<bool, _>("on_premises")?,
     });
     if let Some(u) = &stored_url {
         target["base_url"] = json!(u);
@@ -438,6 +463,7 @@ pub async fn patch(
     target["family"] = json!(family);
     let input: ProviderInput = parse_body(target)?;
     input.validate(&family)?;
+    let on_premises = input.on_premises(&family)?;
     let new_url = input.base_url.as_deref().map(normalize_url).transpose()?;
     let url_changed = new_url != stored_url;
     if url_changed && credential_patch.is_none() {
@@ -478,7 +504,7 @@ pub async fn patch(
         "UPDATE providers SET name = $2, base_url = $3, credential_enc = $4, credential_last_four = $5,
             credential_updated_at = CASE WHEN $6 THEN now() ELSE credential_updated_at END,
             extra_headers = $7, timeouts = $8, enabled = $9, default_context_window = $10,
-            revision = revision + 1, updated_at = now()
+            on_premises = $11, revision = revision + 1, updated_at = now()
          WHERE id = $1 RETURNING *",
     )
     .bind(&provider_id)
@@ -491,6 +517,7 @@ pub async fn patch(
     .bind(json!(input.timeouts))
     .bind(input.enabled)
     .bind(input.default_context_window.map(i64::from))
+    .bind(on_premises)
     .fetch_one(&mut *tx)
     .await?;
     let reason = change_reason(&headers);
@@ -864,6 +891,8 @@ struct DeploymentInput {
     upstream_model: String,
     #[serde(default)]
     capabilities: Capabilities,
+    #[serde(default)]
+    remote_execution: bool,
     #[serde(default = "yes")]
     enabled: bool,
 }
@@ -908,6 +937,7 @@ fn deployment_json(r: &PgRow) -> ApiResult<Value> {
         "upstream_model": r.try_get::<String, _>("upstream_model")?,
         "capabilities": overrides.effective(&family, server_default),
         "capability_overrides": overrides,
+        "remote_execution": r.try_get::<bool, _>("remote_execution")?,
         "enabled": r.try_get::<bool, _>("enabled")?,
     }))
 }
@@ -954,8 +984,9 @@ pub async fn create_deployment(
         fetch_provider(&mut tx, &org_id, &provider_id, true).await?;
         let id = new_id("dep");
         let row = sqlx::query(concat!(
-            "INSERT INTO deployments (id, organization_id, provider_id, name, upstream_model, capability_overrides, enabled)
-             VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING *, ",
+            "INSERT INTO deployments (id, organization_id, provider_id, name, upstream_model, capability_overrides, enabled,
+                remote_execution)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING *, ",
             provider_of_row!()
         ))
         .bind(&id)
@@ -965,6 +996,7 @@ pub async fn create_deployment(
         .bind(input.upstream_model.trim())
         .bind(json!(input.capabilities))
         .bind(input.enabled)
+        .bind(input.remote_execution)
         .fetch_one(&mut *tx)
         .await?;
         let reason = change_reason(&headers);
@@ -1051,6 +1083,7 @@ pub async fn patch_deployment(
         "name": current["name"],
         "upstream_model": current["upstream_model"],
         "capabilities": current["capability_overrides"],
+        "remote_execution": current["remote_execution"],
         "enabled": current["enabled"],
     });
     merge_patch(&mut target, &patch);
@@ -1058,7 +1091,7 @@ pub async fn patch_deployment(
     input.validate()?;
     let updated = sqlx::query(concat!(
         "UPDATE deployments SET name = $2, upstream_model = $3, capability_overrides = $4, enabled = $5,
-            revision = revision + 1, updated_at = now() WHERE id = $1 RETURNING *, ",
+            remote_execution = $6, revision = revision + 1, updated_at = now() WHERE id = $1 RETURNING *, ",
         provider_of_row!()
     ))
     .bind(&deployment_id)
@@ -1066,6 +1099,7 @@ pub async fn patch_deployment(
     .bind(input.upstream_model.trim())
     .bind(json!(input.capabilities))
     .bind(input.enabled)
+    .bind(input.remote_execution)
     .fetch_one(&mut *tx)
     .await?;
     let reason = change_reason(&headers);
@@ -1230,6 +1264,7 @@ mod tests {
             name: "p".into(),
             family: family.into(),
             base_url: None,
+            on_premises: None,
             credential: None,
             extra_headers: BTreeMap::new(),
             default_context_window: Some(n),
@@ -1245,6 +1280,42 @@ mod tests {
             ..Default::default()
         };
         assert!(over.validate().is_err());
+    }
+
+    #[test]
+    fn on_premises_follows_the_family() {
+        let code = |family: &str, on_premises: Option<bool>| {
+            let input = ProviderInput {
+                name: "p".into(),
+                family: family.into(),
+                base_url: None,
+                on_premises,
+                credential: None,
+                extra_headers: BTreeMap::new(),
+                default_context_window: None,
+                timeouts: Timeouts::default(),
+                enabled: true,
+            };
+            input.on_premises(family).map_err(|e| e.code.to_string())
+        };
+        for vendor in ["anthropic", "openai", "xai", "google"] {
+            assert_eq!(code(vendor, None), Ok(false));
+            assert_eq!(code(vendor, Some(false)), Ok(false));
+            assert_eq!(
+                code(vendor, Some(true)),
+                Err("on_premises_not_allowed".into())
+            );
+        }
+        for in_house in ["ollama", "vllm", "lmstudio"] {
+            assert_eq!(code(in_house, None), Ok(true));
+            assert_eq!(code(in_house, Some(false)), Ok(false));
+        }
+        assert_eq!(
+            code("openai_compatible", None),
+            Err("on_premises_required".into())
+        );
+        assert_eq!(code("openai_compatible", Some(false)), Ok(false));
+        assert_eq!(code("openai_compatible", Some(true)), Ok(true));
     }
 
     #[test]

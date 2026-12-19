@@ -67,6 +67,15 @@ impl ProviderFamily {
             Self::Lmstudio => "lmstudio",
         }
     }
+
+    /// The self-hosted families. Before snapshot 0.9 they counted as hosted in house, and
+    /// a provider without `on_premises` still does (ADR-0039).
+    pub fn self_hosted(self) -> bool {
+        matches!(
+            self,
+            Self::OpenaiCompatible | Self::Ollama | Self::Vllm | Self::Lmstudio
+        )
+    }
 }
 
 /// Which `ProviderAdapter` serves a provider (ADR-0018).
@@ -172,6 +181,19 @@ pub struct Provider {
     /// `secrets` answers `provider_not_configured` instead of calling it without a key.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub has_credential: bool,
+    /// The provider's server is hosted in house (0.9, ADR-0039). Absent: the family rule
+    /// of 0.8; read it through [`Provider::on_premises`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub on_premises: Option<bool>,
+}
+
+impl Provider {
+    /// Whether the provider's server is hosted in house, with the family rule of 0.8
+    /// for a snapshot that does not say it.
+    pub fn on_premises(&self) -> bool {
+        self.on_premises
+            .unwrap_or_else(|| self.family.self_hosted())
+    }
 }
 
 /// Effective capabilities of a deployment; absent means false.
@@ -207,6 +229,16 @@ pub struct Deployment {
     pub provider_id: String,
     pub upstream_model: String,
     pub capabilities: Capabilities,
+    /// The model runs outside even though its provider is hosted in house, like the cloud
+    /// models of Ollama (0.9, ADR-0039).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub remote_execution: bool,
+}
+
+/// `resource.local` of the access policies (ADR-0039): the provider is hosted in house
+/// and the deployment runs there.
+pub fn is_local(provider: &Provider, deployment: &Deployment) -> bool {
+    provider.on_premises() && !deployment.remote_execution
 }
 
 /// Failures that move a request to the next target.
@@ -931,6 +963,52 @@ mod tests {
         assert_eq!(rules[0].ports, [11434]);
         assert_eq!(rules[0].organization_ids, ["org_default01"]);
         assert!(rules[1].ports.is_empty() && rules[1].organization_ids.is_empty());
+    }
+
+    #[test]
+    fn local_needs_a_provider_in_house_and_a_model_that_runs_there() {
+        // The disk copy also accepts 0.8, the previous minor.
+        let local_of = |json: &str| {
+            let snap = Snapshot::from_disk_copy(json.as_bytes()).unwrap();
+            snap.document
+                .deployments
+                .iter()
+                .map(|d| {
+                    let p = snap.provider(&d.provider_id).unwrap();
+                    (d.id.clone(), is_local(p, d))
+                })
+                .collect::<Vec<_>>()
+        };
+        let pairs = |v: &[(&str, bool)]| {
+            v.iter()
+                .map(|(id, l)| (id.to_string(), *l))
+                .collect::<Vec<_>>()
+        };
+        // 0.9: Ollama in house, but its cloud model runs on ollama.com.
+        assert_eq!(
+            local_of(EXAMPLE),
+            pairs(&[
+                ("dep_claudehaiku", false),
+                ("dep_ollamanimble", true),
+                ("dep_ollamacloud", false),
+            ])
+        );
+        // 0.8 has neither field: the family rule.
+        assert_eq!(
+            local_of(PREVIOUS),
+            pairs(&[("dep_claudehaiku", false), ("dep_ollamanimble", true)])
+        );
+        // A provider that is not in house stays outside whatever its deployments say.
+        let third_party = EXAMPLE.replace(
+            r#""family": "ollama",
+      "adapter": "openai_compatible",
+      "on_premises": true"#,
+            r#""family": "ollama",
+      "adapter": "openai_compatible",
+      "on_premises": false"#,
+        );
+        assert_ne!(third_party, EXAMPLE);
+        assert!(local_of(&third_party).iter().all(|(_, l)| !l));
     }
 
     #[test]

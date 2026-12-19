@@ -232,7 +232,8 @@
       "enabled": "Enabled",
       "extraHeaders": "Extra headers",
       "traffic": "Nodes call",
-      "defaultContextWindow": "Server default context (tokens)"
+      "defaultContextWindow": "Server default context (tokens)",
+      "onPremises": "Where the server runs"
     },
     "timeouts": {
       "connect_ms": "Connect (ms)",
@@ -259,7 +260,10 @@
       "contextNotShown": "No loaded model shows it. Send a request to a model without num_ctx whose maximum is above the default, then try again within a few minutes.",
       "contextReadFailed": "The server could not be read: type the value by hand.",
       "egressHint": "The destination is not allowed: ask the installation administrator to add it.",
-      "egressHintAdmin": "Add the address to the allowed internal destinations under"
+      "egressHintAdmin": "Add the address to the allowed internal destinations under",
+      "onPremisesPlaceholder": "Choose…",
+      "onPremisesHint": "Policies count as local only the models of servers in house. Choose “Run by a third party” if an outside provider runs the server.",
+      "onPremisesChoose": "An OpenAI-compatible server may be in house or run by an outside provider: choose which. Policies count as local only the models of servers in house."
     },
     "deleted": "Provider deleted",
     "deleteTitle": "Delete {{name}}?",
@@ -304,7 +308,11 @@
         "unknown_other": "{{count}} hours without traffic"
       }
     },
-    "bifrostNoCredential": "This provider has no credential: nodes use the keys stored in Bifrost, shared by the whole installation, and without those the vendor answers not configured. Save the vendor's key here."
+    "bifrostNoCredential": "This provider has no credential: nodes use the keys stored in Bifrost, shared by the whole installation, and without those the vendor answers not configured. Save the vendor's key here.",
+    "onPremises": {
+      "yes": "In house",
+      "no": "Run by a third party"
+    }
   },
   "deployments": {
     "title": "Deployments",
@@ -318,7 +326,8 @@
       "name": "Name",
       "upstreamModel": "Provider model",
       "context": "Context",
-      "enabled": "Enabled"
+      "enabled": "Enabled",
+      "remoteExecution": "Remote execution"
     },
     "form": {
       "createTitle": "New deployment",
@@ -331,7 +340,8 @@
       "capDefaultValue": "Default ({{value}})",
       "contextInherited": "Empty: the server default ({{value}} tokens), no more than the model maximum.",
       "contextUnknown": "Empty: unknown, until the provider has a server default context.",
-      "maxContextHint": "What the model can handle, read from the server. Caps the provider default."
+      "maxContextHint": "What the model can handle, read from the server. Caps the provider default.",
+      "remoteExecutionHint": "The model runs outside even though the server is in house, like Ollama's cloud models: policies do not count it as local."
     },
     "deleted": "Deployment deleted",
     "deleteTitle": "Delete {{name}}?",
@@ -343,7 +353,7 @@
       "placeholder": "Choose a model",
       "empty": "The server lists no models.",
       "remoteTag": "remote",
-      "remote": "This model does not run on the server: requests go on to {{host}}. Policies still count it as a local model.",
+      "remote": "This model does not run on the server: requests go on to {{host}}. Remote execution is therefore on, and policies do not count it as local.",
       "error": {
         "unreachable": "The server does not accept connections from the control plane.",
         "dns_error": "The server name does not resolve.",
@@ -369,7 +379,8 @@
         "nodeNamed": "Tested by node {{name}}, with its network.",
         "control_plane": "Tested by the control plane: no connected node could run the test."
       }
-    }
+    },
+    "remoteBadge": "remote execution"
   },
   "capability": {
     "chat": "Chat",
