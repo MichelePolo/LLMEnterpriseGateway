@@ -40,7 +40,7 @@ discussione.
 | [0021](0021-accesso-console-con-token-personale.md) | Accesso alla console con il token di accesso personale | Accettato, in parte superato da 0022 |
 | [0022](0022-login-oidc-e-sessione-della-console.md) | Login OIDC e sessione della console | Accettato |
 | [0023](0023-costi-listini-e-valuta.md) | Costi dai listini, una valuta per organizzazione, calcolo sul nodo | Accettato |
-| [0024](0024-limiti-e-budget-sui-nodi.md) | Limiti e budget applicati sui nodi, spesa ricalcolata dal ledger | Accettato |
+| [0024](0024-limiti-e-budget-sui-nodi.md) | Limiti e budget applicati sui nodi, spesa ricalcolata dal ledger | Accettato, in parte superato da 0042 |
 | [0025](0025-cattura-e-archivio-dei-payload.md) | Cattura dei payload sul nodo, redazione prima del disco, cifratura sul piano di controllo | Accettato |
 | [0026](0026-policy-cedar-sulle-destinazioni.md) | Policy Cedar solo restrittive, valutate su ogni destinazione della rotta | Accettato |
 | [0027](0027-litellm-secondo-adattatore.md) | LiteLLM come secondo adattatore accanto a Bifrost | Proposto, rinviato |
@@ -58,4 +58,4 @@ discussione.
 | [0039](0039-modelli-ospitati-in-casa.md) | Modelli ospitati in casa, dal provider e dal deployment | Accettato |
 | [0040](0040-ip-del-client-e-limiti-sul-login.md) | IP del client dietro un proxy e limiti sul login | Accettato, in parte superato da 0041 |
 | [0041](0041-intestazione-dell-indirizzo-del-client.md) | Intestazione dell'indirizzo del client scelta dall'installazione | Accettato |
-| [0042](0042-richieste-contate-nello-store-all-ammissione.md) | Richieste e richieste contemporanee contate nello store all'ammissione, con lease che scadono | Proposto |
+| [0042](0042-richieste-contate-nello-store-all-ammissione.md) | Richieste e richieste contemporanee contate nello store all'ammissione, con lease che scadono | Accettato |

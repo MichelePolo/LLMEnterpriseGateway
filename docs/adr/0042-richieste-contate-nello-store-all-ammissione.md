@@ -1,8 +1,9 @@
 # ADR-0042: Richieste e richieste contemporanee contate nello store all'ammissione
 
-- **Stato:** Proposto
+- **Stato:** Accettato
 - **Data:** 2026-12-19
-- **Decisori:** Michele Polo (scelte del 2026-12-19 alle due domande della fase 7.4)
+- **Decisori:** Michele Polo (scelte del 2026-12-19 alle due domande della fase 7.4; accettato il
+  2026-12-19)
 
 Supera due punti dell'[ADR-0024](0024-limiti-e-budget-sui-nodi.md): «le richieste
 contemporanee contano per nodo» e, fra le alternative scartate, il «controllo sincrono
