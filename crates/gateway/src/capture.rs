@@ -11,12 +11,14 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use bytes::Bytes;
+use lgw_canonical::Dialect;
 use lgw_config::{LoggingMode, LoggingPolicy};
 use lgw_spi::{CloudEvent, EventSink};
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
 
 use crate::metering::{Status, UsageRecord, now_rfc3339};
+use crate::reassemble::reassemble;
 use crate::redact::{self, Counts};
 
 pub const EVENT_TYPE: &str = "lgw.payload.captured";
@@ -85,17 +87,42 @@ impl Capture {
     }
 }
 
-/// A `Body` of the payload schema.
-fn body(bytes: &[u8], size: usize, stream: bool, redaction: bool, counts: &mut Counts) -> Value {
+/// A `Body` of the payload schema. `stream` is the dialect of a stream response, saved
+/// reassembled as the body the dialect would give without streaming (schema 0.1.2).
+/// `None` when the body must not be saved: redaction is on and the stream could not be
+/// reassembled, because raw SSE text is not reliably redacted.
+fn body(
+    bytes: &[u8],
+    size: usize,
+    stream: Option<Dialect>,
+    redaction: bool,
+    counts: &mut Counts,
+) -> Option<Value> {
     let truncated = size > bytes.len();
-    if !truncated
-        && !stream
-        && let Ok(mut v) = serde_json::from_slice::<Value>(bytes)
-    {
+    let mut redacted = |mut v: Value| {
         if redaction {
             redact::redact_value(&mut v, counts);
         }
-        return json!({"encoding": "json", "content": v, "size_bytes": size, "truncated": false});
+        v
+    };
+    if !truncated && let Ok(v) = serde_json::from_slice::<Value>(bytes) {
+        let v = redacted(v);
+        return Some(
+            json!({"encoding": "json", "content": v, "size_bytes": size, "truncated": false}),
+        );
+    }
+    if let Some(dialect) = stream {
+        match reassemble(dialect, bytes) {
+            Some(v) => {
+                let v = redacted(v);
+                return Some(
+                    json!({"encoding": "json", "reassembled": true, "content": v,
+                    "size_bytes": size, "truncated": truncated}),
+                );
+            }
+            None if redaction => return None,
+            None => {}
+        }
     }
     let text = String::from_utf8_lossy(bytes);
     let text = if redaction {
@@ -103,13 +130,14 @@ fn body(bytes: &[u8], size: usize, stream: bool, redaction: bool, counts: &mut C
     } else {
         text.into_owned()
     };
-    json!({"encoding": "text", "content": text, "size_bytes": size, "truncated": truncated})
+    Some(json!({"encoding": "text", "content": text, "size_bytes": size, "truncated": truncated}))
 }
 
 /// A capture with the facts of its request, waiting to be redacted and buffered.
 pub struct Job {
     meta: Value,
-    stream: bool,
+    /// The dialect of a stream response.
+    stream: Option<Dialect>,
     capture: Box<Capture>,
 }
 
@@ -138,7 +166,7 @@ impl Job {
         }
         Self {
             meta,
-            stream: record.stream,
+            stream: record.stream.then_some(record.dialect),
             capture,
         }
     }
@@ -149,14 +177,22 @@ impl Job {
         let mut counts = Counts::new();
         let mut data = self.meta;
         let req = &c.request[..c.request.len().min(MAX_BODY)];
-        data["request"] = body(req, c.request.len(), false, c.redaction, &mut counts);
+        data["request"] =
+            body(req, c.request.len(), None, c.redaction, &mut counts).unwrap_or_default();
         if let Some(resp) = &c.response {
-            let mut b = body(resp, c.response_size, self.stream, c.redaction, &mut counts);
-            if let Some(size) = c.vectors_omitted_from {
-                b["size_bytes"] = json!(size);
-                b["omitted"] = json!(["vectors"]);
+            match body(resp, c.response_size, self.stream, c.redaction, &mut counts) {
+                Some(mut b) => {
+                    if let Some(size) = c.vectors_omitted_from {
+                        b["size_bytes"] = json!(size);
+                        b["omitted"] = json!(["vectors"]);
+                    }
+                    data["response"] = b;
+                }
+                None => tracing::warn!(
+                    request_id = data["request_id"].as_str().unwrap_or_default(),
+                    "stream response not reassembled: not saved, redaction is on"
+                ),
             }
-            data["response"] = b;
         }
         if !counts.is_empty() {
             data["redactions"] = json!(counts);
@@ -256,14 +292,27 @@ mod tests {
         assert!(Capture::decide(Some(&all), &body).is_some());
     }
 
+    fn validate(e: &Value) {
+        let schema: Value = serde_json::from_str(include_str!(
+            "../../../spec/schemas/events/0.1/payload.schema.json"
+        ))
+        .unwrap();
+        let v = jsonschema::validator_for(&schema).unwrap();
+        let errors: Vec<String> = v.iter_errors(e).map(|e| e.to_string()).collect();
+        assert!(errors.is_empty(), "{errors:?}");
+    }
+
     #[test]
     fn events_follow_the_schema_and_are_redacted() {
         let body = Bytes::from(
             r#"{"model":"local-chat","messages":[{"role":"user","content":"mail a mario@example.it"}]}"#,
         );
         let mut c = Capture::decide(Some(&policy(LoggingMode::Full, true)), &body).unwrap();
-        c.push_response(b"data: {\"choices\":[{\"delta\":{\"content\":\"ok\"}}]}\n\n");
+        // The address arrives split between two deltas.
+        c.push_response(b"data: {\"id\":\"c1\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"scrivi a luigi.ve\"}}]}\n\n");
+        c.push_response(b"data: {\"id\":\"c1\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"rdi@example.it\"},\"finish_reason\":\"stop\"}]}\n\n");
         c.push_response(b"data: [DONE]\n\n");
+        let size = c.response_size;
         let mut rec = record();
         rec.status = Status::Success;
         let e = serde_json::to_value(Job::new(&rec, c).into_event("/gateway/test")).unwrap();
@@ -271,15 +320,64 @@ mod tests {
             e["data"]["request"]["content"]["messages"][0]["content"],
             "mail a [REDACTED:email]"
         );
-        assert_eq!(e["data"]["redactions"], json!({"email": 1}));
+        let resp = &e["data"]["response"];
+        assert_eq!(resp["encoding"], "json");
+        assert_eq!(resp["reassembled"], true);
+        assert_eq!(resp["size_bytes"], size);
+        assert_eq!(
+            resp["content"]["choices"][0]["message"]["content"],
+            "scrivi a [REDACTED:email]"
+        );
+        assert_eq!(e["data"]["redactions"], json!({"email": 2}));
+        assert!(!e.to_string().contains("example.it"));
+        validate(&e);
+    }
+
+    #[test]
+    fn a_stream_that_does_not_reassemble_is_saved_only_without_redaction() {
+        let body = Bytes::from_static(b"{}");
+        let broken = b"data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"a@b.it\"}}]}\n\ndata: oops\n\n";
+        let mut rec = record();
+        rec.status = Status::Success;
+        let mut c = Capture::decide(Some(&policy(LoggingMode::Full, true)), &body).unwrap();
+        c.push_response(broken);
+        let e = serde_json::to_value(Job::new(&rec, c).into_event("/gateway/test")).unwrap();
+        assert!(e["data"].get("response").is_none(), "{e}");
+        validate(&e);
+
+        let mut c = Capture::decide(Some(&policy(LoggingMode::Full, false)), &body).unwrap();
+        c.push_response(broken);
+        let e = serde_json::to_value(Job::new(&rec, c).into_event("/gateway/test")).unwrap();
         assert_eq!(e["data"]["response"]["encoding"], "text");
-        let schema: Value = serde_json::from_str(include_str!(
-            "../../../spec/schemas/events/0.1/payload.schema.json"
-        ))
-        .unwrap();
-        let v = jsonschema::validator_for(&schema).unwrap();
-        let errors: Vec<String> = v.iter_errors(&e).map(|e| e.to_string()).collect();
-        assert!(errors.is_empty(), "{errors:?}");
+        assert!(e["data"]["response"].get("reassembled").is_none());
+        validate(&e);
+    }
+
+    #[test]
+    fn a_cut_stream_is_reassembled_from_the_events_kept() {
+        let body = Bytes::from_static(b"{}");
+        let mut c = Capture::decide(Some(&policy(LoggingMode::Full, true)), &body).unwrap();
+        let event =
+            b"data: {\"id\":\"c1\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"ab\"}}]}\n\n";
+        while c.response_size <= MAX_BODY {
+            c.push_response(event);
+        }
+        let size = c.response_size;
+        let rec = record();
+        let e = serde_json::to_value(Job::new(&rec, c).into_event("/gateway/test")).unwrap();
+        let resp = &e["data"]["response"];
+        assert_eq!(resp["reassembled"], true);
+        assert_eq!(resp["truncated"], true);
+        assert_eq!(resp["size_bytes"], size);
+        let whole = MAX_BODY / event.len();
+        assert_eq!(
+            resp["content"]["choices"][0]["message"]["content"]
+                .as_str()
+                .unwrap()
+                .len(),
+            whole * 2
+        );
+        validate(&e);
     }
 
     #[test]

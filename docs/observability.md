@@ -153,6 +153,21 @@ dato spezzato fra più eventi. Se la redazione è attiva e lo stream non si può
 risposta non si salva: il testo SSE grezzo non si redige in modo affidabile. I payload dei
 nodi precedenti restano testo SSE (`encoding: "text"`).
 
+Gli eventi sono quelli arrivati al client, nostri o del provider in inoltro fedele, letti
+secondo il vocabolario pubblico di ogni dialetto:
+- Messages: `message_start`, i blocchi con i loro delta (testo, ragionamento, firma, input
+  degli strumenti, citazioni), poi `message_delta` con il motivo di fine e i conteggi;
+- Chat Completions: i delta di ogni scelta, chiamate agli strumenti comprese, e l'uso
+  dell'ultimo chunk;
+- Responses: la risposta che porta l'evento finale (`response.completed`, `.incomplete`,
+  `.failed`); senza, la si ricostruisce da `response.created` e dagli elementi con i loro
+  delta.
+
+I tipi di evento sconosciuti si saltano. Uno stream tagliato si ricompone dagli eventi
+arrivati interi: l'input di uno strumento rimasto a metà resta una stringa, che la
+redazione legge intera. Uno stream che porta solo un errore si salva come il corpo d'errore
+del dialetto. Senza redazione, uno stream che non si ricompone si salva come testo.
+
 ## Audit log
 
 Descritto in [security.md](security.md#audit). Viaggia sullo stesso bus degli eventi di

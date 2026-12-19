@@ -4905,8 +4905,9 @@ components:
       type: object
       description: |
         A body as the client sent or received it, in its dialect. With `encoding: json`
-        `content` is the JSON; with `text` it is a string (a streamed response put back
-        together, or a body cut at 1 MiB that is no longer JSON).
+        `content` is the JSON, a streamed response too when `reassembled` is true; with
+        `text` it is a string (a stream recorded by a node before payload schema 0.1.2, or
+        a body cut at 1 MiB that is no longer JSON).
       required: [encoding, content, size_bytes, truncated]
       properties:
         encoding:
@@ -4928,6 +4929,14 @@ components:
           items:
             type: string
             enum: [vectors]
+        reassembled:
+          type: boolean
+          description: |
+            True when `content` is a streamed response put back together from its events:
+            the body the dialect gives without streaming, with the text of the deltas
+            joined, so redaction applies to data split across events. `size_bytes` stays
+            the size of the stream; with `truncated` true the events past the limit are
+            missing. Absent: false.
     Payload:
       allOf:
         - $ref: '#/components/schemas/PayloadSummary'
@@ -4941,5 +4950,7 @@ components:
                 type: integer
             request: {$ref: '#/components/schemas/PayloadBody'}
             response:
-              description: Absent if the request failed before a response.
+              description: |
+                Absent if the request failed before a response, or if redaction is on and a
+                stream could not be put back together: raw SSE text is not reliably redacted.
               $ref: '#/components/schemas/PayloadBody'

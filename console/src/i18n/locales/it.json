@@ -1275,6 +1275,8 @@
       "request": "Richiesta",
       "response": "Risposta",
       "noResponse": "Nessuna risposta: la richiesta è fallita prima.",
+      "noResponseStream": "Nessuna risposta: la richiesta è fallita prima, oppure lo stream non si è potuto ricomporre e con la redazione attiva non si salva.",
+      "reassembled": "ricomposta dallo stream",
       "truncated": "tagliato a 1 MB",
       "audited": "Questa lettura è registrata nell'audit log.",
       "vectorsOmitted": "vettori omessi",

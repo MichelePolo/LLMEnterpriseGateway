@@ -986,6 +986,17 @@ Passo 5 (2026-12-19), il login
   sua /64. Oltre il limite `429 rate_limited` con `Retry-After`, nel log;
 - nella console, la scheda «Proxy davanti al piano di controllo» in Installazione.
 
+Passo 6 (2026-12-19), la redazione degli stream:
+- il nodo ricompone la risposta di uno stream nel corpo che il dialetto darebbe senza
+  stream, per Messages, Chat Completions e Responses, e la redige come JSON valore per
+  valore (payload 0.1.2, `reassembled`). Un indirizzo email spezzato fra due delta ora si
+  cancella;
+- con la redazione attiva, uno stream che non si ricompone non si salva; senza, resta
+  testo come prima;
+- `reassembled` anche nel `PayloadBody` dell'Admin API, che lo passava già senza dirlo;
+- nella console, la nota «ricomposta dallo stream» e, per gli stream redatti senza
+  risposta, il perché.
+
 **Criterio di uscita:** ogni voce ha i suoi test. L'audit delle dipendenze gira in CI senza
 avvisi aperti. [security.md](security.md) elenca per ogni minaccia la difesa e il test che
 la prova.
