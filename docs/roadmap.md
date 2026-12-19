@@ -951,6 +951,13 @@ Passo 3, prima parte (2026-12-19), la rete del nodo:
   controllo di prima confrontava l'inizio della stringa e prendeva per locale anche
   `http://127.0.0.1.example.com`.
 
+Passo 3, seconda parte (2026-12-19), il client OIDC del piano di controllo:
+- le regole di uscita dell'organizzazione dell'IdP valgono a ogni connessione, con lo
+  stesso resolver del nodo, al posto del controllo fatto una volta prima della richiesta;
+- niente proxy delle variabili d'ambiente e niente redirect;
+- il tetto di 1 MiB si conta mentre la risposta arriva: prima il corpo si leggeva tutto e
+  si misurava dopo.
+
 **Criterio di uscita:** ogni voce ha i suoi test. L'audit delle dipendenze gira in CI senza
 avvisi aperti. [security.md](security.md) elenca per ogni minaccia la difesa e il test che
 la prova.
