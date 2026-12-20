@@ -493,7 +493,7 @@ mod tests {
         let (port, _) = serve(vec![
             Reply::json(
                 200,
-                r#"{"items":[{"id":"org_01","name":"Default"}],"count":1}"#,
+                r#"{"data":[{"id":"org_01","name":"Default"}],"next_cursor":null}"#,
             ),
             Reply::json(
                 201,
@@ -502,7 +502,7 @@ mod tests {
         ]);
         let f = installation("field", port);
         let mut a = args("GET", "/organizations");
-        a.field = Some("/body/items/0/id".into());
+        a.field = Some("/body/data/0/id".into());
         assert_eq!(run(&f.dir, &a).unwrap().text, "org_01\n");
 
         // A secret field gives the file it went to.

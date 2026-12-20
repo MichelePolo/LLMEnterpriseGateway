@@ -190,7 +190,7 @@ un segreto, e questo vale anche per i corpi delle risposte:
   `api.request_refused` con `412`: si rilegge e si riprova.
 - `--field <puntatore>` serve a prendere un valore per il comando dopo, senza strumenti
   per il JSON sull'host, per esempio `ORG=$(lgw api GET /organizations --field
-  /body/items/0/id)`:
+  /body/data/0/id)`:
   - il puntatore JSON vale sul `result` dell'uscita: `/body/...` per il corpo, `/etag`
     per l'etag, `/status` per lo stato;
   - senza `--json`, su stdout c'è solo quel valore e un a capo. Una stringa esce senza
