@@ -13,9 +13,7 @@
     chiave in due file sull'host) o `off` (solo HTTP: dietro un altro proxy che fa il TLS,
     o per una prova);
   - l'email dell'amministratore, con cui entrerà nella console;
-  - la cartella dell'installazione: `/opt/lgw`, salvo scelta diversa;
-  - finché il repository è privato, i due token, scritti dalla persona nei file di
-    `~/lgw-input/` ([sotto](#i-token)).
+  - la cartella dell'installazione: `/opt/lgw`, salvo scelta diversa.
 
 ## Le scelte
 
@@ -65,57 +63,19 @@ Se `LGW_DIR` non si può creare con l'utente che usi, per esempio `/opt/lgw` sen
 chiedi alla persona (H1) di crearla per te:
 `sudo install -d -m 750 -o "$(id -un)" -g "$(id -gn)" /opt/lgw`.
 
-## I token
-
-Finché repository, rilasci e immagini sono privati servono due token GitHub, tutti e due
-di sola lettura ([ADR-0046](../adr/0046-due-token-di-sola-lettura.md)). Li crea la
-persona e li scrive sull'host, ognuno nel suo file: tu non li vedi. Dalle impostazioni
-del suo account GitHub, in **Developer settings → Personal access tokens**:
-
-| File | Token | Come si crea |
-| --- | --- | --- |
-| `~/lgw-input/registry-token` | Classico, per le immagini | **Tokens (classic) → Generate new token (classic)**, con il solo scope `read:packages` |
-| `~/lgw-input/releases-token` | Fine-grained, per scaricare `lgw` e per gli aggiornamenti | **Fine-grained tokens → Generate new token**: proprietario del repository, **Only select repositories** con solo questo repository, e in **Repository permissions** solo **Contents: Read-only** |
-
-Per scrivere un file senza che il token passi dalla conversazione, la persona usa il suo
-terminale: `umask 077; cat > ~/lgw-input/registry-token`, incolla il token, poi `Ctrl-D`.
-
-Controlla che i file ci siano, senza aprirli:
-
-```sh
-stat -c '%a %s %n' ~/lgw-input/registry-token ~/lgw-input/releases-token
-```
-
-Ogni riga deve dire `600` e una dimensione maggiore di zero. Un repository pubblico non ha
-bisogno di token: allora togli le due opzioni `--...-token-file` dai comandi di questa
-pagina.
-
 ## Scaricare `lgw`
 
 Il binario viene dal rilascio della versione scelta, insieme alla guida della stessa
-versione (`guida.tar.gz`) e a `SHA256SUMS`: li usi solo se i checksum corrispondono. Il
-token passa a `curl` da stdin, mai nella riga di comando, e `curl` non lo porta all'host
-dei file dove GitHub rinvia il download.
+versione (`guida.tar.gz`) e a `SHA256SUMS`: li usi solo se i checksum corrispondono.
+Rilasci e immagini sono pubblici: non serve nessun token.
 
 ```sh
 . ~/lgw-guida/lgw.sh
 cd ~/lgw-guida && (
   set -eu
-  repo=MichelePolo/LLMEnterpriseGateway
-  github() {
-    printf 'header = "Authorization: Bearer %s"\n' "$(cat ~/lgw-input/releases-token)" |
-      curl --config - -fsSL "$@"
-  }
-  github -H 'Accept: application/vnd.github+json' -o release.json \
-    "https://api.github.com/repos/$repo/releases/tags/v$LGW_VERSION"
-  # The API URL of an asset, from its name: in each asset "url" comes before "name".
-  asset() {
-    awk -v want="\"name\": \"$1\"," '
-      /"url": ".*\/releases\/assets\/[0-9]+"/ { url = $2 }
-      index($0, want) && url != "" { gsub(/[",]/, "", url); print url; exit }' release.json
-  }
+  base=https://github.com/MichelePolo/LLMEnterpriseGateway/releases/download/v$LGW_VERSION
   for name in lgw guida.tar.gz SHA256SUMS; do
-    github -H 'Accept: application/octet-stream' -o "$name" "$(asset "$name")"
+    curl -fsSL -o "$name" "$base/$name"
   done
   sha256sum -c SHA256SUMS
   chmod 755 lgw
@@ -136,9 +96,7 @@ ogni controllo anche dopo il primo che non passa.
 ```sh
 . ~/lgw-guida/lgw.sh
 lgw check --json --public-url "$LGW_URL" --tls "$LGW_TLS" \
-  --admin-email "$LGW_ADMIN_EMAIL" \
-  --registry-token-file ~/lgw-input/registry-token \
-  --releases-token-file ~/lgw-input/releases-token $LGW_EXTRA
+  --admin-email "$LGW_ADMIN_EMAIL" $LGW_EXTRA
 ```
 
 **Risultato atteso:** `"ok": true`. Altrimenti `result.checks` elenca ogni controllo con
@@ -150,9 +108,7 @@ e ripeti `check` finché passa.
 ```sh
 . ~/lgw-guida/lgw.sh
 lgw install --json --public-url "$LGW_URL" --tls "$LGW_TLS" \
-  --admin-email "$LGW_ADMIN_EMAIL" \
-  --registry-token-file ~/lgw-input/registry-token \
-  --releases-token-file ~/lgw-input/releases-token $LGW_EXTRA
+  --admin-email "$LGW_ADMIN_EMAIL" $LGW_EXTRA
 ```
 
 `install` scarica le immagini, genera i segreti in `$LGW_DIR/secrets/`, avvia i servizi e
@@ -181,8 +137,7 @@ restare `starting` fino a mezzo minuto dopo l'avvio: ripeti il blocco. L'URL pub
   poi ripeti lo stesso comando.
 - `install.options_differ`: la cartella ha già un'installazione con opzioni diverse. Non
   cambiare le opzioni per farlo passare: chiedi alla persona quale installazione vuole.
-- Il download di `lgw` fallisce con `404`: la versione non esiste, o il token dei rilasci
-  non vede il repository. Con `401`: il token non è valido o è scaduto, e la persona ne
-  scrive uno nuovo nello stesso file.
+- Il download di `lgw` fallisce con `404`: la versione non esiste fra i rilasci. Controlla
+  con la persona il numero della versione, senza la `v` davanti.
 
 Dopo: [primo-avvio.md](primo-avvio.md).

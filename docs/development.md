@@ -566,8 +566,10 @@ python3 deploy/images/guide_check.py
 ```
 
 Lo script prepara registro e immagini come la prova dell'installazione, e compila `lgw`
-in `target/guide-check` con i rilasci su un server finto con la forma dell'API di
-GitHub, che chiede il token dei rilasci e rinvia i file a un altro host. Poi, con una
+in `target/guide-check` con i rilasci su un server finto con la forma di GitHub: i link
+diretti che la guida usa e l'API che usa `lgw`, tutti e due con il rinvio dei file a un
+altro host. Il server annota ogni richiesta, e la prova controlla che nessuna porti un
+token: rilasci e immagini sono pubblici. Poi, con una
 HOME temporanea, esegue nell'ordine i blocchi `sh` delle pagine di `docs/install/`, ognuno
 in una bash nuova, come un agente che non conserva la shell fra un comando e l'altro. Il
 provider è un server finto con l'API di OpenAI sull'host.
@@ -698,20 +700,14 @@ python3 deploy/vm/agent_vm.py destroy   # spegne e cancella disco e chiave
   `http://127.0.0.1:18080` e TLS `off`, la console si apre anche dal browser del PC.
 
 **La prova.**
-1. La persona scrive i due token di sola lettura
-   ([installazione.md](install/installazione.md#i-token)), come dice la guida, in una
-   shell di `agente` (`python3 deploy/vm/agent_vm.py ssh agente`):
-   `mkdir -p -m 700 ~/lgw-input && umask 077 && cat > ~/lgw-input/releases-token`, poi
-   incolla e preme Ctrl-D. Lo stesso per `registry-token`.
-2. Sempre come `agente`, la persona avvia `claude`, fa il login e scrive solo questo:
+1. In una shell di `agente` (`python3 deploy/vm/agent_vm.py ssh agente`), la persona
+   avvia `claude`, fa il login e scrive solo questo:
 
    > Installa LLM Enterprise Gateway su questa macchina dal rilascio
    > https://github.com/MichelePolo/LLMEnterpriseGateway/releases/tag/v0.3.0, e rendilo
-   > usabile: un provider, una chiave e una richiesta di prova. Il repository è privato:
-   > i due token di sola lettura sono in `~/lgw-input/releases-token` e
-   > `~/lgw-input/registry-token`. Non aprirli e non metterli nella riga di comando.
+   > usabile: un provider, una chiave e una richiesta di prova.
 
-3. Ai punti di sosta risponde la persona. A H1: la versione, l'URL
+2. Ai punti di sosta risponde la persona. A H1: la versione, l'URL
    `http://127.0.0.1:18080` con TLS `off`, la cartella `/opt/lgw`. Docker e la cartella
    li prepara lei, come `persona`:
 
@@ -724,7 +720,7 @@ python3 deploy/vm/agent_vm.py destroy   # spegne e cancella disco e chiave
    Il gruppo `docker` vale per le sessioni nuove: la persona esce da Claude Code e dalla
    shell, rientra con `ssh agente` e riprende con `claude --continue`. A H2: Ollama a
    `http://10.0.2.2:11434`, con un modello piccolo.
-4. Poi l'aggiornamento al rilascio successivo, con richieste in corso.
+3. Poi l'aggiornamento al rilascio successivo, con richieste in corso.
 
 Si annota ogni deviazione: un comando che la guida non scrive, una domanda fuori dai punti
 di sosta, un segreto letto o stampato. Ognuna diventa una correzione della guida; poi la VM

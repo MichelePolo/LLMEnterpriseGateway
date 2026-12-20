@@ -15,8 +15,7 @@ serve.
 ## Cosa fa `upgrade`
 
 1. Se il `lgw` in esercizio è di un'altra versione, scarica dal rilascio quello della
-   versione nuova, ne verifica il checksum e gli passa il comando. Usa i token tenuti in
-   `$LGW_DIR/secrets/` all'installazione.
+   versione nuova, ne verifica il checksum e gli passa il comando.
 2. Scarica le immagini nuove e fa un backup del database in `$LGW_DIR/backups/`.
 3. Aggiorna il piano di controllo, che applica le migrazioni del database, poi avvia un
    nodo della versione nuova nello slot libero. Quando è pronto, il traffico passa a
@@ -46,11 +45,6 @@ nuova: l'uscita è del `lgw` nuovo. Senza Valkey c'è l'avviso
 `limits.per_node_during_upgrade`, normale. Con la versione già installata il comando non
 fa nulla e risponde `changed: false`. Un aggiornamento interrotto si riprende ripetendo
 lo stesso comando.
-
-Se uno dei due token è scaduto, la persona ne scrive uno nuovo nel suo file in
-`~/lgw-input/`, e lo passi con il comando, che lo sostituisce a quello tenuto:
-`--releases-token-file ~/lgw-input/releases-token` o
-`--registry-token-file ~/lgw-input/registry-token`.
 
 ## Verifica
 

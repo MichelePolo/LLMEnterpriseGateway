@@ -48,7 +48,7 @@ Sono i soli momenti in cui ti fermi e chiedi alla persona.
 
 | | Quando | Cosa chiedi |
 | --- | --- | --- |
-| **H1** | Prima di installare | L'host, l'URL pubblico, il DNS che punta all'host e il TLS: `acme`, `files` (certificato e chiave in due file) o `off` (dietro un altro proxy, o per una prova). L'email dell'amministratore. Finché il repository è privato, i due token di sola lettura ([installazione.md](docs/install/installazione.md#i-token)) |
+| **H1** | Prima di installare | L'host, l'URL pubblico, il DNS che punta all'host e il TLS: `acme`, `files` (certificato e chiave in due file) o `off` (dietro un altro proxy, o per una prova). L'email dell'amministratore |
 | **H2** | Prima di aggiungere un provider | Quale provider e quali modelli. La chiave del provider, che la persona scrive in un file di `~/lgw-input/`: tu non la vedi |
 | **H3** | Se si vuole il login nella console | La registrazione del client OIDC presso l'identity provider; il segreto del client in un file di `~/lgw-input/`. È facoltativa: senza, si entra con un token personale |
 | **H4** | Prima di listini e budget | Prezzi e budget sono scelte di business: tu proponi, la persona conferma |

@@ -19,7 +19,7 @@ controlla che i due elenchi coincidano.
 | `internal.error` | 1 | Un errore imprevisto. Riporta alla persona codice, messaggio e `error.details`, con i log del servizio coinvolto ([sotto](#i-log)) |
 | `usage.invalid` | 2 | Un'opzione o un argomento sbagliato: rileggi il comando nella pagina della guida e copialo com'è |
 | `usage.option_missing` | 2 | Manca l'opzione di `error.details.option`, obbligatoria in questo caso: aggiungila |
-| `release.not_found` | 2 | La versione non esiste, oppure il token dei rilasci manca o non vede il repository. Controlla la versione con la persona, e il file `~/lgw-input/releases-token` |
+| `release.not_found` | 2 | La versione non esiste fra i rilasci: controlla il numero con la persona. Con una copia privata del repository serve anche il token dei rilasci ([ADR-0046](../adr/0046-due-token-di-sola-lettura.md)) |
 | `backup.not_found` | 2 | Il file non esiste o non è un backup di `lgw`: elenca quelli di `$LGW_DIR/backups/` ([backup-e-ripristino.md](backup-e-ripristino.md)) |
 | `secret.file_unreadable` | 2 | Il file di `error.details.file` non si legge o è vuoto. Se è in `~/lgw-input/`, chiedi alla persona di scriverlo (H1 o H2) |
 | `api.request_refused` | 2 | L'Admin API ha rifiutato la richiesta: `error.details.status` e `error.details.problem` dicono perché. Con `412` le risorse sono cambiate: rileggi l'etag e ripeti |
@@ -32,7 +32,7 @@ controlla che i due elenchi coincidano.
 | `port.in_use` | 4 | La porta di `error.details.port` è occupata. Chiedi alla persona cosa la usa: liberarla, o scegliere un altro URL pubblico, è una sua scelta (H1) |
 | `disk.insufficient` | 4 | Manca spazio: `error.details.required_bytes` dice quanto serve. Riportalo alla persona |
 | `dir.not_writable` | 4 | La cartella dell'installazione non si crea o non si scrive: [installazione.md](installazione.md#le-scelte) |
-| `registry.token_missing` | 4 | Le immagini sono private e manca `--registry-token-file`: [installazione.md](installazione.md#i-token) |
+| `registry.token_missing` | 4 | Il registro chiede un token: le immagini non sono pubbliche, per esempio in una copia privata del repository. Fermati e chiedi alla persona: serve il token delle immagini dell'[ADR-0046](../adr/0046-due-token-di-sola-lettura.md), scritto da lei in un file e passato con `--registry-token-file` |
 | `registry.unauthorized` | 4 | Il registro rifiuta il token delle immagini: la persona ne scrive uno nuovo, con `read:packages`, nello stesso file, e ripeti con `--registry-token-file` |
 | `registry.unreachable` | 4 | Il registro delle immagini non risponde: controlla che l'host esca su Internet in HTTPS, poi ripeti |
 | `release.unauthorized` | 4 | L'API dei rilasci rifiuta il token dei rilasci: la persona ne scrive uno nuovo, fine-grained con Contents: read su questo repository, nello stesso file, e ripeti con `--releases-token-file` |

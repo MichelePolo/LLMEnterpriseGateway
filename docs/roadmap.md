@@ -1320,14 +1320,15 @@ repository è privato, l'agente riceve anche i due file con i token di sola lett
 - La visibilità di repository, release e immagini: pubblici da subito, scelta di Michele
   del 2026-12-20, quando le run del repository privato si sono fermate per i minuti finiti
   ([ADR-0050](adr/0050-repository-pubblico-da-subito.md)). L'email resta nella
-  storia. Poi la guida perde il passo dei due token di sola lettura
-  ([ADR-0046](adr/0046-due-token-di-sola-lettura.md)), e prima della 0.3.0 arrivano le note
-  di terze parti.
+  storia. La guida ha perso il passo dei due token di sola lettura
+  ([ADR-0046](adr/0046-due-token-di-sola-lettura.md)): scarica dai link diretti del
+  rilascio, senza token. Restano i pacchetti delle immagini da rendere pubblici, dalle
+  impostazioni di GHCR, e prima della 0.3.0 le note di terze parti.
 - La licenza: Apache-2.0 per tutto il progetto, scelta di Michele del 2026-12-20
   ([ADR-0051](adr/0051-licenza-apache.md), che supera la AGPL dell'ADR-0049). Fatti il file
-  di licenza, `SECURITY.md` e `CONTRIBUTING.md`. Prima del rilascio pubblico: il controllo
-  delle licenze npm, le note di terze parti in immagini e release, la protezione di
-  `main`.
+  di licenza, `SECURITY.md`, `CONTRIBUTING.md` e la protezione di `main` (pull request e
+  controlli obbligatori, segnalazioni private, scansione dei segreti). Prima del rilascio
+  pubblico: il controllo delle licenze npm e le note di terze parti in immagini e release.
 
 **Criterio di uscita:** i numeri sono pubblicati con il metodo per ripeterli. xAI risponde
 con la chiave vera e le due domande aperte su xAI si chiudono. Poi esce il primo rilascio
