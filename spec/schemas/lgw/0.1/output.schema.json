@@ -9,7 +9,7 @@
     "schema_version": {"type": "string", "pattern": "^0\\.1\\.[0-9]+$"},
     "ok": {"type": "boolean"},
     "command": {
-      "enum": ["check", "install", "status", "reload", "reconfigure", "upgrade", "rollback", "backup", "restore", "logs", "api", "uninstall", "version"]
+      "enum": ["check", "install", "status", "reload", "reconfigure", "upgrade", "rollback", "backup", "restore", "logs", "api", "uninstall", "client", "version"]
     },
     "lgw_version": {"$ref": "#/$defs/version"},
     "changed": {
@@ -77,6 +77,10 @@
     {
       "if": {"properties": {"command": {"const": "reload"}}, "required": ["result"]},
       "then": {"properties": {"result": {"$ref": "#/$defs/reload"}}}
+    },
+    {
+      "if": {"properties": {"command": {"const": "client"}}, "required": ["result"]},
+      "then": {"properties": {"result": {"$ref": "#/$defs/client"}}}
     },
     {
       "if": {"properties": {"command": {"const": "reconfigure"}}, "required": ["result"]},
@@ -217,6 +221,50 @@
         "body": {
           "description": "The response body. Every string field the Admin API marks `x-secret` is replaced by {\"saved_to\": <file>}."
         }
+      },
+      "additionalProperties": false
+    },
+    "client": {
+      "type": "object",
+      "description": "lgw client: the launcher and the files written for one coding CLI (ADR-0052). Never the key: the launcher reads it from its file at every start.",
+      "required": ["cli", "url", "launcher", "config_dir", "default_model", "models", "files", "run", "cli_found"],
+      "properties": {
+        "cli": {"enum": ["claude-code", "codex", "aider", "opencode", "pi"]},
+        "url": {"type": "string", "description": "The gateway, without /v1."},
+        "launcher": {"type": "string", "description": "Absolute path of the launcher script."},
+        "config_dir": {"type": "string", "description": "Absolute path of the folder with the CLI's files, even when the CLI needs none."},
+        "default_model": {"type": "string"},
+        "models": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": ["name", "tools", "reasoning", "vision"],
+            "properties": {
+              "name": {"type": "string"},
+              "context_window": {"type": "integer", "minimum": 1, "description": "Absent when the gateway does not know it."},
+              "max_output_tokens": {"type": "integer", "minimum": 1},
+              "tools": {"type": "boolean"},
+              "reasoning": {"type": "boolean"},
+              "vision": {"type": "boolean"}
+            },
+            "additionalProperties": false
+          }
+        },
+        "files": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["path", "changed"],
+            "properties": {
+              "path": {"type": "string"},
+              "changed": {"type": "boolean"}
+            },
+            "additionalProperties": false
+          }
+        },
+        "run": {"type": "string", "description": "The command to start the CLI: the launcher's name, or its full path when --bin-dir is not in PATH."},
+        "cli_found": {"type": "boolean", "description": "Whether the CLI's executable is in PATH."}
       },
       "additionalProperties": false
     },

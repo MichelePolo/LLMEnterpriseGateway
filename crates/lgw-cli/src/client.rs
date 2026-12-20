@@ -1,0 +1,1145 @@
+//! `lgw client`: configures a coding CLI to use the gateway, with a launcher and files of
+//! its own, never opening the person's configuration (docs/spec/lgw.md, ADR-0052).
+//!
+//! The models come from `/v1/models` with the gateway key alone, so the command needs no
+//! installation and no administration token. The key is never copied: the launcher
+//! reads its file at every start, and where the CLI can read a file or run a command for
+//! it, the key does not even enter the process environment, which the commands the CLI
+//! runs for the model inherit.
+
+use std::collections::BTreeSet;
+use std::fs;
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use reqwest::blocking::Client;
+use reqwest::header::ACCEPT;
+use reqwest::redirect::Policy;
+use serde_json::{Map, Value, json};
+use url::{Host, Url};
+
+use crate::cli::{ClientArgs, ClientKind};
+use crate::dir::{InstallDir, Secret, private_dir, read_secret_file, write_file};
+use crate::report::{Code, Command, Failure, Report, Warning, WarningCode};
+
+/// The start of the second line of every launcher: `lgw client` rewrites only launchers
+/// that carry it.
+const MARKER: &str = "# Written by lgw client";
+/// The list of the files `lgw client` wrote in the folder of a CLI.
+const MANIFEST: &str = ".lgw-client";
+/// Below this context the prompts of a coding CLI do not fit (Ollama advises 64k).
+const SMALL_CONTEXT: u32 = 65_536;
+/// The name the gateway has in the files of the CLIs.
+const PROVIDER_NAME: &str = "LLM Enterprise Gateway";
+
+impl ClientKind {
+    /// The name on the command line and of the folder.
+    pub fn name(self) -> &'static str {
+        match self {
+            ClientKind::ClaudeCode => "claude-code",
+            ClientKind::Codex => "codex",
+            ClientKind::Aider => "aider",
+            ClientKind::Opencode => "opencode",
+            ClientKind::Pi => "pi",
+        }
+    }
+
+    /// The executable of the CLI, which the launcher starts.
+    fn executable(self) -> &'static str {
+        match self {
+            ClientKind::ClaudeCode => "claude",
+            ClientKind::Codex => "codex",
+            ClientKind::Aider => "aider",
+            ClientKind::Opencode => "opencode",
+            ClientKind::Pi => "pi",
+        }
+    }
+
+    /// The name people know the CLI by.
+    fn title(self) -> &'static str {
+        match self {
+            ClientKind::ClaudeCode => "Claude Code",
+            ClientKind::Codex => "Codex",
+            ClientKind::Aider => "Aider",
+            ClientKind::Opencode => "OpenCode",
+            ClientKind::Pi => "Pi",
+        }
+    }
+
+    fn launcher(self) -> String {
+        format!("{}-lgw", self.executable())
+    }
+}
+
+/// A model as `/v1/models` describes it in its `gateway` field.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Model {
+    pub name: String,
+    pub chat: bool,
+    pub tools: bool,
+    pub reasoning: bool,
+    pub vision: bool,
+    pub context_window: Option<u32>,
+    pub max_output_tokens: Option<u32>,
+}
+
+impl Model {
+    fn to_json(&self) -> Value {
+        let mut v = json!({
+            "name": self.name,
+            "tools": self.tools,
+            "reasoning": self.reasoning,
+            "vision": self.vision,
+        });
+        if let Some(n) = self.context_window {
+            v["context_window"] = json!(n);
+        }
+        if let Some(n) = self.max_output_tokens {
+            v["max_output_tokens"] = json!(n);
+        }
+        v
+    }
+
+    /// What the model reads, in the words of the CLIs.
+    fn input(&self) -> Value {
+        if self.vision {
+            json!(["text", "image"])
+        } else {
+            json!(["text"])
+        }
+    }
+}
+
+/// What the files of a CLI are made from.
+pub struct Setup<'a> {
+    pub kind: ClientKind,
+    /// The gateway, without `/v1` and without a final slash.
+    pub url: &'a str,
+    /// Absolute path of the key file.
+    pub key_file: &'a Path,
+    pub models: &'a [Model],
+    pub default: &'a Model,
+    /// The folder of this CLI's files: `<config-dir>/<cli>`.
+    pub folder: &'a Path,
+    /// Absolute path of the launcher.
+    pub launcher: &'a Path,
+}
+
+/// One file to write.
+#[derive(Debug)]
+pub struct Planned {
+    pub path: PathBuf,
+    pub text: String,
+    pub mode: u32,
+}
+
+/// The files of a CLI, the launcher last, and the folders the CLI needs that hold none of
+/// them (the configuration folder of Claude Code).
+pub fn render(s: &Setup) -> (Vec<Planned>, Vec<PathBuf>) {
+    let mut files = Vec::new();
+    let mut dirs = Vec::new();
+    let mut config = |name: &str, text: String| {
+        files.push(Planned {
+            path: s.folder.join(name),
+            text,
+            mode: 0o600,
+        });
+    };
+    let body = match s.kind {
+        ClientKind::ClaudeCode => {
+            let settings = s.folder.join("settings.json");
+            let home = s.folder.join("home");
+            config("settings.json", pretty(&claude_settings(s)));
+            dirs.push(home.clone());
+            format!(
+                "unset ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN CLAUDE_CODE_OAUTH_TOKEN\n\
+                 CLAUDE_CONFIG_DIR={}\n\
+                 export CLAUDE_CONFIG_DIR\n\
+                 exec claude --settings {} \"$@\"\n",
+                sh(&home.display().to_string()),
+                sh(&settings.display().to_string()),
+            )
+        }
+        ClientKind::Codex => codex_body(s),
+        ClientKind::Aider => {
+            let conf = s.folder.join("conf.yml");
+            let metadata = s.folder.join("metadata.json");
+            config(
+                "conf.yml",
+                format!(
+                    "{}\nanalytics-disable: true\ncheck-update: false\nshow-release-notes: false\n",
+                    header(s.kind)
+                ),
+            );
+            config("metadata.json", pretty(&aider_metadata(s)));
+            format!(
+                "AIDER_OPENAI_API_KEY=$(cat \"$key_file\")\n\
+                 export AIDER_OPENAI_API_KEY\n\
+                 AIDER_OPENAI_API_BASE={}\n\
+                 export AIDER_OPENAI_API_BASE\n\
+                 exec aider --config {} --model-metadata-file {} --model {} \"$@\"\n",
+                sh(&format!("{}/v1", s.url)),
+                sh(&conf.display().to_string()),
+                sh(&metadata.display().to_string()),
+                sh(&format!("openai/{}", s.default.name)),
+            )
+        }
+        ClientKind::Opencode => {
+            let file = s.folder.join("opencode.json");
+            config("opencode.json", pretty(&opencode_config(s)));
+            format!(
+                "OPENCODE_CONFIG={}\n\
+                 export OPENCODE_CONFIG\n\
+                 exec opencode --standalone \"$@\"\n",
+                sh(&file.display().to_string()),
+            )
+        }
+        ClientKind::Pi => {
+            config("models.json", pretty(&pi_models(s)));
+            config(
+                "settings.json",
+                pretty(&json!({
+                    "defaultProvider": "lgw",
+                    "defaultModel": s.default.name,
+                    "enableInstallTelemetry": false,
+                })),
+            );
+            format!(
+                "PI_CODING_AGENT_DIR={}\n\
+                 export PI_CODING_AGENT_DIR\n\
+                 PI_SKIP_VERSION_CHECK=1\n\
+                 export PI_SKIP_VERSION_CHECK\n\
+                 exec pi \"$@\"\n",
+                sh(&s.folder.display().to_string()),
+            )
+        }
+    };
+    if !files.is_empty() {
+        let mut names: Vec<String> = files
+            .iter()
+            .filter_map(|f| f.path.file_name())
+            .map(|n| n.to_string_lossy().into_owned())
+            .collect();
+        names.push(MANIFEST.to_string());
+        files.push(Planned {
+            path: s.folder.join(MANIFEST),
+            text: pretty(&json!({
+                "written_by": "lgw client",
+                "cli": s.kind.name(),
+                "files": names,
+            })),
+            mode: 0o600,
+        });
+    }
+    files.push(Planned {
+        path: s.launcher.to_path_buf(),
+        text: launcher(s, &body),
+        mode: 0o700,
+    });
+    (files, dirs)
+}
+
+/// The launcher: the marker on the second line, the refusal without a key, then the part
+/// of the CLI.
+fn launcher(s: &Setup, body: &str) -> String {
+    format!(
+        "#!/bin/sh\n\
+         {}\n\
+         # {} through {PROVIDER_NAME} at {}, without the person's own configuration (ADR-0052).\n\
+         set -eu\n\
+         key_file={}\n\
+         if [ ! -s \"$key_file\" ]; then\n  \
+           echo \"{}: la chiave del gateway manca o è vuota: $key_file\" >&2\n  \
+           exit 1\n\
+         fi\n\
+         {body}",
+        header(s.kind),
+        s.kind.title(),
+        s.url,
+        sh(&s.key_file.display().to_string()),
+        s.kind.launcher(),
+    )
+}
+
+fn header(kind: ClientKind) -> String {
+    format!(
+        "{MARKER} (docs/spec/lgw.md): rerun `lgw client {}` to change it.",
+        kind.name()
+    )
+}
+
+/// The smallest of the known values: a CLI with one value for the whole session must not
+/// go past any of its models.
+fn smallest(models: &[Model], value: fn(&Model) -> Option<u32>) -> Option<u32> {
+    models.iter().filter_map(value).min()
+}
+
+fn claude_settings(s: &Setup) -> Value {
+    let mut env = Map::new();
+    let mut set = |k: &str, v: String| {
+        env.insert(k.to_string(), Value::String(v));
+    };
+    set("ANTHROPIC_BASE_URL", s.url.to_string());
+    // Every slot of the model: the main one, the aliases, background tasks, subagents.
+    for slot in [
+        "ANTHROPIC_MODEL",
+        "ANTHROPIC_DEFAULT_OPUS_MODEL",
+        "ANTHROPIC_DEFAULT_SONNET_MODEL",
+        "ANTHROPIC_DEFAULT_HAIKU_MODEL",
+        "ANTHROPIC_DEFAULT_FABLE_MODEL",
+        "CLAUDE_CODE_SUBAGENT_MODEL",
+    ] {
+        set(slot, s.default.name.clone());
+    }
+    // An unknown model is taken for one with a million tokens of context.
+    if let Some(n) = smallest(s.models, |m| m.context_window) {
+        set("CLAUDE_CODE_MAX_CONTEXT_TOKENS", n.to_string());
+    }
+    if let Some(n) = smallest(s.models, |m| m.max_output_tokens) {
+        set("CLAUDE_CODE_MAX_OUTPUT_TOKENS", n.to_string());
+    }
+    if !s.default.reasoning {
+        set("MAX_THINKING_TOKENS", "0".into());
+    }
+    set("CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS", "1".into());
+    set("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "1".into());
+    // A cloud provider would come before the gateway's key.
+    for provider in [
+        "CLAUDE_CODE_USE_BEDROCK",
+        "CLAUDE_CODE_USE_VERTEX",
+        "CLAUDE_CODE_USE_FOUNDRY",
+    ] {
+        set(provider, String::new());
+    }
+    json!({
+        "apiKeyHelper": format!("cat {}", sh(&s.key_file.display().to_string())),
+        "env": env,
+        "skipWebFetchPreflight": true,
+    })
+}
+
+fn codex_body(s: &Setup) -> String {
+    let provider = format!(
+        "model_providers.lgw={{name={}, base_url={}, env_key=\"LGW_CLIENT_KEY\", wire_api=\"responses\"}}",
+        toml_str(PROVIDER_NAME),
+        toml_str(&format!("{}/v1", s.url)),
+    );
+    let mut overrides = vec![
+        "model_provider=\"lgw\"".to_string(),
+        provider,
+        format!("model={}", toml_str(&s.default.name)),
+    ];
+    if let Some(n) = smallest(s.models, |m| m.context_window) {
+        overrides.push(format!("model_context_window={n}"));
+        overrides.push(format!(
+            "model_auto_compact_token_limit={}",
+            u64::from(n) * 9 / 10
+        ));
+    }
+    // The person's saved ChatGPT login is not even read.
+    overrides.push("cli_auth_credentials_store=\"ephemeral\"".into());
+    overrides.push("check_for_update_on_startup=false".into());
+    overrides.push("analytics.enabled=false".into());
+    let mut body =
+        String::from("LGW_CLIENT_KEY=$(cat \"$key_file\")\nexport LGW_CLIENT_KEY\nexec codex \\\n");
+    for o in overrides {
+        body.push_str(&format!("  -c {} \\\n", sh(&o)));
+    }
+    body.push_str("  \"$@\"\n");
+    body
+}
+
+fn aider_metadata(s: &Setup) -> Value {
+    let mut all = Map::new();
+    for m in s.models {
+        let mut v = json!({
+            "litellm_provider": "openai",
+            "mode": "chat",
+            "input_cost_per_token": 0,
+            "output_cost_per_token": 0,
+            "supports_function_calling": m.tools,
+            "supports_vision": m.vision,
+            "supports_reasoning": m.reasoning,
+        });
+        if let Some(n) = m.context_window {
+            v["max_input_tokens"] = json!(n);
+        }
+        if let Some(n) = m.max_output_tokens {
+            v["max_output_tokens"] = json!(n);
+            v["max_tokens"] = json!(n);
+        }
+        all.insert(format!("openai/{}", m.name), v);
+    }
+    Value::Object(all)
+}
+
+fn opencode_config(s: &Setup) -> Value {
+    let mut models = Map::new();
+    for m in s.models {
+        let mut v = json!({
+            "name": m.name,
+            "capabilities": {
+                "tools": m.tools,
+                "input": m.input(),
+                "output": ["text"],
+                "reasoning": {"supported": m.reasoning},
+            },
+        });
+        let mut limit = Map::new();
+        if let Some(n) = m.context_window {
+            limit.insert("context".into(), json!(n));
+        }
+        if let Some(n) = m.max_output_tokens {
+            limit.insert("output".into(), json!(n));
+        }
+        if !limit.is_empty() {
+            v["limit"] = Value::Object(limit);
+        }
+        models.insert(m.name.clone(), v);
+    }
+    let default = format!("lgw/{}", s.default.name);
+    json!({
+        "$schema": "https://opencode.ai/config.json",
+        "model": default,
+        // Titles and summaries too: otherwise another provider of the person would get them.
+        "small_model": default,
+        "providers": {
+            "lgw": {
+                "name": PROVIDER_NAME,
+                "package": "@opencode/ai/providers/openai-compatible",
+                "settings": {
+                    "baseURL": format!("{}/v1", s.url),
+                    "apiKey": format!("{{file:{}}}", s.key_file.display()),
+                },
+                "models": models,
+            },
+        },
+    })
+}
+
+fn pi_models(s: &Setup) -> Value {
+    let models: Vec<Value> = s
+        .models
+        .iter()
+        .map(|m| {
+            let mut v = json!({
+                "id": m.name,
+                "name": m.name,
+                "reasoning": m.reasoning,
+                "input": m.input(),
+                "cost": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0},
+            });
+            if let Some(n) = m.context_window {
+                v["contextWindow"] = json!(n);
+            }
+            if let Some(n) = m.max_output_tokens {
+                v["maxTokens"] = json!(n);
+            }
+            v
+        })
+        .collect();
+    json!({
+        "providers": {
+            "lgw": {
+                "name": PROVIDER_NAME,
+                "baseUrl": format!("{}/v1", s.url),
+                "api": "openai-completions",
+                "apiKey": format!("!cat {}", sh(&s.key_file.display().to_string())),
+                "models": models,
+            },
+        },
+    })
+}
+
+fn pretty(v: &Value) -> String {
+    let mut text = serde_json::to_string_pretty(v).unwrap_or_default();
+    text.push('\n');
+    text
+}
+
+/// A word for the shell, in single quotes.
+fn sh(s: &str) -> String {
+    format!("'{}'", s.replace('\'', r"'\''"))
+}
+
+/// A TOML basic string.
+fn toml_str(s: &str) -> String {
+    let mut out = String::from("\"");
+    for c in s.chars() {
+        match c {
+            '\\' => out.push_str(r"\\"),
+            '"' => out.push_str("\\\""),
+            c if c.is_control() => out.push_str(&format!("\\u{:04X}", u32::from(c))),
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}
+
+/// The models of a `/v1/models` answer that carry the gateway's own field.
+pub fn parse_models(body: &Value) -> Vec<Model> {
+    let count = |v: &Value| {
+        v.as_u64()
+            .and_then(|n| u32::try_from(n).ok())
+            .filter(|n| *n > 0)
+    };
+    body["data"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|m| {
+            let g = m.get("gateway")?.as_object()?;
+            let flag = |k: &str| g.get(k).and_then(Value::as_bool).unwrap_or(false);
+            Some(Model {
+                name: m["id"].as_str()?.to_string(),
+                chat: flag("chat"),
+                tools: flag("tools"),
+                reasoning: flag("reasoning"),
+                vision: flag("vision"),
+                context_window: g.get("context_window").and_then(count),
+                max_output_tokens: g.get("max_output_tokens").and_then(count),
+            })
+        })
+        .collect()
+}
+
+/// The models to offer and the one to start with: those of `--model`, or every one with
+/// chat and tools; `--default-model`, or the first.
+pub fn choose(
+    all: &[Model],
+    wanted: &[String],
+    default: Option<&str>,
+) -> Result<(Vec<Model>, Model), Failure> {
+    let find = |name: &str| {
+        all.iter()
+            .find(|m| m.name == name && m.chat)
+            .cloned()
+            .ok_or_else(|| {
+                Failure::new(
+                    Code::ClientModelUnknown,
+                    format!(
+                        "Il modello {name} non è fra quelli di questa chiave che sanno fare chat."
+                    ),
+                    "Togli quel modello dalle opzioni, o controlla il nome in GET /v1/models.",
+                )
+                .with_details(json!({ "model": name }))
+            })
+    };
+    let mut chosen: Vec<Model> = Vec::new();
+    if wanted.is_empty() {
+        chosen = all.iter().filter(|m| m.chat && m.tools).cloned().collect();
+        if chosen.is_empty() {
+            return Err(Failure::new(
+                Code::ClientNoModels,
+                "La chiave non vede nessun modello che sappia fare chat e usare strumenti.",
+                "Aggiungi al gateway un modello con gli strumenti, o controlla i modelli ammessi della chiave.",
+            ));
+        }
+    } else {
+        for name in wanted {
+            let m = find(name)?;
+            if !chosen.iter().any(|c| c.name == m.name) {
+                chosen.push(m);
+            }
+        }
+    }
+    let first = match default {
+        Some(name) => {
+            let m = find(name)?;
+            if !chosen.iter().any(|c| c.name == m.name) {
+                chosen.insert(0, m.clone());
+            }
+            m
+        }
+        None => chosen[0].clone(),
+    };
+    Ok((chosen, first))
+}
+
+/// The gateway's URL without `/v1` and without a final slash, and whether it is plain
+/// HTTP towards another host.
+fn gateway_url(raw: &str) -> Result<(String, bool), Failure> {
+    let invalid = || {
+        Failure::new(
+            Code::UsageInvalid,
+            format!("L'URL {raw} non è un indirizzo http:// o https:// valido."),
+            "Indica l'URL del gateway, per esempio https://gateway.example.com, senza /v1.",
+        )
+    };
+    let mut url = Url::parse(raw.trim()).map_err(|_| invalid())?;
+    // No credentials, query or fragment: they would end up in the files of the CLI.
+    if !matches!(url.scheme(), "http" | "https")
+        || url.host_str().is_none()
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || url.query().is_some()
+        || url.fragment().is_some()
+    {
+        return Err(invalid());
+    }
+    let path = url.path().trim_end_matches('/');
+    let path = path.strip_suffix("/v1").unwrap_or(path).to_string();
+    url.set_path(&path);
+    let local = match url.host() {
+        Some(Host::Domain(name)) => name == "localhost",
+        Some(Host::Ipv4(ip)) => ip.is_loopback(),
+        Some(Host::Ipv6(ip)) => ip.is_loopback(),
+        None => false,
+    };
+    // The parsed form, not `raw`: the parser drops tabs and line breaks, which in the
+    // launcher would end its comment line.
+    let text = url.as_str().trim_end_matches('/').to_string();
+    Ok((text, url.scheme() == "http" && !local))
+}
+
+/// `GET <url>/v1/models` with the key.
+fn fetch_models(url: &str, key: &Secret) -> Result<Vec<Model>, Failure> {
+    let unreachable = |why: String| {
+        Failure::new(
+            Code::ClientUnreachable,
+            format!("Il gateway {url} {why}."),
+            "Controlla l'URL del gateway e che sia in servizio.",
+        )
+        .with_details(json!({ "url": url }))
+    };
+    let client = Client::builder()
+        .timeout(Duration::from_secs(30))
+        .redirect(Policy::none())
+        .user_agent(concat!("lgw/", env!("CARGO_PKG_VERSION")))
+        .build()
+        .map_err(Failure::internal)?;
+    let resp = client
+        .get(format!("{url}/v1/models"))
+        .header(ACCEPT, "application/json")
+        .bearer_auth(key.expose())
+        .send()
+        .map_err(|e| unreachable(format!("non risponde ({})", e.without_url())))?;
+    let status = resp.status().as_u16();
+    if status == 401 || status == 403 {
+        return Err(Failure::new(
+            Code::ClientUnauthorized,
+            format!("Il gateway {url} rifiuta la chiave ({status})."),
+            "La chiave è sbagliata, revocata o scaduta: creane un'altra e scrivila nel file.",
+        ));
+    }
+    if !resp.status().is_success() {
+        return Err(unreachable(format!("risponde {status} a GET /v1/models")));
+    }
+    let body: Value = resp
+        .json()
+        .map_err(|_| unreachable("non risponde con JSON a GET /v1/models".into()))?;
+    let models = parse_models(&body);
+    if models.is_empty() && body["data"].as_array().is_none_or(|d| !d.is_empty()) {
+        return Err(unreachable(
+            "non risponde come LLM Enterprise Gateway: nell'elenco dei modelli manca il campo gateway"
+                .into(),
+        ));
+    }
+    Ok(models)
+}
+
+/// The key file: present, not empty, readable by its owner only.
+fn key_file(path: &Path) -> Result<(PathBuf, Secret), Failure> {
+    let path = std::path::absolute(path).map_err(Failure::internal)?;
+    let key = read_secret_file(&path, "--key-file")?;
+    let mode = fs::metadata(&path)
+        .map_err(Failure::internal)?
+        .permissions()
+        .mode();
+    if mode & 0o077 != 0 {
+        return Err(Failure::new(
+            Code::SecretFileExposed,
+            format!(
+                "Il file {} si legge anche da altri utenti (permessi {:o}).",
+                path.display(),
+                mode & 0o777
+            ),
+            format!("chmod 600 {}, poi ripeti.", path.display()),
+        )
+        .with_details(json!({ "file": path.display().to_string() })));
+    }
+    Ok((path, key))
+}
+
+/// The files that would overwrite something `lgw client` did not write.
+fn conflict(files: &[Planned], dirs: &[PathBuf], folder: &Path) -> Option<PathBuf> {
+    let manifest = folder.join(MANIFEST);
+    let ours: BTreeSet<String> = match fs::read_to_string(&manifest) {
+        Ok(text) => match serde_json::from_str::<Value>(&text) {
+            Ok(v) if v["written_by"] == "lgw client" => v["files"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str)
+                .map(str::to_string)
+                .collect(),
+            _ => return Some(manifest),
+        },
+        Err(_) if manifest.exists() => return Some(manifest),
+        Err(_) => BTreeSet::new(),
+    };
+    for f in files {
+        if !f.path.exists() && !f.path.is_symlink() {
+            continue;
+        }
+        let in_folder = f.path.parent() == Some(folder);
+        let name = f
+            .path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let mine = if in_folder {
+            name == MANIFEST || ours.contains(&name)
+        } else {
+            // The launcher: a regular file of ours, with the marker on the second line.
+            !f.path.is_symlink()
+                && fs::read_to_string(&f.path)
+                    .is_ok_and(|t| t.lines().nth(1).is_some_and(|l| l.starts_with(MARKER)))
+        };
+        if !mine {
+            return Some(f.path.clone());
+        }
+    }
+    dirs.iter().find(|d| d.exists() && !d.is_dir()).cloned()
+}
+
+/// Whether `name` is an executable in one of the folders of `PATH`.
+fn on_path(name: &str, path: &str) -> bool {
+    std::env::split_paths(path).any(|dir| {
+        fs::metadata(dir.join(name))
+            .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+    })
+}
+
+fn dir_on_path(dir: &Path, path: &str) -> bool {
+    let canon = |p: &Path| fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+    let dir = canon(dir);
+    std::env::split_paths(path).any(|p| canon(&p) == dir)
+}
+
+pub fn run(dir: &InstallDir, args: &ClientArgs) -> Report {
+    let mut warnings = Vec::new();
+    match configure(dir, args, &mut warnings) {
+        Ok(mut report) => {
+            report.warnings = warnings;
+            report
+        }
+        Err(f) => {
+            let mut report = Report::failure(Command::Client, f);
+            report.warnings = warnings;
+            report
+        }
+    }
+}
+
+fn configure(
+    dir: &InstallDir,
+    args: &ClientArgs,
+    warnings: &mut Vec<Warning>,
+) -> Result<Report, Failure> {
+    let home = std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .filter(|h| h.is_absolute())
+        .ok_or_else(|| Failure::internal("HOME is not set to an absolute path"))?;
+    let raw_url = match &args.url {
+        Some(url) => url.clone(),
+        None if dir.has_state() => dir.load_state()?.options.public_url,
+        None => {
+            return Err(Failure::new(
+                Code::UsageOptionMissing,
+                format!(
+                    "Manca --url, e in {} non c'è un'installazione da cui prenderlo.",
+                    dir.root().display()
+                ),
+                "Indica l'URL del gateway con --url.",
+            )
+            .with_details(json!({ "option": "--url" })));
+        }
+    };
+    let (url, plain) = gateway_url(&raw_url)?;
+    let (key_path, key) = key_file(&args.key_file)?;
+    if plain {
+        warnings.push(Warning {
+            code: WarningCode::ClientPlainHttp,
+            message: format!("{url} è http:// verso un altro host: la chiave viaggia in chiaro."),
+        });
+    }
+    let all = fetch_models(&url, &key)?;
+    let (models, default) = choose(&all, &args.models, args.default_model.as_deref())?;
+    for m in &models {
+        let message = match m.context_window {
+            Some(n) if n >= SMALL_CONTEXT => continue,
+            Some(n) => format!(
+                "{} ha {n} token di contesto: per una CLI di coding ne servono almeno 64k.",
+                m.name
+            ),
+            None => format!("Il gateway non conosce il contesto di {}.", m.name),
+        };
+        warnings.push(Warning {
+            code: WarningCode::ClientSmallContext,
+            message,
+        });
+    }
+
+    let config_root = match &args.config_dir {
+        Some(d) => std::path::absolute(d).map_err(Failure::internal)?,
+        None => std::env::var_os("XDG_CONFIG_HOME")
+            .map(PathBuf::from)
+            .filter(|p| p.is_absolute())
+            .unwrap_or_else(|| home.join(".config"))
+            .join("lgw")
+            .join("clients"),
+    };
+    let bin_dir = match &args.bin_dir {
+        Some(d) => std::path::absolute(d).map_err(Failure::internal)?,
+        None => home.join(".local").join("bin"),
+    };
+    let kind = args.cli;
+    let folder = config_root.join(kind.name());
+    let launcher_path = bin_dir.join(kind.launcher());
+    let setup = Setup {
+        kind,
+        url: &url,
+        key_file: &key_path,
+        models: &models,
+        default: &default,
+        folder: &folder,
+        launcher: &launcher_path,
+    };
+    let (files, dirs) = render(&setup);
+    if let Some(file) = conflict(&files, &dirs, &folder) {
+        return Err(Failure::new(
+            Code::ClientFileConflict,
+            format!(
+                "Il file {} esiste e non l'ha scritto lgw client: non lo tocco.",
+                file.display()
+            ),
+            "Chiedi alla persona se toglierlo, oppure scegli un'altra cartella con --bin-dir o --config-dir.",
+        )
+        .with_details(json!({ "file": file.display().to_string() })));
+    }
+
+    let fail = |p: &Path, e: std::io::Error| Failure::internal(format!("{}: {e}", p.display()));
+    if files
+        .iter()
+        .any(|f| f.path.parent() == Some(folder.as_path()))
+    {
+        private_dir(&folder).map_err(|e| fail(&folder, e))?;
+    }
+    for d in &dirs {
+        private_dir(d).map_err(|e| fail(d, e))?;
+    }
+    private_dir(&bin_dir).map_err(|e| fail(&bin_dir, e))?;
+    let mut written = Vec::new();
+    let mut changed = false;
+    for f in &files {
+        let c = write_file(&f.path, &f.text, f.mode)?;
+        changed |= c;
+        written.push(json!({ "path": f.path.display().to_string(), "changed": c }));
+    }
+
+    let path = std::env::var("PATH").unwrap_or_default();
+    let cli_found = on_path(kind.executable(), &path);
+    if !cli_found {
+        warnings.push(Warning {
+            code: WarningCode::ClientCliMissing,
+            message: format!(
+                "{} non è installato (manca {} nel PATH): il lanciatore è pronto, la CLI va installata.",
+                kind.title(),
+                kind.executable()
+            ),
+        });
+    }
+    let run = if dir_on_path(&bin_dir, &path) {
+        kind.launcher()
+    } else {
+        warnings.push(Warning {
+            code: WarningCode::ClientBinDirNotInPath,
+            message: format!(
+                "{} non è nel PATH: lancia {} con il percorso intero.",
+                bin_dir.display(),
+                launcher_path.display()
+            ),
+        });
+        launcher_path.display().to_string()
+    };
+    let result = json!({
+        "cli": kind.name(),
+        "url": url,
+        "launcher": launcher_path.display().to_string(),
+        "config_dir": folder.display().to_string(),
+        "default_model": default.name,
+        "models": models.iter().map(Model::to_json).collect::<Vec<_>>(),
+        "files": written,
+        "run": run,
+        "cli_found": cli_found,
+    });
+    let text = format!(
+        "{} attraverso il gateway {url}: lancia {run}. Modello di partenza {}, modelli: {}.",
+        kind.title(),
+        default.name,
+        models
+            .iter()
+            .map(|m| m.name.as_str())
+            .collect::<Vec<_>>()
+            .join(", ")
+    );
+    Ok(Report::success(Command::Client, changed, result, text))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn model(name: &str, ctx: Option<u32>, tools: bool) -> Model {
+        Model {
+            name: name.into(),
+            chat: true,
+            tools,
+            reasoning: true,
+            vision: false,
+            context_window: ctx,
+            max_output_tokens: None,
+        }
+    }
+
+    fn rendered(kind: ClientKind, models: &[Model]) -> (Vec<Planned>, Vec<PathBuf>) {
+        let setup = Setup {
+            kind,
+            url: "http://127.0.0.1:18080",
+            key_file: Path::new("/home/p/lgw-input/key it's"),
+            models,
+            default: &models[0],
+            folder: Path::new("/home/p/.config/lgw/clients/x"),
+            launcher: Path::new("/home/p/.local/bin/x-lgw"),
+        };
+        render(&setup)
+    }
+
+    fn file<'a>(files: &'a [Planned], name: &str) -> &'a str {
+        &files
+            .iter()
+            .find(|f| f.path.file_name().is_some_and(|n| n == name))
+            .unwrap_or_else(|| panic!("{name} is written"))
+            .text
+    }
+
+    const KINDS: [ClientKind; 5] = [
+        ClientKind::ClaudeCode,
+        ClientKind::Codex,
+        ClientKind::Aider,
+        ClientKind::Opencode,
+        ClientKind::Pi,
+    ];
+
+    #[test]
+    fn every_launcher_is_valid_shell_with_the_marker_and_the_refusal() {
+        let models = [model("qwen4:64k", Some(65_536), true)];
+        for kind in KINDS {
+            let (files, _) = rendered(kind, &models);
+            let launcher = &files.last().unwrap().text;
+            assert_eq!(files.last().unwrap().mode, 0o700);
+            assert!(launcher.lines().nth(1).unwrap().starts_with(MARKER));
+            assert!(launcher.contains("if [ ! -s \"$key_file\" ]"), "{launcher}");
+            // The quote in the path of the key survives the shell.
+            assert!(launcher.contains(r"key_file='/home/p/lgw-input/key it'\''s'"));
+            let check = std::process::Command::new("sh")
+                .args(["-n", "-c", launcher])
+                .output()
+                .unwrap();
+            assert!(check.status.success(), "{kind:?}: {launcher}");
+            assert!(launcher.ends_with("\"$@\"\n"), "{launcher}");
+        }
+    }
+
+    #[test]
+    fn the_config_files_are_private_and_listed_in_the_manifest() {
+        let models = [model("m", Some(65_536), true)];
+        for kind in KINDS {
+            let (files, _) = rendered(kind, &models);
+            let config: Vec<&Planned> = files[..files.len() - 1].iter().collect();
+            if kind == ClientKind::Codex {
+                assert!(config.is_empty());
+                continue;
+            }
+            assert!(config.iter().all(|f| f.mode == 0o600));
+            let manifest: Value = serde_json::from_str(file(&files, MANIFEST)).unwrap();
+            let listed: Vec<&str> = manifest["files"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|v| v.as_str().unwrap())
+                .collect();
+            for f in config {
+                let name = f.path.file_name().unwrap().to_str().unwrap();
+                assert!(listed.contains(&name), "{kind:?}: {name} in {listed:?}");
+                if name.ends_with(".json") {
+                    serde_json::from_str::<Value>(&f.text).expect("valid JSON");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn claude_code_gets_the_key_from_its_file_and_the_smallest_context() {
+        let models = [
+            model("big", Some(262_144), true),
+            model("small", Some(65_536), true),
+        ];
+        let (files, dirs) = rendered(ClientKind::ClaudeCode, &models);
+        let settings: Value = serde_json::from_str(file(&files, "settings.json")).unwrap();
+        assert_eq!(
+            settings["apiKeyHelper"],
+            r"cat '/home/p/lgw-input/key it'\''s'"
+        );
+        let env = &settings["env"];
+        assert_eq!(env["ANTHROPIC_BASE_URL"], "http://127.0.0.1:18080");
+        assert_eq!(env["ANTHROPIC_MODEL"], "big");
+        assert_eq!(env["CLAUDE_CODE_SUBAGENT_MODEL"], "big");
+        assert_eq!(env["CLAUDE_CODE_MAX_CONTEXT_TOKENS"], "65536");
+        assert_eq!(env["CLAUDE_CODE_USE_BEDROCK"], "");
+        assert!(env.get("ANTHROPIC_AUTH_TOKEN").is_none());
+        assert!(env.get("MAX_THINKING_TOKENS").is_none(), "big reasons");
+        assert_eq!(
+            dirs,
+            vec![PathBuf::from("/home/p/.config/lgw/clients/x/home")]
+        );
+        let launcher = &files.last().unwrap().text;
+        assert!(
+            launcher
+                .contains("unset ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN CLAUDE_CODE_OAUTH_TOKEN")
+        );
+        assert!(launcher.contains("CLAUDE_CONFIG_DIR='/home/p/.config/lgw/clients/x/home'"));
+    }
+
+    #[test]
+    fn codex_gets_the_provider_on_the_command_line() {
+        let models = [model("qwen4:64k", Some(65_536), true)];
+        let (files, _) = rendered(ClientKind::Codex, &models);
+        let launcher = &files.last().unwrap().text;
+        assert!(launcher.contains(
+            r#"-c 'model_providers.lgw={name="LLM Enterprise Gateway", base_url="http://127.0.0.1:18080/v1", env_key="LGW_CLIENT_KEY", wire_api="responses"}'"#
+        ), "{launcher}");
+        assert!(launcher.contains(r#"-c 'model="qwen4:64k"'"#));
+        assert!(launcher.contains("-c 'model_context_window=65536'"));
+        assert!(launcher.contains("-c 'model_auto_compact_token_limit=58982'"));
+        assert!(launcher.contains(r#"-c 'cli_auth_credentials_store="ephemeral"'"#));
+    }
+
+    #[test]
+    fn opencode_and_pi_read_the_key_from_its_file() {
+        let mut m = model("qwen4:64k", Some(65_536), true);
+        m.vision = true;
+        m.max_output_tokens = Some(8192);
+        let models = [m];
+        let (files, _) = rendered(ClientKind::Opencode, &models);
+        let oc: Value = serde_json::from_str(file(&files, "opencode.json")).unwrap();
+        let p = &oc["providers"]["lgw"];
+        assert_eq!(p["settings"]["apiKey"], "{file:/home/p/lgw-input/key it's}");
+        assert_eq!(p["settings"]["baseURL"], "http://127.0.0.1:18080/v1");
+        assert_eq!(oc["small_model"], "lgw/qwen4:64k");
+        let mm = &p["models"]["qwen4:64k"];
+        assert_eq!(mm["limit"], json!({"context": 65536, "output": 8192}));
+        assert_eq!(mm["capabilities"]["input"], json!(["text", "image"]));
+
+        let (files, _) = rendered(ClientKind::Pi, &models);
+        let pi: Value = serde_json::from_str(file(&files, "models.json")).unwrap();
+        let p = &pi["providers"]["lgw"];
+        assert_eq!(p["apiKey"], r"!cat '/home/p/lgw-input/key it'\''s'");
+        assert_eq!(p["models"][0]["contextWindow"], 65536);
+        assert_eq!(p["models"][0]["maxTokens"], 8192);
+        let settings: Value = serde_json::from_str(file(&files, "settings.json")).unwrap();
+        assert_eq!(settings["defaultModel"], "qwen4:64k");
+    }
+
+    #[test]
+    fn aider_knows_the_context_of_each_model() {
+        let models = [model("a", Some(65_536), true), model("b", None, false)];
+        let (files, _) = rendered(ClientKind::Aider, &models);
+        let meta: Value = serde_json::from_str(file(&files, "metadata.json")).unwrap();
+        assert_eq!(meta["openai/a"]["max_input_tokens"], 65536);
+        assert!(meta["openai/b"].get("max_input_tokens").is_none());
+        let launcher = &files.last().unwrap().text;
+        assert!(launcher.contains("AIDER_OPENAI_API_BASE='http://127.0.0.1:18080/v1'"));
+        assert!(launcher.contains("--model 'openai/a'"));
+    }
+
+    #[test]
+    fn models_come_from_the_gateway_field() {
+        let body = json!({"data": [
+            {"id": "qwen", "gateway": {"chat": true, "tools": true, "context_window": 65536}},
+            {"id": "embed", "gateway": {"chat": false, "embeddings": true}},
+            {"id": "plain", "gateway": {"chat": true, "tools": false}},
+            {"id": "foreign"},
+        ]});
+        let all = parse_models(&body);
+        assert_eq!(all.len(), 3);
+        let (chosen, default) = choose(&all, &[], None).unwrap();
+        assert_eq!(
+            chosen.iter().map(|m| m.name.as_str()).collect::<Vec<_>>(),
+            ["qwen"]
+        );
+        assert_eq!(default.name, "qwen");
+        let (chosen, default) = choose(&all, &["plain".into()], Some("qwen")).unwrap();
+        assert_eq!(chosen.len(), 2);
+        assert_eq!(default.name, "qwen");
+        assert_eq!(
+            choose(&all, &["embed".into()], None).unwrap_err().code,
+            Code::ClientModelUnknown
+        );
+        let none = parse_models(&json!({"data": [{"id": "plain", "gateway": {"chat": true}}]}));
+        assert_eq!(
+            choose(&none, &[], None).unwrap_err().code,
+            Code::ClientNoModels
+        );
+    }
+
+    #[test]
+    fn the_url_loses_v1_and_plain_http_elsewhere_is_noticed() {
+        assert_eq!(
+            gateway_url("http://127.0.0.1:18080/v1/").unwrap(),
+            ("http://127.0.0.1:18080".to_string(), false)
+        );
+        assert_eq!(
+            gateway_url("https://gw.example.com").unwrap(),
+            ("https://gw.example.com".to_string(), false)
+        );
+        assert!(gateway_url("http://gw.lan:8080").unwrap().1);
+        assert!(!gateway_url("http://localhost:8080").unwrap().1);
+        assert!(!gateway_url("http://[::1]:8080").unwrap().1);
+        assert_eq!(gateway_url("ftp://x").unwrap_err().code, Code::UsageInvalid);
+        assert_eq!(
+            gateway_url("nonsense").unwrap_err().code,
+            Code::UsageInvalid
+        );
+        // What the parser drops, and what stays out of the files of the CLI.
+        assert_eq!(
+            gateway_url("http://127.0.0.1:18080/v1\nrm -rf ~")
+                .unwrap()
+                .0,
+            "http://127.0.0.1:18080/v1rm%20-rf%20~"
+        );
+        for bad in [
+            "https://u:p@gw.example.com",
+            "https://gw.example.com/?a=1",
+            "https://gw.example.com/#x",
+        ] {
+            assert_eq!(
+                gateway_url(bad).unwrap_err().code,
+                Code::UsageInvalid,
+                "{bad}"
+            );
+        }
+        assert_eq!(
+            gateway_url("https://gw.example.com/prefix/v1").unwrap().0,
+            "https://gw.example.com/prefix"
+        );
+    }
+
+    #[test]
+    fn toml_strings_are_escaped() {
+        assert_eq!(toml_str(r#"a"b\c"#), r#""a\"b\\c""#);
+    }
+}

@@ -1370,6 +1370,10 @@ accettato lo stesso giorno). Le scelte di Michele:
 Il lavoro, in ordine:
 1. Contratti: `lgw client` in [lgw.md](spec/lgw.md), il nome `host.docker.internal` dei
    nodi nel compose, il punto di sosta H6 in `INSTALL.md`.
+
+   Scritto il 2026-12-20 quello di [`lgw client`](spec/lgw.md#lgw-client), con i codici
+   in [diagnosi.md](install/diagnosi.md) e lo schema `0.1.2`; il compose e H6 vengono con
+   i passi 2 e 5.
 2. Ollama sullo stesso computer: `extra_hosts` nel compose, la pagina
    `docs/install/in-locale.md` con il controllo di Ollama, `OLLAMA_HOST` e
    `OLLAMA_CONTEXT_LENGTH` come azioni della persona, la voce fra gli indirizzi ammessi.
@@ -1377,6 +1381,13 @@ Il lavoro, in ordine:
    modelli con `tools` e il loro contesto, e crea deployment con le capacità del catalogo.
 4. `lgw client` per Claude Code, Codex, Aider, OpenCode e Pi, con i test sui file che
    scrive e sul rifiuto di partire senza chiave.
+
+   Fatto il 2026-12-20, provato con CLI finte che scrivono argomenti e ambiente: la chiave
+   non è mai fra gli argomenti, e solo con Codex e Aider è nell'ambiente. Le opzioni delle
+   CLI che il lavoro di ricerca non ha potuto verificare (per Codex
+   `cli_auth_credentials_store` e `analytics.enabled`, per OpenCode `--standalone` davanti
+   a un sottocomando, per Claude Code `apiKeyHelper` senza domanda di approvazione) si
+   provano nelle sessioni vere del passo 6.
 5. La pagina `docs/install/cli.md` con H6; [chiavi-e-client.md](install/chiavi-e-client.md)
    smette di far scrivere i file della persona.
 6. Le sessioni vere, una per CLI, con un modello Ollama attraverso il gateway, scritte in

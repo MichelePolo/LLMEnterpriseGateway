@@ -87,6 +87,10 @@ pub enum Cmd {
     Api(ApiArgs),
     #[command(about = "Ferma e toglie i container; con --purge-data anche dati, segreti e backup")]
     Uninstall(UninstallArgs),
+    #[command(
+        about = "Configura una CLI di coding perché usi il gateway, con un lanciatore suo, senza toccare la configurazione della persona"
+    )]
+    Client(ClientArgs),
     #[command(about = "Versione di lgw e delle immagini che installa")]
     Version,
 }
@@ -346,4 +350,62 @@ pub struct UninstallArgs {
         help = "Toglie anche database, certificati, backup e segreti (irreversibile, con --confirm)"
     )]
     pub purge_data: bool,
+}
+
+/// The coding CLIs `lgw client` configures (ADR-0052).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
+pub enum ClientKind {
+    ClaudeCode,
+    Codex,
+    Aider,
+    Opencode,
+    Pi,
+}
+
+#[derive(Clone, Debug, Args)]
+pub struct ClientArgs {
+    #[arg(value_enum, value_name = "CLI", help = "La CLI da configurare")]
+    pub cli: ClientKind,
+
+    #[arg(
+        long,
+        value_name = "FILE",
+        help = "Il file con una chiave del gateway, con permessi 600; il lanciatore lo rilegge a ogni avvio"
+    )]
+    pub key_file: PathBuf,
+
+    #[arg(
+        long,
+        value_name = "URL",
+        help = "L'URL del gateway, senza /v1; predefinito quello dell'installazione di --dir"
+    )]
+    pub url: Option<String>,
+
+    #[arg(
+        long = "model",
+        value_name = "MODELLO",
+        help = "Un modello da offrire alla CLI (ripetibile); predefiniti quelli con chat e strumenti"
+    )]
+    pub models: Vec<String>,
+
+    #[arg(
+        long,
+        value_name = "MODELLO",
+        help = "Il modello di partenza; predefinito il primo"
+    )]
+    pub default_model: Option<String>,
+
+    #[arg(
+        long,
+        value_name = "CARTELLA",
+        help = "Dove scrivere il lanciatore; predefinita ~/.local/bin"
+    )]
+    pub bin_dir: Option<PathBuf>,
+
+    #[arg(
+        long,
+        value_name = "CARTELLA",
+        help = "Dove scrivere i file della CLI; predefinita ~/.config/lgw/clients"
+    )]
+    pub config_dir: Option<PathBuf>,
 }

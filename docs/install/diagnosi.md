@@ -22,6 +22,8 @@ controlla che i due elenchi coincidano.
 | `release.not_found` | 2 | La versione non esiste fra i rilasci: controlla il numero con la persona. Con una copia privata del repository serve anche il token dei rilasci ([ADR-0046](../adr/0046-due-token-di-sola-lettura.md)) |
 | `backup.not_found` | 2 | Il file non esiste o non è un backup di `lgw`: elenca quelli di `$LGW_DIR/backups/` ([backup-e-ripristino.md](backup-e-ripristino.md)) |
 | `secret.file_unreadable` | 2 | Il file di `error.details.file` non si legge o è vuoto. Se è in `~/lgw-input/`, chiedi alla persona di scriverlo (H1 o H2) |
+| `secret.file_exposed` | 2 | Il file della chiave di `error.details.file` si legge anche da altri utenti: `chmod 600` su quel file, poi ripeti |
+| `client.model_unknown` | 2 | Il modello di `error.details.model` non è fra quelli che la chiave vede: togli quel `--model`, o controlla il nome in `GET /v1/models` |
 | `api.request_refused` | 2 | L'Admin API ha rifiutato la richiesta: `error.details.status` e `error.details.problem` dicono perché. Con `412` le risorse sono cambiate: rileggi l'etag e ripeti |
 | `api.field_missing` | 2 | Il risultato non ha il campo di `--field`, ma la richiesta è stata eseguita: controlla il puntatore e ripeti con la stessa `--idempotency-key` |
 | `confirmation.required` | 3 | Operazione H5 senza `--confirm`: mostra alla persona `error.details.plan` e ripeti con `--confirm` solo con il suo sì |
@@ -39,6 +41,9 @@ controlla che i due elenchi coincidano.
 | `release.checksum_mismatch` | 4 | Il `lgw` scaricato non corrisponde al checksum, ed è stato scartato: ripeti. Se succede ancora, fermati e riportalo |
 | `tls.files_invalid` | 4 | Certificato o chiave di `--tls files` mancanti, scaduti o che non combaciano: [url-pubblico-e-tls.md](url-pubblico-e-tls.md). Dopo `reload` o `reconfigure` resta in uso il certificato di prima |
 | `database.unreachable` | 4 | Il database esterno non risponde o rifiuta le credenziali: la persona controlla l'URL nel suo file |
+| `client.unreachable` | 4 | Il gateway di `error.details.url` non risponde: controlla l'URL con `lgw status --json` se è l'installazione di questo computer, altrimenti con la persona |
+| `client.unauthorized` | 4 | Il gateway rifiuta la chiave: è sbagliata, revocata o scaduta. Creane un'altra ([chiavi-e-client.md](chiavi-e-client.md#una-chiave)) |
+| `client.no_models` | 4 | La chiave non vede modelli che sanno usare strumenti: aggiungine uno con [provider.md](provider.md), o controlla i modelli ammessi della chiave |
 | `control_plane.not_ready` | 5 | Il piano di controllo non è pronto in tempo: guarda i log di `control-plane`, poi ripeti, anche con un `--timeout` più lungo |
 | `node.not_ready` | 5 | Il nodo nuovo non è pronto in tempo; lo slot vecchio resta in servizio. Guarda i log di `gateway-a` o `gateway-b` (`error.details.slot`), poi ripeti lo stesso comando |
 | `caddy.not_ready` | 5 | Caddy non è in esecuzione o rifiuta la configurazione nuova (`error.details.caddy`): `lgw status`, poi i log di `caddy`; `lgw install` riavvia i servizi fermi. Dopo `reconfigure` l'installazione resta com'era |
@@ -51,6 +56,7 @@ controlla che i due elenchi coincidano.
 | `setup.done_elsewhere` | 6 | Il primo avvio l'ha fatto qualcun altro, e `lgw` non ha il token di amministrazione: riportalo alla persona |
 | `upgrade.older_version` | 6 | La versione chiesta è più vecchia di quella installata: per tornare indietro si usa `rollback` ([aggiornamento.md](aggiornamento.md#tornare-indietro)) |
 | `rollback.no_previous` | 6 | Non c'è una versione precedente a cui tornare: nulla da fare |
+| `client.file_conflict` | 6 | Il file di `error.details.file` esiste e non è di `lgw`: non toccarlo. Riporta il percorso alla persona, che decide se toglierlo o se usare un'altra `--bin-dir` o `--config-dir` |
 
 ## Avvisi
 
@@ -61,6 +67,10 @@ Gli avvisi (`warnings`) non fanno fallire il comando.
 | `tls.off` | L'installazione è senza TLS: va bene dietro un proxy che fa il TLS, da dichiarare fra i proxy fidati ([url-pubblico-e-tls.md](url-pubblico-e-tls.md)), o per una prova |
 | `oidc.redirect_uri_changed` | L'URL pubblico è cambiato e c'è un identity provider: la persona registra nell'identity provider il redirect URI del messaggio, altrimenti l'accesso alla console fallisce ([accesso.md](accesso.md)) |
 | `limits.per_node_during_upgrade` | Senza Valkey, durante l'aggiornamento i limiti contano per nodo, quindi per poco tempo possono raddoppiare |
+| `client.cli_missing` | La CLI non è installata: il lanciatore è pronto. Installarla è un'azione della persona |
+| `client.bin_dir_not_in_path` | La cartella del lanciatore non è nel `PATH`: usa il percorso intero di `result.run`, o la persona aggiunge la cartella al suo `PATH` |
+| `client.small_context` | Un modello ha poco contesto per una CLI di coding: proponi alla persona di alzarlo, con `OLLAMA_CONTEXT_LENGTH` per Ollama |
+| `client.plain_http` | La chiave viaggia in chiaro verso un altro host: va bene solo in una rete fidata, altrimenti serve un URL `https://` |
 
 ## Richieste lente
 

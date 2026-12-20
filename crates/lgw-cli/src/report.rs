@@ -5,7 +5,7 @@
 use serde_json::{Map, Value, json};
 
 /// Version of the output schema, spec/schemas/lgw/0.1.
-pub const SCHEMA_VERSION: &str = "0.1.1";
+pub const SCHEMA_VERSION: &str = "0.1.2";
 /// Version of this `lgw`: the one of the workspace, which release-please moves. The test
 /// of `upgrade` builds two versions from the same sources with `LGW_BUILD_VERSION`.
 pub const LGW_VERSION: &str = match option_env!("LGW_BUILD_VERSION") {
@@ -43,6 +43,8 @@ codes! {
     ReleaseNotFound = "release.not_found" => 2,
     BackupNotFound = "backup.not_found" => 2,
     SecretFileUnreadable = "secret.file_unreadable" => 2,
+    SecretFileExposed = "secret.file_exposed" => 2,
+    ClientModelUnknown = "client.model_unknown" => 2,
     ApiRequestRefused = "api.request_refused" => 2,
     ApiFieldMissing = "api.field_missing" => 2,
     ConfirmationRequired = "confirmation.required" => 3,
@@ -60,6 +62,9 @@ codes! {
     ReleaseChecksumMismatch = "release.checksum_mismatch" => 4,
     TlsFilesInvalid = "tls.files_invalid" => 4,
     DatabaseUnreachable = "database.unreachable" => 4,
+    ClientUnreachable = "client.unreachable" => 4,
+    ClientUnauthorized = "client.unauthorized" => 4,
+    ClientNoModels = "client.no_models" => 4,
     ControlPlaneNotReady = "control_plane.not_ready" => 5,
     NodeNotReady = "node.not_ready" => 5,
     CaddyNotReady = "caddy.not_ready" => 5,
@@ -72,6 +77,7 @@ codes! {
     SetupDoneElsewhere = "setup.done_elsewhere" => 6,
     UpgradeOlderVersion = "upgrade.older_version" => 6,
     RollbackNoPrevious = "rollback.no_previous" => 6,
+    ClientFileConflict = "client.file_conflict" => 6,
 }
 
 /// A warning: the command succeeds anyway (docs/spec/lgw.md, "Codici degli avvisi").
@@ -81,6 +87,10 @@ pub enum WarningCode {
     TlsOff,
     LimitsPerNodeDuringUpgrade,
     OidcRedirectUriChanged,
+    ClientCliMissing,
+    ClientBinDirNotInPath,
+    ClientSmallContext,
+    ClientPlainHttp,
 }
 
 impl WarningCode {
@@ -89,6 +99,10 @@ impl WarningCode {
         WarningCode::TlsOff,
         WarningCode::LimitsPerNodeDuringUpgrade,
         WarningCode::OidcRedirectUriChanged,
+        WarningCode::ClientCliMissing,
+        WarningCode::ClientBinDirNotInPath,
+        WarningCode::ClientSmallContext,
+        WarningCode::ClientPlainHttp,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -96,6 +110,10 @@ impl WarningCode {
             WarningCode::TlsOff => "tls.off",
             WarningCode::LimitsPerNodeDuringUpgrade => "limits.per_node_during_upgrade",
             WarningCode::OidcRedirectUriChanged => "oidc.redirect_uri_changed",
+            WarningCode::ClientCliMissing => "client.cli_missing",
+            WarningCode::ClientBinDirNotInPath => "client.bin_dir_not_in_path",
+            WarningCode::ClientSmallContext => "client.small_context",
+            WarningCode::ClientPlainHttp => "client.plain_http",
         }
     }
 }
@@ -115,6 +133,7 @@ pub enum Command {
     Logs,
     Api,
     Uninstall,
+    Client,
     Version,
 }
 
@@ -132,6 +151,7 @@ impl Command {
         Command::Logs,
         Command::Api,
         Command::Uninstall,
+        Command::Client,
         Command::Version,
     ];
 
@@ -149,6 +169,7 @@ impl Command {
             Command::Logs => "logs",
             Command::Api => "api",
             Command::Uninstall => "uninstall",
+            Command::Client => "client",
             Command::Version => "version",
         }
     }

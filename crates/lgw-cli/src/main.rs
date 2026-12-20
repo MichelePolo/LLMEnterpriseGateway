@@ -7,6 +7,7 @@ mod backup;
 mod caddy;
 mod check;
 mod cli;
+mod client;
 mod database;
 mod dir;
 mod docker;
@@ -101,6 +102,7 @@ fn run(cli: Cli) -> Report {
         }
         Cmd::Uninstall(args) => status::uninstall(&dir, &args, cli.confirm)
             .unwrap_or_else(|f| Report::failure(Command::Uninstall, f)),
+        Cmd::Client(args) => client::run(&dir, &args),
     }
 }
 
