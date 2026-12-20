@@ -1303,8 +1303,20 @@ mese precedente. Gli aggregati giornalieri restano senza scadenza.
    chiave e fatto una richiesta, senza leggere segreti, con una sola domanda alla persona, a
    H1. Le deviazioni sono diventate correzioni: download doppio fra note del rilascio e
    guida, `504` per un modello caricato a freddo senza una riga in diagnosi, `lgw logs` che
-   non accettava i nomi `bifrost-a` e `bifrost-b` di `status`. Restano l'aggiornamento al
-   rilascio successivo e Codex.
+   non accettava i nomi `bifrost-a` e `bifrost-b` di `status`.
+
+   Lo stesso giorno l'aggiornamento: un altro sotto-agente nuovo ha portato la VM dalla 0.3.0
+   alla 0.3.1 con il solo indirizzo del rilascio, senza domande alla persona. Il comando
+   `upgrade` è riuscito al primo colpo in 22 secondi. Mentre girava, la persona teneva due
+   cicli di richieste (una normale e una in streaming) e l'agente un terzo. Tutte le 440
+   richieste hanno risposto `200`, ogni stream è arrivato fino a `[DONE]`, e il nodo vecchio
+   ha consegnato tutti i suoi consumi prima di fermarsi. Le deviazioni, corrette:
+   - la guida non diceva come vedere le richieste fallite;
+   - il download era ripetuto per chi parte dalle note del rilascio;
+   - `2 su 2` nella propagazione subito dopo, normale ma non scritto;
+   - righe `ERROR` per i `503` voluti di `/readyz` del nodo che si ritira.
+
+   Resta Codex.
 
 **Criterio di uscita:** un agente di coding in una macchina pulita parte con il solo
 indirizzo del rilascio. Installa, configura un provider e una chiave dall'Admin API, fa una

@@ -184,8 +184,6 @@ pub fn authenticate_chat(runtime: &Runtime, headers: &HeaderMap) -> Result<ApiKe
 
 fn app(state: Arc<AppState>) -> Router {
     Router::new()
-        .route("/healthz", get(|| async { "ok" }))
-        .route("/readyz", get(readyz))
         .route("/v1/chat/completions", post(chat::chat_completions))
         .route(
             "/v1/messages",
@@ -209,6 +207,11 @@ fn app(state: Arc<AppState>) -> Router {
         .layer(DefaultBodyLimit::max(browser::MAX_BODY_BYTES))
         .layer(axum::middleware::from_fn(browser::too_large))
         .layer(TraceLayer::new_for_http())
+        // Added after the layers, so the probes stay out of the request trace: the edge
+        // asks every second, and a node without a snapshot or retiring answers 503 on
+        // purpose, which the trace would log as a failed request.
+        .route("/healthz", get(|| async { "ok" }))
+        .route("/readyz", get(readyz))
         .with_state(state)
 }
 
@@ -493,6 +496,8 @@ async fn main() -> anyhow::Result<()> {
                 pending_bytes = left,
                 "events not delivered before stopping: kept on disk for the next start"
             );
+        } else {
+            tracing::info!("every event delivered to the control plane before stopping");
         }
     }
     tracing::info!("stopped");

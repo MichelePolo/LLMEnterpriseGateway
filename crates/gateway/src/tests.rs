@@ -320,6 +320,59 @@ async fn readiness_needs_a_snapshot() {
     assert_eq!(status("/readyz").await, StatusCode::SERVICE_UNAVAILABLE);
 }
 
+/// Log lines written while the guard returned by `capture_logs` lives, on this thread.
+#[derive(Clone, Default)]
+struct Logs(Arc<Mutex<Vec<u8>>>);
+
+impl std::io::Write for Logs {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(buf);
+        Ok(buf.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+impl Logs {
+    fn text(&self) -> String {
+        String::from_utf8_lossy(&self.0.lock().unwrap()).into_owned()
+    }
+}
+
+fn capture_logs() -> (Logs, tracing::subscriber::DefaultGuard) {
+    let logs = Logs::default();
+    let writer = logs.clone();
+    let subscriber = tracing_subscriber::fmt()
+        .with_max_level(tracing::Level::DEBUG)
+        .with_ansi(false)
+        .with_writer(move || writer.clone())
+        .finish();
+    (logs, tracing::subscriber::set_default(subscriber))
+}
+
+#[tokio::test]
+async fn readiness_probes_are_not_logged_as_failed_requests() {
+    let (logs, _guard) = capture_logs();
+    // Without a snapshot the node answers 503 to the probe, as when it retires, and to a
+    // request: only the request is a failure worth a line.
+    let state = Arc::new(AppState::new(None, Metering::start("/t".into(), vec![])));
+    for uri in ["/readyz", "/v1/models"] {
+        let resp = app(state.clone())
+            .oneshot(Request::get(uri).body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::SERVICE_UNAVAILABLE, "{uri}");
+    }
+    let text = logs.text();
+    assert!(
+        text.lines()
+            .any(|l| l.contains("uri=/v1/models") && l.contains("response failed")),
+        "{text}"
+    );
+    assert!(!text.contains("uri=/readyz"), "{text}");
+}
+
 #[tokio::test]
 async fn readiness_ends_with_the_retirement() {
     let (state, _) = node(&fake_ollama().await).await;
