@@ -3,6 +3,7 @@
 
 use std::collections::BTreeSet;
 use std::io;
+use std::ops::RangeInclusive;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -31,6 +32,23 @@ pub trait Probe {
 }
 
 pub struct System;
+
+/// The local ports the kernel gives to outgoing connections
+/// (`net.ipv4.ip_local_port_range`, also for IPv6); the default of Linux if unreadable.
+pub fn ephemeral_ports() -> RangeInclusive<u16> {
+    std::fs::read_to_string("/proc/sys/net/ipv4/ip_local_port_range")
+        .ok()
+        .and_then(|text| port_range(&text))
+        .unwrap_or(32768..=60999)
+}
+
+fn port_range(text: &str) -> Option<RangeInclusive<u16>> {
+    let mut numbers = text.split_whitespace().map(str::parse::<u16>);
+    match (numbers.next()?, numbers.next()?) {
+        (Ok(low), Ok(high)) if low <= high => Some(low..=high),
+        _ => None,
+    }
+}
 
 fn docker_command(args: &[&str]) -> io::Result<std::process::Output> {
     Command::new("docker").args(args).output()
@@ -203,6 +221,15 @@ pub fn nearest_existing(path: &Path) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_ephemeral_range_comes_from_the_sysctl() {
+        assert_eq!(port_range("32768\t60999\n"), Some(32768..=60999));
+        assert_eq!(port_range("1024 65535"), Some(1024..=65535));
+        assert_eq!(port_range("60999 32768"), None);
+        assert_eq!(port_range(""), None);
+        assert!(ephemeral_ports().start() <= ephemeral_ports().end());
+    }
 
     #[test]
     fn listening_ports_come_from_the_proc_tables() {

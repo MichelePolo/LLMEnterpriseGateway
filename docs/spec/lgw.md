@@ -52,7 +52,11 @@ contratto.
   - L'URL del database e i token arrivano da file, mai come valori nella riga di comando,
     dove `ps` li mostrerebbe.
   - Le porte interne le sceglie `lgw` fra quelle libere e le ricorda in `state.json`;
-    `status` le mostra.
+    `status` le mostra. Le prende fuori dall'intervallo delle porte effimere del sistema
+    (`net.ipv4.ip_local_port_range`), da cui il kernel dà le porte alle connessioni in
+    uscita: una connessione che ne avesse presa una impedirebbe a un nodo di partire,
+    all'installazione o al passaggio di slot di un aggiornamento. Solo se fuori
+    dall'intervallo non ce ne sono abbastanza, le prende anche dentro.
   - `--admin-email` è l'amministratore dell'installazione creato al primo avvio. Entrerà
     nella console con l'identity provider configurato dopo, con `lgw api`; `lgw` usa il
     token di amministrazione, che resta in `secrets/admin-token`.
