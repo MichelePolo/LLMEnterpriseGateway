@@ -86,8 +86,15 @@ mod tests {
         let r = select("/catalog/0/id", TEST.as_bytes());
         assert_eq!(r.to_text().0, "qwen4:64k\n");
         assert_eq!(r.to_json()["result"], json!({"value": "qwen4:64k"}));
-        let r = select("/catalog/0/capabilities", TEST.as_bytes());
-        assert_eq!(r.to_text().0, "{\"context_window\":65536,\"tools\":true}\n");
+        // Compact JSON on one line; the order of the keys depends on serde_json's features,
+        // which a workspace build unifies.
+        let text = select("/catalog/0/capabilities", TEST.as_bytes())
+            .to_text()
+            .0;
+        assert_eq!(text.lines().count(), 1);
+        assert!(!text.contains(' '), "{text}");
+        let value: Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(value, json!({"tools": true, "context_window": 65536}));
         assert_eq!(select("/ok", TEST.as_bytes()).to_text().0, "true\n");
         // Escaped as RFC 6901 says: ~1 is a slash.
         let doc = r#"{"a/b": 1}"#;
