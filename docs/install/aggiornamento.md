@@ -1,0 +1,99 @@
+# Aggiornamento
+
+**Scopo:** passare a una versione nuova senza fermare il traffico, e tornare indietro se
+serve.
+
+## Prima di cominciare
+
+- La persona ti ha indicato la versione nuova, nella forma `X.Y.Z`, per esempio `0.4.0`.
+  Si aggiorna solo in avanti.
+- La persona ha letto le note del rilascio nuovo, sulla sua pagina GitHub: dicono se
+  cambia qualcosa per chi installa.
+- L'installazione è in salute: in `lgw status --json` ogni servizio dello slot acceso,
+  e quelli fuori dagli slot, sono `running`.
+
+## Cosa fa `upgrade`
+
+1. Se il `lgw` in esercizio è di un'altra versione, scarica dal rilascio quello della
+   versione nuova, ne verifica il checksum e gli passa il comando. Usa i token tenuti in
+   `$LGW_DIR/secrets/` all'installazione.
+2. Scarica le immagini nuove e fa un backup del database in `$LGW_DIR/backups/`.
+3. Aggiorna il piano di controllo, che applica le migrazioni del database, poi avvia un
+   nodo della versione nuova nello slot libero. Quando è pronto, il traffico passa a
+   quello, e lo slot vecchio si ferma. Nessuna richiesta va persa.
+
+## Aggiornare
+
+Prima scrivi la versione nuova fra le scelte, al posto di quella installata:
+
+<!-- prova: versione -->
+```sh
+sed -i 's/^LGW_VERSION=.*/LGW_VERSION=0.4.0/' ~/lgw-guida/scelte.env
+```
+
+Poi aggiorna:
+
+```sh
+. ~/lgw-guida/lgw.sh
+lgw upgrade --to "$LGW_VERSION" --json
+```
+
+**Risultato atteso:** `"ok": true`, con `result.from`, `result.to`, lo slot ora attivo
+(`result.active_slot`) e il backup fatto (`result.backup`). `lgw_version` è la versione
+nuova: l'uscita è del `lgw` nuovo. Senza Valkey c'è l'avviso
+`limits.per_node_during_upgrade`, normale. Con la versione già installata il comando non
+fa nulla e risponde `changed: false`. Un aggiornamento interrotto si riprende ripetendo
+lo stesso comando.
+
+Se uno dei due token è scaduto, la persona ne scrive uno nuovo nel suo file in
+`~/lgw-input/`, e lo passi con il comando, che lo sostituisce a quello tenuto:
+`--releases-token-file ~/lgw-input/releases-token` o
+`--registry-token-file ~/lgw-input/registry-token`.
+
+## Verifica
+
+```sh
+. ~/lgw-guida/lgw.sh
+lgw status --json
+```
+
+`result.version` è la versione nuova, e i servizi sono `running`, tranne quelli dello
+slot spento. Rifai la [prima richiesta](chiavi-e-client.md#la-prima-richiesta) per
+vedere il gateway rispondere.
+
+## Tornare indietro
+
+`rollback` torna alla versione di prima dell'ultimo `upgrade`. Se il piano di controllo
+nuovo ha migrato il database, ripristina anche il backup fatto da `upgrade`: le modifiche
+fatte dopo, come chiavi create o consumi, si perdono. È un punto di sosta **H5**: prima
+mostri il piano, poi esegui solo con il sì della persona.
+
+<!-- prova: salta -->
+```sh
+. ~/lgw-guida/lgw.sh
+lgw rollback --json
+```
+
+L'uscita è `confirmation.required` (codice 3). `error.message` dice se il database
+verrà ripristinato, e `error.details.plan` elenca i passi. Mostrali alla persona; con il
+suo sì:
+
+<!-- prova: salta -->
+```sh
+. ~/lgw-guida/lgw.sh
+lgw rollback --confirm --json
+```
+
+**Risultato atteso:** `"ok": true`, con `result.to` alla versione di prima e
+`result.database_restored`. Riporta anche `LGW_VERSION` in `~/lgw-guida/scelte.env` a
+quella versione, come sopra. Un secondo `rollback` risponde `rollback.no_previous`: per
+tornare avanti si usa di nuovo `upgrade`.
+
+## Se fallisce
+
+- `node.not_ready`: il nodo nuovo non è diventato pronto, e il traffico è rimasto sullo
+  slot vecchio. Guarda i log dello slot di `error.details.slot`, poi ripeti lo stesso
+  `upgrade`.
+- `release.not_found`, `release.unauthorized`, `release.checksum_mismatch`,
+  `registry.unauthorized`: [diagnosi.md](diagnosi.md).
+- `upgrade.older_version`: per tornare indietro si usa `rollback`, sopra.

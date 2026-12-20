@@ -84,6 +84,9 @@ class Check:
         self.outputs: list[str] = []
         self.validator = validator()
         self.lgw = ""
+        # For the checks that build lgw differently, like guide_check.py.
+        self.build_env: dict[str, str] = {}
+        self.target = "install-check"
 
     def check(self, ok: bool, label: str):
         print(f"  {'ok ' if ok else 'NO '} {label}")
@@ -138,10 +141,10 @@ class Check:
         print("Compilazione di lgw con i digest")
         env = dict(os.environ, LGW_CONTROL_PLANE_IMAGE=refs["control-plane"],
                    LGW_GATEWAY_IMAGE=refs["gateway"],
-                   CARGO_TARGET_DIR=str(ROOT / "target/install-check"))
+                   CARGO_TARGET_DIR=str(ROOT / "target" / self.target), **self.build_env)
         subprocess.run(["cargo", "build", "--quiet", "-p", "lgw-cli"], cwd=ROOT, env=env,
                        check=True)
-        self.lgw = str(ROOT / "target/install-check/debug/lgw")
+        self.lgw = str(ROOT / "target" / self.target / "debug/lgw")
 
     def secrets_now(self) -> list[str]:
         """The values in secrets/, to look for them elsewhere. Never printed."""

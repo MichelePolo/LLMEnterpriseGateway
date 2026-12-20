@@ -1,0 +1,72 @@
+# Diagnosi
+
+**Scopo:** dato un codice d'errore di `lgw`, sapere cosa fare.
+
+Ogni errore di `lgw --json` ha `error.code`, `error.message` e `error.remedy`. Decidi in
+base al codice: il messaggio e il rimedio sono per la persona, e il loro testo può
+cambiare. Dopo il rimedio, ripeti lo stesso comando: tutti i comandi si possono ripetere.
+
+Se il codice non è qui, o il rimedio non basta, fermati e riporta alla persona comando,
+codice e messaggio. Non modificare a mano i file della cartella dell'installazione.
+
+## Codici d'errore
+
+Elenco completo, con le stesse righe di [lgw.md](../spec/lgw.md#codici-derrore): un test
+controlla che i due elenchi coincidano.
+
+| Codice | Uscita | Cosa fare |
+| --- | --- | --- |
+| `internal.error` | 1 | Un errore imprevisto. Riporta alla persona codice, messaggio e `error.details`, con i log del servizio coinvolto ([sotto](#i-log)) |
+| `usage.invalid` | 2 | Un'opzione o un argomento sbagliato: rileggi il comando nella pagina della guida e copialo com'è |
+| `usage.option_missing` | 2 | Manca l'opzione di `error.details.option`, obbligatoria in questo caso: aggiungila |
+| `release.not_found` | 2 | La versione non esiste, oppure il token dei rilasci manca o non vede il repository. Controlla la versione con la persona, e il file `~/lgw-input/releases-token` |
+| `backup.not_found` | 2 | Il file non esiste o non è un backup di `lgw`: elenca quelli di `$LGW_DIR/backups/` ([backup-e-ripristino.md](backup-e-ripristino.md)) |
+| `secret.file_unreadable` | 2 | Il file di `error.details.file` non si legge o è vuoto. Se è in `~/lgw-input/`, chiedi alla persona di scriverlo (H1 o H2) |
+| `api.request_refused` | 2 | L'Admin API ha rifiutato la richiesta: `error.details.status` e `error.details.problem` dicono perché. Con `412` le risorse sono cambiate: rileggi l'etag e ripeti |
+| `api.field_missing` | 2 | Il risultato non ha il campo di `--field`, ma la richiesta è stata eseguita: controlla il puntatore e ripeti con la stessa `--idempotency-key` |
+| `confirmation.required` | 3 | Operazione H5 senza `--confirm`: mostra alla persona `error.details.plan` e ripeti con `--confirm` solo con il suo sì |
+| `os.unsupported` | 4 | L'host non è Linux su amd64: nessuna installazione possibile, riportalo alla persona |
+| `docker.missing` | 4 | Docker non è installato: [prerequisiti.md](prerequisiti.md#se-fallisce) |
+| `docker.unreachable` | 4 | Il demone Docker non risponde, o l'utente non può usarlo: [prerequisiti.md](prerequisiti.md#se-fallisce) |
+| `compose.missing` | 4 | Il plugin compose manca o è più vecchio di 2.20.0: [prerequisiti.md](prerequisiti.md#se-fallisce) |
+| `port.in_use` | 4 | La porta di `error.details.port` è occupata. Chiedi alla persona cosa la usa: liberarla, o scegliere un altro URL pubblico, è una sua scelta (H1) |
+| `disk.insufficient` | 4 | Manca spazio: `error.details.required_bytes` dice quanto serve. Riportalo alla persona |
+| `dir.not_writable` | 4 | La cartella dell'installazione non si crea o non si scrive: [installazione.md](installazione.md#le-scelte) |
+| `registry.token_missing` | 4 | Le immagini sono private e manca `--registry-token-file`: [installazione.md](installazione.md#i-token) |
+| `registry.unauthorized` | 4 | Il registro rifiuta il token delle immagini: la persona ne scrive uno nuovo, con `read:packages`, nello stesso file, e ripeti con `--registry-token-file` |
+| `registry.unreachable` | 4 | Il registro delle immagini non risponde: controlla che l'host esca su Internet in HTTPS, poi ripeti |
+| `release.unauthorized` | 4 | L'API dei rilasci rifiuta il token dei rilasci: la persona ne scrive uno nuovo, fine-grained con Contents: read su questo repository, nello stesso file, e ripeti con `--releases-token-file` |
+| `release.checksum_mismatch` | 4 | Il `lgw` scaricato non corrisponde al checksum, ed è stato scartato: ripeti. Se succede ancora, fermati e riportalo |
+| `tls.files_invalid` | 4 | Certificato o chiave di `--tls files` mancanti, scaduti o che non combaciano: [url-pubblico-e-tls.md](url-pubblico-e-tls.md) |
+| `database.unreachable` | 4 | Il database esterno non risponde o rifiuta le credenziali: la persona controlla l'URL nel suo file |
+| `control_plane.not_ready` | 5 | Il piano di controllo non è pronto in tempo: guarda i log di `control-plane`, poi ripeti, anche con un `--timeout` più lungo |
+| `node.not_ready` | 5 | Il nodo nuovo non è pronto in tempo; lo slot vecchio resta in servizio. Guarda i log di `gateway-a` o `gateway-b` (`error.details.slot`), poi ripeti lo stesso comando |
+| `database.not_ready` | 5 | Il PostgreSQL della compose non è pronto in tempo: guarda i log di `postgres`, poi ripeti |
+| `api.unavailable` | 5 | L'Admin API non risponde: guarda `lgw status --json` e i log di `control-plane` |
+| `install.not_found` | 6 | Nella cartella non c'è un'installazione: controlla `LGW_DIR` in `~/lgw-guida/scelte.env` |
+| `install.options_differ` | 6 | C'è già un'installazione con opzioni diverse (`error.details.options`): non cambiarle per farlo passare, chiedi alla persona |
+| `install.foreign_files` | 6 | La cartella contiene altri file: chiedi alla persona un'altra cartella o di svuotarla |
+| `install.locked` | 6 | Un altro `lgw` lavora sulla stessa installazione: aspetta che finisca, poi ripeti |
+| `setup.done_elsewhere` | 6 | Il primo avvio l'ha fatto qualcun altro, e `lgw` non ha il token di amministrazione: riportalo alla persona |
+| `upgrade.older_version` | 6 | La versione chiesta è più vecchia di quella installata: per tornare indietro si usa `rollback` ([aggiornamento.md](aggiornamento.md#tornare-indietro)) |
+| `rollback.no_previous` | 6 | Non c'è una versione precedente a cui tornare: nulla da fare |
+
+## Avvisi
+
+Gli avvisi (`warnings`) non fanno fallire il comando.
+
+| Codice | Cosa vuol dire |
+| --- | --- |
+| `tls.off` | L'installazione è senza TLS: va bene dietro un proxy che fa il TLS, da dichiarare fra i proxy fidati ([url-pubblico-e-tls.md](url-pubblico-e-tls.md)), o per una prova |
+| `limits.per_node_during_upgrade` | Senza Valkey, durante l'aggiornamento i limiti contano per nodo, quindi per poco tempo possono raddoppiare |
+
+## I log
+
+```sh
+. ~/lgw-guida/lgw.sh
+lgw logs control-plane --lines 100
+```
+
+I servizi sono `control-plane`, `gateway` (lo slot attivo), `gateway-a`, `gateway-b`,
+`bifrost` (quello dello slot attivo), `caddy`, `postgres` e `valkey`. `--since 10m`
+limita agli ultimi dieci minuti.

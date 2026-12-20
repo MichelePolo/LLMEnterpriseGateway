@@ -297,11 +297,17 @@ mod tests {
     use std::collections::BTreeMap;
 
     const CONTRACT: &str = include_str!("../../../docs/spec/lgw.md");
+    const DIAGNOSIS: &str = include_str!("../../../docs/install/diagnosi.md");
+
+    /// The rows of the first table after `heading` in lgw.md.
+    fn table(heading: &str) -> BTreeMap<String, String> {
+        table_in(CONTRACT, heading)
+    }
 
     /// The rows of the first table after `heading`: first cell without backticks, and the
     /// second cell.
-    fn table(heading: &str) -> BTreeMap<String, String> {
-        let section = &CONTRACT[CONTRACT.find(heading).expect("the heading is in lgw.md")..];
+    fn table_in(doc: &str, heading: &str) -> BTreeMap<String, String> {
+        let section = &doc[doc.find(heading).expect("the heading is in the page")..];
         section
             .lines()
             .skip(1)
@@ -326,6 +332,20 @@ mod tests {
             ours, contract,
             "codes and exit codes as in docs/spec/lgw.md"
         );
+    }
+
+    #[test]
+    fn the_diagnosis_page_of_the_guide_has_every_code() {
+        // docs/install/diagnosi.md tells the agent what to do for each code: none missing,
+        // none invented, the same exit codes.
+        assert_eq!(
+            table_in(DIAGNOSIS, "## Codici d'errore"),
+            table("## Codici d'errore"),
+            "codes and exit codes of docs/install/diagnosi.md as in docs/spec/lgw.md"
+        );
+        let warnings: Vec<String> = table_in(DIAGNOSIS, "## Avvisi").into_keys().collect();
+        let contract: Vec<String> = table("## Codici degli avvisi").into_keys().collect();
+        assert_eq!(warnings, contract, "warnings of docs/install/diagnosi.md");
     }
 
     #[test]
