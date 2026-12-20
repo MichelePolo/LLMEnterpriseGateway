@@ -604,7 +604,10 @@ altro host. Il server annota ogni richiesta, e la prova controlla che nessuna po
 token: rilasci e immagini sono pubblici. Poi, con una
 HOME temporanea, esegue nell'ordine i blocchi `sh` delle pagine di `docs/install/`, ognuno
 in una bash nuova, come un agente che non conserva la shell fra un comando e l'altro. Il
-provider è un server finto con l'API di OpenAI sull'host.
+provider è un Ollama finto sull'host, con la sua API e quella di OpenAI. Il suo catalogo
+ha un modello con gli strumenti e un contesto fissato, e uno caricato con il contesto
+predefinito del server. La prova controlla che `provider.md` porti le capacità del primo
+nel deployment e il contesto predefinito nel provider.
 
 Un blocco si cambia solo con un marcatore `<!-- prova: <nome> -->` sulla riga prima:
 - `scelte`, `provider`, `prezzi`, `versione` e `nuove-scelte` sono le risposte della

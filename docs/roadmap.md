@@ -1378,6 +1378,12 @@ Il lavoro, in ordine:
    ([ADR-0053](adr/0053-ollama-sullo-stesso-computer-dal-loopback.md)).
 3. I modelli dal catalogo della prova: [provider.md](install/provider.md) propone i
    modelli con `tools` e il loro contesto, e crea deployment con le capacità del catalogo.
+
+   Fatto il 2026-12-21. La guida salva la prova una volta e la rilegge con
+   [`lgw field`](spec/lgw.md#lgw-field), un comando nuovo che fa `--field` su un documento
+   letto da stdin: senza, la guida avrebbe ripetuto la prova per ogni modello. Il
+   contesto predefinito che la prova vede va nel provider. In `guide_check.py` il provider
+   finto ora è un Ollama, così la CI prova catalogo, capacità e contesto.
 4. `lgw client` per Claude Code, Codex, Aider, OpenCode e Pi, con i test sui file che
    scrive e sul rifiuto di partire senza chiave.
 

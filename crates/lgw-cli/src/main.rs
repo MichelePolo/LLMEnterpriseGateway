@@ -11,6 +11,7 @@ mod client;
 mod database;
 mod dir;
 mod docker;
+mod field;
 mod host;
 mod images;
 mod install;
@@ -102,6 +103,7 @@ fn run(cli: Cli) -> Report {
         }
         Cmd::Uninstall(args) => status::uninstall(&dir, &args, cli.confirm)
             .unwrap_or_else(|f| Report::failure(Command::Uninstall, f)),
+        Cmd::Field(args) => field::run(&args, std::io::stdin()),
         Cmd::Client(args) => client::run(&dir, &args),
     }
 }

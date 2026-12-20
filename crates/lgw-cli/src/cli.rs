@@ -88,6 +88,10 @@ pub enum Cmd {
     #[command(about = "Ferma e toglie i container; con --purge-data anche dati, segreti e backup")]
     Uninstall(UninstallArgs),
     #[command(
+        about = "Legge un documento JSON da stdin e stampa il valore al puntatore, come --field"
+    )]
+    Field(FieldArgs),
+    #[command(
         about = "Configura una CLI di coding perché usi il gateway, con un lanciatore suo, senza toccare la configurazione della persona"
     )]
     Client(ClientArgs),
@@ -408,4 +412,14 @@ pub struct ClientArgs {
         help = "Dove scrivere i file della CLI; predefinita ~/.config/lgw/clients"
     )]
     pub config_dir: Option<PathBuf>,
+}
+
+#[derive(Clone, Debug, Args)]
+pub struct FieldArgs {
+    #[arg(
+        value_name = "PUNTATORE",
+        allow_hyphen_values = true,
+        help = "Il puntatore JSON del valore, per esempio /catalog/0/id"
+    )]
+    pub pointer: String,
 }
