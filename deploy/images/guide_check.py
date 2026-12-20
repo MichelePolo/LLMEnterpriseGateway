@@ -255,6 +255,8 @@ class Guide(Check):
         answer = "".join(out["chiavi-e-client.md"])
         self.check("HTTP 200" in answer and '"content":"ok"' in answer,
                    "la prima richiesta attraverso l'URL pubblico riceve la risposta")
+        if "HTTP 200" not in answer:
+            print("\n".join(f"       | {line}" for line in answer.strip().splitlines()[-6:]))
         self.check('"Google"' in out["accesso.md"][-1],
                    "l'identity provider è sulla pagina di accesso")
         prices = out["listini-e-budget.md"][-1].replace(" ", "")

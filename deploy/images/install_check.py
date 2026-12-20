@@ -242,6 +242,7 @@ class Check:
                    and "127.0.0.1/32" in body.get("trusted_proxies", [])
                    and out["result"].get("etag"),
                    "impostazioni: gateway_url, Caddy fra i proxy fidati, etag")
+        self.client_address(port)
         self.no_secret_outside("dopo l'installazione")
 
         print("Rieseguibile")
@@ -288,6 +289,49 @@ class Check:
         volumes = docker("volume", "ls", "-q", "--filter", f"label=com.docker.compose.project={project}")
         self.check(volumes == "", "nessun volume del progetto")
         return not self.failures
+
+    def client_address(self, port: int):
+        """ADR-0047: through Caddy the control plane sees who connects, and believes what
+        a proxy writes only if the installation trusts that proxy. Each settings change
+        goes through Caddy from an address of the host outside 127.0.0.0/8, with headers
+        that claim other addresses; the audit says which address counted. The change
+        counts with the settings of before, so each step checks the previous one."""
+        print("L'indirizzo del client attraverso Caddy")
+        host = next((a for a in subprocess.run(["hostname", "-I"], capture_output=True,
+                                               text=True).stdout.split()
+                     if ":" not in a and not a.startswith("127.")), None)
+        self.check(host is not None, f"un indirizzo dell'host fuori da 127.0.0.0/8 ({host})")
+        if host is None:
+            return
+        token = (self.dir / "secrets" / "admin-token").read_text().strip()
+        claims = {"X-Forwarded-For": "203.0.113.7", "Forwarded": "for=198.51.100.9"}
+
+        def change(**fields) -> str:
+            _, out = self.run_lgw("api", "GET", "/installation/settings")
+            body = {**out["result"]["body"], **fields}
+            conn = http.client.HTTPConnection(host, port, timeout=30)
+            conn.request("PUT", "/admin/v1/installation/settings", json.dumps(body),
+                         {"Authorization": f"Bearer {token}", "If-Match": out["result"]["etag"],
+                          "Content-Type": "application/json", **claims})
+            status = conn.getresponse().status
+            conn.close()
+            self.check(status == 200, f"impostazioni cambiate attraverso Caddy ({status})")
+            _, out = self.run_lgw("api", "GET",
+                                  "/audit-events?action=installation.settings_updated&limit=1")
+            return out["result"]["body"]["data"][0]["source_ip"] or ""
+
+        _, out = self.run_lgw("api", "GET", "/installation/settings")
+        proxies = out["result"]["body"]["trusted_proxies"]
+        caller = change(client_address_header="forwarded")
+        self.check(caller not in ("", "127.0.0.1", "203.0.113.7", "198.51.100.9"),
+                   f"X-Forwarded-For scritto dal client non conta: conta chi si collega ({caller})")
+        seen = change(trusted_proxies=[*proxies, f"{caller}/32"])
+        self.check(seen == caller, f"Forwarded scritto dal client non conta ({seen})")
+        seen = change(client_address_header="x-forwarded-for")
+        self.check(seen == "198.51.100.9", f"da un proxy fidato vale il suo Forwarded ({seen})")
+        seen = change(trusted_proxies=proxies)
+        self.check(seen == "203.0.113.7",
+                   f"da un proxy fidato vale il suo X-Forwarded-For ({seen})")
 
     def backup_and_restore(self, port: int):
         print("Backup e ripristino")

@@ -58,7 +58,10 @@ contratto.
     token di amministrazione, che resta in `secrets/admin-token`.
   - Dopo il primo avvio `install` mette Caddy (`127.0.0.1/32`) fra i proxy fidati
     dell'installazione, e l'URL pubblico come indirizzo del gateway (`gateway_url`) se
-    non ce n'è già uno: un valore scelto dalla console resta.
+    non ce n'è già uno: un valore scelto dalla console resta. Caddy mette in fondo a
+    `X-Forwarded-For` e a `Forwarded` l'indirizzo di chi si collega a lui, e di chi
+    fidarsi lo decide il piano di controllo
+    ([ADR-0047](../adr/0047-caddy-passa-la-catena-degli-indirizzi.md)).
   - I token sono due, di sola lettura, finché il repository è privato
     ([ADR-0046](../adr/0046-due-token-di-sola-lettura.md)):
     - con `--registry-token-file` fa il login al registro delle immagini, con una
@@ -139,8 +142,9 @@ contratto.
   - poi segue l'[ADR-0043](../adr/0043-installazione-di-produzione-con-caddy-e-slot.md):
     scarica le immagini e fa un backup del database in `backups/`. Poi aggiorna il piano
     di controllo, che applica le migrazioni, e passa a un nodo nuovo nell'altro slot.
-    Caddy, Valkey e PostgreSQL ripartono solo se la loro immagine cambia, e una versione
-    maggiore nuova di PostgreSQL non arriva con `upgrade`;
+    Caddy, Valkey e PostgreSQL ripartono solo se la loro immagine cambia, Caddy anche se
+    cambia il Caddyfile, e una versione maggiore nuova di PostgreSQL non arriva con
+    `upgrade`;
   - `state.json` ricorda la versione di prima, con le sue immagini, il backup e il numero
     di migrazioni del database in quel momento: servono a `rollback`;
   - un aggiornamento interrotto, anche da `node.not_ready`, si riprende ripetendo lo

@@ -47,28 +47,30 @@ fallo in un momento tranquillo.
 ## Dietro un altro proxy
 
 Con un proxy aziendale davanti (che fa il TLS) l'installazione usa `--tls off` e un URL
-che il proxy raggiunge, per esempio `http://10.0.0.5:8080`. Poi serve l'**indirizzo del
-gateway** che i client usano, cioè l'URL pubblico del proxy: la console lo mostra nelle
-istruzioni per i client.
+che il proxy raggiunge, per esempio `http://10.0.0.5:8080`. Poi servono due impostazioni:
+- il proxy fra i **proxy fidati**, perché la console legga l'indirizzo vero dei client da
+  quello che il proxy scrive, e non da quello che un client potrebbe scrivere;
+- l'**indirizzo del gateway** che i client usano, cioè l'URL pubblico del proxy, che la
+  console mostra nelle istruzioni per i client.
 
 <!-- prova: proxy -->
 ```sh
 . ~/lgw-guida/lgw.sh
+proxy=10.0.0.1/32
 gateway_url=https://gateway.example.com
 lgw api GET /installation/settings --field /body > ~/lgw-guida/settings.json
 lgw api PUT /installation/settings --body-file ~/lgw-guida/settings.json \
-  --set "/gateway_url=\"$gateway_url\"" \
+  --set "/trusted_proxies/-=\"$proxy\"" --set "/gateway_url=\"$gateway_url\"" \
   --if-match "$(lgw api GET /installation/settings --field /etag)" --field /status
 ```
 
-**Risultato atteso:** `200`.
-
-Un limite di oggi: Caddy sostituisce l'intestazione `X-Forwarded-For` che arriva dal
-proxy con l'indirizzo del proxy stesso. Per la console, quindi, ogni client ha
-l'indirizzo del proxy, e i limiti sui tentativi di login valgono per il proxy intero.
-Aggiungere il proxy fra i proxy fidati (`trusted_proxies`) non cambia nulla. E non
-cambiare `client_address_header`: Caddy lascia passare `Forwarded` così come arriva, e con
-`forwarded` un client che raggiunge Caddy sceglierebbe da sé il proprio indirizzo.
+**Risultato atteso:** `200`. `proxy` è l'indirizzo da cui il proxy si collega a Caddy,
+con la sua rete (`/32` per un indirizzo solo). Il proxy deve aggiungere il client a
+`X-Forwarded-For`, come fanno quasi tutti. Se scrive solo l'intestazione standard
+`Forwarded`, aggiungi `--set '/client_address_header="forwarded"'`. Caddy mette in fondo
+a entrambe l'indirizzo di chi si collega a lui, e il piano di controllo crede a quello che
+sta prima solo se viene da un proxy fidato
+([ADR-0047](../adr/0047-caddy-passa-la-catena-degli-indirizzi.md)).
 
 ## Verifica
 
