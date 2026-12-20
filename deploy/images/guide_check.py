@@ -30,7 +30,7 @@ import argparse, hashlib, http.server, json, os, pathlib, re, subprocess, sys, t
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from guide_bundle import NAME as GUIDE, bundle  # noqa: E402
-from install_check import ADMIN, ROOT, Check, docker, free_port  # noqa: E402
+from install_check import ADMIN, ROOT, Check, free_port  # noqa: E402
 
 REPO = "MichelePolo/LLMEnterpriseGateway"
 RELEASES_TOKEN = "lgw-guide-check-releases-0123456789"
@@ -273,11 +273,10 @@ class Guide(Check):
                    and '"input_per_mtok":"1.5"' in prices
                    and re.search(r'"amount":"50(\.0+)?","currency":"EUR"', prices) is not None,
                    "listino del modello in EUR e budget dell'organizzazione")
-        names = self.named.get("caddy", "").split()
-        self.check(len(names) == 1 and docker(
-            "inspect", "--format", '{{index .Config.Labels "com.docker.compose.service"}}',
-            names[0]).strip() == "caddy" if names else False,
-            "il comando della guida trova il solo container di Caddy dell'installazione")
+        reload = json.loads(self.named.get("ricarica") or "{}")
+        self.check(reload.get("ok") is True
+                   and reload.get("result") == {"certificate_changed": False},
+                   "lgw reload fa rileggere la configurazione a Caddy, senza certificati")
         self.check(self.named.get("proxy", "").strip() == "200",
                    "l'indirizzo del gateway si cambia con le impostazioni")
         upgrade = json.loads(out["aggiornamento.md"][1])

@@ -16,6 +16,7 @@ use std::time::Duration;
 use serde_json::json;
 
 use crate::backup::{database_down, new_backup_file};
+use crate::caddy;
 use crate::cli::UpgradeArgs;
 use crate::database::{self, Database};
 use crate::dir::{InstallDir, Previous, Secret, Slot, State, read_secret_file};
@@ -433,6 +434,8 @@ fn converge(
     not_ready: impl Fn(Slot) -> Failure,
 ) -> Result<(), Failure> {
     let keys = run.keys(state)?;
+    // The copies of the certificates Caddy has, to put back if it refuses new ones.
+    let certificates = caddy::current(dir);
     let caddy_changed = run.write_files(state, &keys)?;
     run.pull_images(state)?;
     let project = state.project.clone();
@@ -495,14 +498,21 @@ fn converge(
             compose.stop(&[service])?;
         }
     }
-    // Caddy last: recreated if its image changed, and started again if its file did,
-    // which it reads only at start.
-    if caddy_changed && running.contains("caddy") {
-        compose.up_fresh(&["caddy"])?;
-    } else {
-        run.refresh(state, &compose, &mut running, &["caddy"])?;
-    }
+    // Caddy last, recreated only if its image or its volumes changed. A new Caddyfile, or
+    // new copies of the certificates, it reloads without a restart (ADR-0048): if it
+    // refuses them it keeps what it has, and so do the copies. One from before, with
+    // `admin off`, cannot reload and starts again.
+    run.refresh(state, &compose, &mut running, &["caddy"])?;
     run.caddy(state, &compose, &mut running, probe)?;
+    if caddy_changed {
+        if caddy::reloadable(&compose) {
+            caddy::reload_or_restore(dir, &compose, &certificates)?;
+        } else {
+            say("Caddy senza socket di amministrazione: lo riavvio");
+            compose.up_fresh(&["caddy"])?;
+            run.caddy(state, &compose, &mut running, probe)?;
+        }
+    }
 
     if state
         .previous

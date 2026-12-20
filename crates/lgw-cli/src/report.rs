@@ -5,7 +5,7 @@
 use serde_json::{Map, Value, json};
 
 /// Version of the output schema, spec/schemas/lgw/0.1.
-pub const SCHEMA_VERSION: &str = "0.1.0";
+pub const SCHEMA_VERSION: &str = "0.1.1";
 /// Version of this `lgw`: the one of the workspace, which release-please moves. The test
 /// of `upgrade` builds two versions from the same sources with `LGW_BUILD_VERSION`.
 pub const LGW_VERSION: &str = match option_env!("LGW_BUILD_VERSION") {
@@ -62,6 +62,7 @@ codes! {
     DatabaseUnreachable = "database.unreachable" => 4,
     ControlPlaneNotReady = "control_plane.not_ready" => 5,
     NodeNotReady = "node.not_ready" => 5,
+    CaddyNotReady = "caddy.not_ready" => 5,
     DatabaseNotReady = "database.not_ready" => 5,
     ApiUnavailable = "api.unavailable" => 5,
     InstallNotFound = "install.not_found" => 6,
@@ -99,6 +100,7 @@ pub enum Command {
     Check,
     Install,
     Status,
+    Reload,
     Upgrade,
     Rollback,
     Backup,
@@ -114,6 +116,7 @@ impl Command {
         Command::Check,
         Command::Install,
         Command::Status,
+        Command::Reload,
         Command::Upgrade,
         Command::Rollback,
         Command::Backup,
@@ -129,6 +132,7 @@ impl Command {
             Command::Check => "check",
             Command::Install => "install",
             Command::Status => "status",
+            Command::Reload => "reload",
             Command::Upgrade => "upgrade",
             Command::Rollback => "rollback",
             Command::Backup => "backup",

@@ -17,6 +17,7 @@ use reqwest::Method;
 use serde_json::{Value, json};
 
 use crate::api::{self, Answer};
+use crate::caddy;
 use crate::check;
 use crate::cli::{InstallArgs, Tls};
 use crate::dir::{
@@ -431,16 +432,19 @@ impl<'a> Run<'a> {
     }
 
     /// Writes the files of the installation but the env files of the nodes, which need the
-    /// control plane. Returns whether the Caddyfile changed: Caddy reads it only at start.
+    /// control plane. Returns whether the Caddyfile or the copies of the certificates
+    /// changed: a running Caddy needs a reload to read them.
     pub fn write_files(&mut self, state: &State, keys: &Keys) -> Result<bool, Failure> {
         let dir = self.dir;
         let secrets = keys.secrets();
+        // Before the compose that mounts their directory.
+        let certificates = caddy::copy_certificates(dir, &state.options)?;
         self.write(&dir.compose_file(), &render::compose(state), 0o640)?;
         let caddy = write_file(
             &dir.root().join("caddy/Caddyfile"),
             &render::caddyfile(state),
             0o644,
-        )?;
+        )? || certificates;
         self.changed |= caddy;
         self.write(
             &dir.root().join("bifrost-config.json"),

@@ -37,10 +37,11 @@ controlla che i due elenchi coincidano.
 | `registry.unreachable` | 4 | Il registro delle immagini non risponde: controlla che l'host esca su Internet in HTTPS, poi ripeti |
 | `release.unauthorized` | 4 | L'API dei rilasci rifiuta il token dei rilasci: la persona ne scrive uno nuovo, fine-grained con Contents: read su questo repository, nello stesso file, e ripeti con `--releases-token-file` |
 | `release.checksum_mismatch` | 4 | Il `lgw` scaricato non corrisponde al checksum, ed è stato scartato: ripeti. Se succede ancora, fermati e riportalo |
-| `tls.files_invalid` | 4 | Certificato o chiave di `--tls files` mancanti, scaduti o che non combaciano: [url-pubblico-e-tls.md](url-pubblico-e-tls.md) |
+| `tls.files_invalid` | 4 | Certificato o chiave di `--tls files` mancanti, scaduti o che non combaciano: [url-pubblico-e-tls.md](url-pubblico-e-tls.md). Dopo `reload` resta in uso il certificato di prima |
 | `database.unreachable` | 4 | Il database esterno non risponde o rifiuta le credenziali: la persona controlla l'URL nel suo file |
 | `control_plane.not_ready` | 5 | Il piano di controllo non è pronto in tempo: guarda i log di `control-plane`, poi ripeti, anche con un `--timeout` più lungo |
 | `node.not_ready` | 5 | Il nodo nuovo non è pronto in tempo; lo slot vecchio resta in servizio. Guarda i log di `gateway-a` o `gateway-b` (`error.details.slot`), poi ripeti lo stesso comando |
+| `caddy.not_ready` | 5 | Caddy non è in esecuzione o non risponde alla ricarica: `lgw status`, poi i log di `caddy`; `lgw install` riavvia i servizi fermi |
 | `database.not_ready` | 5 | Il PostgreSQL della compose non è pronto in tempo: guarda i log di `postgres`, poi ripeti |
 | `api.unavailable` | 5 | L'Admin API non risponde: guarda `lgw status --json` e i log di `control-plane` |
 | `install.not_found` | 6 | Nella cartella non c'è un'installazione: controlla `LGW_DIR` in `~/lgw-guida/scelte.env` |

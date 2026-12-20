@@ -9,7 +9,7 @@
     "schema_version": {"type": "string", "pattern": "^0\\.1\\.[0-9]+$"},
     "ok": {"type": "boolean"},
     "command": {
-      "enum": ["check", "install", "status", "upgrade", "rollback", "backup", "restore", "logs", "api", "uninstall", "version"]
+      "enum": ["check", "install", "status", "reload", "upgrade", "rollback", "backup", "restore", "logs", "api", "uninstall", "version"]
     },
     "lgw_version": {"$ref": "#/$defs/version"},
     "changed": {
@@ -73,6 +73,10 @@
     {
       "if": {"properties": {"command": {"const": "api"}}, "required": ["result"]},
       "then": {"properties": {"result": {"$ref": "#/$defs/api"}}}
+    },
+    {
+      "if": {"properties": {"command": {"const": "reload"}}, "required": ["result"]},
+      "then": {"properties": {"result": {"$ref": "#/$defs/reload"}}}
     },
     {
       "if": {"properties": {"command": {"const": "uninstall"}}, "required": ["result"]},
@@ -208,6 +212,17 @@
         "etag": {"type": "string", "description": "The ETag of the answer, for the If-Match (--if-match) of the next change."},
         "body": {
           "description": "The response body. Every string field the Admin API marks `x-secret` is replaced by {\"saved_to\": <file>}."
+        }
+      },
+      "additionalProperties": false
+    },
+    "reload": {
+      "type": "object",
+      "required": ["certificate_changed"],
+      "properties": {
+        "certificate_changed": {
+          "type": "boolean",
+          "description": "With --tls files, whether the copies in secrets/tls/ changed; always false with the other modes."
         }
       },
       "additionalProperties": false

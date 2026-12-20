@@ -60,6 +60,10 @@ pub enum Cmd {
     #[command(about = "Versione, slot attivo e stato di ogni servizio")]
     Status,
     #[command(
+        about = "Fa rileggere a Caddy il Caddyfile e i certificati, senza interrompere le richieste; dopo il rinnovo di un certificato files"
+    )]
+    Reload,
+    #[command(
         about = "Aggiorna alla versione indicata, con un nodo nuovo nell'altro slot; rieseguito, riprende"
     )]
     Upgrade(UpgradeArgs),

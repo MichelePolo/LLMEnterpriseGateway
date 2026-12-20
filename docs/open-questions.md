@@ -66,5 +66,4 @@ esce dalla memoria; strumenti a testo libero evitati a monte con `supports_freef
 
 | Domanda | Blocca | Note |
 | --- | --- | --- |
-| Un certificato `files` rinnovato richiede di riavviare Caddy, e `lgw` non ha un comando per farlo | No | La guida usa `docker restart` sul container di Caddy dell'installazione ([url-pubblico-e-tls.md](install/url-pubblico-e-tls.md#il-certificato-con-files)) |
 | L'URL pubblico non si cambia dopo l'installazione: `install` con un altro URL risponde `install.options_differ` | No | Cambiano il Caddyfile, le porte e il `gateway_url`. Un backup non basta per spostarsi su un'installazione nuova: le chiavi dei provider sono cifrate con la chiave master, che sta in `secrets/` e non nel backup |

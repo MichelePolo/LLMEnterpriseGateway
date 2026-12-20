@@ -245,7 +245,7 @@ pub fn port_in_use(port: u16) -> Failure {
 
 /// Present, readable, and what they claim to be. Expiry and the match between the two
 /// are checked by the installation, which starts Caddy with them.
-fn tls_files(cert: &Path, key: &Path) -> Result<String, Failure> {
+pub fn tls_files(cert: &Path, key: &Path) -> Result<String, Failure> {
     let invalid = |message: String| {
         Failure::new(
             Code::TlsFilesInvalid,

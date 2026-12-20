@@ -31,6 +31,7 @@ contratto.
 | `check` | | Le stesse di `install`: controlla i prerequisiti di quell'installazione |
 | `install` | | `--public-url`, `--admin-email`, `--tls acme\|files\|off`, `--tls-cert` e `--tls-key` (con `files`), `--acme-email` (facoltativa, con `acme`), `--database-url-file` (database esterno), `--valkey`, `--registry-token-file`, `--releases-token-file` |
 | `status` | | |
+| `reload` | | |
 | `upgrade` | | `--to <versione>`, obbligatoria; `--registry-token-file`, `--releases-token-file` |
 | `rollback` | sì | |
 | `backup` | | `--out <file>`, predefinito `backups/<data e ora>.dump` nella cartella |
@@ -49,6 +50,9 @@ contratto.
   - L'URL pubblico decide anche le porte di Caddy. Con `acme` e `files` sono la 80 e
     quella dell'URL, la 443 se l'URL non la indica. Con `--tls off` l'URL può essere
     `http://` e Caddy prende solo la sua porta, la 80 se l'URL non la indica.
+  - Con `files` controlla certificato e chiave e li copia in `secrets/tls/`, la cartella
+    da cui li legge Caddy. I file indicati restano la fonte: `reload` li ricopia
+    ([ADR-0048](../adr/0048-ricaricare-caddy-e-cambiare-l-url-pubblico.md)).
   - L'URL del database e i token arrivano da file, mai come valori nella riga di comando,
     dove `ps` li mostrerebbe.
   - Le porte interne le sceglie `lgw` fra quelle libere e le ricorda in `state.json`;
@@ -96,6 +100,19 @@ contratto.
 - `logs` accetta `control-plane`, `gateway` (lo slot attivo), `gateway-a`, `gateway-b`,
   `bifrost` (quello dello slot attivo), `caddy`, `postgres` e `valkey`. Un servizio che
   l'installazione non ha, come `postgres` con un database esterno, è `usage.invalid`.
+- `reload` fa rileggere a Caddy il Caddyfile e i certificati, senza riavviarlo: le
+  richieste in corso finiscono con la configurazione di prima
+  ([ADR-0048](../adr/0048-ricaricare-caddy-e-cambiare-l-url-pubblico.md)). È il comando
+  da eseguire dopo aver rinnovato un certificato `files`, anche da un hook di rinnovo:
+  - con `files` ricontrolla i due file e ne rifà le copie in `secrets/tls/`. Un file
+    scritto con un nome nuovo e rinominato, o un link simbolico spostato, vanno bene;
+  - Caddy riceve il comando da un socket di amministrazione nel suo container, senza una
+    porta in più;
+  - se i file non passano il controllo, o Caddy rifiuta la configurazione nuova, rimette
+    le copie di prima ed esce con `tls.files_invalid`: resta in uso il certificato che
+    c'era. Un Caddy fermo è `caddy.not_ready`;
+  - il risultato dice se il certificato è cambiato (`certificate_changed`); con
+    `changed: false` Caddy aveva già tutto.
 - `uninstall` senza `--purge-data` ferma e toglie i container e lascia dati, segreti e
   backup: `install` con le stesse opzioni la riporta com'era.
 - `state.json` registra anche le immagini dell'installazione. Su un'installazione
@@ -146,9 +163,11 @@ contratto.
   - poi segue l'[ADR-0043](../adr/0043-installazione-di-produzione-con-caddy-e-slot.md):
     scarica le immagini e fa un backup del database in `backups/`. Poi aggiorna il piano
     di controllo, che applica le migrazioni, e passa a un nodo nuovo nell'altro slot.
-    Caddy, Valkey e PostgreSQL ripartono solo se la loro immagine cambia, Caddy anche se
-    cambia il Caddyfile, e una versione maggiore nuova di PostgreSQL non arriva con
-    `upgrade`;
+    Caddy, Valkey e PostgreSQL ripartono solo se cambia la loro immagine o, per Caddy, i
+    suoi volumi. Un Caddyfile cambiato, o certificati `files` nuovi, Caddy li ricarica
+    senza ripartire, come con `reload`; se rifiuta i certificati, `upgrade` si ferma con
+    `tls.files_invalid` e Caddy tiene quelli di prima. Una versione maggiore nuova di
+    PostgreSQL non arriva con `upgrade`;
   - `state.json` ricorda la versione di prima, con le sue immagini, il backup e il numero
     di migrazioni del database in quel momento: servono a `rollback`;
   - un aggiornamento interrotto, anche da `node.not_ready`, si riprende ripetendo lo
@@ -288,10 +307,11 @@ significato cambia, si crea un codice nuovo.
 | `release.unauthorized` | 4 | L'API dei rilasci rifiuta il token di `--releases-token-file`: non valido o scaduto |
 | `registry.unreachable` | 4 | Il registro non risponde |
 | `release.checksum_mismatch` | 4 | Il `lgw` scaricato per l'aggiornamento non corrisponde al checksum del rilascio |
-| `tls.files_invalid` | 4 | Con `--tls files`: certificato o chiave mancanti, illeggibili, scaduti o che non combaciano |
+| `tls.files_invalid` | 4 | Con `--tls files`: certificato o chiave mancanti, illeggibili, scaduti o che non combaciano. Con `reload` resta in uso il certificato di prima |
 | `database.unreachable` | 4 | Il database esterno non risponde, o rifiuta le credenziali |
 | `control_plane.not_ready` | 5 | Il piano di controllo non è pronto entro il tempo massimo |
 | `node.not_ready` | 5 | Il nodo nuovo non è pronto entro il tempo massimo. Lo slot vecchio resta in servizio; il piano di controllo, aggiornato per primo, resta alla versione nuova, che serve anche i nodi della precedente. `details.slot` nomina lo slot fermato |
+| `caddy.not_ready` | 5 | Caddy non è in esecuzione, o non risponde al comando di ricarica |
 | `database.not_ready` | 5 | Il PostgreSQL della compose non è pronto entro il tempo massimo |
 | `api.unavailable` | 5 | L'Admin API non risponde o risponde con un `5xx` |
 | `install.not_found` | 6 | Nella cartella non c'è un'installazione |

@@ -11,22 +11,27 @@ Docker con il plugin compose. Lo script:
 3. installa in una cartella temporanea con --tls off su una porta libera, e controlla
    servizi, Caddy davanti a piano di controllo e nodo, log, Admin API e segreti: nessuna
    uscita di lgw e nessun file fuori da secrets/ contiene un segreto;
-   Installa anche Valkey, che il nodo usa con la password del suo file;
+   Installa anche Valkey, che il nodo usa con la password del suo file. lgw reload, con
+   una richiesta in corso attraverso Caddy, la lascia arrivare in fondo;
 4. reinstalla (nulla cambia) e prova opzioni diverse (rifiutate);
 5. fa un backup e cambia un'impostazione che arriva ai nodi. Un backup troncato non cambia
    nulla; quello vero, ripristinato due volte, porta il nodo allo slot b e poi di nuovo
    allo slot a, ogni volta senza la copia dello snapshot, e la modifica sparisce;
 6. disinstalla tenendo i dati, occupa la porta del piano di controllo (install si ferma
    senza mandare token), reinstalla (tutto torna, senza un nuovo primo avvio), poi
-   disinstalla con --purge-data, prima senza e poi con --confirm.
+   disinstalla con --purge-data, prima senza e poi con --confirm;
+7. installa con --tls files e un certificato fatto con openssl, lo rinnova per rinomina e
+   lo fa usare a Caddy con lgw reload, con una richiesta in corso; poi una chiave che non
+   combacia: tls.files_invalid, e Caddy tiene il certificato di prima. Serve la porta 80
+   libera; in CI la prova non si salta.
 
 Ogni uscita JSON di lgw è validata con lo schema, se c'è il modulo jsonschema. Alla fine
 lo script toglie container, volumi, registro e cartella, anche se un controllo fallisce.
 Esce con 0 se tutti i controlli passano, 1 altrimenti. Solo libreria standard, più
 jsonschema facoltativo.
 """
-import argparse, http.client, json, os, pathlib, secrets, shutil, socket, stat, subprocess
-import sys, tempfile, time
+import argparse, http.client, json, os, pathlib, secrets, shutil, socket, ssl, stat, subprocess
+import sys, tempfile, threading, time
 
 HERE = pathlib.Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
@@ -35,8 +40,8 @@ SCHEMA = ROOT / "spec/schemas/lgw/0.1/output.schema.json"
 REGISTRY = ("docker.io/library/registry:2@sha256:"
             "a3d8aaa63ed8681a604f1dea0aa03f100d5895b6a58ace528858a7b332415373")
 ADMIN = "admin@example.test"
-COMMANDS = ("check", "install", "status", "logs", "api", "backup", "restore", "upgrade",
-            "rollback", "uninstall")
+COMMANDS = ("check", "install", "status", "reload", "logs", "api", "backup", "restore",
+            "upgrade", "rollback", "uninstall")
 
 
 def free_port() -> int:
@@ -60,6 +65,31 @@ def get(port: int, path: str) -> tuple[int, bytes]:
         return resp.status, resp.read()
     finally:
         conn.close()
+
+
+def env_value(path: pathlib.Path, name: str) -> str:
+    """A value of an env file of the installation, for a header: never printed."""
+    for line in path.read_text().splitlines():
+        if line.startswith(f"{name}="):
+            return line.split("=", 1)[1].strip("'\"")
+    raise RuntimeError(f"{name} not in {path.name}")
+
+
+def self_signed(cert: pathlib.Path, key: pathlib.Path, name: str):
+    """A certificate for 127.0.0.1 with its key, as an authority would give."""
+    subprocess.run(["openssl", "req", "-x509", "-newkey", "ec", "-pkeyopt",
+                    "ec_paramgen_curve:prime256v1", "-nodes", "-days", "2", "-subj", f"/CN={name}",
+                    "-addext", "subjectAltName=IP:127.0.0.1", "-keyout", str(key), "-out", str(cert)],
+                   check=True, capture_output=True)
+
+
+def served(port: int) -> bytes:
+    """The certificate Caddy shows on `port`, in DER."""
+    return ssl.PEM_cert_to_DER_cert(ssl.get_server_certificate(("127.0.0.1", port)))
+
+
+def der(cert: pathlib.Path) -> bytes:
+    return ssl.PEM_cert_to_DER_cert(cert.read_text())
 
 
 def validator():
@@ -243,6 +273,7 @@ class Check:
                    and out["result"].get("etag"),
                    "impostazioni: gateway_url, Caddy fra i proxy fidati, etag")
         self.client_address(port)
+        self.reload_in_flight(lambda: http.client.HTTPConnection("127.0.0.1", port, timeout=20))
         self.no_secret_outside("dopo l'installazione")
 
         print("Rieseguibile")
@@ -288,7 +319,112 @@ class Check:
         self.check(not any(self.dir.iterdir()), "la cartella è vuota")
         volumes = docker("volume", "ls", "-q", "--filter", f"label=com.docker.compose.project={project}")
         self.check(volumes == "", "nessun volume del progetto")
+        self.files_certificate()
         return not self.failures
+
+    def long_poll(self, connect) -> tuple[threading.Thread, dict]:
+        """A request in progress through Caddy: the long poll of the node of slot a, with
+        its token and the current etag, which the control plane holds for 8 seconds."""
+        token = env_value(self.dir / "secrets/gateway-a.env", "GATEWAY_NODE_TOKEN")
+        auth = {"authorization": f"Bearer {token}"}
+        conn = connect()
+        conn.request("GET", "/distribution/v1/snapshot?wait=0", headers=auth)
+        first = conn.getresponse()
+        first.read()
+        etag = first.getheader("etag") or ""
+        conn.close()
+        outcome: dict = {}
+
+        def wait():
+            started = time.monotonic()
+            try:
+                c = connect()
+                c.request("GET", "/distribution/v1/snapshot?wait=8",
+                          headers={**auth, "if-none-match": etag})
+                outcome["status"] = c.getresponse().status
+            except Exception as e:  # noqa: BLE001 - the outcome is the check
+                outcome["error"] = type(e).__name__
+            outcome["seconds"] = time.monotonic() - started
+
+        thread = threading.Thread(target=wait)
+        thread.start()
+        time.sleep(1)
+        return thread, outcome
+
+    def reload_in_flight(self, connect):
+        """ADR-0048: lgw reload while a request is in progress. Nothing changed here, so
+        Caddy reads the same configuration, and the request ends as it would have."""
+        print("Ricarica di Caddy")
+        thread, outcome = self.long_poll(connect)
+        code, out = self.run_lgw("reload")
+        self.check(code == 0 and not out["changed"]
+                   and out["result"] == {"certificate_changed": False},
+                   "reload senza nulla di nuovo: changed false")
+        thread.join(30)
+        self.check(outcome.get("status") == 304 and outcome.get("seconds", 0) > 7,
+                   f"una richiesta in corso arriva in fondo durante la ricarica ({outcome})")
+
+    def files_certificate(self):
+        """ADR-0048 with --tls files: a certificate renewed by rename, as certbot does,
+        reaches Caddy with lgw reload, without interrupting a request in progress; a pair
+        that does not match is refused, and the certificate of before stays."""
+        print("Il certificato con files")
+        if subprocess.run(["ss", "-ltnH", "sport = :80"], capture_output=True,
+                          text=True).stdout.strip():
+            # Caddy also takes port 80 with TLS, for the redirect to HTTPS. A runner of the
+            # CI has it free: there the check is not optional.
+            self.check(not os.environ.get("CI"), "porta 80 libera per Caddy")
+            print("       porta 80 occupata: prova saltata")
+            return
+        person = self.tmp / "certificati"
+        person.mkdir()
+        cert, key = person / "cert.pem", person / "key.pem"
+        self_signed(cert, key, "prova-a")
+        first = der(cert)
+        port = free_port()
+        options = ["--public-url", f"https://127.0.0.1:{port}", "--tls", "files",
+                   "--tls-cert", str(cert), "--tls-key", str(key)]
+        code, out = self.run_lgw("--timeout", "180", "install", *options, "--admin-email", ADMIN)
+        self.check(code == 0 and out["changed"], "install con --tls files")
+        if code != 0:
+            return
+        copies = self.dir / "secrets/tls"
+        mode = lambda p: stat.S_IMODE(p.stat().st_mode)
+        self.check(mode(copies / "key.pem") == 0o600 and (copies / "cert.pem").read_bytes()
+                   == cert.read_bytes(), "certificato e chiave copiati in secrets/tls (chiave 600)")
+        self.check(served(port) == first, "Caddy usa il certificato indicato")
+
+        # The renewal writes new files and renames them over the old ones: new inodes.
+        new_cert, new_key = person / "new-cert.pem", person / "new-key.pem"
+        self_signed(new_cert, new_key, "prova-b")
+        renewed = der(new_cert)
+        old_key = key.read_bytes()
+        os.replace(new_cert, cert)
+        os.replace(new_key, key)
+        context = ssl._create_unverified_context()
+        thread, outcome = self.long_poll(
+            lambda: http.client.HTTPSConnection("127.0.0.1", port, timeout=20, context=context))
+        code, out = self.run_lgw("reload")
+        self.check(code == 0 and out["changed"] and out["result"]["certificate_changed"],
+                   "reload dopo il rinnovo: certificate_changed")
+        self.check(served(port) == renewed, "Caddy usa il certificato rinnovato")
+        thread.join(30)
+        self.check(outcome.get("status") == 304 and outcome.get("seconds", 0) > 7,
+                   f"la richiesta in corso arriva in fondo ({outcome})")
+        code, out = self.run_lgw("reload")
+        self.check(code == 0 and not out["changed"], "reload ripetuto: changed false")
+
+        # A key that is not the one of the certificate: the check of the form passes, Caddy
+        # refuses it, and keeps the certificate it has.
+        key.write_bytes(old_key)
+        code, out = self.run_lgw("reload")
+        self.check(code == 4 and out["error"]["code"] == "tls.files_invalid",
+                   "chiave che non combacia: tls.files_invalid")
+        self.check(served(port) == renewed, "Caddy tiene il certificato di prima")
+        self.check(der(copies / "cert.pem") == renewed, "le copie tornano quelle di prima")
+        self.no_secret_outside("con --tls files")
+        code, out = self.run_lgw("--confirm", "uninstall", "--purge-data")
+        self.check(code == 0 and not any(self.dir.iterdir()), "disinstallazione completa")
 
     def client_address(self, port: int):
         """ADR-0047: through Caddy the control plane sees who connects, and believes what

@@ -47,6 +47,10 @@ amministrazione. Due comandi nuovi usano questo meccanismo: `reload` rilegge i c
   `state.json` ne ricorda il percorso: sono la fonte da cui `reload` ricopia.
 - Un certificato che non passa il controllo non arriva a Caddy, che continua con quello
   che ha.
+- Anche `upgrade` ricarica Caddy invece di ricrearlo, quando cambiano solo il Caddyfile o
+  le copie dei certificati. Caddy riparte solo se cambiano la sua immagine o i suoi
+  volumi; un Caddy che non accetta la ricarica, come quello delle versioni con
+  `admin off`, viene ricreato come prima.
 
 **`lgw reload`.** Nessuna opzione, nessuna conferma, si può ripetere.
 - Con `files` ricontrolla e ricopia i certificati.
@@ -102,8 +106,8 @@ amministrazione. Due comandi nuovi usano questo meccanismo: `reload` rilegge i c
   come la chiave master). `uninstall --purge-data` la toglie con il resto.
 - Il primo `upgrade` alla versione con questo ADR cambia il Caddyfile e i volumi di Caddy:
   `lgw` copia i certificati e ricrea Caddy, una volta sola, con l'interruzione breve che
-  ogni modifica del Caddyfile dava già. Dopo, i cambi di URL e di certificato non
-  ricreano più Caddy.
+  ogni modifica del Caddyfile dava già. Dopo, i cambi di URL, di certificato e di
+  Caddyfile non ricreano più Caddy, nemmeno durante un aggiornamento.
 - Un `restore` o un `rollback` non toccano l'URL, che non sta nel database né nella
   versione. Un backup fatto prima del cambio, però, riporta il `gateway_url` di allora:
   la guida lo ricorda.

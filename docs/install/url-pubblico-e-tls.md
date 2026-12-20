@@ -27,22 +27,26 @@ locale, come in una prova, va bene anche `127.0.0.1`.
 
 ## Il certificato con `files`
 
-I due file restano dove sono: Caddy li legge da lì, in sola lettura. Per un certificato
-rinnovato la persona sostituisce il contenuto dei due file allo stesso percorso, per
-esempio con `cp`, poi Caddy va riavviato perché li rilegga. `lgw` oggi non ha un comando
-per riavviare un servizio: si usa Docker, sul container di Caddy di questa installazione.
+`install` controlla i due file e li copia in `$LGW_DIR/secrets/tls/`, da dove li legge
+Caddy. I file indicati restano la fonte. Per un certificato rinnovato si scrivono i file
+nuovi allo stesso percorso, in qualunque modo: sopra i vecchi, con un nome nuovo e una
+rinomina, o spostando un link simbolico, come fa certbot. Poi Caddy li rilegge:
 
-<!-- prova: caddy -->
+<!-- prova: ricarica -->
 ```sh
 . ~/lgw-guida/lgw.sh
-docker ps --format '{{.Names}}' \
-  --filter "label=com.docker.compose.project.working_dir=$LGW_DIR" \
-  --filter label=com.docker.compose.service=caddy
+lgw reload --json
 ```
 
-Il comando stampa il nome di un solo container. Per riavviarlo, dopo aver sostituito i
-file: `docker restart <nome>`. Le richieste in corso in quel momento si interrompono:
-fallo in un momento tranquillo.
+**Risultato atteso:** `ok: true`, e `result.certificate_changed` è `true` se il certificato
+è cambiato. Caddy non si riavvia: le richieste in corso, anche gli stream lunghi delle
+CLI di coding, finiscono con il certificato di prima. Si può ripetere quando si vuole:
+senza file nuovi risponde `changed: false`.
+
+Per un rinnovo automatico, lo stesso comando va nel hook dello strumento che rinnova, con
+l'utente che ha installato. Con certbot, per esempio, nel `--deploy-hook`:
+`runuser -u <utente> -- /opt/lgw/bin/lgw --dir /opt/lgw reload`, con la cartella
+dell'installazione al posto di `/opt/lgw`. Mettere il hook è una scelta della persona.
 
 ## Dietro un altro proxy
 
@@ -90,5 +94,9 @@ Stampa `200`.
   e 443 chiuse da un firewall.
 - `tls.files_invalid` durante `install`: certificato o chiave mancanti, scaduti o che non
   combaciano. La persona controlla i file.
+- `tls.files_invalid` da `reload`: i file nuovi non vanno, per lo stesso motivo. Caddy
+  tiene il certificato di prima; corretti i file, si ripete `reload`.
+- `caddy.not_ready` da `reload`: Caddy è fermo. `lgw status` lo conferma, e `install` con
+  le opzioni dell'installazione riavvia i servizi fermi.
 - `port.in_use`: un altro servizio usa la porta di Caddy. Liberarla, o scegliere un'altra
   porta nell'URL, è una scelta della persona.

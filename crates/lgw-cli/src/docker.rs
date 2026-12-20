@@ -238,6 +238,13 @@ impl<'a> Compose<'a> {
         c
     }
 
+    /// Runs `args` in the running container of `service`, and gives back its output.
+    pub fn exec(&self, service: &str, args: &[&str]) -> Result<Output, Failure> {
+        let mut c = self.command();
+        c.args(["exec", "-T", service]).args(args);
+        run(c, None)
+    }
+
     /// Runs `args` in the running container of `service`; true if it exits with 0.
     pub fn exec_ok(&self, service: &str, args: &[&str]) -> bool {
         let mut c = self.command();
