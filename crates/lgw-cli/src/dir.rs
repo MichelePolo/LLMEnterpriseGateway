@@ -4,12 +4,13 @@
 
 use std::fs::{self, DirBuilder, OpenOptions};
 use std::io::{self, Write};
-use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
+use crate::cli::Tls;
 use crate::report::{Code, Failure};
 
 /// A secret value. `Debug` hides it, and there is no `Display`: it reaches a request or a
@@ -37,14 +38,83 @@ impl std::fmt::Debug for Secret {
 /// older `lgw` are ignored, so a newer one can add them.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct State {
+    /// The version installed: the one of the `lgw` that installed or upgraded it.
     pub version: String,
+    /// The compose project: containers, volumes and network are named after it.
+    pub project: String,
+    pub options: Options,
     pub ports: Ports,
+    pub active_slot: Slot,
+    /// Whether the first-run setup is done and `secrets/admin-token` holds its token.
+    pub setup_completed: bool,
+    /// `uid:gid` of the control plane and of the nodes.
+    pub container_user: String,
 }
 
-/// Ports on 127.0.0.1, chosen by `lgw` among the free ones at installation.
+/// The options the installation was made with, without secrets: `install` compares them
+/// with the ones it gets again.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Options {
+    pub public_url: String,
+    pub admin_email: String,
+    pub tls: Tls,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tls_cert: Option<PathBuf>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tls_key: Option<PathBuf>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub acme_email: Option<String>,
+    pub external_database: bool,
+    pub valkey: bool,
+}
+
+/// Ports on 127.0.0.1, chosen by `lgw` among the free ones at installation, and the
+/// public ones of Caddy.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Ports {
     pub control_plane: u16,
+    pub gateway_a: u16,
+    pub gateway_b: u16,
+    pub bifrost_a: u16,
+    pub bifrost_b: u16,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub postgres: Option<u16>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub valkey: Option<u16>,
+    pub public: Vec<u16>,
+}
+
+impl Ports {
+    pub fn gateway(&self, slot: Slot) -> u16 {
+        match slot {
+            Slot::A => self.gateway_a,
+            Slot::B => self.gateway_b,
+        }
+    }
+
+    pub fn bifrost(&self, slot: Slot) -> u16 {
+        match slot {
+            Slot::A => self.bifrost_a,
+            Slot::B => self.bifrost_b,
+        }
+    }
+}
+
+/// One of the two places of the node (ADR-0043).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Slot {
+    A,
+    B,
+}
+
+impl Slot {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Slot::A => "a",
+            Slot::B => "b",
+        }
+    }
 }
 
 pub struct InstallDir {
@@ -80,6 +150,82 @@ impl InstallDir {
         self.secrets().join("issued")
     }
 
+    pub fn compose_file(&self) -> PathBuf {
+        self.root.join("compose.yaml")
+    }
+
+    /// Where the control plane writes the setup token (`GATEWAY_SETUP_TOKEN_FILE`).
+    pub fn run(&self) -> PathBuf {
+        self.root.join("run")
+    }
+
+    /// The state of the node of a slot: its snapshot copy and event buffer.
+    pub fn node_data(&self, slot: Slot) -> PathBuf {
+        self.root
+            .join("data")
+            .join(format!("gateway-{}", slot.as_str()))
+    }
+
+    pub fn backups(&self) -> PathBuf {
+        self.root.join("backups")
+    }
+
+    pub fn secret(&self, name: &str) -> PathBuf {
+        self.secrets().join(name)
+    }
+
+    pub fn has_state(&self) -> bool {
+        self.state_file().is_file()
+    }
+
+    /// Writes `state.json` through a new file and a rename: never half a file.
+    pub fn save_state(&self, state: &State) -> Result<(), Failure> {
+        let mut text = serde_json::to_string_pretty(state).map_err(Failure::internal)?;
+        text.push('\n');
+        write_file(&self.state_file(), &text, 0o600).map(|_| ())
+    }
+
+    /// Takes the lock of the installation for as long as the returned file lives: two
+    /// `lgw` never change the same installation together.
+    pub fn lock(&self) -> Result<fs::File, Failure> {
+        let file = self.root.join(LOCK);
+        let lock = OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .mode(0o600)
+            .open(&file)
+            .map_err(|e| Failure::internal(format!("{}: {e}", file.display())))?;
+        match rustix::fs::flock(&lock, rustix::fs::FlockOperation::NonBlockingLockExclusive) {
+            Ok(()) => Ok(lock),
+            Err(rustix::io::Errno::WOULDBLOCK) => Err(Failure::new(
+                Code::InstallLocked,
+                format!("Un altro lgw sta lavorando su {}.", self.root.display()),
+                "Aspetta che finisca e riprova.",
+            )),
+            Err(e) => Err(Failure::internal(format!("lock {}: {e}", file.display()))),
+        }
+    }
+
+    /// The secret `name` of `secrets/`: the one already there, or a new random one.
+    /// Returns it with `true` when it is new.
+    pub fn ensure_secret(&self, name: &str) -> Result<(Secret, bool), Failure> {
+        let file = self.secret(name);
+        match fs::read_to_string(&file) {
+            Ok(text) if !text.trim().is_empty() => {
+                return Ok((Secret::new(text.trim_end_matches('\n').to_string()), false));
+            }
+            Ok(_) => {}
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+            Err(e) => return Err(Failure::internal(format!("{}: {e}", file.display()))),
+        }
+        let secret = random_secret()?;
+        let mut text = secret.expose().to_string();
+        text.push('\n');
+        write_file(&file, &text, 0o600)?;
+        Ok((secret, true))
+    }
+
     pub fn load_state(&self) -> Result<State, Failure> {
         let file = self.state_file();
         let text = match fs::read_to_string(&file) {
@@ -105,6 +251,86 @@ impl InstallDir {
             )),
         }
     }
+}
+
+/// A complete state for the tests, with the control plane on `control_plane`.
+#[cfg(test)]
+pub fn sample_state(control_plane: u16) -> State {
+    State {
+        version: "0.1.0".into(),
+        project: "lgw".into(),
+        options: Options {
+            public_url: "http://127.0.0.1:47080".into(),
+            admin_email: "admin@example.test".into(),
+            tls: Tls::Off,
+            tls_cert: None,
+            tls_key: None,
+            acme_email: None,
+            external_database: false,
+            valkey: false,
+        },
+        ports: Ports {
+            control_plane,
+            gateway_a: 47082,
+            gateway_b: 47083,
+            bifrost_a: 47084,
+            bifrost_b: 47085,
+            postgres: Some(47086),
+            valkey: None,
+            public: vec![47080],
+        },
+        active_slot: Slot::A,
+        setup_completed: true,
+        container_user: "65532:65532".into(),
+    }
+}
+
+/// The lock file, the only name `lgw` leaves in a directory without an installation.
+pub const LOCK: &str = ".lock";
+
+/// 32 random bytes from the kernel, in hex.
+pub fn random_secret() -> Result<Secret, Failure> {
+    let mut bytes = [0u8; 32];
+    let mut filled = 0;
+    while filled < bytes.len() {
+        filled +=
+            rustix::rand::getrandom(&mut bytes[filled..], rustix::rand::GetRandomFlags::empty())
+                .map_err(|e| Failure::internal(format!("getrandom: {e}")))?;
+    }
+    Ok(Secret::new(
+        bytes.iter().map(|b| format!("{b:02x}")).collect(),
+    ))
+}
+
+/// Writes `text` to `path` with `mode`, through a new file and a rename: a reader sees
+/// the old content or the new one, never half. Returns `false`, and writes nothing, when
+/// the content is already that.
+pub fn write_file(path: &Path, text: &str, mode: u32) -> Result<bool, Failure> {
+    let fail = |e: io::Error| Failure::internal(format!("{}: {e}", path.display()));
+    if fs::read(path).is_ok_and(|old| old == text.as_bytes()) {
+        let current = fs::metadata(path).map_err(fail)?.permissions().mode() & 0o777;
+        if current == mode {
+            return Ok(false);
+        }
+    }
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy())
+        .unwrap_or_default();
+    let aside = path.with_file_name(format!(".{name}.new"));
+    let write = || -> io::Result<()> {
+        let _ = fs::remove_file(&aside);
+        let mut f = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(mode)
+            .open(&aside)?;
+        f.write_all(text.as_bytes())?;
+        f.sync_all()?;
+        fs::rename(&aside, path)
+    };
+    write().map_err(fail)?;
+    Ok(true)
 }
 
 fn not_found(root: &Path) -> Failure {
@@ -171,7 +397,6 @@ pub fn timestamp() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::os::unix::fs::PermissionsExt;
 
     fn temp_dir(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("lgw-cli-{name}-{}", std::process::id()));
@@ -235,17 +460,74 @@ mod tests {
             install.load_state().unwrap_err().code,
             Code::InstallNotFound
         );
-        fs::write(
-            install.state_file(),
-            r#"{"version":"0.1.0","ports":{"control_plane":9173},"later":1}"#,
-        )
-        .unwrap();
+        let mut text = serde_json::to_value(sample_state(9173)).unwrap();
+        text["later"] = json!(1);
+        fs::write(install.state_file(), text.to_string()).unwrap();
         let state = install.load_state().unwrap();
         assert_eq!(state.ports.control_plane, 9173);
+        let mut moved = state.clone();
+        moved.active_slot = Slot::B;
+        install.save_state(&moved).unwrap();
+        assert_eq!(install.load_state().unwrap(), moved);
+        let mode = fs::metadata(install.state_file())
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o777;
+        assert_eq!(mode, 0o600);
+        assert!(!dir.join(".state.json.new").exists());
         assert_eq!(
             install.read_admin_token().unwrap_err().code,
             Code::InstallNotFound
         );
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_second_lock_is_refused_until_the_first_is_gone() {
+        let dir = temp_dir("lock");
+        let install = InstallDir::new(&dir);
+        let first = install.lock().unwrap();
+        assert_eq!(install.lock().unwrap_err().code, Code::InstallLocked);
+        drop(first);
+        assert!(install.lock().is_ok());
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_secret_is_made_once_and_then_kept() {
+        let dir = temp_dir("ensure");
+        let install = InstallDir::new(&dir);
+        private_dir(&install.secrets()).unwrap();
+        let (first, new) = install.ensure_secret("master-key").unwrap();
+        assert!(new);
+        assert_eq!(first.expose().len(), 64);
+        assert!(first.expose().bytes().all(|b| b.is_ascii_hexdigit()));
+        let (again, new) = install.ensure_secret("master-key").unwrap();
+        assert!(!new);
+        assert_eq!(again, first);
+        assert_ne!(random_secret().unwrap(), first);
+        let mode = fs::metadata(install.secret("master-key"))
+            .unwrap()
+            .permissions()
+            .mode();
+        assert_eq!(mode & 0o777, 0o600);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_file_is_rewritten_only_when_it_changes() {
+        let dir = temp_dir("writefile");
+        let file = dir.join("compose.yaml");
+        assert!(write_file(&file, "a\n", 0o644).unwrap());
+        assert!(!write_file(&file, "a\n", 0o644).unwrap());
+        assert!(
+            write_file(&file, "a\n", 0o600).unwrap(),
+            "a new mode is a change"
+        );
+        assert!(write_file(&file, "b\n", 0o600).unwrap());
+        assert_eq!(fs::read_to_string(&file).unwrap(), "b\n");
+        assert_eq!(fs::read_dir(&dir).unwrap().count(), 1, "no file left aside");
         fs::remove_dir_all(dir).unwrap();
     }
 

@@ -53,8 +53,18 @@ pub struct Cli {
 pub enum Cmd {
     #[command(about = "Controlla i prerequisiti dell'installazione descritta dalle opzioni")]
     Check(InstallArgs),
+    #[command(
+        about = "Installa e avvia tutto, poi completa il primo avvio; rieseguito, riprende o non fa nulla"
+    )]
+    Install(InstallArgs),
+    #[command(about = "Versione, slot attivo e stato di ogni servizio")]
+    Status,
+    #[command(about = "Il log di un servizio")]
+    Logs(LogsArgs),
     #[command(about = "Chiama l'Admin API con il token dell'installazione, senza mostrare segreti")]
     Api(ApiArgs),
+    #[command(about = "Ferma e toglie i container; con --purge-data anche dati, segreti e backup")]
+    Uninstall(UninstallArgs),
     #[command(about = "Versione di lgw e delle immagini che installa")]
     Version,
 }
@@ -78,6 +88,13 @@ pub struct InstallArgs {
         help = "L'URL pubblico del gateway; decide anche la porta di Caddy"
     )]
     pub public_url: Option<String>,
+
+    #[arg(
+        long,
+        value_name = "EMAIL",
+        help = "L'amministratore dell'installazione, creato al primo avvio"
+    )]
+    pub admin_email: Option<String>,
 
     #[arg(long, value_enum, help = "Il TLS: acme, files o off")]
     pub tls: Option<Tls>,
@@ -155,4 +172,54 @@ pub struct ApiArgs {
         help = "L'intestazione Idempotency-Key, per ripetere una creazione senza doppioni"
     )]
     pub idempotency_key: Option<String>,
+
+    #[arg(
+        long,
+        value_name = "ETAG",
+        help = "L'intestazione If-Match, con l'etag dell'ultima lettura, per le modifiche che la chiedono"
+    )]
+    pub if_match: Option<String>,
+}
+
+/// The services `lgw logs` knows. `gateway` and `bifrost` are those of the active slot.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
+pub enum Service {
+    ControlPlane,
+    Gateway,
+    GatewayA,
+    GatewayB,
+    Bifrost,
+    Caddy,
+    Postgres,
+    Valkey,
+}
+
+#[derive(Clone, Debug, Args)]
+pub struct LogsArgs {
+    #[arg(value_enum, value_name = "SERVIZIO")]
+    pub service: Service,
+
+    #[arg(
+        long,
+        default_value_t = 200,
+        value_name = "N",
+        help = "Quante righe, dalle ultime"
+    )]
+    pub lines: u32,
+
+    #[arg(
+        long,
+        value_name = "DURATA",
+        help = "Solo le righe più recenti di questa durata, per esempio 10m o 2h"
+    )]
+    pub since: Option<String>,
+}
+
+#[derive(Clone, Debug, Args)]
+pub struct UninstallArgs {
+    #[arg(
+        long,
+        help = "Toglie anche database, certificati, backup e segreti (irreversibile, con --confirm)"
+    )]
+    pub purge_data: bool,
 }

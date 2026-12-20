@@ -6,17 +6,23 @@ mod api;
 mod check;
 mod cli;
 mod dir;
+mod docker;
 mod host;
 mod images;
+mod install;
 mod plan;
 mod registry;
+mod render;
 mod report;
+mod status;
 #[cfg(test)]
 mod testing;
+mod wait;
 
 use std::ffi::OsString;
 use std::io::Write;
 use std::process::ExitCode;
+use std::time::Duration;
 
 use clap::Parser;
 use clap::error::ErrorKind;
@@ -48,9 +54,18 @@ fn run(cli: Cli) -> Report {
             Ok(plan) => check::run(&dir, &plan, &host::System),
             Err(f) => Report::failure(Command::Check, f),
         },
+        Cmd::Install(args) => {
+            install::run(&dir, &args, &host::System, Duration::from_secs(cli.timeout))
+        }
+        Cmd::Status => status::status(&dir).unwrap_or_else(|f| Report::failure(Command::Status, f)),
+        Cmd::Logs(args) => {
+            status::logs(&dir, &args).unwrap_or_else(|f| Report::failure(Command::Logs, f))
+        }
         Cmd::Api(args) => {
             api::run(&dir, &args).unwrap_or_else(|f| Report::failure(Command::Api, f))
         }
+        Cmd::Uninstall(args) => status::uninstall(&dir, &args, cli.confirm)
+            .unwrap_or_else(|f| Report::failure(Command::Uninstall, f)),
     }
 }
 

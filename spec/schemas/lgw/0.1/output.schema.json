@@ -204,6 +204,7 @@
       "required": ["status"],
       "properties": {
         "status": {"type": "integer", "minimum": 200, "maximum": 399},
+        "etag": {"type": "string", "description": "The ETag of the answer, for the If-Match (--if-match) of the next change."},
         "body": {
           "description": "The response body. Every string field the Admin API marks `x-secret` is replaced by {\"saved_to\": <file>}."
         }

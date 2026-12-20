@@ -12,7 +12,7 @@ use std::time::Duration;
 
 use reqwest::Method;
 use reqwest::blocking::Client;
-use reqwest::header::{ACCEPT, CONTENT_TYPE};
+use reqwest::header::{ACCEPT, CONTENT_TYPE, ETAG};
 use reqwest::redirect::Policy;
 use serde_json::{Map, Value, json};
 
@@ -50,14 +50,18 @@ pub fn run(dir: &InstallDir, args: &ApiArgs) -> Result<Report, Failure> {
     let state = dir.load_state()?;
     let token = dir.read_admin_token()?;
     let port = state.ports.control_plane;
-    let (status, response) = call(
-        port,
-        &method,
-        &path,
-        body.as_ref(),
-        &token,
-        args.idempotency_key.as_deref(),
-    )?;
+    let mut headers = Vec::new();
+    if let Some(key) = &args.idempotency_key {
+        headers.push(("Idempotency-Key", key.as_str()));
+    }
+    if let Some(etag) = &args.if_match {
+        headers.push(("If-Match", etag.as_str()));
+    }
+    let Answer {
+        status,
+        etag,
+        body: response,
+    } = call(port, &method, &path, body.as_ref(), Some(&token), &headers)?;
 
     match status {
         200..=399 => {
@@ -69,6 +73,10 @@ pub fn run(dir: &InstallDir, args: &ApiArgs) -> Result<Report, Failure> {
             let mut result = Map::new();
             result.insert("status".into(), status.into());
             let mut text = format!("HTTP {status}\n");
+            if let Some(etag) = etag {
+                text.push_str(&format!("ETag: {etag}\n"));
+                result.insert("etag".into(), etag.into());
+            }
             if let Some(body) = &response {
                 text.push_str(&serde_json::to_string_pretty(body).map_err(Failure::internal)?);
                 text.push('\n');
@@ -226,14 +234,23 @@ fn unavailable(port: u16, reason: impl std::fmt::Display) -> Failure {
     .with_details(json!({ "reason": reason.to_string() }))
 }
 
-fn call(
+/// The answer of the Admin API.
+pub struct Answer {
+    pub status: u16,
+    pub etag: Option<String>,
+    pub body: Option<Value>,
+}
+
+/// One call to the Admin API of the control plane on `port`. `headers` adds headers such
+/// as `Idempotency-Key` or `If-Match`.
+pub fn call(
     port: u16,
     method: &Method,
     path: &str,
     body: Option<&Value>,
-    token: &Secret,
-    idempotency_key: Option<&str>,
-) -> Result<(u16, Option<Value>), Failure> {
+    token: Option<&Secret>,
+    headers: &[(&str, &str)],
+) -> Result<Answer, Failure> {
     let client = Client::builder()
         .timeout(Duration::from_secs(60))
         .redirect(Policy::none())
@@ -246,18 +263,25 @@ fn call(
             method.clone(),
             format!("http://127.0.0.1:{port}/admin/v1{path}"),
         )
-        .bearer_auth(token.expose())
         .header(ACCEPT, "application/json");
+    if let Some(token) = token {
+        req = req.bearer_auth(token.expose());
+    }
     if let Some(body) = body {
         req = req
             .header(CONTENT_TYPE, "application/json")
             .body(body.to_string());
     }
-    if let Some(key) = idempotency_key {
-        req = req.header("Idempotency-Key", key);
+    for (name, value) in headers {
+        req = req.header(*name, *value);
     }
     let resp = req.send().map_err(|e| unavailable(port, e.without_url()))?;
     let status = resp.status().as_u16();
+    let etag = resp
+        .headers()
+        .get(ETAG)
+        .and_then(|v| v.to_str().ok())
+        .map(str::to_string);
     let text = resp
         .text()
         .map_err(|e| unavailable(port, e.without_url()))?;
@@ -266,7 +290,7 @@ fn call(
     } else {
         Some(serde_json::from_str(&text).unwrap_or(Value::String(text)))
     };
-    Ok((status, body))
+    Ok(Answer { status, etag, body })
 }
 
 /// The pointers of the secret fields of `value`.
@@ -339,7 +363,7 @@ fn save_default(dir: &InstallDir, field: &str, secret: &Secret) -> Option<PathBu
 }
 
 /// For error bodies, which should never carry a secret: hides one anyway.
-fn hide_secrets(value: &mut Value) {
+pub fn hide_secrets(value: &mut Value) {
     let mut found = Vec::new();
     secret_pointers(value, "", &mut found);
     for (pointer, _) in found {
@@ -372,16 +396,10 @@ mod tests {
         let root = std::env::temp_dir().join(format!("lgw-cli-api-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
         private_dir(&root.join("secrets")).unwrap();
-        fs::write(
-            root.join("state.json"),
-            json!({"version": "0.1.0", "ports": {"control_plane": port}}).to_string(),
-        )
-        .unwrap();
         fs::write(root.join("secrets/admin-token"), "lgw_adm_test_token\n").unwrap();
-        Fixture {
-            dir: InstallDir::new(&root),
-            root,
-        }
+        let dir = InstallDir::new(&root);
+        dir.save_state(&crate::dir::sample_state(port)).unwrap();
+        Fixture { dir, root }
     }
 
     fn args(method: &str, path: &str) -> ApiArgs {
@@ -392,6 +410,7 @@ mod tests {
             secret_in: Vec::new(),
             secret_out: Vec::new(),
             idempotency_key: None,
+            if_match: None,
         }
     }
 
@@ -438,6 +457,23 @@ mod tests {
             Some("Bearer lgw_adm_test_token")
         );
         assert_eq!(req.header("idempotency-key"), Some("create-key-1"));
+    }
+
+    #[test]
+    fn if_match_goes_out_and_the_etag_comes_back() {
+        let (port, requests) = serve(vec![
+            Reply::json(200, r#"{"gateway_url":"https://gw.example.com"}"#)
+                .header("etag", "\"v7\""),
+        ]);
+        let f = installation("etag", port);
+        let body = f.root.join("settings.json");
+        fs::write(&body, r#"{"gateway_url":"https://gw.example.com"}"#).unwrap();
+        let mut a = args("PUT", "/installation/settings");
+        a.body_file = Some(body);
+        a.if_match = Some("\"v6\"".into());
+        let report = run(&f.dir, &a).unwrap();
+        assert_eq!(report.result.as_ref().unwrap()["etag"], "\"v7\"");
+        assert_eq!(requests.recv().unwrap().header("if-match"), Some("\"v6\""));
     }
 
     #[test]

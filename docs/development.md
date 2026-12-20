@@ -445,11 +445,41 @@ target/debug/lgw check --dir /tmp/lgw-prova --public-url http://127.0.0.1:8443 -
 - I codici d'errore e d'uscita stanno in `crates/lgw-cli/src/report.rs`. Un test li
   confronta con le tabelle di [lgw.md](spec/lgw.md), e i test in `crates/lgw-cli/tests`
   eseguono il binario e validano ogni uscita `--json` contro lo schema.
-- I test non toccano l'host: Docker, porte e disco passano da un trait che i test
-  sostituiscono, Admin API e registro da un server finto su 127.0.0.1.
+- I test di `cargo test` non toccano l'host: Docker, porte e disco passano da un trait
+  che i test sostituiscono, Admin API e registro da un server finto su 127.0.0.1. I file
+  dell'installazione (`compose.yaml`, Caddyfile, file d'ambiente) sono funzioni pure dello
+  stato, con le chiavi YAML in ordine: lo stesso stato dà sempre gli stessi byte, ed è
+  così che `install` vede che non c'è nulla da cambiare.
 
-Comandi già pronti: `version`, `check` e `api`. Gli altri arrivano con i prossimi passi
+Comandi già pronti: `version`, `check`, `install`, `status`, `logs`, `api` e
+`uninstall`. `upgrade`, `rollback`, `backup` e `restore` arrivano con il prossimo passo
 della 7.5.
+
+**La prova dell'installazione.** Con le immagini della prova di fumo
+([sopra](#immagini)):
+
+```bash
+python3 deploy/images/install_check.py
+```
+
+Lo script avvia un registro locale su 127.0.0.1 e ci carica le due immagini, così hanno
+un digest come quelle di un rilascio, e compila `lgw` con quei digest in
+`target/install-check`. Poi installa davvero, con `--tls off` e `--valkey` su una porta
+libera, in una cartella temporanea, e controlla:
+
+- i servizi di `status`, Caddy davanti a console, Admin API e nodo, il nodo che usa
+  Valkey, i log e le impostazioni scritte dall'installazione;
+- che nessun segreto stia fuori da `secrets/` o in un'uscita di `lgw`, e che il token di
+  setup sia cancellato;
+- che una seconda `install` non cambi nulla, che opzioni diverse siano rifiutate, che
+  dopo `uninstall` la stessa `install` riporti tutto con i dati, e che
+  `uninstall --purge-data` chieda `--confirm` e poi tolga anche i volumi.
+
+Ogni uscita `--json` è validata con lo schema. Alla fine toglie container, volumi,
+registro e cartella. Sul PC dura un paio di minuti, quasi tutti per la compilazione.
+
+Caddy non scrive nel log i controlli di salute dei nodi: con uno slot spento sarebbe una
+riga al secondo. La prontezza degli slot la mostra `lgw status`.
 
 ## Console
 
