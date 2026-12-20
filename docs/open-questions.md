@@ -66,3 +66,9 @@ esce dalla memoria; strumenti a testo libero evitati a monte con `supports_freef
 
 Nessuna domanda aperta. I quattro limiti trovati provando la guida sono risolti: la
 [roadmap](roadmap.md) dice come.
+
+## Rilascio pubblico
+
+| Domanda | Blocca | Note |
+| --- | --- | --- |
+| Quasi tutti i commit hanno come autore l'indirizzo email personale di Michele, che un repository pubblico mostra. Si tiene, si riscrive la storia con l'indirizzo noreply di GitHub, o il repository pubblico parte da un'istantanea? | Primo rilascio pubblico | Riscrivere la storia cambia ogni SHA e i tag dei rilasci 0.x, e release-please li legge. Un repository nuovo perde la storia, che resterebbe in quello privato ([ADR-0049](adr/0049-licenza-agpl.md)) |
