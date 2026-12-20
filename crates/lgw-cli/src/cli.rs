@@ -64,6 +64,10 @@ pub enum Cmd {
     )]
     Reload,
     #[command(
+        about = "Cambia URL pubblico e TLS dell'installazione (con --confirm); le opzioni non date restano"
+    )]
+    Reconfigure(ReconfigureArgs),
+    #[command(
         about = "Aggiorna alla versione indicata, con un nodo nuovo nell'altro slot; rieseguito, riprende"
     )]
     Upgrade(UpgradeArgs),
@@ -157,6 +161,41 @@ pub struct InstallArgs {
         help = "Un file con il token di lettura dei rilasci, per gli aggiornamenti"
     )]
     pub releases_token_file: Option<PathBuf>,
+}
+
+/// The options `reconfigure` changes: those of `install` about Caddy (ADR-0048).
+#[derive(Clone, Debug, Default, Args)]
+pub struct ReconfigureArgs {
+    #[arg(
+        long,
+        value_name = "URL",
+        help = "Il nuovo URL pubblico; decide anche le porte di Caddy"
+    )]
+    pub public_url: Option<String>,
+
+    #[arg(long, value_enum, help = "Il nuovo TLS: acme, files o off")]
+    pub tls: Option<Tls>,
+
+    #[arg(
+        long,
+        value_name = "FILE",
+        help = "Il certificato, con --tls files; senza, resta quello registrato"
+    )]
+    pub tls_cert: Option<PathBuf>,
+
+    #[arg(
+        long,
+        value_name = "FILE",
+        help = "La chiave del certificato, con --tls files; senza, resta quella registrata"
+    )]
+    pub tls_key: Option<PathBuf>,
+
+    #[arg(
+        long,
+        value_name = "EMAIL",
+        help = "L'indirizzo per l'autorità di certificazione, con --tls acme"
+    )]
+    pub acme_email: Option<String>,
 }
 
 #[derive(Clone, Debug, Args)]

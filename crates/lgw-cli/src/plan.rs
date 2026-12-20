@@ -217,7 +217,7 @@ fn public_url(raw: &str, tls: Tls) -> Result<Url, Failure> {
     Ok(url)
 }
 
-fn tls_name(tls: Tls) -> &'static str {
+pub fn tls_name(tls: Tls) -> &'static str {
     match tls {
         Tls::Acme => "acme",
         Tls::Files => "files",

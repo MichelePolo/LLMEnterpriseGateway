@@ -1281,7 +1281,11 @@ mese precedente. Gli aggregati giornalieri restano senza scadenza.
    riavviarlo, dal socket di amministrazione nel suo container; `lgw` copia i certificati
    `files` in `secrets/tls/`, così anche un rinnovo per rinomina arriva a Caddy, e
    `upgrade` ricarica invece di ricreare
-   ([ADR-0048](adr/0048-ricaricare-caddy-e-cambiare-l-url-pubblico.md)).
+   ([ADR-0048](adr/0048-ricaricare-caddy-e-cambiare-l-url-pubblico.md)). `lgw reconfigure`
+   cambia URL pubblico e TLS dopo l'installazione, con un piano da approvare: riavvia il
+   piano di controllo con l'URL nuovo mentre i nodi servono, ricarica Caddy e porta
+   `gateway_url` dietro all'URL. Se Caddy rifiuta la configurazione nuova, rimette tutto
+   com'era.
 8. La prova con un agente:
    - una VM QEMU sul PC, creata e buttata via da uno script;
    - Claude Code, poi Codex;

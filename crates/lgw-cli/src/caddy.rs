@@ -9,11 +9,13 @@ use serde_json::json;
 
 use crate::check;
 use crate::cli::Tls;
+use crate::dir::State;
 use crate::dir::{InstallDir, Options, Secret, private_dir, write_file};
 use crate::docker::{self, Compose};
 use crate::render;
 use crate::report::{Code, Command, Failure, Report};
 
+/// The Caddyfile in the container of Caddy.
 const CADDYFILE: &str = "/etc/caddy/Caddyfile";
 
 /// What the directory of the copies holds: certificate and key, or nothing.
@@ -31,13 +33,43 @@ fn fail(path: &Path, e: std::io::Error) -> Failure {
     Failure::internal(format!("{}: {e}", path.display()))
 }
 
-/// The copies Caddy reads now, to put back if it refuses new ones.
-pub fn current(dir: &InstallDir) -> Copies {
+/// The copies Caddy reads now.
+fn current(dir: &InstallDir) -> Copies {
     let d = copies_dir(dir);
     Copies {
         cert: fs::read_to_string(d.join("cert.pem")).ok(),
         key: fs::read_to_string(d.join("key.pem")).ok().map(Secret::new),
     }
+}
+
+/// The files of the configuration Caddy serves: its Caddyfile and the copies of the
+/// certificates. Taken before writing new ones, to put back if Caddy refuses them.
+pub struct Served {
+    caddyfile: Option<String>,
+    copies: Copies,
+}
+
+fn caddyfile_path(dir: &InstallDir) -> PathBuf {
+    dir.root().join("caddy/Caddyfile")
+}
+
+pub fn served(dir: &InstallDir) -> Served {
+    Served {
+        caddyfile: fs::read_to_string(caddyfile_path(dir)).ok(),
+        copies: current(dir),
+    }
+}
+
+/// Writes the Caddyfile of `state`; true if it changed.
+pub fn write_caddyfile(dir: &InstallDir, state: &State) -> Result<bool, Failure> {
+    write_file(&caddyfile_path(dir), &render::caddyfile(state), 0o644)
+}
+
+/// Whether the Caddyfile on disk is the one of `state`. A reload Caddy refuses puts the
+/// files back, so the Caddyfile on disk is the one Caddy serves, but for a command cut
+/// off between writing it and the reload.
+pub fn has_caddyfile_of(dir: &InstallDir, state: &State) -> bool {
+    fs::read_to_string(caddyfile_path(dir)).is_ok_and(|text| text == render::caddyfile(state))
 }
 
 /// Brings the copies to `options`: with `files`, the certificate and the key of the
@@ -126,20 +158,25 @@ pub fn reloadable(compose: &Compose) -> bool {
 }
 
 /// Reloads Caddy after its Caddyfile or the copies of the certificates changed; `before`
-/// are the copies it had. If Caddy refuses new copies, they go back to `before`: Caddy
-/// keeps the configuration it had, and a restart finds the files that go with it.
+/// is what it served. If Caddy refuses, the files go back to `before`: Caddy keeps the
+/// configuration it had, and a restart finds the files that go with it. Refused new
+/// copies are `tls.files_invalid`; anything else Caddy refuses, `caddy.not_ready`.
 pub fn reload_or_restore(
     dir: &InstallDir,
     compose: &Compose,
-    before: &Copies,
+    before: &Served,
 ) -> Result<(), Failure> {
     let Err(refused) = reload_caddy(compose) else {
         return Ok(());
     };
-    if current(dir) == *before {
+    let certificates = current(dir) != before.copies;
+    put(dir, &before.copies)?;
+    if let Some(text) = &before.caddyfile {
+        write_file(&caddyfile_path(dir), text, 0o644)?;
+    }
+    if !certificates {
         return Err(refused);
     }
-    put(dir, before)?;
     let mut failure = Failure::new(
         Code::TlsFilesInvalid,
         "Caddy rifiuta il certificato nuovo: resta in uso quello di prima.",
@@ -149,11 +186,20 @@ pub fn reload_or_restore(
     Err(failure)
 }
 
-fn caddy_running(compose: &Compose) -> Result<bool, Failure> {
-    Ok(compose
+/// Caddy must run for a reload: stopped, `caddy.not_ready`.
+pub fn ensure_running(compose: &Compose) -> Result<(), Failure> {
+    let running = compose
         .ps()?
         .iter()
-        .any(|c| c.service == "caddy" && c.status() == "running"))
+        .any(|c| c.service == "caddy" && c.status() == "running");
+    if running {
+        return Ok(());
+    }
+    Err(Failure::new(
+        Code::CaddyNotReady,
+        "Caddy non è in esecuzione.",
+        "Avvia i servizi fermi con lgw install, con le opzioni dell'installazione; lgw status dice quali sono.",
+    ))
 }
 
 /// `lgw reload`.
@@ -161,20 +207,10 @@ pub fn reload(dir: &InstallDir) -> Result<Report, Failure> {
     let state = dir.load_state()?;
     let _lock = dir.lock()?;
     let compose = Compose::new(dir, &state.project);
-    if !caddy_running(&compose)? {
-        return Err(Failure::new(
-            Code::CaddyNotReady,
-            "Caddy non è in esecuzione.",
-            "Avvia i servizi fermi con lgw install, con le opzioni dell'installazione; lgw status dice quali sono.",
-        ));
-    }
-    let before = current(dir);
+    ensure_running(&compose)?;
+    let before = served(dir);
     let certificate_changed = copy_certificates(dir, &state.options)?;
-    let caddyfile = write_file(
-        &dir.root().join("caddy/Caddyfile"),
-        &render::caddyfile(&state),
-        0o644,
-    )?;
+    let caddyfile = write_caddyfile(dir, &state)?;
     reload_or_restore(dir, &compose, &before)?;
     let text = if certificate_changed {
         "Caddy usa il certificato nuovo; le richieste in corso hanno finito con quello di prima.\n"

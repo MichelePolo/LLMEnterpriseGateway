@@ -26,7 +26,7 @@ rete come un vLLM in rete locale. Le cartelle sono temporanee: lo script non toc
 /opt/lgw. Alla fine toglie container, volumi, registro e cartelle, anche se un controllo
 fallisce. Esce con 0 se tutti i controlli passano, 1 altrimenti.
 """
-import argparse, hashlib, http.server, json, os, pathlib, re, subprocess, sys, threading, time
+import argparse, hashlib, http.server, json, os, pathlib, re, socket, subprocess, sys, threading, time
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from guide_bundle import NAME as GUIDE, bundle  # noqa: E402
@@ -43,7 +43,7 @@ PAGES = ["installazione.md", "primo-avvio.md", "provider.md", "chiavi-e-client.m
          "accesso.md", "listini-e-budget.md", "url-pubblico-e-tls.md", "aggiornamento.md",
          "backup-e-ripristino.md", "disinstallazione.md"]
 # The markers whose block the script replaces with its own values.
-REPLACED = {"scelte", "provider", "prezzi", "versione"}
+REPLACED = {"scelte", "provider", "prezzi", "versione", "nuove-scelte"}
 
 
 class Releases(http.server.ThreadingHTTPServer):
@@ -169,6 +169,8 @@ class Guide(Check):
         self.build_env = {"LGW_RELEASES_URL": f"{self.releases.base}/repos/{REPO}/releases"}
         self.version = ""
         self.port = 0
+        # The port of the public URL after reconfigure (url-pubblico-e-tls.md).
+        self.new_port = 0
         self.named: dict[str, str] = {}
 
     def replacement(self, marker: str) -> str:
@@ -187,6 +189,11 @@ class Guide(Check):
                     f'ALLOW_HOST="127.0.0.1"\nALLOW_PORT="{port}"\nMODELS="{MODEL}"\nEOF\n')
         if marker == "prezzi":
             return f"cat > ~/lgw-guida/prezzi.txt <<'EOF'\n{MODEL}  1.5  6\nEOF\n"
+        if marker == "nuove-scelte":
+            # Another port, still without TLS: Caddy moves there with a reload.
+            return ("cat > ~/lgw-guida/nuove-scelte.env <<'EOF'\n"
+                    f'NEW_URL=http://127.0.0.1:{self.new_port}\nNEW_TLS=off\n'
+                    'NEW_TLS_EXTRA=""\nEOF\n')
         if marker == "versione":
             # The same version: upgrade runs, finds the node up to date, and does nothing.
             return (f"sed -i 's/^LGW_VERSION=.*/LGW_VERSION={self.version}/' "
@@ -238,6 +245,49 @@ class Guide(Check):
         self.check(body.get("nodes_total") == 1 and body.get("nodes_applied") == 1,
                    f"propagazione: 1 nodo attivo su 1, quello acceso ({body})")
 
+    def reconfigured(self, page: list[str]):
+        """What url-pubblico-e-tls.md promises of reconfigure: the plan first, then the
+        new URL served by Caddy, the control plane on it, gateway_url along, the warning
+        for the identity provider of accesso.md, and scelte.env following. `page` holds
+        the outputs of its blocks: other pages have plans too."""
+        new_url = f"http://127.0.0.1:{self.new_port}"
+        plan = json.loads(next((o for o in page if '"command":"reconfigure"' in o
+                                and '"confirmation.required"' in o), "{}"))
+        lines = plan.get("error", {}).get("details", {}).get("plan", [])
+        self.check(any(f"→ {new_url}" in line for line in lines)
+                   and any(f"{self.port} → {self.new_port}" in line for line in lines),
+                   "reconfigure senza conferma: il piano dice URL e porte prima e dopo")
+        done = json.loads(self.named.get("riconfigura") or "{}")
+        if self.validator:
+            errors = [e.message for e in self.validator.iter_errors(done)]
+            self.check(not errors, f"lgw reconfigure: l'uscita rispetta lo schema {errors[:1]}")
+        redirect = f"{new_url}/admin/v1/auth/callback"
+        self.check(done.get("ok") is True and done.get("changed") is True
+                   and done.get("result") == {
+                       "public_url": new_url, "tls": "off", "public_ports": [self.new_port],
+                       "gateway_url_updated": True, "oidc_redirect_uri": redirect},
+                   f"reconfigure con la conferma: URL e porta nuovi, gateway_url dietro ({done.get('result')})")
+        warnings = {w["code"]: w["message"] for w in done.get("warnings", [])}
+        self.check(redirect in warnings.get("oidc.redirect_uri_changed", ""),
+                   "l'avviso per l'identity provider, con il redirect URI nuovo")
+        state = json.loads((self.dir / "state.json").read_text())
+        self.check(state["options"]["public_url"] == new_url
+                   and state["ports"]["public"] == [self.new_port],
+                   "state.json registra URL e porta nuovi")
+        _, idps = self.run_lgw("api", "GET", f"/organizations/{self.read('org')}/identity-providers")
+        data = idps.get("result", {}).get("body", {}).get("data", [])
+        self.check(bool(data) and all(i.get("redirect_uri") == redirect for i in data),
+                   "il piano di controllo è ripartito con l'URL nuovo")
+        with socket.socket() as s:
+            s.settimeout(2)
+            old_closed = s.connect_ex(("127.0.0.1", self.port)) != 0
+        self.check(old_closed and page[-1].strip() == "200",
+                   "Caddy lascia la porta vecchia e la console risponde sull'URL nuovo")
+        choices = (self.home / "lgw-guida" / "scelte.env").read_text()
+        self.check(f"LGW_URL={new_url}\n" in choices
+                   and not (self.home / "lgw-guida" / "nuove-scelte.env").exists(),
+                   "scelte.env segue l'installazione")
+
     def installed(self, out: dict[str, list[str]]):
         """What the pages before the uninstallation promise, while the installation is
         there."""
@@ -277,6 +327,7 @@ class Guide(Check):
         self.check(reload.get("ok") is True
                    and reload.get("result") == {"certificate_changed": False},
                    "lgw reload fa rileggere la configurazione a Caddy, senza certificati")
+        self.reconfigured(out["url-pubblico-e-tls.md"])
         self.check(self.named.get("proxy", "").strip() == "200",
                    "l'indirizzo del gateway si cambia con le impostazioni")
         upgrade = json.loads(out["aggiornamento.md"][1])
@@ -318,6 +369,9 @@ class Guide(Check):
             "SHA256SUMS": (f"{hashlib.sha256(binary).hexdigest()}  lgw\n"
                            f"{hashlib.sha256(guide).hexdigest()}  {GUIDE}\n").encode()}
         self.port = free_port()
+        self.new_port = free_port()
+        while self.new_port == self.port:
+            self.new_port = free_port()
         (self.home / "lgw-input").mkdir(parents=True, mode=0o700)
         for name, value in (("registry-token", REGISTRY_TOKEN),
                             ("releases-token", RELEASES_TOKEN),

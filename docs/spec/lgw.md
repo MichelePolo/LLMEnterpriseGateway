@@ -19,7 +19,7 @@ diagnosi della guida d'installazione devono avere gli stessi, e un test lo contr
 | `--dir <cartella>` | La cartella dell'installazione, predefinita `/opt/lgw` |
 | `--json` | Su stdout un solo oggetto JSON, descritto sotto. I messaggi di avanzamento vanno su stderr, in testo |
 | `--confirm` | Solo per i comandi H5: senza, il comando spiega cosa farebbe e non fa nulla |
-| `--timeout <secondi>` | Per i comandi che aspettano un servizio pronto (`install`, `upgrade`, `rollback`, `restore`), predefinito `300` |
+| `--timeout <secondi>` | Per i comandi che aspettano un servizio pronto (`install`, `reconfigure`, `upgrade`, `rollback`, `restore`), predefinito `300` |
 
 Senza `--json` l'uscita è testo in italiano, per le persone. La forma del testo non è un
 contratto.
@@ -32,6 +32,7 @@ contratto.
 | `install` | | `--public-url`, `--admin-email`, `--tls acme\|files\|off`, `--tls-cert` e `--tls-key` (con `files`), `--acme-email` (facoltativa, con `acme`), `--database-url-file` (database esterno), `--valkey`, `--registry-token-file`, `--releases-token-file` |
 | `status` | | |
 | `reload` | | |
+| `reconfigure` | sì | `--public-url`, `--tls acme\|files\|off`, `--tls-cert` e `--tls-key`, `--acme-email`, con le regole di `install`; quelle non date restano come sono |
 | `upgrade` | | `--to <versione>`, obbligatoria; `--registry-token-file`, `--releases-token-file` |
 | `rollback` | sì | |
 | `backup` | | `--out <file>`, predefinito `backups/<data e ora>.dump` nella cartella |
@@ -113,6 +114,32 @@ contratto.
     c'era. Un Caddy fermo è `caddy.not_ready`;
   - il risultato dice se il certificato è cambiato (`certificate_changed`); con
     `changed: false` Caddy aveva già tutto.
+- `reconfigure` cambia URL pubblico e TLS di un'installazione fatta
+  ([ADR-0048](../adr/0048-ricaricare-caddy-e-cambiare-l-url-pubblico.md)). Un'opzione non
+  data resta com'è; con `files`, certificato e chiave restano quelli registrati se non se
+  ne indicano altri:
+  - senza `--confirm` mostra il piano: URL, TLS e porte di Caddy prima e dopo, cosa
+    succede a `gateway_url`, il redirect URI nuovo per l'identity provider, il riavvio del
+    piano di controllo. Il cambio si può disfare, ma tocca chi sta fuori (i client con
+    l'URL vecchio, l'identity provider, le sessioni della console): lo approva la persona;
+  - con `--confirm` controlla le opzioni come `check`, con le porte nuove libere o già di
+    Caddy. Poi scrive l'ambiente del piano di controllo e lo riavvia: Admin API e console
+    si fermano qualche secondo, i nodi servono con l'ultimo snapshot. Poi scrive Caddyfile
+    e certificati e ricarica Caddy, come `reload`;
+  - se Caddy rifiuta la configurazione nuova, rimette i suoi file e l'ambiente del piano
+    di controllo di prima, ed esce con `tls.files_invalid` o `caddy.not_ready`:
+    l'installazione resta com'era;
+  - porta `gateway_url` al nuovo URL se era quello vecchio, o vuoto: un valore diverso,
+    scelto dalla console, resta. Un `restore` di un backup fatto prima del cambio riporta
+    il `gateway_url` di allora;
+  - registra le opzioni nuove in `state.json` per ultime: un `reconfigure` interrotto si
+    riprende ripetendo lo stesso comando. Con le opzioni già in esercizio non chiede
+    conferma: rimette ai valori registrati i file che non lo sono, e di solito risponde
+    `changed: false`;
+  - il risultato dà URL, TLS e porte in esercizio, se `gateway_url` è cambiato
+    (`gateway_url_updated`) e il redirect URI dell'OIDC (`oidc_redirect_uri`). Se l'URL
+    è cambiato e c'è un identity provider attivo, aggiunge l'avviso
+    `oidc.redirect_uri_changed`.
 - `uninstall` senza `--purge-data` ferma e toglie i container e lascia dati, segreti e
   backup: `install` con le stesse opzioni la riporta com'era.
 - `state.json` registra anche le immagini dell'installazione. Su un'installazione
@@ -307,15 +334,15 @@ significato cambia, si crea un codice nuovo.
 | `release.unauthorized` | 4 | L'API dei rilasci rifiuta il token di `--releases-token-file`: non valido o scaduto |
 | `registry.unreachable` | 4 | Il registro non risponde |
 | `release.checksum_mismatch` | 4 | Il `lgw` scaricato per l'aggiornamento non corrisponde al checksum del rilascio |
-| `tls.files_invalid` | 4 | Con `--tls files`: certificato o chiave mancanti, illeggibili, scaduti o che non combaciano. Con `reload` resta in uso il certificato di prima |
+| `tls.files_invalid` | 4 | Con `--tls files`: certificato o chiave mancanti, illeggibili, scaduti o che non combaciano. Con `reload` e `reconfigure` resta in uso il certificato di prima |
 | `database.unreachable` | 4 | Il database esterno non risponde, o rifiuta le credenziali |
 | `control_plane.not_ready` | 5 | Il piano di controllo non è pronto entro il tempo massimo |
 | `node.not_ready` | 5 | Il nodo nuovo non è pronto entro il tempo massimo. Lo slot vecchio resta in servizio; il piano di controllo, aggiornato per primo, resta alla versione nuova, che serve anche i nodi della precedente. `details.slot` nomina lo slot fermato |
-| `caddy.not_ready` | 5 | Caddy non è in esecuzione, o non risponde al comando di ricarica |
+| `caddy.not_ready` | 5 | Caddy non è in esecuzione, o rifiuta la configurazione nuova. `details.caddy` riporta la sua risposta, se c'è |
 | `database.not_ready` | 5 | Il PostgreSQL della compose non è pronto entro il tempo massimo |
 | `api.unavailable` | 5 | L'Admin API non risponde o risponde con un `5xx` |
 | `install.not_found` | 6 | Nella cartella non c'è un'installazione |
-| `install.options_differ` | 6 | `install` con opzioni diverse dall'installazione esistente. `details.options` nomina quelle diverse. Nulla è cambiato |
+| `install.options_differ` | 6 | `install` con opzioni diverse dall'installazione esistente. `details.options` nomina quelle diverse. Nulla è cambiato. Se sono solo URL pubblico e TLS, il rimedio indica `reconfigure` |
 | `install.foreign_files` | 6 | La cartella non è vuota e non contiene un'installazione di `lgw` |
 | `install.locked` | 6 | Un altro `lgw` sta lavorando sulla stessa installazione |
 | `setup.done_elsewhere` | 6 | Il primo avvio risulta già completato da qualcun altro, e `lgw` non ha il token di amministrazione |
@@ -327,4 +354,5 @@ significato cambia, si crea un codice nuovo.
 | Codice | Quando |
 | --- | --- |
 | `tls.off` | Installazione senza TLS: va bene dietro un proxy che fa il TLS, da dichiarare fra i proxy fidati, o per una prova |
+| `oidc.redirect_uri_changed` | `reconfigure` ha cambiato l'URL pubblico e c'è un identity provider attivo: il redirect URI nuovo, nel messaggio, va registrato nell'identity provider, altrimenti l'accesso alla console fallisce |
 | `limits.per_node_during_upgrade` | Aggiornamento senza Valkey: mentre i due slot sono accesi, i limiti contano per nodo ([ADR-0043](../adr/0043-installazione-di-produzione-con-caddy-e-slot.md#conseguenze)) |

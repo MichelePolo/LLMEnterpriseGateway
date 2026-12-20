@@ -121,34 +121,8 @@ fn say(message: &str) {
 mod tests {
     use super::*;
     use crate::dir::sample_state;
+    use crate::testing::Listening;
     use std::collections::BTreeSet;
-    use std::path::{Path, PathBuf};
-
-    struct Listening(BTreeSet<u16>);
-
-    impl Probe for Listening {
-        fn platform(&self) -> (&'static str, &'static str) {
-            ("linux", "x86_64")
-        }
-        fn docker(&self) -> Result<String, Failure> {
-            unimplemented!()
-        }
-        fn compose(&self) -> Result<String, Failure> {
-            unimplemented!()
-        }
-        fn docker_root(&self) -> Option<PathBuf> {
-            None
-        }
-        fn listening_ports(&self) -> std::io::Result<BTreeSet<u16>> {
-            Ok(self.0.clone())
-        }
-        fn free_bytes(&self, _: &Path) -> std::io::Result<u64> {
-            unimplemented!()
-        }
-        fn writable(&self, _: &Path) -> bool {
-            true
-        }
-    }
 
     #[test]
     fn a_service_starts_only_on_free_ports() {

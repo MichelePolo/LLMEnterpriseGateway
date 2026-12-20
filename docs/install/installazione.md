@@ -32,12 +32,12 @@ LGW_DIR=/opt/lgw
 LGW_URL=https://gateway.example.com
 LGW_TLS=acme
 LGW_ADMIN_EMAIL=admin@example.com
-LGW_EXTRA=
+LGW_EXTRA=""
 EOF
 ```
 
-`LGW_EXTRA` porta le opzioni facoltative di `install`, separate da spazi, con percorsi
-senza spazi:
+`LGW_EXTRA` porta le opzioni facoltative di `install`, separate da spazi e tra virgolette
+doppie, con percorsi senza spazi: per esempio `LGW_EXTRA="--valkey"`.
 
 | Caso | Da aggiungere a `LGW_EXTRA` |
 | --- | --- |

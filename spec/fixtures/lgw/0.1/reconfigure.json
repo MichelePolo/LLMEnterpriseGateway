@@ -1,0 +1,18 @@
+{
+  "schema_version": "0.1.1",
+  "ok": true,
+  "command": "reconfigure",
+  "lgw_version": "0.3.0",
+  "changed": true,
+  "exit_code": 0,
+  "result": {
+    "public_url": "https://gateway.example.com",
+    "tls": "acme",
+    "public_ports": [80, 443],
+    "gateway_url_updated": true,
+    "oidc_redirect_uri": "https://gateway.example.com/admin/v1/auth/callback"
+  },
+  "warnings": [
+    {"code": "oidc.redirect_uri_changed", "message": "L'URL pubblico è cambiato: registra nell'identity provider il redirect URI https://gateway.example.com/admin/v1/auth/callback, altrimenti l'accesso alla console fallisce."}
+  ]
+}

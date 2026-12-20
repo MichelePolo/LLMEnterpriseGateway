@@ -37,15 +37,15 @@ controlla che i due elenchi coincidano.
 | `registry.unreachable` | 4 | Il registro delle immagini non risponde: controlla che l'host esca su Internet in HTTPS, poi ripeti |
 | `release.unauthorized` | 4 | L'API dei rilasci rifiuta il token dei rilasci: la persona ne scrive uno nuovo, fine-grained con Contents: read su questo repository, nello stesso file, e ripeti con `--releases-token-file` |
 | `release.checksum_mismatch` | 4 | Il `lgw` scaricato non corrisponde al checksum, ed è stato scartato: ripeti. Se succede ancora, fermati e riportalo |
-| `tls.files_invalid` | 4 | Certificato o chiave di `--tls files` mancanti, scaduti o che non combaciano: [url-pubblico-e-tls.md](url-pubblico-e-tls.md). Dopo `reload` resta in uso il certificato di prima |
+| `tls.files_invalid` | 4 | Certificato o chiave di `--tls files` mancanti, scaduti o che non combaciano: [url-pubblico-e-tls.md](url-pubblico-e-tls.md). Dopo `reload` o `reconfigure` resta in uso il certificato di prima |
 | `database.unreachable` | 4 | Il database esterno non risponde o rifiuta le credenziali: la persona controlla l'URL nel suo file |
 | `control_plane.not_ready` | 5 | Il piano di controllo non è pronto in tempo: guarda i log di `control-plane`, poi ripeti, anche con un `--timeout` più lungo |
 | `node.not_ready` | 5 | Il nodo nuovo non è pronto in tempo; lo slot vecchio resta in servizio. Guarda i log di `gateway-a` o `gateway-b` (`error.details.slot`), poi ripeti lo stesso comando |
-| `caddy.not_ready` | 5 | Caddy non è in esecuzione o non risponde alla ricarica: `lgw status`, poi i log di `caddy`; `lgw install` riavvia i servizi fermi |
+| `caddy.not_ready` | 5 | Caddy non è in esecuzione o rifiuta la configurazione nuova (`error.details.caddy`): `lgw status`, poi i log di `caddy`; `lgw install` riavvia i servizi fermi. Dopo `reconfigure` l'installazione resta com'era |
 | `database.not_ready` | 5 | Il PostgreSQL della compose non è pronto in tempo: guarda i log di `postgres`, poi ripeti |
 | `api.unavailable` | 5 | L'Admin API non risponde: guarda `lgw status --json` e i log di `control-plane` |
 | `install.not_found` | 6 | Nella cartella non c'è un'installazione: controlla `LGW_DIR` in `~/lgw-guida/scelte.env` |
-| `install.options_differ` | 6 | C'è già un'installazione con opzioni diverse (`error.details.options`): non cambiarle per farlo passare, chiedi alla persona |
+| `install.options_differ` | 6 | C'è già un'installazione con opzioni diverse (`error.details.options`): non cambiarle per farlo passare, chiedi alla persona. Per cambiare URL pubblico o TLS c'è `reconfigure` ([url-pubblico-e-tls.md](url-pubblico-e-tls.md#cambiare-url-pubblico-o-tls)) |
 | `install.foreign_files` | 6 | La cartella contiene altri file: chiedi alla persona un'altra cartella o di svuotarla |
 | `install.locked` | 6 | Un altro `lgw` lavora sulla stessa installazione: aspetta che finisca, poi ripeti |
 | `setup.done_elsewhere` | 6 | Il primo avvio l'ha fatto qualcun altro, e `lgw` non ha il token di amministrazione: riportalo alla persona |
@@ -59,6 +59,7 @@ Gli avvisi (`warnings`) non fanno fallire il comando.
 | Codice | Cosa vuol dire |
 | --- | --- |
 | `tls.off` | L'installazione è senza TLS: va bene dietro un proxy che fa il TLS, da dichiarare fra i proxy fidati ([url-pubblico-e-tls.md](url-pubblico-e-tls.md)), o per una prova |
+| `oidc.redirect_uri_changed` | L'URL pubblico è cambiato e c'è un identity provider: la persona registra nell'identity provider il redirect URI del messaggio, altrimenti l'accesso alla console fallisce ([accesso.md](accesso.md)) |
 | `limits.per_node_during_upgrade` | Senza Valkey, durante l'aggiornamento i limiti contano per nodo, quindi per poco tempo possono raddoppiare |
 
 ## I log

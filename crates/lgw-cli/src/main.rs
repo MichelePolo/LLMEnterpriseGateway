@@ -14,6 +14,7 @@ mod host;
 mod images;
 mod install;
 mod plan;
+mod reconfigure;
 mod registry;
 mod release;
 mod render;
@@ -65,6 +66,13 @@ fn run(cli: Cli) -> Report {
         }
         Cmd::Status => status::status(&dir).unwrap_or_else(|f| Report::failure(Command::Status, f)),
         Cmd::Reload => caddy::reload(&dir).unwrap_or_else(|f| Report::failure(Command::Reload, f)),
+        Cmd::Reconfigure(args) => reconfigure::run(
+            &dir,
+            &args,
+            cli.confirm,
+            &host::System,
+            Duration::from_secs(cli.timeout),
+        ),
         Cmd::Upgrade(args) => {
             upgrade::upgrade(&dir, &args, &host::System, Duration::from_secs(cli.timeout))
         }
