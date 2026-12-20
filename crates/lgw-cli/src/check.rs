@@ -181,8 +181,9 @@ fn directory(root: &Path, probe: &dyn Probe) -> Result<String, Failure> {
             root.display()
         ));
     }
+    // The lock alone is what an install stopped before its first step leaves.
     let empty = std::fs::read_dir(root)
-        .map(|mut d| d.next().is_none())
+        .map(|d| d.flatten().all(|e| e.file_name() == crate::dir::LOCK))
         .unwrap_or(false);
     if !empty {
         return Err(foreign(root));

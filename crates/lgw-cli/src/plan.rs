@@ -7,16 +7,14 @@ use serde_json::json;
 use url::{Host, Url};
 
 use crate::cli::{InstallArgs, Tls};
-use crate::dir::{Secret, read_secret_file};
+use crate::dir::{Options, Secret, read_secret_file};
 use crate::report::{Code, Failure};
 
 #[derive(Debug)]
-#[allow(
-    dead_code,
-    reason = "install, in the next step, reads the fields that check does not"
-)]
 pub struct Plan {
     pub public_url: Url,
+    /// The administrator created at the first start: required by `install`.
+    pub admin_email: Option<String>,
     pub tls: Tls,
     /// Certificate and key, with `--tls files`.
     pub tls_files: Option<(PathBuf, PathBuf)>,
@@ -73,6 +71,14 @@ impl Plan {
             }
             _ => None,
         };
+        if let Some(email) = &args.admin_email
+            && !looks_like_email(email)
+        {
+            return Err(invalid(
+                format!("--admin-email «{email}» non è un indirizzo email."),
+                "Indica l'indirizzo dell'amministratore.",
+            ));
+        }
         if args.acme_email.is_some() && tls != Tls::Acme {
             return Err(invalid(
                 "--acme-email vale solo con --tls acme.",
@@ -115,6 +121,7 @@ impl Plan {
 
         Ok(Plan {
             public_url,
+            admin_email: args.admin_email.clone(),
             tls,
             tls_files,
             acme_email: args.acme_email.clone(),
@@ -122,6 +129,33 @@ impl Plan {
             valkey: args.valkey,
             registry_token,
         })
+    }
+
+    /// The options `install` records and compares on the next run, without secrets.
+    /// Fails without `--admin-email`, which `install` needs and `check` does not.
+    pub fn options(&self) -> Result<Options, Failure> {
+        let admin_email = self.admin_email.clone().ok_or_else(|| {
+            missing(
+                "--admin-email",
+                "è l'amministratore che il primo avvio crea",
+            )
+        })?;
+        let absolute = |p: &PathBuf| std::path::absolute(p).unwrap_or_else(|_| p.clone());
+        Ok(Options {
+            public_url: self.public_url_text(),
+            admin_email,
+            tls: self.tls,
+            tls_cert: self.tls_files.as_ref().map(|(c, _)| absolute(c)),
+            tls_key: self.tls_files.as_ref().map(|(_, k)| absolute(k)),
+            acme_email: self.acme_email.clone(),
+            external_database: self.database_url.is_some(),
+            valkey: self.valkey,
+        })
+    }
+
+    /// The public URL without the trailing slash, as the Admin API saves `gateway_url`.
+    pub fn public_url_text(&self) -> String {
+        self.public_url.as_str().trim_end_matches('/').to_string()
     }
 
     /// The ports Caddy takes on the host. With TLS, 80 (certificates, redirect to HTTPS)
@@ -274,6 +308,23 @@ mod tests {
         let mut a = args("https://gw.example.com", Tls::Acme);
         a.acme_email = Some("ops".into());
         assert_eq!(code(&a), Code::UsageInvalid);
+    }
+
+    #[test]
+    fn install_needs_the_administrator_and_records_absolute_paths() {
+        let mut a = args("https://gw.example.com:8443/", Tls::Files);
+        (a.tls_cert, a.tls_key) = (Some("gw.pem".into()), Some("/etc/ssl/gw.key".into()));
+        let plan = Plan::from_args(&a).unwrap();
+        let f = plan.options().unwrap_err();
+        assert_eq!(f.details.unwrap()["option"], "--admin-email");
+        a.admin_email = Some("not an email".into());
+        assert_eq!(code(&a), Code::UsageInvalid);
+        a.admin_email = Some("admin@example.com".into());
+        let options = Plan::from_args(&a).unwrap().options().unwrap();
+        assert_eq!(options.public_url, "https://gw.example.com:8443");
+        assert!(options.tls_cert.unwrap().is_absolute());
+        assert_eq!(options.tls_key.unwrap(), PathBuf::from("/etc/ssl/gw.key"));
+        assert!(!options.external_database);
     }
 
     #[test]

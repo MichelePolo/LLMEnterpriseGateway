@@ -1,0 +1,327 @@
+"""Prova di `lgw install` su questo host (fase 7.5, ADR-0043 e ADR-0044).
+
+Uso: python3 deploy/images/install_check.py [--control-plane IMMAGINE] [--gateway IMMAGINE]
+
+Servono le immagini della prova di fumo (vedi smoke.py, che spiega come costruirle) e
+Docker con il plugin compose. Lo script:
+
+1. avvia un registro locale su 127.0.0.1 e ci carica le due immagini, così hanno un
+   digest come quelle di un rilascio; poi toglie i riferimenti locali, e lgw le scarica;
+2. compila lgw con quei digest (LGW_CONTROL_PLANE_IMAGE, LGW_GATEWAY_IMAGE);
+3. installa in una cartella temporanea con --tls off su una porta libera, e controlla
+   servizi, Caddy davanti a piano di controllo e nodo, log, Admin API e segreti: nessuna
+   uscita di lgw e nessun file fuori da secrets/ contiene un segreto;
+   Installa anche Valkey, che il nodo usa con la password del suo file;
+4. reinstalla (nulla cambia), prova opzioni diverse (rifiutate), disinstalla tenendo i
+   dati, occupa la porta del piano di controllo (install si ferma senza mandare token),
+   reinstalla (tutto torna, senza un nuovo primo avvio), poi disinstalla con
+   --purge-data, prima senza e poi con --confirm.
+
+Ogni uscita JSON di lgw è validata con lo schema, se c'è il modulo jsonschema. Alla fine
+lo script toglie container, volumi, registro e cartella, anche se un controllo fallisce.
+Esce con 0 se tutti i controlli passano, 1 altrimenti. Solo libreria standard, più
+jsonschema facoltativo.
+"""
+import argparse, http.client, json, os, pathlib, secrets, shutil, socket, stat, subprocess
+import sys, tempfile, time
+
+HERE = pathlib.Path(__file__).resolve().parent
+ROOT = HERE.parent.parent
+SCHEMA = ROOT / "spec/schemas/lgw/0.1/output.schema.json"
+# A registry for the test only, pinned like every other image.
+REGISTRY = ("docker.io/library/registry:2@sha256:"
+            "a3d8aaa63ed8681a604f1dea0aa03f100d5895b6a58ace528858a7b332415373")
+ADMIN = "admin@example.test"
+COMMANDS = ("check", "install", "status", "logs", "api", "uninstall")
+
+
+def free_port() -> int:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def docker(*args: str, check: bool = True) -> str:
+    done = subprocess.run(["docker", *args], capture_output=True, text=True)
+    if check and done.returncode != 0:
+        raise RuntimeError(f"docker {args[0]} failed: {done.stderr.strip()}")
+    return done.stdout.strip()
+
+
+def get(port: int, path: str) -> tuple[int, bytes]:
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+    try:
+        conn.request("GET", path, headers={"accept": "application/json"})
+        resp = conn.getresponse()
+        return resp.status, resp.read()
+    finally:
+        conn.close()
+
+
+def validator():
+    try:
+        import jsonschema
+    except ImportError:
+        print("  (jsonschema non c'è: le uscite non sono validate con lo schema)")
+        return None
+    schema = json.loads(SCHEMA.read_text())
+    return jsonschema.Draft202012Validator(schema, format_checker=jsonschema.FormatChecker())
+
+
+class Check:
+    def __init__(self, cp_image: str, gw_image: str):
+        self.sources = {"control-plane": cp_image, "gateway": gw_image}
+        self.run_id = secrets.token_hex(3)
+        self.tmp = pathlib.Path(tempfile.mkdtemp(prefix="lgw-install-check-"))
+        self.dir = self.tmp / f"lgw-check-{self.run_id}"
+        self.registry = f"lgw-install-check-registry-{self.run_id}"
+        self.pushed: list[str] = []
+        self.failures: list[str] = []
+        self.outputs: list[str] = []
+        self.validator = validator()
+        self.lgw = ""
+
+    def check(self, ok: bool, label: str):
+        print(f"  {'ok ' if ok else 'NO '} {label}")
+        if not ok:
+            self.failures.append(label)
+
+    def run_lgw(self, *args: str, timeout: int = 600) -> tuple[int, dict]:
+        """Runs lgw with --json; returns the exit code and the output object."""
+        done = subprocess.run([self.lgw, "--json", "--dir", str(self.dir), *args],
+                              capture_output=True, text=True, timeout=timeout)
+        self.outputs.append(done.stdout + done.stderr)
+        command = next(a for a in args if a in COMMANDS)
+        for line in done.stderr.splitlines():
+            if line.startswith("·"):
+                print(f"       {line}")
+        try:
+            out = json.loads(done.stdout)
+        except json.JSONDecodeError:
+            raise RuntimeError(f"lgw {command}: no JSON on stdout: {done.stderr.strip()}")
+        if self.validator:
+            errors = [e.message for e in self.validator.iter_errors(out)]
+            self.check(not errors, f"lgw {command}: l'uscita rispetta lo schema {errors[:1]}")
+        self.check(out.get("exit_code") == done.returncode,
+                   f"lgw {command}: exit_code {out.get('exit_code')} = codice del processo")
+        if not out.get("ok"):
+            print(f"       {out['error']['code']}: {out['error']['message']}")
+        return done.returncode, out
+
+    def prepare(self):
+        print("Registro locale e immagini")
+        port = free_port()
+        docker("run", "-d", "--name", self.registry, "-p", f"127.0.0.1:{port}:5000", REGISTRY)
+        refs = {}
+        for name, source in self.sources.items():
+            target = f"127.0.0.1:{port}/lgw/{name}:check"
+            docker("tag", source, target)
+            for attempt in range(20):
+                if subprocess.run(["docker", "push", "--quiet", target],
+                                  capture_output=True).returncode == 0:
+                    break
+                time.sleep(0.5)
+            digests = json.loads(docker("image", "inspect", "--format",
+                                        "{{json .RepoDigests}}", target))
+            pinned = next(d for d in digests if d.startswith(f"127.0.0.1:{port}/"))
+            refs[name] = f"{target}@{pinned.split('@')[1]}"
+            # lgw must pull it, as on a new host.
+            docker("rmi", target, check=False)
+            docker("rmi", pinned, check=False)
+            self.pushed.append(target)
+        self.check(True, f"immagini nel registro: {', '.join(refs.values())}")
+
+        print("Compilazione di lgw con i digest")
+        env = dict(os.environ, LGW_CONTROL_PLANE_IMAGE=refs["control-plane"],
+                   LGW_GATEWAY_IMAGE=refs["gateway"],
+                   CARGO_TARGET_DIR=str(ROOT / "target/install-check"))
+        subprocess.run(["cargo", "build", "--quiet", "-p", "lgw-cli"], cwd=ROOT, env=env,
+                       check=True)
+        self.lgw = str(ROOT / "target/install-check/debug/lgw")
+
+    def secrets_now(self) -> list[str]:
+        """The values in secrets/, to look for them elsewhere. Never printed."""
+        values = []
+        for path in (self.dir / "secrets").rglob("*"):
+            if path.is_file() and path.suffix not in (".env", ".conf", ".json"):
+                values.append(path.read_text().strip())
+        return [v for v in values if len(v) >= 16]
+
+    def no_secret_outside(self, label: str):
+        values = self.secrets_now()
+        leaks = []
+        for path in self.dir.rglob("*"):
+            if path.is_file() and "secrets" not in path.relative_to(self.dir).parts:
+                try:
+                    text = path.read_text()
+                except (UnicodeDecodeError, PermissionError):
+                    continue
+                leaks += [str(path) for v in values if v in text]
+        leaks += ["uscita di lgw" for out in self.outputs for v in values if v in out]
+        self.check(bool(values) and not leaks,
+                   f"{label}: {len(values)} segreti, nessuno fuori da secrets/ o nelle uscite"
+                   + (f" (trovati in {sorted(set(leaks))})" if leaks else ""))
+
+    def run(self) -> bool:
+        self.prepare()
+        port = free_port()
+        url = f"http://127.0.0.1:{port}"
+        options = ["--public-url", url, "--tls", "off", "--valkey"]
+
+        print("Prerequisiti")
+        code, out = self.run_lgw("check", *options)
+        self.check(code == 0, "check passa")
+
+        print("Installazione")
+        started = time.monotonic()
+        code, out = self.run_lgw("--timeout", "180", "install", *options, "--admin-email", ADMIN)
+        self.check(code == 0 and out["changed"], f"install riesce in {time.monotonic() - started:.0f} s")
+        if code != 0:
+            return False
+        self.check([w["code"] for w in out.get("warnings", [])] == ["tls.off"], "avviso tls.off")
+        self.check(out["result"]["setup_completed"], "primo avvio completato")
+
+        mode = lambda p: stat.S_IMODE(p.stat().st_mode)
+        sec = self.dir / "secrets"
+        self.check(mode(sec) == 0o700, "secrets/ ha permessi 700")
+        tight = [p.name for p in sec.iterdir() if p.is_file() and p.name != "valkey.conf"
+                 and mode(p) != 0o600]
+        self.check(not tight, f"ogni segreto ha permessi 600 {tight}")
+        self.check(not (self.dir / "run/setup-token").exists(), "il token di setup è cancellato")
+
+        want = {"caddy": "running", "control-plane": "running", "gateway-a": "running",
+                "bifrost-a": "running", "gateway-b": "missing", "bifrost-b": "missing",
+                "postgres": "running", "valkey": "running"}
+        # PostgreSQL and Bifrost are "starting" until their Docker health check passes.
+        deadline = time.monotonic() + 60
+        while True:
+            code, out = self.run_lgw("status")
+            services = {s["name"]: s for s in out["result"]["services"]}
+            states = {n: s["state"] for n, s in services.items()}
+            if states == want or time.monotonic() > deadline:
+                break
+            time.sleep(2)
+        self.check(states == want,
+                   "status: " + ", ".join(f"{n} {s}" for n, s in states.items()))
+        self.check(services["control-plane"].get("ready") and services["gateway-a"].get("ready"),
+                   "piano di controllo e nodo pronti")
+
+        print("Caddy davanti")
+        status, _ = get(port, "/healthz")
+        self.check(status == 200, f"{url}/healthz arriva al piano di controllo ({status})")
+        status, body = get(port, "/")
+        self.check(status == 200 and b"<html" in body.lower(), f"{url}/ serve la console ({status})")
+        status, body = get(port, "/v1/models")
+        self.check(status == 401, f"{url}/v1/models arriva al nodo, che chiede una chiave ({status})")
+
+        print("Log e Admin API")
+        code, out = self.run_lgw("logs", "control-plane", "--lines", "50")
+        self.check(code == 0 and len(out["result"]["lines"]) > 0,
+                   f"logs control-plane: {len(out['result']['lines'])} righe")
+        code, out = self.run_lgw("logs", "gateway", "--since", "10m")
+        self.check(code == 0 and out["result"]["service"] == "gateway", "logs gateway (slot attivo)")
+        self.check(any("shared through the counter store" in l for l in out["result"]["lines"]),
+                   "il nodo usa Valkey, con la password del file")
+        time.sleep(5)
+        code, out = self.run_lgw("logs", "caddy", "--since", "5s")
+        lines = out["result"]["lines"] if code == 0 else ["(logs failed)"]
+        self.check(len(lines) == 0, f"Caddy non riempie il log mentre lo slot b è spento "
+                                    f"({len(lines)} righe in 5 s)")
+        for line in lines[:3]:
+            print(f"       {line[:200]}")
+        code, out = self.run_lgw("api", "GET", "/installation/settings")
+        body = out.get("result", {}).get("body", {})
+        self.check(code == 0 and body.get("gateway_url") == url
+                   and "127.0.0.1/32" in body.get("trusted_proxies", [])
+                   and out["result"].get("etag"),
+                   "impostazioni: gateway_url, Caddy fra i proxy fidati, etag")
+        self.no_secret_outside("dopo l'installazione")
+
+        print("Rieseguibile")
+        code, out = self.run_lgw("install", *options, "--admin-email", ADMIN)
+        self.check(code == 0 and not out["changed"], "install di nuovo: nulla cambia")
+        code, out = self.run_lgw("install", *options, "--admin-email", "other@example.test")
+        self.check(code == 6 and out["error"]["code"] == "install.options_differ"
+                   and out["error"]["details"]["options"] == ["--admin-email"],
+                   "install con un'altra email: install.options_differ")
+        code, out = self.run_lgw("uninstall")
+        self.check(code == 0 and out["changed"] and not out["result"]["data_removed"],
+                   "uninstall toglie i container e tiene i dati")
+        code, out = self.run_lgw("status")
+        self.check(all(s["state"] == "missing" for s in out["result"]["services"]),
+                   "dopo uninstall nessun servizio")
+        cp_port = json.loads((self.dir / "state.json").read_text())["ports"]["control_plane"]
+        with socket.socket() as squatter:
+            # Someone takes the port of the stopped control plane, to get its tokens.
+            # The connections lgw made to it may still be in TIME_WAIT.
+            squatter.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            squatter.bind(("127.0.0.1", cp_port))
+            squatter.listen()
+            code, out = self.run_lgw("install", *options, "--admin-email", ADMIN)
+            self.check(code == 4 and out["error"]["code"] == "port.in_use"
+                       and out["error"]["details"]["port"] == cp_port,
+                       "porta del piano di controllo presa da altri: install si ferma, port.in_use")
+        code, out = self.run_lgw("--timeout", "180", "install", *options, "--admin-email", ADMIN)
+        self.check(code == 0 and out["changed"], "install riporta tutto")
+        code, out = self.run_lgw("api", "GET", "/installation/settings")
+        self.check(code == 0, "lo stesso token di amministrazione funziona: dati tenuti")
+        self.no_secret_outside("dopo la reinstallazione")
+
+        print("Disinstallazione completa")
+        code, out = self.run_lgw("uninstall", "--purge-data")
+        self.check(code == 3 and out["error"]["code"] == "confirmation.required"
+                   and out["error"]["details"]["plan"],
+                   "senza --confirm: confirmation.required con il piano")
+        self.check((self.dir / "state.json").exists(), "senza --confirm nulla è cancellato")
+        project = json.loads((self.dir / "state.json").read_text())["project"]
+        code, out = self.run_lgw("--confirm", "uninstall", "--purge-data")
+        self.check(code == 0 and out["result"]["data_removed"], "con --confirm toglie tutto")
+        self.check(not any(self.dir.iterdir()), "la cartella è vuota")
+        volumes = docker("volume", "ls", "-q", "--filter", f"label=com.docker.compose.project={project}")
+        self.check(volumes == "", "nessun volume del progetto")
+        return not self.failures
+
+    def show_logs(self):
+        if not (self.dir / "state.json").exists() or not self.lgw:
+            return
+        for service in ("control-plane", "gateway", "caddy"):
+            done = subprocess.run([self.lgw, "--dir", str(self.dir), "logs", service,
+                                   "--lines", "30"], capture_output=True, text=True)
+            print(f"--- {service}\n{done.stdout}")
+
+    def close(self):
+        state = self.dir / "state.json"
+        if state.exists():
+            project = json.loads(state.read_text())["project"]
+            subprocess.run(["docker", "compose", "-p", project, "--profile", "slot-a",
+                            "--profile", "slot-b", "-f", str(self.dir / "compose.yaml"),
+                            "down", "--volumes", "--remove-orphans"], capture_output=True)
+        subprocess.run(["docker", "rm", "-f", "-v", self.registry], capture_output=True)
+        for target in self.pushed:
+            subprocess.run(["docker", "rmi", target], capture_output=True)
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--control-plane", default="lgw/control-plane:smoke")
+    parser.add_argument("--gateway", default="lgw/gateway:smoke")
+    args = parser.parse_args()
+    check = Check(args.control_plane, args.gateway)
+    try:
+        ok = check.run()
+    except Exception as e:  # noqa: BLE001 - whatever breaks, the host is cleaned below
+        check.failures.append(repr(e))
+        print(f"  NO  {e!r}")
+        ok = False
+    try:
+        if not ok:
+            check.show_logs()
+    finally:
+        check.close()
+    print("Tutto bene." if ok else f"Controlli falliti: {len(check.failures)}.")
+    return 0 if ok else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

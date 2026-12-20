@@ -29,14 +29,14 @@ contratto.
 | Comando | H5 | Opzioni proprie |
 | --- | --- | --- |
 | `check` | | Le stesse di `install`: controlla i prerequisiti di quell'installazione |
-| `install` | | `--public-url`, `--tls acme\|files\|off`, `--tls-cert` e `--tls-key` (con `files`), `--acme-email` (facoltativa, con `acme`), `--database-url-file` (database esterno), `--valkey`, `--registry-token-file` |
+| `install` | | `--public-url`, `--admin-email`, `--tls acme\|files\|off`, `--tls-cert` e `--tls-key` (con `files`), `--acme-email` (facoltativa, con `acme`), `--database-url-file` (database esterno), `--valkey`, `--registry-token-file` |
 | `status` | | |
 | `upgrade` | | `--to <versione>`, obbligatoria |
 | `rollback` | sì | |
 | `backup` | | `--out <file>`, predefinito `backups/<data e ora>.dump` nella cartella |
 | `restore` | sì | `<file>` |
 | `logs` | | `<servizio>`, `--lines <n>` (predefinito `200`), `--since <durata>` |
-| `api` | | `<metodo> <percorso>`, `--body-file`, `--secret-in`, `--secret-out`, `--idempotency-key` |
+| `api` | | `<metodo> <percorso>`, `--body-file`, `--secret-in`, `--secret-out`, `--idempotency-key`, `--if-match` |
 | `uninstall` | con `--purge-data` | `--purge-data`: toglie anche database, backup e segreti |
 | `version` | | |
 
@@ -51,8 +51,40 @@ contratto.
     di comando, dove `ps` li mostrerebbe.
   - Le porte interne le sceglie `lgw` fra quelle libere e le ricorda in `state.json`;
     `status` le mostra.
+  - `--admin-email` è l'amministratore dell'installazione creato al primo avvio. Entrerà
+    nella console con l'identity provider configurato dopo, con `lgw api`; `lgw` usa il
+    token di amministrazione, che resta in `secrets/admin-token`.
+  - Dopo il primo avvio `install` mette Caddy (`127.0.0.1/32`) fra i proxy fidati
+    dell'installazione, e l'URL pubblico come indirizzo del gateway (`gateway_url`) se
+    non ce n'è già uno: un valore scelto dalla console resta.
+  - Con `--registry-token-file` fa il login al registro con una configurazione Docker sua,
+    in `secrets/docker`, senza toccare quella dell'utente; i comandi successivi la
+    riusano.
+  - Su un'installazione completa `install` non rifà nulla: niente setup, niente segreti
+    nuovi. Avvia solo i servizi fermi, per esempio dopo `uninstall` senza
+    `--purge-data`, e risponde `changed: true` solo se ne ha avviato qualcuno.
+  - Su un'installazione a metà riprende: ogni passo che è già fatto lo salta. I controlli
+    delle porte e del registro valgono solo per un'installazione nuova: su una esistente
+    le porte sono già dei suoi servizi. Prima di avviare un servizio fermo, però, ne
+    controlla le porte: occupate da altri, `port.in_use`.
+- `install` e `api` mandano un token al piano di controllo solo se chi ascolta sulla sua
+  porta è l'utente dei container dell'installazione; altrimenti `port.in_use`, e il
+  token non parte.
+- I dati di PostgreSQL, di Caddy (certificati) e di Valkey stanno in volumi Docker del
+  progetto compose dell'installazione. Nella cartella stanno `compose.yaml`,
+  `state.json`, `caddy/` (il Caddyfile), `bifrost-config.json`, `secrets/` (permessi
+  700), `backups/`, `run/` (il token di setup, solo durante il primo avvio) e lo stato
+  dei nodi (`data/`). Così i servizi di terzi tengono i propri utenti e permessi, e
+  `uninstall --purge-data` toglie tutto.
+- Il progetto compose prende il nome della cartella (`/opt/lgw` dà `lgw`), con un
+  suffisso se Docker ha già un progetto con quel nome. Piano di controllo e nodi girano
+  con l'utente che lancia `lgw`; se è root, con l'utente `65532` delle immagini, a cui
+  `lgw` dà `run/` e `data/`.
 - `logs` accetta `control-plane`, `gateway` (lo slot attivo), `gateway-a`, `gateway-b`,
-  `bifrost`, `caddy`, `postgres` e `valkey`.
+  `bifrost` (quello dello slot attivo), `caddy`, `postgres` e `valkey`. Un servizio che
+  l'installazione non ha, come `postgres` con un database esterno, è `usage.invalid`.
+- `uninstall` senza `--purge-data` ferma e toglie i container e lascia dati, segreti e
+  backup: `install` con le stesse opzioni la riporta com'era.
 - `rollback` decide da solo se serve il ripristino del database: lo serve se il piano di
   controllo nuovo ha migrato. Il piano che mostra senza `--confirm` lo dice.
 
@@ -80,6 +112,10 @@ un segreto, e questo vale anche per i corpi delle risposte:
 - `--idempotency-key <chiave>` passa l'intestazione `Idempotency-Key`: un agente che
   ripete una creazione dopo un errore di rete ottiene il primo risultato invece di un
   secondo oggetto.
+- Le modifiche che l'Admin API protegge con `If-Match` (per esempio
+  `PUT /installation/settings`) vogliono l'etag dell'ultima lettura: il risultato di
+  `lgw api` lo riporta in `etag`, e `--if-match <etag>` lo rimanda. Un etag superato dà
+  `api.request_refused` con `412`: si rilegge e si riprova.
 
 ## Uscita JSON
 

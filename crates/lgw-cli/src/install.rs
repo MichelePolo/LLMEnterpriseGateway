@@ -1,0 +1,936 @@
+//! `lgw install` (ADR-0043, ADR-0044): writes compose and secrets, starts everything and
+//! completes the first start through the Admin API.
+//!
+//! Every step looks first at what is already there, so that a run again resumes a half
+//! installation and does nothing on a complete one but start the services that are
+//! stopped. The state is written before anything else and after each step that changes
+//! it, so that a crash leaves an installation `install` can resume.
+
+use std::collections::{BTreeSet, HashMap};
+use std::fs::{self, DirBuilder};
+use std::os::unix::fs::DirBuilderExt;
+use std::path::Path;
+use std::time::Duration;
+
+use reqwest::Method;
+use serde_json::{Value, json};
+
+use crate::api::{self, Answer};
+use crate::check;
+use crate::cli::{InstallArgs, Tls};
+use crate::dir::{
+    InstallDir, Options, Ports, Secret, Slot, State, private_dir, random_secret, write_file,
+    write_new_secret,
+};
+use crate::docker::{self, Compose};
+use crate::host::Probe;
+use crate::images;
+use crate::plan::Plan;
+use crate::registry;
+use crate::render::{self, Images};
+use crate::report::{Code, Command, Failure, LGW_VERSION, Report, Warning, WarningCode};
+use crate::wait;
+
+/// The first internal port `lgw` tries; the next free ones follow.
+const FIRST_PORT: u16 = 47081;
+/// The user of the control plane and the nodes when `lgw` runs as root: the `nonroot`
+/// user of their images.
+const IMAGE_USER: u32 = 65532;
+/// How long Caddy may take to listen once started.
+const CADDY_START: Duration = Duration::from_secs(30);
+
+fn say(message: &str) {
+    eprintln!("· {message}");
+}
+
+pub fn run(dir: &InstallDir, args: &InstallArgs, probe: &dyn Probe, timeout: Duration) -> Report {
+    install(dir, args, probe, timeout).unwrap_or_else(|f| Report::failure(Command::Install, f))
+}
+
+fn install(
+    dir: &InstallDir,
+    args: &InstallArgs,
+    probe: &dyn Probe,
+    timeout: Duration,
+) -> Result<Report, Failure> {
+    let plan = Plan::from_args(args)?;
+    let options = plan.options()?;
+    if let Some(url) = &plan.database_url
+        && !render::fits_env_file(url.expose())
+    {
+        return Err(Failure::new(
+            Code::UsageInvalid,
+            "L'URL del database contiene un apice o un a capo, che compose non può passare.",
+            "Codifica il carattere nell'URL (un apice è %27) e riprova.",
+        ));
+    }
+    let images = install_images()?;
+
+    // Checks first: a failure leaves the host as it was.
+    let resuming = recorded(dir, &options)?.is_some();
+    let token = plan.registry_token.clone();
+    let registry = move |reference: &str| registry::check_pull(reference, token.as_ref());
+    let skip = |_: &str| Ok(String::new());
+    let items = if resuming {
+        // The ports may be taken by the installation itself, and the images may be here.
+        check::items(dir, &plan, probe, &skip)
+            .into_iter()
+            .filter(|i| !i.name.starts_with("porta") && i.name != "registro")
+            .collect()
+    } else {
+        check::items(dir, &plan, probe, &registry)
+    };
+    if let Some(failure) = items.into_iter().find_map(|i| i.outcome.err()) {
+        return Err(failure);
+    }
+
+    DirBuilder::new()
+        .recursive(true)
+        .mode(0o750)
+        .create(dir.root())
+        .map_err(|e| Failure::internal(format!("{}: {e}", dir.root().display())))?;
+    let _lock = dir.lock()?;
+    let mut run = Run {
+        dir,
+        probe,
+        plan: &plan,
+        images,
+        timeout,
+        changed: false,
+    };
+    let mut state = match recorded(dir, &options)? {
+        Some(state) => state,
+        None => {
+            let state = run.new_state(options, probe)?;
+            say(&format!("installazione nuova in {}", dir.root().display()));
+            state
+        }
+    };
+    run.install(&mut state, probe)?;
+
+    let result = json!({
+        "version": state.version,
+        "public_url": state.options.public_url,
+        "active_slot": state.active_slot.as_str(),
+        "setup_completed": state.setup_completed,
+        "secrets_dir": dir.secrets().display().to_string(),
+    });
+    let text = format!(
+        "{}Il gateway risponde su {}.\nI segreti sono in {} (permessi 600): lgw non li mostra.\n",
+        if run.changed {
+            ""
+        } else {
+            "Nulla da fare: l'installazione era già completa e avviata.\n"
+        },
+        state.options.public_url,
+        dir.secrets().display()
+    );
+    let mut report = Report::success(Command::Install, run.changed, result, text);
+    if state.options.tls == Tls::Off {
+        report.warnings.push(Warning {
+            code: WarningCode::TlsOff,
+            message: "Installazione senza TLS: va bene dietro un proxy che fa il TLS, da dichiarare fra i proxy fidati, o per una prova.".into(),
+        });
+    }
+    Ok(report)
+}
+
+fn install_images() -> Result<Images, Failure> {
+    let [control_plane, gateway] = images::ours().ok_or_else(images::development_build)?;
+    let third: HashMap<&str, String> = images::third_party()
+        .into_iter()
+        .map(|i| (i.name, i.reference))
+        .collect();
+    Ok(Images {
+        control_plane: control_plane.reference,
+        gateway: gateway.reference,
+        caddy: third["caddy"].clone(),
+        postgres: third["postgres"].clone(),
+        bifrost: third["bifrost"].clone(),
+        valkey: third["valkey"].clone(),
+    })
+}
+
+/// The installation already in `dir`, if any, after checking that `options` are its own.
+fn recorded(dir: &InstallDir, options: &Options) -> Result<Option<State>, Failure> {
+    if !dir.has_state() {
+        return Ok(None);
+    }
+    let state = dir.load_state()?;
+    let differ = differing(&state.options, options);
+    if differ.is_empty() {
+        return Ok(Some(state));
+    }
+    Err(Failure::new(
+        Code::InstallOptionsDiffer,
+        format!(
+            "In {} c'è un'installazione fatta con opzioni diverse: {}.",
+            dir.root().display(),
+            differ.join(", ")
+        ),
+        format!(
+            "Ripeti install con le opzioni registrate in {} (non contiene segreti), oppure installa in un'altra cartella.",
+            dir.state_file().display()
+        ),
+    )
+    .with_details(json!({ "options": differ })))
+}
+
+/// The options, by name, whose values differ.
+fn differing(old: &Options, new: &Options) -> Vec<&'static str> {
+    let mut names = Vec::new();
+    let mut compare = |same: bool, name| {
+        if !same {
+            names.push(name);
+        }
+    };
+    compare(old.public_url == new.public_url, "--public-url");
+    compare(old.admin_email == new.admin_email, "--admin-email");
+    compare(old.tls == new.tls, "--tls");
+    compare(old.tls_cert == new.tls_cert, "--tls-cert");
+    compare(old.tls_key == new.tls_key, "--tls-key");
+    compare(old.acme_email == new.acme_email, "--acme-email");
+    compare(
+        old.external_database == new.external_database,
+        "--database-url-file",
+    );
+    compare(old.valkey == new.valkey, "--valkey");
+    names
+}
+
+/// The compose project of a new installation: the name of the directory, when Docker has
+/// no project by that name yet.
+fn project_name(
+    root: &Path,
+    taken: &dyn Fn(&str) -> Result<bool, Failure>,
+) -> Result<String, Failure> {
+    let base: String = root
+        .file_name()
+        .map(|n| n.to_string_lossy().to_lowercase())
+        .unwrap_or_default()
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
+        .collect();
+    let base = base.trim_start_matches(['-', '_']);
+    let base = if base.is_empty() { "lgw" } else { base };
+    if !taken(base)? {
+        return Ok(base.to_string());
+    }
+    loop {
+        let random = random_secret()?;
+        let name = format!("{base}-{}", &random.expose()[..6]);
+        if !taken(&name)? {
+            return Ok(name);
+        }
+    }
+}
+
+/// The first `count` ports from [`FIRST_PORT`] that nobody listens on and that are not in
+/// `avoid`.
+fn free_ports(listening: &BTreeSet<u16>, avoid: &[u16], count: usize) -> Result<Vec<u16>, Failure> {
+    let ports: Vec<u16> = (FIRST_PORT..=u16::MAX)
+        .filter(|p| !listening.contains(p) && !avoid.contains(p))
+        .take(count)
+        .collect();
+    if ports.len() == count {
+        Ok(ports)
+    } else {
+        Err(Failure::internal("no free ports above 47081"))
+    }
+}
+
+/// The user of the control plane and of the nodes, and whether `lgw` must give them their
+/// directories: as root, the user of the images; otherwise this user, who owns them.
+fn container_user() -> (String, bool) {
+    let uid = rustix::process::geteuid();
+    if uid.is_root() {
+        (format!("{IMAGE_USER}:{IMAGE_USER}"), true)
+    } else {
+        let gid = rustix::process::getegid();
+        (format!("{}:{}", uid.as_raw(), gid.as_raw()), false)
+    }
+}
+
+struct Run<'a> {
+    dir: &'a InstallDir,
+    probe: &'a dyn Probe,
+    plan: &'a Plan,
+    images: Images,
+    timeout: Duration,
+    changed: bool,
+}
+
+impl Run<'_> {
+    fn new_state(&mut self, options: Options, probe: &dyn Probe) -> Result<State, Failure> {
+        let project = project_name(self.dir.root(), &docker::project_in_use)?;
+        let listening = probe
+            .listening_ports()
+            .map_err(|e| Failure::internal(format!("listening ports: {e}")))?;
+        let public = self.plan.public_ports();
+        let count = 5 + usize::from(!options.external_database) + usize::from(options.valkey);
+        let mut ports = free_ports(&listening, &public, count)?.into_iter();
+        let mut next = || ports.next().expect("counted above");
+        let state = State {
+            version: LGW_VERSION.to_string(),
+            project,
+            ports: Ports {
+                control_plane: next(),
+                gateway_a: next(),
+                gateway_b: next(),
+                bifrost_a: next(),
+                bifrost_b: next(),
+                postgres: (!options.external_database).then(&mut next),
+                valkey: options.valkey.then(&mut next),
+                public,
+            },
+            options,
+            active_slot: Slot::A,
+            setup_completed: false,
+            container_user: container_user().0,
+        };
+        self.dir.save_state(&state)?;
+        self.changed = true;
+        Ok(state)
+    }
+
+    fn install(&mut self, state: &mut State, probe: &dyn Probe) -> Result<(), Failure> {
+        let dir = self.dir;
+        self.layout()?;
+        let secret = |run: &mut Run, name: &str| -> Result<Secret, Failure> {
+            let (secret, new) = dir.ensure_secret(name)?;
+            run.changed |= new;
+            Ok(secret)
+        };
+        let master_key = secret(self, "master-key")?;
+        let bifrost_admin_password = secret(self, "bifrost-admin-password")?;
+        let bifrost_setup_token = secret(self, "bifrost-setup-token")?;
+        let postgres_password = match state.options.external_database {
+            false => Some(secret(self, "postgres-password")?),
+            true => None,
+        };
+        let valkey_password = match state.options.valkey {
+            true => Some(secret(self, "valkey-password")?),
+            false => None,
+        };
+        let database_url = match (&postgres_password, &self.plan.database_url) {
+            (Some(pw), _) => render::internal_database_url(state, pw),
+            (None, Some(url)) => {
+                // The URL of the first install stays: an install again changes nothing.
+                let file = dir.secret("database-url");
+                if !file.exists() {
+                    write_new_secret(&file, url)
+                        .map_err(|e| Failure::internal(format!("{}: {e}", file.display())))?;
+                    self.changed = true;
+                }
+                crate::dir::read_secret_file(&file, "--database-url-file")?
+            }
+            (None, None) => unreachable!("an external database comes with its URL"),
+        };
+        let secrets = render::Secrets {
+            master_key: &master_key,
+            database_url: &database_url,
+            bifrost_admin_password: &bifrost_admin_password,
+            bifrost_setup_token: &bifrost_setup_token,
+            valkey_password: valkey_password.as_ref(),
+        };
+
+        self.write(
+            &dir.compose_file(),
+            &render::compose(state, &self.images),
+            0o640,
+        )?;
+        self.write(
+            &dir.root().join("caddy/Caddyfile"),
+            &render::caddyfile(state),
+            0o644,
+        )?;
+        self.write(
+            &dir.root().join("bifrost-config.json"),
+            render::BIFROST_CONFIG,
+            0o644,
+        )?;
+        self.write(
+            &dir.secret("control-plane.env"),
+            &render::control_plane_env(state, &secrets),
+            0o600,
+        )?;
+        self.write(
+            &dir.secret("bifrost.env"),
+            &render::bifrost_env(&secrets),
+            0o600,
+        )?;
+        if let Some(pw) = &postgres_password {
+            self.write(
+                &dir.secret("postgres.env"),
+                &render::postgres_env(pw),
+                0o600,
+            )?;
+        }
+        if let Some(pw) = &valkey_password {
+            // Read by the valkey user of the container; secrets/ keeps others out.
+            self.write(&dir.secret("valkey.conf"), &render::valkey_conf(pw), 0o644)?;
+        }
+
+        self.pull_images(state)?;
+        let project = state.project.clone();
+        let compose = Compose::new(dir, &project);
+        let mut running: BTreeSet<String> = compose
+            .ps()?
+            .into_iter()
+            .filter(|c| c.status() != "stopped")
+            .map(|c| c.service)
+            .collect();
+
+        self.database(state, &compose, &mut running)?;
+        if self.start(state, &compose, &mut running, &["control-plane"])? {
+            say("piano di controllo avviato");
+        }
+        let cp = state.ports.control_plane;
+        if !wait::until(self.timeout, || wait::http_ok(cp, "/healthz")) {
+            return Err(Failure::new(
+                Code::ControlPlaneNotReady,
+                format!(
+                    "Il piano di controllo non è pronto dopo {} secondi.",
+                    self.timeout.as_secs()
+                ),
+                "Guarda il log con lgw logs control-plane, correggi e ripeti lgw install.",
+            ));
+        }
+
+        // From here tokens go to the control plane: only if the port is really its own.
+        crate::host::control_plane_owned(cp, state.container_uid()?)?;
+        self.setup(state)?;
+        let admin = dir.read_admin_token()?;
+        self.settings(state, &admin)?;
+        let signing_key = self.signing_key(cp, &admin)?;
+        for slot in [Slot::A, Slot::B] {
+            let token = self.node_token(state, slot, &admin)?;
+            let env = render::gateway_env(state, slot, &token, &signing_key, &secrets);
+            self.write(
+                &dir.secret(&format!("gateway-{}.env", slot.as_str())),
+                &env,
+                0o600,
+            )?;
+        }
+
+        if let Some(port) = state.ports.valkey {
+            self.start(state, &compose, &mut running, &["valkey"])?;
+            if !wait::until(self.timeout, || wait::tcp_open("127.0.0.1", port)) {
+                return Err(Failure::internal("valkey does not accept connections"));
+            }
+        }
+        let slot = state.active_slot;
+        let node = [render::bifrost_service(slot), render::gateway_service(slot)];
+        if self.start(state, &compose, &mut running, &node)? {
+            say(&format!("nodo avviato nello slot {}", slot.as_str()));
+        }
+        let gw = state.ports.gateway(slot);
+        if !wait::until(self.timeout, || wait::http_ok(gw, "/readyz")) {
+            return Err(Failure::new(
+                Code::NodeNotReady,
+                format!(
+                    "Il nodo dello slot {} non è pronto dopo {} secondi.",
+                    slot.as_str(),
+                    self.timeout.as_secs()
+                ),
+                format!(
+                    "Guarda il log con lgw logs gateway-{}, correggi e ripeti lgw install.",
+                    slot.as_str()
+                ),
+            )
+            .with_details(json!({ "slot": slot.as_str() })));
+        }
+        self.caddy(state, &compose, &mut running, probe)
+    }
+
+    fn write(&mut self, path: &Path, text: &str, mode: u32) -> Result<(), Failure> {
+        self.changed |= write_file(path, text, mode)?;
+        Ok(())
+    }
+
+    /// The directories of the installation. As root, those the containers write go to
+    /// the user of the images.
+    fn layout(&mut self) -> Result<(), Failure> {
+        let dir = self.dir;
+        let fail = |p: &Path, e: std::io::Error| Failure::internal(format!("{}: {e}", p.display()));
+        private_dir(&dir.secrets()).map_err(|e| fail(&dir.secrets(), e))?;
+        private_dir(&dir.backups()).map_err(|e| fail(&dir.backups(), e))?;
+        let caddy = dir.root().join("caddy");
+        DirBuilder::new()
+            .recursive(true)
+            .mode(0o750)
+            .create(&caddy)
+            .map_err(|e| fail(&caddy, e))?;
+        let (_, give) = container_user();
+        for path in [dir.run(), dir.node_data(Slot::A), dir.node_data(Slot::B)] {
+            private_dir(&path).map_err(|e| fail(&path, e))?;
+            if give {
+                let (uid, gid) = (
+                    rustix::process::Uid::from_raw(IMAGE_USER),
+                    rustix::process::Gid::from_raw(IMAGE_USER),
+                );
+                rustix::fs::chown(&path, Some(uid), Some(gid))
+                    .map_err(|e| Failure::internal(format!("chown {}: {e}", path.display())))?;
+            }
+        }
+        Ok(())
+    }
+
+    fn pull_images(&mut self, state: &State) -> Result<(), Failure> {
+        let i = &self.images;
+        let mut wanted = vec![
+            (&i.control_plane, true),
+            (&i.gateway, true),
+            (&i.caddy, false),
+            (&i.bifrost, false),
+        ];
+        if !state.options.external_database {
+            wanted.push((&i.postgres, false));
+        }
+        if state.options.valkey {
+            wanted.push((&i.valkey, false));
+        }
+        let config = self.dir.secret("docker");
+        let mut logged_in = false;
+        for (reference, ours) in wanted {
+            if docker::image_present(reference)? {
+                continue;
+            }
+            if ours
+                && !logged_in
+                && let Some(token) = &self.plan.registry_token
+            {
+                let host = registry::Reference::parse(reference)
+                    .map(|r| r.host)
+                    .unwrap_or_default();
+                private_dir(&config)
+                    .map_err(|e| Failure::internal(format!("{}: {e}", config.display())))?;
+                docker::login(&host, token, &config)?;
+                logged_in = true;
+            }
+            say(&format!("scarico {reference}"));
+            let with = (ours && config.join("config.json").is_file()).then_some(config.as_path());
+            docker::pull(reference, with)?;
+            self.changed = true;
+        }
+        Ok(())
+    }
+
+    /// Starts the services of `names` that are not up; true if it started some.
+    /// Starts the services of `names` that are not up; true if it started some. The
+    /// ports of a service that is down must be free: a process that took one would get
+    /// the traffic, and the tokens, of the service.
+    fn start(
+        &mut self,
+        state: &State,
+        compose: &Compose,
+        running: &mut BTreeSet<String>,
+        names: &[&str],
+    ) -> Result<bool, Failure> {
+        let missing: Vec<&str> = names
+            .iter()
+            .copied()
+            .filter(|n| !running.contains(*n))
+            .collect();
+        if missing.is_empty() {
+            return Ok(false);
+        }
+        let listening = self
+            .probe
+            .listening_ports()
+            .map_err(|e| Failure::internal(format!("listening ports: {e}")))?;
+        for name in &missing {
+            let ports = match *name {
+                "caddy" => state.ports.public.clone(),
+                other => render::port(state, other).into_iter().collect(),
+            };
+            if let Some(port) = ports.into_iter().find(|p| listening.contains(p)) {
+                return Err(Failure::new(
+                    Code::PortInUse,
+                    format!("La porta {port} di {name} è occupata da un processo che non è dell'installazione."),
+                    format!("Guarda chi la usa (ss -ltnp 'sport = :{port}'), fermalo, poi ripeti lgw install."),
+                )
+                .with_details(json!({ "port": port })));
+            }
+        }
+        compose.up(&missing)?;
+        running.extend(missing.iter().map(|n| n.to_string()));
+        self.changed = true;
+        Ok(true)
+    }
+
+    fn database(
+        &mut self,
+        state: &State,
+        compose: &Compose,
+        running: &mut BTreeSet<String>,
+    ) -> Result<(), Failure> {
+        if state.options.external_database {
+            let url = crate::dir::read_secret_file(
+                &self.dir.secret("database-url"),
+                "--database-url-file",
+            )?;
+            let parsed = url::Url::parse(url.expose()).ok();
+            let host = parsed
+                .as_ref()
+                .and_then(|u| u.host_str().map(str::to_string))
+                .unwrap_or_default();
+            let port = parsed.as_ref().and_then(url::Url::port).unwrap_or(5432);
+            if !wait::tcp_open(&host, port) {
+                return Err(Failure::new(
+                    Code::DatabaseUnreachable,
+                    format!("Il database esterno su {host}:{port} non risponde."),
+                    "Controlla l'URL nel file di --database-url-file e che il database accetti connessioni da questo host.",
+                )
+                .with_details(json!({ "host": host, "port": port })));
+            }
+            return Ok(());
+        }
+        if self.start(state, compose, running, &["postgres"])? {
+            say("PostgreSQL avviato");
+        }
+        // Over TCP: while the image initializes the database, a first server listens only
+        // on the socket, then stops.
+        let ready = || {
+            compose.exec_ok(
+                "postgres",
+                &[
+                    "pg_isready",
+                    "-h",
+                    "127.0.0.1",
+                    "-U",
+                    "gateway",
+                    "-d",
+                    "gateway",
+                ],
+            )
+        };
+        if wait::until(self.timeout, ready) {
+            Ok(())
+        } else {
+            Err(Failure::new(
+                Code::DatabaseNotReady,
+                format!(
+                    "PostgreSQL non è pronto dopo {} secondi.",
+                    self.timeout.as_secs()
+                ),
+                "Guarda il log con lgw logs postgres, poi ripeti lgw install.",
+            ))
+        }
+    }
+
+    /// The first start: the administrator from `--admin-email`, its token in
+    /// `secrets/admin-token`.
+    fn setup(&mut self, state: &mut State) -> Result<(), Failure> {
+        let dir = self.dir;
+        if state.setup_completed {
+            return Ok(());
+        }
+        if dir.read_admin_token().is_err() {
+            let cp = state.ports.control_plane;
+            let status = api::call(cp, &Method::GET, "/setup", None, None, &[])?;
+            let required = status.body.as_ref().and_then(|b| b["required"].as_bool());
+            if required != Some(true) {
+                return Err(done_elsewhere());
+            }
+            let file = dir.run().join("setup-token");
+            if !wait::until(self.timeout, || file.is_file()) {
+                return Err(Failure::internal(format!(
+                    "{} was not written",
+                    file.display()
+                )));
+            }
+            let token = crate::dir::read_secret_file(&file, "GATEWAY_SETUP_TOKEN_FILE")?;
+            let body = json!({ "administrator": { "email": state.options.admin_email } });
+            let answer = api::call(cp, &Method::POST, "/setup", Some(&body), Some(&token), &[])?;
+            match answer.status {
+                201 => {}
+                409 => return Err(done_elsewhere()),
+                _ => return Err(refused(answer)),
+            }
+            let secret = answer
+                .body
+                .as_ref()
+                .and_then(|b| b.pointer("/access_token/secret"))
+                .and_then(Value::as_str)
+                .ok_or_else(|| Failure::internal("the setup answer has no access token"))?;
+            write_new_secret(&dir.admin_token(), &Secret::new(secret.to_string()))
+                .map_err(|e| Failure::internal(format!("{}: {e}", dir.admin_token().display())))?;
+            let _ = fs::remove_file(&file);
+            say(&format!(
+                "primo avvio completato: amministratore {}",
+                state.options.admin_email
+            ));
+        }
+        state.setup_completed = true;
+        dir.save_state(state)?;
+        self.changed = true;
+        Ok(())
+    }
+
+    /// The installation settings an installation needs (see [`settings_to_write`]).
+    fn settings(&mut self, state: &State, admin: &Secret) -> Result<(), Failure> {
+        let cp = state.ports.control_plane;
+        let read = api::call(
+            cp,
+            &Method::GET,
+            "/installation/settings",
+            None,
+            Some(admin),
+            &[],
+        )?;
+        if read.status != 200 {
+            return Err(refused(read));
+        }
+        let current = read.body.clone().unwrap_or_else(|| json!({}));
+        let Some(settings) = settings_to_write(&current, &state.options.public_url) else {
+            return Ok(());
+        };
+        let etag = read.etag.unwrap_or_default();
+        let headers = [
+            ("If-Match", etag.as_str()),
+            ("x-gateway-change-reason", "lgw install"),
+        ];
+        let write = api::call(
+            cp,
+            &Method::PUT,
+            "/installation/settings",
+            Some(&settings),
+            Some(admin),
+            &headers,
+        )?;
+        if write.status != 200 {
+            return Err(refused(write));
+        }
+        self.changed = true;
+        Ok(())
+    }
+
+    fn signing_key(&self, cp: u16, admin: &Secret) -> Result<String, Failure> {
+        let answer = api::call(
+            cp,
+            &Method::GET,
+            "/installation/snapshot-signing-key",
+            None,
+            Some(admin),
+            &[],
+        )?;
+        if answer.status != 200 {
+            return Err(refused(answer));
+        }
+        answer
+            .body
+            .as_ref()
+            .and_then(|b| b["public_key"].as_str())
+            .map(str::to_string)
+            .ok_or_else(|| Failure::internal("the signing key answer has no public_key"))
+    }
+
+    /// The token of the node of `slot`: registered once, kept in `secrets/`.
+    fn node_token(&mut self, state: &State, slot: Slot, admin: &Secret) -> Result<Secret, Failure> {
+        let file = self.dir.secret(&format!("node-token-{}", slot.as_str()));
+        if let Ok(token) = crate::dir::read_secret_file(&file, "node-token") {
+            return Ok(token);
+        }
+        let name = render::gateway_service(slot);
+        // The same key on a run again returns the first token, if that run was cut off
+        // before saving it.
+        let key = format!("lgw-install-{}-{name}", state.project);
+        let answer = api::call(
+            state.ports.control_plane,
+            &Method::POST,
+            "/installation/nodes",
+            Some(&json!({ "name": name })),
+            Some(admin),
+            &[("Idempotency-Key", key.as_str())],
+        )?;
+        if answer.status != 201 {
+            return Err(refused(answer));
+        }
+        let token = answer
+            .body
+            .as_ref()
+            .and_then(|b| b["token"].as_str())
+            .ok_or_else(|| Failure::internal("the node answer has no token"))?;
+        let token = Secret::new(token.to_string());
+        write_new_secret(&file, &token)
+            .map_err(|e| Failure::internal(format!("{}: {e}", file.display())))?;
+        self.changed = true;
+        Ok(token)
+    }
+
+    fn caddy(
+        &mut self,
+        state: &State,
+        compose: &Compose,
+        running: &mut BTreeSet<String>,
+        probe: &dyn Probe,
+    ) -> Result<(), Failure> {
+        if self.start(state, compose, running, &["caddy"])? {
+            say("Caddy avviato");
+        }
+        let ports = state.ports.public.clone();
+        let listening = || {
+            probe
+                .listening_ports()
+                .is_ok_and(|l| ports.iter().all(|p| l.contains(p)))
+        };
+        let up = || {
+            compose.ps().is_ok_and(|cs| {
+                cs.iter()
+                    .any(|c| c.service == "caddy" && c.status() == "running")
+            })
+        };
+        if wait::until(CADDY_START, || listening() && up()) {
+            return Ok(());
+        }
+        if state.options.tls == Tls::Files {
+            return Err(Failure::new(
+                Code::TlsFilesInvalid,
+                "Caddy non parte con il certificato e la chiave indicati.",
+                "Controlla che certificato e chiave combacino e non siano scaduti (lgw logs caddy), poi ripeti lgw install.",
+            ));
+        }
+        Err(Failure::internal("Caddy did not start: see lgw logs caddy"))
+    }
+}
+
+/// The installation settings to write, if any, so that the installation works behind
+/// its Caddy:
+///
+/// - Caddy, on 127.0.0.1, among the trusted proxies (ADR-0040): without it every client
+///   would look like 127.0.0.1. Put back if missing.
+/// - The public URL as the address of the gateway (ADR-0033), only when there is none: a
+///   value set from the console, say for a load balancer in front, stays.
+fn settings_to_write(current: &Value, public_url: &str) -> Option<Value> {
+    let mut settings = current.clone();
+    let mut change = false;
+    if settings["gateway_url"].as_str().is_none_or(str::is_empty) {
+        settings["gateway_url"] = json!(public_url);
+        change = true;
+    }
+    let caddy = "127.0.0.1/32";
+    let mut proxies = settings["trusted_proxies"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
+    if !proxies.iter().any(|p| p == caddy) {
+        proxies.push(json!(caddy));
+        settings["trusted_proxies"] = Value::Array(proxies);
+        change = true;
+    }
+    change.then_some(settings)
+}
+
+fn done_elsewhere() -> Failure {
+    Failure::new(
+        Code::SetupDoneElsewhere,
+        "Il primo avvio risulta già completato, ma lgw non ha il token di amministrazione.",
+        "Se il database viene da un'altra installazione, installa con un database nuovo; altrimenti chiedi un token a chi ha fatto il primo avvio.",
+    )
+}
+
+/// An answer of the Admin API that `install` did not expect.
+fn refused(answer: Answer) -> Failure {
+    let mut problem = answer.body.unwrap_or(Value::Null);
+    api::hide_secrets(&mut problem);
+    let code = if answer.status >= 500 {
+        Code::ApiUnavailable
+    } else {
+        Code::ApiRequestRefused
+    };
+    Failure::new(
+        code,
+        format!(
+            "L'Admin API ha risposto {} durante l'installazione.",
+            answer.status
+        ),
+        "Guarda il log con lgw logs control-plane, poi ripeti lgw install.",
+    )
+    .with_details(json!({ "status": answer.status, "problem": problem }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::dir::sample_state;
+
+    #[test]
+    fn ports_skip_the_taken_ones_and_those_of_caddy() {
+        let listening = BTreeSet::from([47081, 47083]);
+        assert_eq!(
+            free_ports(&listening, &[47082], 3).unwrap(),
+            [47084, 47085, 47086]
+        );
+        let everything: BTreeSet<u16> = (FIRST_PORT..=u16::MAX).collect();
+        assert_eq!(
+            free_ports(&everything, &[], 1).unwrap_err().code,
+            Code::InternalError
+        );
+    }
+
+    #[test]
+    fn the_project_is_named_after_the_directory_unless_docker_has_it() {
+        let free = |_: &str| Ok(false);
+        assert_eq!(project_name(Path::new("/opt/lgw"), &free).unwrap(), "lgw");
+        assert_eq!(
+            project_name(Path::new("/srv/My Gateway.1"), &free).unwrap(),
+            "mygateway1"
+        );
+        assert_eq!(project_name(Path::new("/srv/__"), &free).unwrap(), "lgw");
+        let lgw_taken = |name: &str| Ok(name == "lgw");
+        let name = project_name(Path::new("/opt/lgw"), &lgw_taken).unwrap();
+        assert!(name.starts_with("lgw-") && name.len() == 10, "{name}");
+    }
+
+    #[test]
+    fn differing_options_are_named() {
+        let old = sample_state(47081).options;
+        let mut new = old.clone();
+        assert!(differing(&old, &new).is_empty());
+        new.public_url = "http://127.0.0.1:47090".into();
+        new.valkey = true;
+        new.external_database = true;
+        assert_eq!(
+            differing(&old, &new),
+            ["--public-url", "--database-url-file", "--valkey"]
+        );
+    }
+
+    #[test]
+    fn settings_add_what_is_missing_and_keep_what_someone_chose() {
+        let url = "https://gw.example.com";
+        let fresh = json!({"trusted_proxies": [], "ledger_retention_months": 13});
+        assert_eq!(
+            settings_to_write(&fresh, url).unwrap(),
+            json!({"trusted_proxies": ["127.0.0.1/32"], "ledger_retention_months": 13, "gateway_url": url})
+        );
+        let chosen =
+            json!({"gateway_url": "https://lb.example.com/llm", "trusted_proxies": ["10.0.0.0/8"]});
+        assert_eq!(
+            settings_to_write(&chosen, url).unwrap(),
+            json!({"gateway_url": "https://lb.example.com/llm", "trusted_proxies": ["10.0.0.0/8", "127.0.0.1/32"]})
+        );
+        let done = json!({"gateway_url": url, "trusted_proxies": ["127.0.0.1/32"]});
+        assert_eq!(settings_to_write(&done, url), None);
+        let null = json!({"gateway_url": null, "trusted_proxies": ["127.0.0.1/32"]});
+        assert_eq!(settings_to_write(&null, url).unwrap()["gateway_url"], url);
+    }
+
+    #[test]
+    fn an_unexpected_answer_names_its_status_without_secrets() {
+        let f = refused(Answer {
+            status: 422,
+            etag: None,
+            body: Some(json!({"title": "invalid"})),
+        });
+        assert_eq!(f.code, Code::ApiRequestRefused);
+        assert_eq!(f.details.unwrap()["status"], 422);
+        let f = refused(Answer {
+            status: 503,
+            etag: None,
+            body: None,
+        });
+        assert_eq!(f.code, Code::ApiUnavailable);
+    }
+}

@@ -82,16 +82,7 @@ impl Probe for System {
     }
 
     fn listening_ports(&self) -> io::Result<BTreeSet<u16>> {
-        let mut ports = BTreeSet::new();
-        for table in ["/proc/net/tcp", "/proc/net/tcp6"] {
-            match std::fs::read_to_string(table) {
-                Ok(text) => ports.extend(listening_in(&text)),
-                // Without IPv6 there is no tcp6.
-                Err(e) if e.kind() == io::ErrorKind::NotFound && table.ends_with('6') => {}
-                Err(e) => return Err(e),
-            }
-        }
-        Ok(ports)
+        Ok(listeners()?.into_iter().map(|(port, _)| port).collect())
     }
 
     fn free_bytes(&self, path: &Path) -> io::Result<u64> {
@@ -105,20 +96,66 @@ impl Probe for System {
     }
 }
 
-/// The local ports in state LISTEN (`0A`) of a /proc/net/tcp table.
-pub fn listening_in(table: &str) -> BTreeSet<u16> {
+/// The local port and the owner (uid) of each socket in state LISTEN (`0A`) of a
+/// /proc/net/tcp table.
+pub fn listeners_in(table: &str) -> Vec<(u16, u32)> {
     table
         .lines()
         .skip(1)
         .filter_map(|line| {
             let fields: Vec<&str> = line.split_whitespace().collect();
-            let (local, state) = (fields.get(1)?, fields.get(3)?);
+            let (local, state, uid) = (fields.get(1)?, fields.get(3)?, fields.get(7)?);
             if *state != "0A" {
                 return None;
             }
-            u16::from_str_radix(local.rsplit_once(':')?.1, 16).ok()
+            let port = u16::from_str_radix(local.rsplit_once(':')?.1, 16).ok()?;
+            Some((port, uid.parse().ok()?))
         })
         .collect()
+}
+
+fn listeners() -> io::Result<Vec<(u16, u32)>> {
+    let mut found = Vec::new();
+    for table in ["/proc/net/tcp", "/proc/net/tcp6"] {
+        match std::fs::read_to_string(table) {
+            Ok(text) => found.extend(listeners_in(&text)),
+            // Without IPv6 there is no tcp6.
+            Err(e) if e.kind() == io::ErrorKind::NotFound && table.ends_with('6') => {}
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(found)
+}
+
+/// Whether what listens on `port` is the service of the installation, before `lgw`
+/// sends it a token: every listener there must belong to `uid`, the user of the
+/// containers. A process of another user that took the port while the service was
+/// stopped would otherwise get the token.
+pub fn owned_by(port: u16, uid: u32, found: &[(u16, u32)]) -> Result<(), Failure> {
+    let owners: Vec<u32> = found
+        .iter()
+        .filter(|(p, _)| *p == port)
+        .map(|(_, u)| *u)
+        .collect();
+    if !owners.is_empty() && owners.iter().all(|o| *o == uid) {
+        return Ok(());
+    }
+    Err(Failure::new(
+        Code::PortInUse,
+        format!(
+            "Su 127.0.0.1:{port} non ascolta il piano di controllo dell'installazione: lgw non gli manda il token."
+        ),
+        format!(
+            "Guarda chi usa la porta (ss -ltnp 'sport = :{port}'), fermalo, poi riavvia con lgw install."
+        ),
+    )
+    .with_details(json!({ "port": port })))
+}
+
+/// [`owned_by`] on the sockets of this host.
+pub fn control_plane_owned(port: u16, uid: u32) -> Result<(), Failure> {
+    let found = listeners().map_err(|e| Failure::internal(format!("listening ports: {e}")))?;
+    owned_by(port, uid, &found)
 }
 
 /// `2.40.3`, `v2.40.3` or `2.40.3-desktop.1` as numbers.
@@ -176,11 +213,25 @@ mod tests {
         let tcp6 = "  sl  local_address                         remote_address                        st
    0: 00000000000000000000000000000000:0050 00000000000000000000000000000000:0000 0A 00000000:00000000 00:00000000 00000000     0 0 4";
         assert_eq!(
-            listening_in(tcp),
-            BTreeSet::from([8080, 443]),
+            listeners_in(tcp),
+            [(8080, 1000), (443, 0)],
             "an established connection is not a listener"
         );
-        assert_eq!(listening_in(tcp6), BTreeSet::from([80]));
+        assert_eq!(listeners_in(tcp6), [(80, 0)]);
+    }
+
+    #[test]
+    fn a_token_goes_only_to_a_port_of_the_installation_user() {
+        let found = [(47081, 65532), (47082, 1000), (47082, 65532)];
+        assert!(owned_by(47081, 65532, &found).is_ok());
+        let squatted = owned_by(47081, 1000, &found).unwrap_err();
+        assert_eq!(squatted.code, Code::PortInUse);
+        assert_eq!(squatted.details.unwrap()["port"], 47081);
+        assert!(
+            owned_by(47082, 65532, &found).is_err(),
+            "one stranger is enough"
+        );
+        assert!(owned_by(47083, 65532, &found).is_err(), "nobody listens");
     }
 
     #[test]

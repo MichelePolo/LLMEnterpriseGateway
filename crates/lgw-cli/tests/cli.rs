@@ -133,6 +133,58 @@ fn api_without_an_installation_is_a_conflict() {
 }
 
 /// A control plane that answers one request with `body`, and hands back the request.
+#[test]
+fn managing_commands_without_an_installation_are_a_conflict() {
+    let dir = temp("nomanage");
+    let d = dir.to_str().unwrap();
+    for args in [
+        vec!["status"],
+        vec!["logs", "gateway"],
+        vec!["uninstall"],
+        vec!["uninstall", "--purge-data", "--confirm"],
+    ] {
+        let mut full = args.clone();
+        full.extend(["--json", "--dir", d]);
+        let v = object(&lgw(&full));
+        assert_eq!(
+            (v["error"]["code"].as_str(), v["exit_code"].as_i64()),
+            (Some("install.not_found"), Some(6)),
+            "{args:?}"
+        );
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn install_from_a_development_build_touches_nothing() {
+    let root = temp("devinstall");
+    let dir = root.join("lgw");
+    let d = dir.to_str().unwrap();
+    let base = [
+        "install",
+        "--json",
+        "--dir",
+        d,
+        "--public-url",
+        "http://127.0.0.1:47080",
+    ];
+    let mut no_email = base.to_vec();
+    no_email.extend(["--tls", "off"]);
+    let v = object(&lgw(&no_email));
+    assert_eq!(v["error"]["code"], "usage.option_missing");
+    assert_eq!(v["error"]["details"]["option"], "--admin-email");
+    let mut full = no_email.clone();
+    full.extend(["--admin-email", "admin@example.test"]);
+    let v = object(&lgw(&full));
+    // The tests build lgw without LGW_CONTROL_PLANE_IMAGE: it cannot know what to install.
+    assert_eq!(
+        (v["error"]["code"].as_str(), v["exit_code"].as_i64()),
+        (Some("internal.error"), Some(1))
+    );
+    assert!(!dir.exists(), "nothing created");
+    std::fs::remove_dir_all(root).unwrap();
+}
+
 fn one_answer(status: u16, body: &'static str) -> (u16, std::thread::JoinHandle<String>) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
@@ -166,10 +218,37 @@ fn one_answer(status: u16, body: &'static str) -> (u16, std::thread::JoinHandle<
 }
 
 fn installation(root: &Path, port: u16) {
+    use std::os::unix::fs::MetadataExt;
     std::fs::create_dir_all(root.join("secrets")).unwrap();
+    // The fake control plane runs as the user of the tests, who owns what they create.
+    let me = std::fs::metadata(root).unwrap();
+    let user = format!("{}:{}", me.uid(), me.gid());
     std::fs::write(
         root.join("state.json"),
-        json!({"version": "0.1.0", "ports": {"control_plane": port}}).to_string(),
+        json!({
+            "version": "0.1.0",
+            "project": "lgw",
+            "options": {
+                "public_url": "http://127.0.0.1:47080",
+                "admin_email": "admin@example.test",
+                "tls": "off",
+                "external_database": false,
+                "valkey": false
+            },
+            "ports": {
+                "control_plane": port,
+                "gateway_a": 47082,
+                "gateway_b": 47083,
+                "bifrost_a": 47084,
+                "bifrost_b": 47085,
+                "postgres": 47086,
+                "public": [47080]
+            },
+            "active_slot": "a",
+            "setup_completed": true,
+            "container_user": user
+        })
+        .to_string(),
     )
     .unwrap();
     std::fs::write(root.join("secrets/admin-token"), "lgw_adm_integration\n").unwrap();
