@@ -20,7 +20,7 @@ ignore = [
 ]
 
 [licenses]
-# The gateway is AGPL-3.0-only (ADR-0049), and its dependencies must be compatible with it.
+# The gateway is Apache-2.0 (ADR-0051), and its dependencies must be compatible with it.
 # This list stays narrower on purpose: only licences that ask for no more than the notice,
 # no copyleft, strong or weak; widening it is a change here, with its reason. A crate under
 # "A OR B" passes with either. The CI runs with `-D license-not-encountered`: a licence no
@@ -42,7 +42,7 @@ allow = [
 confidence-threshold = 0.93
 
 [licenses.private]
-# Our own crates: never published, under the AGPL-3.0-only of the workspace.
+# Our own crates: never published, under the Apache-2.0 of the workspace.
 ignore = true
 
 [bans]

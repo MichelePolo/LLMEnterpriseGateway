@@ -1321,11 +1321,11 @@ repository è privato, l'agente riceve anche i due file con i token di sola lett
   storia. Poi la guida perde il passo dei due token di sola lettura
   ([ADR-0046](adr/0046-due-token-di-sola-lettura.md)), e prima della 0.3.0 arrivano le note
   di terze parti.
-- La licenza: scelta di Michele del 2026-12-20, open source con la AGPL-3.0, e Apache-2.0
-  per i contratti di `spec/` ([ADR-0049](adr/0049-licenza-agpl.md)). Prima del
-  rilascio pubblico: i file di licenza, il controllo delle licenze npm, le note di terze
-  parti in immagini e release, il link al sorgente nella console, `SECURITY.md` e
-  `CONTRIBUTING.md`, la protezione di `main`.
+- La licenza: Apache-2.0 per tutto il progetto, scelta di Michele del 2026-12-20
+  ([ADR-0051](adr/0051-licenza-apache.md), che supera la AGPL dell'ADR-0049). Fatti il file
+  di licenza, `SECURITY.md` e `CONTRIBUTING.md`. Prima del rilascio pubblico: il controllo
+  delle licenze npm, le note di terze parti in immagini e release, la protezione di
+  `main`.
 
 **Criterio di uscita:** i numeri sono pubblicati con il metodo per ripeterli. xAI risponde
 con la chiave vera e le due domande aperte su xAI si chiudono. Poi esce il primo rilascio

@@ -1,10 +1,10 @@
 # Contribuire
 
 Grazie dell'interesse. **Per ora il codice da fuori non entra**: le pull request di chi
-non è il manutentore vengono chiuse senza revisione. Così i diritti sul codice restano
-tutti di una persona, che può cambiare licenza o offrirne una commerciale accanto alla
-AGPL ([ADR-0049](docs/adr/0049-licenza-agpl.md)). Se un giorno i contributi si apriranno,
-un nuovo ADR dirà come.
+non è il manutentore vengono chiuse senza revisione. Il progetto ha un solo manutentore, e
+i diritti sul codice restano di una persona ([ADR-0049](docs/adr/0049-licenza-agpl.md),
+[ADR-0051](docs/adr/0051-licenza-apache.md)). Se un giorno i contributi si apriranno, un
+nuovo ADR dirà come.
 
 ## Cosa è benvenuto
 

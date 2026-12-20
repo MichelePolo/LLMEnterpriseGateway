@@ -25,11 +25,8 @@ React gestisce tutto dal primo avvio. Dettagli nella [roadmap](docs/roadmap.md).
 
 ## Licenza
 
-Il codice è distribuito con la [GNU Affero General Public License 3.0](LICENSE)
-(`AGPL-3.0-only`). I contratti in [spec/](spec/), cioè OpenAPI, JSON Schema, casi e
-strumenti, hanno la [licenza Apache-2.0](spec/LICENSE): chi genera un client o scrive
-un'altra implementazione non prende obblighi della AGPL
-([ADR-0049](docs/adr/0049-licenza-agpl.md)).
+Tutto il progetto, codice e contratti di [spec/](spec/), è distribuito con la
+[licenza Apache-2.0](LICENSE) ([ADR-0051](docs/adr/0051-licenza-apache.md)).
 
 Segnalazioni e issue sono benvenute, il codice da fuori per ora no
 ([CONTRIBUTING.md](CONTRIBUTING.md)). Vulnerabilità: [SECURITY.md](SECURITY.md).
