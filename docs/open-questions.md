@@ -52,8 +52,8 @@ esce dalla memoria; strumenti a testo libero evitati a monte con `supports_freef
 
 | Domanda | Blocca | Note |
 | --- | --- | --- |
-| Immagini e `lgw` per arm64 | Dopo il primo rilascio | Solo amd64 nella 7.5 ([ADR-0045](adr/0045-rilasci-release-please-e-immagini.md)): con il repository privato i runner arm di GitHub sono a pagamento |
-| Attestazioni di provenienza delle immagini e di `lgw` | Dopo il primo rilascio | Con il repository privato richiedono GitHub Enterprise; oggi c'è `SHA256SUMS` nella release ([ADR-0045](adr/0045-rilasci-release-please-e-immagini.md)) |
+| Immagini e `lgw` per arm64 | Dopo il primo rilascio | Solo amd64 nella 7.5 ([ADR-0045](adr/0045-rilasci-release-please-e-immagini.md)). Con il repository pubblico i runner arm standard di GitHub sono gratuiti ([ADR-0050](adr/0050-repository-pubblico-da-subito.md)) |
+| Attestazioni di provenienza delle immagini e di `lgw` | Dopo il primo rilascio | Con il repository privato richiedevano GitHub Enterprise; da pubblico sono possibili ([ADR-0050](adr/0050-repository-pubblico-da-subito.md)). Oggi c'è `SHA256SUMS` nella release ([ADR-0045](adr/0045-rilasci-release-please-e-immagini.md)) |
 | Nodi su altri host: la pagina della guida, con l'URL pubblico in HTTPS e Valkey condiviso | Dopo il primo rilascio | L'installazione della 7.5 è su un host solo ([ADR-0043](adr/0043-installazione-di-produzione-con-caddy-e-slot.md)) |
 | Consumi per utente: gli eventi non portano ancora `tenant.user_id` | Dopo la 6.4 | Servirà quando le chiavi personali o l'inoltro dell'identità dell'utente finale lo renderanno disponibile. La chat della console lo porta già per le sue richieste, dal 2026-12-18 ([ADR-0036](adr/0036-chat-nella-console.md)) |
 | La panoramica mostra una revoca come «Modifica chiave API»: l'elenco delle versioni di configurazione deve portare l'azione dell'audit (`key.revoked`)? | No | Oggi `ConfigVersion` conosce solo creazione, modifica ed eliminazione; cambiarlo tocca il contratto dell'Admin API |
@@ -69,6 +69,5 @@ Nessuna domanda aperta. I quattro limiti trovati provando la guida sono risolti:
 
 ## Rilascio pubblico
 
-| Domanda | Blocca | Note |
-| --- | --- | --- |
-| Quasi tutti i commit hanno come autore l'indirizzo email personale di Michele, che un repository pubblico mostra. Si tiene, si riscrive la storia con l'indirizzo noreply di GitHub, o il repository pubblico parte da un'istantanea? | Primo rilascio pubblico | Riscrivere la storia cambia ogni SHA e i tag dei rilasci 0.x, e release-please li legge. Un repository nuovo perde la storia, che resterebbe in quello privato ([ADR-0049](adr/0049-licenza-agpl.md)) |
+Nessuna domanda aperta. L'indirizzo email negli autori dei commit resta nella storia,
+scelta di Michele del 2026-12-20 ([ADR-0050](adr/0050-repository-pubblico-da-subito.md)).

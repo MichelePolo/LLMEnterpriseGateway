@@ -60,8 +60,8 @@ info:
       cookie;
     - other origins and other paths get no CORS headers.
   license:
-    name: Proprietary
-    identifier: LicenseRef-Proprietary
+    name: Apache-2.0
+    identifier: Apache-2.0
 externalDocs:
   description: Inference API specification (Italian)
   url: https://github.com/MichelePolo/LLMEnterpriseGateway/blob/main/docs/spec/inference-api.md
