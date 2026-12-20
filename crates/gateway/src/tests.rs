@@ -320,19 +320,9 @@ async fn readiness_needs_a_snapshot() {
     assert_eq!(status("/readyz").await, StatusCode::SERVICE_UNAVAILABLE);
 }
 
-/// Log lines written while the guard returned by `capture_logs` lives, on this thread.
+/// Log lines written on this thread while the guard returned by `capture_logs` lives.
 #[derive(Clone, Default)]
 struct Logs(Arc<Mutex<Vec<u8>>>);
-
-impl std::io::Write for Logs {
-    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
-        self.0.lock().unwrap().extend_from_slice(buf);
-        Ok(buf.len())
-    }
-    fn flush(&mut self) -> std::io::Result<()> {
-        Ok(())
-    }
-}
 
 impl Logs {
     fn text(&self) -> String {
@@ -340,15 +330,52 @@ impl Logs {
     }
 }
 
-fn capture_logs() -> (Logs, tracing::subscriber::DefaultGuard) {
+thread_local! {
+    static CAPTURE: std::cell::RefCell<Option<Logs>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Writes into the capture of the thread that logs, if it has one; otherwise nowhere.
+struct ThreadWriter;
+
+impl std::io::Write for ThreadWriter {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        CAPTURE.with(|c| {
+            if let Some(logs) = &*c.borrow() {
+                logs.0.lock().unwrap().extend_from_slice(buf);
+            }
+        });
+        Ok(buf.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+struct CaptureGuard;
+
+impl Drop for CaptureGuard {
+    fn drop(&mut self) {
+        CAPTURE.with(|c| *c.borrow_mut() = None);
+    }
+}
+
+/// One global subscriber for the whole test binary, set once. A subscriber set per thread
+/// with `set_default` misses events: a test on another thread that reaches a callsite
+/// first, with no subscriber, makes tracing cache "nobody listens" for it. The tests run
+/// on the current-thread runtime, so the requests log on the thread of the test.
+fn capture_logs() -> (Logs, CaptureGuard) {
+    static GLOBAL: std::sync::Once = std::sync::Once::new();
+    GLOBAL.call_once(|| {
+        let subscriber = tracing_subscriber::fmt()
+            .with_max_level(tracing::Level::DEBUG)
+            .with_ansi(false)
+            .with_writer(|| ThreadWriter)
+            .finish();
+        tracing::subscriber::set_global_default(subscriber).expect("one global subscriber");
+    });
     let logs = Logs::default();
-    let writer = logs.clone();
-    let subscriber = tracing_subscriber::fmt()
-        .with_max_level(tracing::Level::DEBUG)
-        .with_ansi(false)
-        .with_writer(move || writer.clone())
-        .finish();
-    (logs, tracing::subscriber::set_default(subscriber))
+    CAPTURE.with(|c| *c.borrow_mut() = Some(logs.clone()));
+    (logs, CaptureGuard)
 }
 
 #[tokio::test]
