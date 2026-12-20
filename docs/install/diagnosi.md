@@ -62,6 +62,33 @@ Gli avvisi (`warnings`) non fanno fallire il comando.
 | `oidc.redirect_uri_changed` | L'URL pubblico è cambiato e c'è un identity provider: la persona registra nell'identity provider il redirect URI del messaggio, altrimenti l'accesso alla console fallisce ([accesso.md](accesso.md)) |
 | `limits.per_node_during_upgrade` | Senza Valkey, durante l'aggiornamento i limiti contano per nodo, quindi per poco tempo possono raddoppiare |
 
+## Richieste lente
+
+Una richiesta che risponde `504` con `timeout` non ha avuto il primo byte dal provider
+entro `timeouts.first_byte_ms` del provider: 60 secondi, se nessuno l'ha cambiato. Con un
+server in casa la causa più comune è un modello che si carica a freddo: dopo qualche
+minuto senza richieste Ollama lo scarica dalla memoria, e il primo caricamento di un modello
+grande, o di uno con un prompt incorporato lungo, può durare più di un minuto. A modello
+caricato la stessa richiesta risponde subito. La prova di connessione non lo mostra: legge
+l'elenco dei modelli, non ne fa girare nessuno.
+
+Riferisci i tempi alla persona: alzare il tempo del provider è una sua scelta. Con la sua
+risposta, per esempio tre minuti:
+
+```sh
+. ~/lgw-guida/lgw.sh
+. ~/lgw-guida/provider.env
+org=$(cat ~/lgw-guida/org)
+prv=$(cat ~/lgw-guida/provider-"$PROVIDER")
+lgw api PATCH "/organizations/$org/providers/$prv" \
+  --set '/timeouts={"first_byte_ms":180000}' \
+  --if-match "$(lgw api GET "/organizations/$org/providers/$prv" --field /etag)" --field /status
+```
+
+**Risultato atteso:** `200`. Gli altri tempi del provider restano com'erano. Le alternative
+sono della persona: tenere il modello caricato più a lungo sul server (per Ollama,
+`OLLAMA_KEEP_ALIVE`), o scegliere un modello più leggero.
+
 ## I log
 
 ```sh
@@ -69,6 +96,7 @@ Gli avvisi (`warnings`) non fanno fallire il comando.
 lgw logs control-plane --lines 100
 ```
 
-I servizi sono `control-plane`, `gateway` (lo slot attivo), `gateway-a`, `gateway-b`,
-`bifrost` (quello dello slot attivo), `caddy`, `postgres` e `valkey`. `--since 10m`
+I servizi sono quelli di `lgw status` (`control-plane`, `gateway-a`, `gateway-b`,
+`bifrost-a`, `bifrost-b`, `caddy`, `postgres` e `valkey`), più `gateway` e `bifrost`, quelli
+dello slot attivo. `--since 10m`
 limita agli ultimi dieci minuti.

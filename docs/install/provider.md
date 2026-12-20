@@ -116,8 +116,10 @@ lgw api POST "/organizations/$org/providers/$(cat ~/lgw-guida/provider-"$PROVIDE
 
 **Risultato atteso:** `"ok":true`, con i nomi dei modelli in `models`. Controlla che ci
 siano tutti quelli di `MODELS`: un nome che manca è scritto in modo diverso dal provider,
-e va corretto in `provider.env` prima di andare avanti. Con `"ok":false`, `error.code`
-dice perché:
+e va corretto in `provider.env` prima di andare avanti. La prova legge l'elenco dei
+modelli e non ne fa girare nessuno: un modello lento a caricarsi la passa, e la prima
+richiesta può scadere lo stesso ([diagnosi.md](diagnosi.md#richieste-lente)). Con
+`"ok":false`, `error.code` dice perché:
 
 | `error.code` | Cosa fare |
 | --- | --- |

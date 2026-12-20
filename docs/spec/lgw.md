@@ -99,8 +99,9 @@ contratto.
   suffisso se Docker ha già un progetto con quel nome. Piano di controllo e nodi girano
   con l'utente che lancia `lgw`; se è root, con l'utente `65532` delle immagini, a cui
   `lgw` dà `run/` e `data/`.
-- `logs` accetta `control-plane`, `gateway` (lo slot attivo), `gateway-a`, `gateway-b`,
-  `bifrost` (quello dello slot attivo), `caddy`, `postgres` e `valkey`. Un servizio che
+- `logs` accetta ogni nome che `status` mostra (`control-plane`, `gateway-a`, `gateway-b`,
+  `bifrost-a`, `bifrost-b`, `caddy`, `postgres` e `valkey`), più `gateway` e `bifrost`,
+  quelli dello slot attivo. Un servizio che
   l'installazione non ha, come `postgres` con un database esterno, è `usage.invalid`.
 - `reload` fa rileggere a Caddy il Caddyfile e i certificati, senza riavviarlo: le
   richieste in corso finiscono con la configurazione di prima

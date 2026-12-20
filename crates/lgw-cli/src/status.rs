@@ -102,6 +102,8 @@ impl Service {
             Service::GatewayA => "gateway-a",
             Service::GatewayB => "gateway-b",
             Service::Bifrost => "bifrost",
+            Service::BifrostA => "bifrost-a",
+            Service::BifrostB => "bifrost-b",
             Service::Caddy => "caddy",
             Service::Postgres => "postgres",
             Service::Valkey => "valkey",
@@ -301,6 +303,17 @@ mod tests {
         };
         assert_eq!(logs(&dir, &args).unwrap_err().code, Code::UsageInvalid);
         fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn every_service_of_status_can_be_named_in_logs() {
+        use clap::ValueEnum;
+        let mut state = sample_state(47081);
+        state.options.valkey = true;
+        for name in render::services(&state) {
+            let service = Service::from_str(name, false).unwrap_or_else(|e| panic!("{name}: {e}"));
+            assert_eq!(service.as_str(), name);
+        }
     }
 
     #[test]

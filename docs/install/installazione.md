@@ -67,7 +67,9 @@ chiedi alla persona (H1) di crearla per te:
 
 Il binario viene dal rilascio della versione scelta, insieme alla guida della stessa
 versione (`guida.tar.gz`) e a `SHA256SUMS`: li usi solo se i checksum corrispondono.
-Rilasci e immagini sono pubblici: non serve nessun token.
+Rilasci e immagini sono pubblici: non serve nessun token. Se hai già scaricato i file in
+`~/lgw-guida` con il blocco delle note del rilascio, che è lo stesso, ripeti solo
+`lgw version` qui sotto.
 
 ```sh
 . ~/lgw-guida/lgw.sh
