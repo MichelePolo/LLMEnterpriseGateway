@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.1](https://github.com/MichelePolo/LLMEnterpriseGateway/compare/v0.3.0...v0.3.1) (2026-12-20)
+
+
+### Correzioni
+
+* la guida e lgw logs dopo la prova con un agente (7.5 passo 8) ([#115](https://github.com/MichelePolo/LLMEnterpriseGateway/issues/115)) ([230c170](https://github.com/MichelePolo/LLMEnterpriseGateway/commit/230c170a095f3e2e016460cb85dba1b546e6b8d7))
+
 ## [0.3.0](https://github.com/MichelePolo/LLMEnterpriseGateway/compare/v0.2.0...v0.3.0) (2026-12-20)
 
 
