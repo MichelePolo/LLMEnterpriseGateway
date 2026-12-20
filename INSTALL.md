@@ -52,7 +52,7 @@ Sono i soli momenti in cui ti fermi e chiedi alla persona.
 | **H2** | Prima di aggiungere un provider | Quale provider e quali modelli. La chiave del provider, che la persona scrive in un file di `~/lgw-input/`: tu non la vedi |
 | **H3** | Se si vuole il login nella console | La registrazione del client OIDC presso l'identity provider; il segreto del client in un file di `~/lgw-input/`. È facoltativa: senza, si entra con un token personale |
 | **H4** | Prima di listini e budget | Prezzi e budget sono scelte di business: tu proponi, la persona conferma |
-| **H5** | Prima di un'operazione irreversibile | Ripristino di un backup, ritorno alla versione precedente, disinstallazione con i dati. Questi comandi senza `--confirm` mostrano solo il piano: mostralo alla persona e ripeti con `--confirm` solo con il suo sì |
+| **H5** | Prima di un'operazione irreversibile, o che tocca chi sta fuori | Ripristino di un backup, ritorno alla versione precedente, disinstallazione con i dati, cambio di URL pubblico o TLS. Questi comandi senza `--confirm` mostrano solo il piano: mostralo alla persona e ripeti con `--confirm` solo con il suo sì |
 
 ## Come lavora la guida
 
@@ -77,7 +77,7 @@ Sono i soli momenti in cui ti fermi e chiedi alla persona.
 | [chiavi-e-client.md](docs/install/chiavi-e-client.md) | Una chiave per un'applicazione, la prima richiesta, Claude Code e Codex |
 | [accesso.md](docs/install/accesso.md) | Login OIDC nella console (H3) e token personali |
 | [listini-e-budget.md](docs/install/listini-e-budget.md) | Prezzi dei modelli e budget (H4) |
-| [url-pubblico-e-tls.md](docs/install/url-pubblico-e-tls.md) | DNS, certificati, proxy davanti a Caddy |
+| [url-pubblico-e-tls.md](docs/install/url-pubblico-e-tls.md) | DNS, certificati, proxy davanti a Caddy; cambiare URL pubblico o TLS (H5) |
 | [aggiornamento.md](docs/install/aggiornamento.md) | Passare a una versione nuova, o tornare indietro (H5) |
 | [backup-e-ripristino.md](docs/install/backup-e-ripristino.md) | Backup del database e ripristino (H5) |
 | [diagnosi.md](docs/install/diagnosi.md) | Ogni codice d'errore di `lgw`, con il rimedio |

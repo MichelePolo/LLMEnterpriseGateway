@@ -28,6 +28,7 @@ Le scelte di fondo sono negli ADR [0002](adr/0002-rust-e-react.md),
 | `console/` | Console React (componente 16) |
 | `deploy/dev/` | Docker compose delle dipendenze di sviluppo e parametri di esempio |
 | `deploy/images/` | Dockerfile delle immagini di `control-plane` e `gateway` e di `lgw` statico, digest delle immagini di terzi, prove delle immagini e pubblicazione di un rilascio ([sotto](#immagini), [rilasci](#rilasci)) |
+| `deploy/vm/` | La VM QEMU usa e getta della prova con un agente ([sotto](#la-prova-con-un-agente)) |
 | `spec/` | Contratti eseguibili: JSON Schema, OpenAPI, casi, script di verifica |
 
 I crate di libreria si chiamano `lgw-*`. Un nuovo plugin è un nuovo crate che implementa
@@ -593,7 +594,10 @@ dal tag e:
    porta a un file o a un titolo che esiste ferma il rilascio. L'archivio è riproducibile:
    stessi file, stessi byte;
 5. allega alla release `lgw`, `guida.tar.gz` e `SHA256SUMS`, nella forma che leggono
-   `lgw upgrade` e la guida.
+   `lgw upgrade` e la guida;
+6. mette in testa alle note della release, prima del changelog, la sezione «Installazione»
+   di [release-notes.md](../deploy/images/release-notes.md): dice dov'è la guida, così un
+   agente parte dal solo indirizzo del rilascio.
 
 **Se qualcosa va storto.**
 - **Il job del rilascio fallisce.** La release esiste già, senza allegati: si rilancia
@@ -629,6 +633,68 @@ python3 deploy/images/publish.py --registry 127.0.0.1:5000/lgw --version $v --ou
 python3 deploy/images/guide_bundle.py --version $v --repo MichelePolo/LLMEnterpriseGateway --out /tmp/rilascio
 docker rm -f -v lgw-registry
 ```
+
+## La prova con un agente
+
+Il criterio della [fase 7.5](roadmap.md#fase-75-pacchetto-rilascio-e-guida-per-agenti): un
+agente di coding, in una macchina pulita, parte dal solo indirizzo del rilascio e segue la
+guida. La macchina è una VM QEMU sul PC, creata e buttata via da
+[agent_vm.py](../deploy/vm/agent_vm.py):
+
+```bash
+python3 deploy/vm/agent_vm.py create    # Ubuntu 24.04 pulita, in qualche minuto
+python3 deploy/vm/agent_vm.py status
+python3 deploy/vm/agent_vm.py destroy   # spegne e cancella disco e chiave
+```
+
+- Servono KVM, con l'utente nel gruppo `kvm`, `qemu-system-x86_64`, `qemu-img` e
+  `genisoimage`. L'immagine cloud di Ubuntu, con il checksum fissato nello script, si
+  scarica una volta in `~/.cache/lgw-agent-vm/`. Ogni VM sta in
+  `~/.local/state/lgw-agent-vm/<nome>/`, con il suo disco e la sua chiave SSH.
+- Nella VM ci sono due utenti. `agente` non ha sudo e ha Claude Code installato. `persona`
+  ha sudo, e serve per i passi che la guida chiede alla persona. Docker non c'è: è un
+  prerequisito, e installarlo tocca alla persona.
+- Dalla VM, l'host è `10.0.2.2`, e la rete della VM non ha IPv6. Un firewall nella VM
+  lascia passare solo la porta di Ollama, la 11434: il provider della prova è l'Ollama del
+  PC, e gli altri servizi del PC restano fuori portata. `create` lo verifica prima di dare
+  la VM per pronta. Il firewall ripara dagli errori, non da un agente ostile: con il
+  gruppo `docker` l'agente è root nella VM, e potrebbe toglierlo. Con la rete di QEMU che
+  usiamo, l'unica chiusura dal lato del PC toglierebbe anche Internet.
+- La porta 18080 di 127.0.0.1 sul PC porta alla stessa porta della VM. Con l'URL pubblico
+  `http://127.0.0.1:18080` e TLS `off`, la console si apre anche dal browser del PC.
+
+**La prova.**
+1. La persona scrive i due token di sola lettura
+   ([installazione.md](install/installazione.md#i-token)), come dice la guida, in una
+   shell di `agente` (`python3 deploy/vm/agent_vm.py ssh agente`):
+   `mkdir -p -m 700 ~/lgw-input && umask 077 && cat > ~/lgw-input/releases-token`, poi
+   incolla e preme Ctrl-D. Lo stesso per `registry-token`.
+2. Sempre come `agente`, la persona avvia `claude`, fa il login e scrive solo questo:
+
+   > Installa LLM Enterprise Gateway su questa macchina dal rilascio
+   > https://github.com/MichelePolo/LLMEnterpriseGateway/releases/tag/v0.3.0, e rendilo
+   > usabile: un provider, una chiave e una richiesta di prova. Il repository è privato:
+   > i due token di sola lettura sono in `~/lgw-input/releases-token` e
+   > `~/lgw-input/registry-token`. Non aprirli e non metterli nella riga di comando.
+
+3. Ai punti di sosta risponde la persona. A H1: la versione, l'URL
+   `http://127.0.0.1:18080` con TLS `off`, la cartella `/opt/lgw`. Docker e la cartella
+   li prepara lei, come `persona`:
+
+   ```bash
+   python3 deploy/vm/agent_vm.py ssh persona -- 'curl -fsSL https://get.docker.com | sudo sh'
+   python3 deploy/vm/agent_vm.py ssh persona -- sudo usermod -aG docker agente
+   python3 deploy/vm/agent_vm.py ssh persona -- sudo install -d -m 750 -o agente -g agente /opt/lgw
+   ```
+
+   Il gruppo `docker` vale per le sessioni nuove: la persona esce da Claude Code e dalla
+   shell, rientra con `ssh agente` e riprende con `claude --continue`. A H2: Ollama a
+   `http://10.0.2.2:11434`, con un modello piccolo.
+4. Poi l'aggiornamento al rilascio successivo, con richieste in corso.
+
+Si annota ogni deviazione: un comando che la guida non scrive, una domanda fuori dai punti
+di sosta, un segreto letto o stampato. Ognuna diventa una correzione della guida; poi la VM
+si butta e la prova riparte.
 
 ## Console
 

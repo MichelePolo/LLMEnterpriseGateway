@@ -1,7 +1,7 @@
 {
   "$schema": "https://raw.githubusercontent.com/googleapis/release-please/main/schemas/config.json",
   "bootstrap-sha": "055c9e031bfd72a9a831b565fbd6043fa6ed61ba",
-  "pull-request-header": "Questa pull request prepara il rilascio (ADR-0045). Il merge crea tag e GitHub Release; poi il workflow Rilascio pubblica le immagini e allega `lgw` e `SHA256SUMS`.",
+  "pull-request-header": "Questa pull request prepara il rilascio (ADR-0045). Il merge crea tag e GitHub Release; poi il workflow Rilascio pubblica le immagini, allega `lgw`, la guida e `SHA256SUMS`, e mette in testa alle note dove trovare la guida.",
   "packages": {
     ".": {
       "release-type": "simple",

@@ -48,5 +48,7 @@ registro delle immagini, e riporta tutto quello che manca in una volta.
   <https://docs.docker.com/engine/install/>, e porta anche il plugin compose.
 - **`permission denied` sul socket di Docker.** L'utente non è nel gruppo `docker`.
   Aggiungerlo dà a quell'utente un accesso pari a root: è una scelta della persona (H1).
+  Il gruppo vale per le sessioni aperte dopo: se la tua era già aperta, chiedi alla
+  persona di riavviarla, poi ripeti i comandi di questa pagina.
 - **Un'architettura diversa da `x86_64`.** Non c'è un'installazione possibile: riportalo
   alla persona.
