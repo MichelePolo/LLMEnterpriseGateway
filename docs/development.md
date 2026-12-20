@@ -451,9 +451,15 @@ target/debug/lgw check --dir /tmp/lgw-prova --public-url http://127.0.0.1:8443 -
   stato, con le chiavi YAML in ordine: lo stesso stato dà sempre gli stessi byte, ed è
   così che `install` vede che non c'è nulla da cambiare.
 
-Comandi già pronti: `version`, `check`, `install`, `status`, `logs`, `api`, `backup`,
-`restore` e `uninstall`. `upgrade` e `rollback` arrivano con la prossima pull request
-della 7.5.
+Comandi già pronti: tutti quelli del [contratto](spec/lgw.md). `upgrade` e `rollback`
+portano l'installazione alla versione registrata in `state.json` con gli stessi passi
+(`converge` in `upgrade.rs`): piano di controllo, poi un nodo di quella versione
+nell'altro slot, poi Caddy. Ogni slot ha in `state.json` la versione e le immagini del
+proprio nodo, così un comando interrotto si riprende ripetendolo.
+
+`LGW_BUILD_VERSION` e `LGW_RELEASES_URL`, alla compilazione, cambiano la versione di
+`lgw` e il posto dei rilasci: servono solo alla prova dell'aggiornamento, che compila due
+versioni dagli stessi sorgenti.
 
 `restore` sostituisce il database in una sola transazione. `pg_restore` trasforma il
 dump in SQL, e `psql` lo esegue dopo `BEGIN` e lo svuotamento dello schema `public`;
@@ -487,6 +493,20 @@ libera, in una cartella temporanea, e controlla:
 
 Ogni uscita `--json` è validata con lo schema. Alla fine toglie container, volumi,
 registro e cartella. Sul PC dura un paio di minuti, quasi tutti per la compilazione.
+
+**La prova dell'aggiornamento.** Con le stesse immagini:
+
+```bash
+python3 deploy/images/upgrade_check.py
+```
+
+Carica nel registro locale due versioni delle immagini, con digest diversi, e compila
+due `lgw` (0.90.0 e 0.91.0) che cercano i rilasci su un server finto con la forma
+dell'API di GitHub. Installa la 0.90.0 e prova gli errori di `upgrade`: versione più
+vecchia, rilascio che non c'è, checksum sbagliato. Poi aggiorna con il `lgw` della
+0.90.0, che scarica quello della 0.91.0 e gli passa il comando, e intanto chiede `/v1`
+ogni 50 ms attraverso Caddy: nessuna richiesta deve andare persa. Infine simula una
+migrazione e torna indietro con `rollback`, che ripristina il database.
 
 Caddy non scrive nel log i controlli di salute dei nodi: con uno slot spento sarebbe una
 riga al secondo. La prontezza degli slot la mostra `lgw status`.

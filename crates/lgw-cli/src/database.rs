@@ -238,6 +238,36 @@ impl<'a> Database<'a> {
         Ok(())
     }
 
+    /// The migrations the control plane applied to the database: more than before an
+    /// upgrade means the new control plane migrated.
+    pub fn migrations(&self) -> Result<u64, Failure> {
+        let mut command = self.tool(&[
+            "psql",
+            "-X",
+            "-q",
+            "-t",
+            "-A",
+            "-v",
+            "ON_ERROR_STOP=1",
+            "-c",
+            "SELECT count(*) FROM _sqlx_migrations WHERE success",
+        ]);
+        command
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        let output = docker::spawn(&mut command)?
+            .wait_with_output()
+            .map_err(|e| Failure::internal(format!("psql: {e}")))?;
+        if !output.status.success() {
+            return Err(self.tool_failed("psql", &output.stderr));
+        }
+        let text = String::from_utf8_lossy(&output.stdout);
+        text.trim()
+            .parse()
+            .map_err(|_| Failure::internal(format!("psql: {:?} is not a count", text.trim())))
+    }
+
     /// The failure of a PostgreSQL tool. An external database that does not answer, or
     /// refuses the credentials, has its own code.
     fn tool_failed(&self, tool: &str, stderr: &[u8]) -> Failure {

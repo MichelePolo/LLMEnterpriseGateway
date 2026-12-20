@@ -121,6 +121,10 @@ pub fn restore(
 
     say("fermo il piano di controllo");
     compose.stop(&["control-plane"])?;
+    // Until a new node is in service, the one there holds a snapshot newer than the ones
+    // the restored control plane makes.
+    state.node_stale = true;
+    dir.save_state(&state)?;
     say(&format!("ripristino il database da {}", file.display()));
     let restored = db.restore(&file).map_err(|f| match f.code {
         Code::InternalError => Failure::new(
@@ -134,6 +138,11 @@ pub fn restore(
     // The control plane starts again in any case: with the old database if the restore
     // did not happen.
     let started = start_control_plane(&state, &compose, probe, timeout);
+    if restored.is_err() {
+        // The database is the one of before: so is the snapshot of the node in service.
+        state.node_stale = false;
+        dir.save_state(&state)?;
+    }
     restored?;
     started?;
 
@@ -146,6 +155,8 @@ pub fn restore(
         "lgw restore",
         |slot| node_not_ready(slot, timeout),
     )?;
+    state.node_stale = false;
+    dir.save_state(&state)?;
 
     let bytes = std::fs::metadata(&file).map(|m| m.len()).unwrap_or(0);
     let result = json!({
@@ -198,7 +209,7 @@ fn node_not_ready(new: Slot, timeout: Duration) -> Failure {
     )
 }
 
-fn database_down() -> Failure {
+pub fn database_down() -> Failure {
     Failure::new(
         Code::DatabaseNotReady,
         "Il PostgreSQL dell'installazione non è in esecuzione.",
@@ -207,7 +218,7 @@ fn database_down() -> Failure {
 }
 
 /// A new file in `backups/`, named after the time.
-fn new_backup_file(dir: &InstallDir) -> PathBuf {
+pub fn new_backup_file(dir: &InstallDir) -> PathBuf {
     let stamp = timestamp();
     let mut file = dir.backups().join(format!("{stamp}.dump"));
     let mut n = 2;

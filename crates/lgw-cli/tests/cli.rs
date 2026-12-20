@@ -255,6 +255,10 @@ fn installation(root: &Path, port: u16) {
                 "bifrost": "example.test/bifrost:1",
                 "valkey": "example.test/valkey:1"
             },
+            "slots": {
+                "a": {"version": "0.1.0", "gateway": "example.test/gateway:1", "bifrost": "example.test/bifrost:1"},
+                "b": {"version": "0.1.0", "gateway": "example.test/gateway:1", "bifrost": "example.test/bifrost:1"}
+            },
             "setup_completed": true,
             "container_user": user
         })
@@ -414,5 +418,44 @@ fn backup_never_overwrites_a_file() {
     ]));
     assert_eq!(v["error"]["code"], "usage.invalid");
     assert_eq!(std::fs::read_to_string(&taken).unwrap(), "keep me");
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn upgrade_and_rollback_refuse_what_they_cannot_do_without_touching_anything() {
+    let root = temp("upgraderefuse");
+    installation(&root, 1);
+    let d = root.to_str().unwrap();
+    let run = |args: &[&str]| {
+        let mut full = args.to_vec();
+        full.extend(["--json", "--dir", d]);
+        object(&lgw(&full))
+    };
+    let v = run(&["upgrade", "--to", "0.3"]);
+    assert_eq!(v["error"]["code"], "usage.invalid", "{v}");
+    let v = run(&["upgrade", "--to", "0.0.9"]);
+    assert_eq!(
+        (v["error"]["code"].as_str(), v["exit_code"].as_i64()),
+        (Some("upgrade.older_version"), Some(6))
+    );
+    assert_eq!(v["error"]["details"]["installed"], "0.1.0");
+    let v = run(&["rollback", "--confirm"]);
+    assert_eq!(
+        (v["error"]["code"].as_str(), v["exit_code"].as_i64()),
+        (Some("rollback.no_previous"), Some(6))
+    );
+    let state = std::fs::read_to_string(root.join("state.json")).unwrap();
+    // The version installed, with its node in service: nothing to do.
+    let v = run(&["upgrade", "--to", "0.1.0"]);
+    assert_eq!(
+        (v["ok"].as_bool(), v["changed"].as_bool()),
+        (Some(true), Some(false)),
+        "{v}"
+    );
+    assert_eq!(v["result"]["to"], "0.1.0");
+    assert_eq!(
+        std::fs::read_to_string(root.join("state.json")).unwrap(),
+        state
+    );
     std::fs::remove_dir_all(root).unwrap();
 }

@@ -118,6 +118,8 @@ pub fn compose(state: &State) -> String {
         }),
     );
     for slot in [Slot::A, Slot::B] {
+        // Each slot with the images of its own node: during an upgrade they differ.
+        let node = state.slots.get(slot);
         let profile = format!("slot-{}", slot.as_str());
         // Stateless, configured only by bifrost-config.json (ADR-0034). Its data
         // directory is a tmpfs, so every start begins from the file again: without it the
@@ -125,7 +127,7 @@ pub fn compose(state: &State) -> String {
         services.insert(
             bifrost_service(slot).into(),
             json!({
-                "image": images.bifrost,
+                "image": node.bifrost,
                 "restart": "unless-stopped",
                 "profiles": [profile],
                 "env_file": ["secrets/bifrost.env"],
@@ -137,7 +139,7 @@ pub fn compose(state: &State) -> String {
         services.insert(
             gateway_service(slot).into(),
             json!({
-                "image": images.gateway,
+                "image": node.gateway,
                 "restart": "unless-stopped",
                 "profiles": [profile],
                 "network_mode": "host",

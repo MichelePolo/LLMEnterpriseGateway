@@ -8,7 +8,7 @@
 
 use std::collections::{BTreeSet, HashMap};
 use std::fs::{self, DirBuilder};
-use std::os::unix::fs::DirBuilderExt;
+use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
 use std::path::Path;
 use std::time::Duration;
 
@@ -19,7 +19,7 @@ use crate::api::{self, Answer};
 use crate::check;
 use crate::cli::{InstallArgs, Tls};
 use crate::dir::{
-    Images, InstallDir, Options, Ports, Secret, Slot, State, private_dir, random_secret,
+    Images, InstallDir, Options, Ports, Secret, Slot, Slots, State, private_dir, random_secret,
     write_file, write_new_secret,
 };
 use crate::docker::{self, Compose};
@@ -92,17 +92,17 @@ fn install(
         .create(dir.root())
         .map_err(|e| Failure::internal(format!("{}: {e}", dir.root().display())))?;
     let _lock = dir.lock()?;
-    let mut run = Run {
+    let mut run = Run::new(
         dir,
         probe,
-        plan: &plan,
         timeout,
-        changed: false,
-    };
+        plan.database_url.clone(),
+        plan.registry_token.clone(),
+    );
     let mut state = match recorded(dir, &options)? {
         Some(state) => state,
         None => {
-            let state = run.new_state(options, install_images()?, probe)?;
+            let state = run.new_state(options, install_images()?, plan.public_ports(), probe)?;
             say(&format!("installazione nuova in {}", dir.root().display()));
             state
         }
@@ -136,7 +136,7 @@ fn install(
     Ok(report)
 }
 
-fn install_images() -> Result<Images, Failure> {
+pub fn install_images() -> Result<Images, Failure> {
     let [control_plane, gateway] = images::ours().ok_or_else(images::development_build)?;
     let third: HashMap<&str, String> = images::third_party()
         .into_iter()
@@ -252,26 +252,70 @@ fn container_user() -> (String, bool) {
     }
 }
 
-struct Run<'a> {
-    dir: &'a InstallDir,
-    probe: &'a dyn Probe,
-    plan: &'a Plan,
-    timeout: Duration,
-    changed: bool,
+/// The secrets the files of the installation carry, read from `secrets/` or made there
+/// the first time.
+pub struct Keys {
+    master_key: Secret,
+    database_url: Secret,
+    bifrost_admin_password: Secret,
+    bifrost_setup_token: Secret,
+    postgres_password: Option<Secret>,
+    valkey_password: Option<Secret>,
 }
 
-impl Run<'_> {
+impl Keys {
+    fn secrets(&self) -> render::Secrets<'_> {
+        render::Secrets {
+            master_key: &self.master_key,
+            database_url: &self.database_url,
+            bifrost_admin_password: &self.bifrost_admin_password,
+            bifrost_setup_token: &self.bifrost_setup_token,
+            valkey_password: self.valkey_password.as_ref(),
+        }
+    }
+}
+
+/// The steps of `install`, which `upgrade` and `rollback` reuse.
+pub struct Run<'a> {
+    dir: &'a InstallDir,
+    probe: &'a dyn Probe,
+    timeout: Duration,
+    /// From `--database-url-file`: written once, at the first install.
+    database_url: Option<Secret>,
+    /// From `--registry-token-file`: kept in `secrets/registry-token`.
+    registry_token: Option<Secret>,
+    pub changed: bool,
+}
+
+impl<'a> Run<'a> {
+    pub fn new(
+        dir: &'a InstallDir,
+        probe: &'a dyn Probe,
+        timeout: Duration,
+        database_url: Option<Secret>,
+        registry_token: Option<Secret>,
+    ) -> Run<'a> {
+        Run {
+            dir,
+            probe,
+            timeout,
+            database_url,
+            registry_token,
+            changed: false,
+        }
+    }
+
     fn new_state(
         &mut self,
         options: Options,
         images: Images,
+        public: Vec<u16>,
         probe: &dyn Probe,
     ) -> Result<State, Failure> {
         let project = project_name(self.dir.root(), &docker::project_in_use)?;
         let listening = probe
             .listening_ports()
             .map_err(|e| Failure::internal(format!("listening ports: {e}")))?;
-        let public = self.plan.public_ports();
         let count = 5 + usize::from(!options.external_database) + usize::from(options.valkey);
         let mut ports = free_ports(&listening, &public, count)?.into_iter();
         let mut next = || ports.next().expect("counted above");
@@ -290,7 +334,10 @@ impl Run<'_> {
             },
             options,
             active_slot: Slot::A,
+            slots: Slots::both(images.node(LGW_VERSION)),
             images,
+            previous: None,
+            node_stale: false,
             setup_completed: false,
             container_user: container_user().0,
         };
@@ -299,9 +346,14 @@ impl Run<'_> {
         Ok(state)
     }
 
-    fn install(&mut self, state: &mut State, probe: &dyn Probe) -> Result<(), Failure> {
+    /// The directories and the secrets of the installation: made the first time, then
+    /// read. The registry token given now replaces the one kept.
+    pub fn keys(&mut self, state: &State) -> Result<Keys, Failure> {
         let dir = self.dir;
         self.layout()?;
+        if let Some(token) = &self.registry_token {
+            self.changed |= write_file(&dir.registry_token(), token.expose(), 0o600)?;
+        }
         let secret = |run: &mut Run, name: &str| -> Result<Secret, Failure> {
             let (secret, new) = dir.ensure_secret(name)?;
             run.changed |= new;
@@ -318,34 +370,43 @@ impl Run<'_> {
             true => Some(secret(self, "valkey-password")?),
             false => None,
         };
-        let database_url = match (&postgres_password, &self.plan.database_url) {
+        let database_url = match (&postgres_password, &self.database_url) {
             (Some(pw), _) => render::internal_database_url(state, pw),
-            (None, Some(url)) => {
+            (None, url) => {
                 // The URL of the first install stays: an install again changes nothing.
                 let file = dir.secret("database-url");
-                if !file.exists() {
+                if let Some(url) = url
+                    && !file.exists()
+                {
                     write_new_secret(&file, url)
                         .map_err(|e| Failure::internal(format!("{}: {e}", file.display())))?;
                     self.changed = true;
                 }
                 crate::dir::read_secret_file(&file, "--database-url-file")?
             }
-            (None, None) => unreachable!("an external database comes with its URL"),
         };
-        let secrets = render::Secrets {
-            master_key: &master_key,
-            database_url: &database_url,
-            bifrost_admin_password: &bifrost_admin_password,
-            bifrost_setup_token: &bifrost_setup_token,
-            valkey_password: valkey_password.as_ref(),
-        };
+        Ok(Keys {
+            master_key,
+            database_url,
+            bifrost_admin_password,
+            bifrost_setup_token,
+            postgres_password,
+            valkey_password,
+        })
+    }
 
+    /// Writes the files of the installation but the env files of the nodes, which need the
+    /// control plane. Returns whether the Caddyfile changed: Caddy reads it only at start.
+    pub fn write_files(&mut self, state: &State, keys: &Keys) -> Result<bool, Failure> {
+        let dir = self.dir;
+        let secrets = keys.secrets();
         self.write(&dir.compose_file(), &render::compose(state), 0o640)?;
-        self.write(
+        let caddy = write_file(
             &dir.root().join("caddy/Caddyfile"),
             &render::caddyfile(state),
             0o644,
         )?;
+        self.changed |= caddy;
         self.write(
             &dir.root().join("bifrost-config.json"),
             render::BIFROST_CONFIG,
@@ -361,32 +422,100 @@ impl Run<'_> {
             &render::bifrost_env(&secrets),
             0o600,
         )?;
-        if let Some(pw) = &postgres_password {
+        if let Some(pw) = &keys.postgres_password {
             self.write(
                 &dir.secret("postgres.env"),
                 &render::postgres_env(pw),
                 0o600,
             )?;
         }
-        if let Some(pw) = &valkey_password {
+        if let Some(pw) = &keys.valkey_password {
             // Read by the valkey user of the container; secrets/ keeps others out.
             self.write(&dir.secret("valkey.conf"), &render::valkey_conf(pw), 0o644)?;
         }
+        Ok(caddy)
+    }
 
-        self.pull_images(state)?;
-        let project = state.project.clone();
-        let compose = Compose::new(dir, &project);
-        let mut running: BTreeSet<String> = compose
+    /// The env files of the two nodes: their tokens, registered once, and the key that
+    /// verifies the snapshots. Call it once the control plane is ready and its own.
+    pub fn node_files(
+        &mut self,
+        state: &State,
+        keys: &Keys,
+        admin: &Secret,
+    ) -> Result<(), Failure> {
+        let signing_key = self.signing_key(state.ports.control_plane, admin)?;
+        for slot in [Slot::A, Slot::B] {
+            let token = self.node_token(state, slot, admin)?;
+            let env = render::gateway_env(state, slot, &token, &signing_key, &keys.secrets());
+            self.write(
+                &self.dir.secret(&format!("gateway-{}.env", slot.as_str())),
+                &env,
+                0o600,
+            )?;
+        }
+        Ok(())
+    }
+
+    /// This `lgw` in `bin/`, and `bin/lgw` pointing to the one of the installation's
+    /// version: the `lgw` to manage it with.
+    pub fn binaries(&mut self, state: &State) -> Result<(), Failure> {
+        let bin = self.dir.bin();
+        let fail = |p: &Path, e: std::io::Error| Failure::internal(format!("{}: {e}", p.display()));
+        DirBuilder::new()
+            .recursive(true)
+            .mode(0o755)
+            .create(&bin)
+            .map_err(|e| fail(&bin, e))?;
+        let own = self.dir.binary(LGW_VERSION);
+        if !own.is_file() {
+            let exe = std::env::current_exe().map_err(|e| fail(Path::new("lgw"), e))?;
+            let partial = bin.join(format!(".lgw-{LGW_VERSION}.partial"));
+            fs::copy(&exe, &partial).map_err(|e| fail(&partial, e))?;
+            fs::set_permissions(&partial, fs::Permissions::from_mode(0o755))
+                .map_err(|e| fail(&partial, e))?;
+            fs::rename(&partial, &own).map_err(|e| fail(&own, e))?;
+            self.changed = true;
+        }
+        self.changed |= self.dir.point_lgw(&state.version)?;
+        Ok(())
+    }
+
+    /// Brings `names` to the compose file: compose recreates the running ones whose
+    /// definition changed, and leaves the others; the stopped ones start once their ports
+    /// are free.
+    pub fn refresh(
+        &mut self,
+        state: &State,
+        compose: &Compose,
+        running: &mut BTreeSet<String>,
+        names: &[&str],
+    ) -> Result<(), Failure> {
+        let up: Vec<&str> = names
+            .iter()
+            .copied()
+            .filter(|n| running.contains(*n))
+            .collect();
+        if !up.is_empty() {
+            compose.up(&up)?;
+        }
+        self.start(state, compose, running, names)?;
+        Ok(())
+    }
+
+    /// The services of the compose that are not stopped.
+    pub fn running(&self, compose: &Compose) -> Result<BTreeSet<String>, Failure> {
+        Ok(compose
             .ps()?
             .into_iter()
             .filter(|c| c.status() != "stopped")
             .map(|c| c.service)
-            .collect();
+            .collect())
+    }
 
-        self.database(state, &compose, &mut running)?;
-        if self.start(state, &compose, &mut running, &["control-plane"])? {
-            say("piano di controllo avviato");
-        }
+    /// Waits for the control plane, then checks that its port is its own: from here
+    /// tokens go to it.
+    pub fn control_plane_ready(&self, state: &State, command: &str) -> Result<(), Failure> {
         let cp = state.ports.control_plane;
         if !wait::until(self.timeout, || wait::http_ok(cp, "/healthz")) {
             return Err(Failure::new(
@@ -395,25 +524,31 @@ impl Run<'_> {
                     "Il piano di controllo non è pronto dopo {} secondi.",
                     self.timeout.as_secs()
                 ),
-                "Guarda il log con lgw logs control-plane, correggi e ripeti lgw install.",
+                format!("Guarda il log con lgw logs control-plane, correggi e ripeti {command}."),
             ));
         }
+        crate::host::control_plane_owned(cp, state.container_uid()?)
+    }
 
-        // From here tokens go to the control plane: only if the port is really its own.
-        crate::host::control_plane_owned(cp, state.container_uid()?)?;
+    fn install(&mut self, state: &mut State, probe: &dyn Probe) -> Result<(), Failure> {
+        let dir = self.dir;
+        let keys = self.keys(state)?;
+        self.binaries(state)?;
+        self.write_files(state, &keys)?;
+        self.pull_images(state)?;
+        let project = state.project.clone();
+        let compose = Compose::new(dir, &project);
+        let mut running = self.running(&compose)?;
+
+        self.database(state, &compose, &mut running)?;
+        if self.start(state, &compose, &mut running, &["control-plane"])? {
+            say("piano di controllo avviato");
+        }
+        self.control_plane_ready(state, "lgw install")?;
         self.setup(state)?;
         let admin = dir.read_admin_token()?;
         self.settings(state, &admin)?;
-        let signing_key = self.signing_key(cp, &admin)?;
-        for slot in [Slot::A, Slot::B] {
-            let token = self.node_token(state, slot, &admin)?;
-            let env = render::gateway_env(state, slot, &token, &signing_key, &secrets);
-            self.write(
-                &dir.secret(&format!("gateway-{}.env", slot.as_str())),
-                &env,
-                0o600,
-            )?;
-        }
+        self.node_files(state, &keys, &admin)?;
 
         if let Some(port) = state.ports.valkey {
             self.start(state, &compose, &mut running, &["valkey"])?;
@@ -478,13 +613,16 @@ impl Run<'_> {
         Ok(())
     }
 
-    fn pull_images(&mut self, state: &State) -> Result<(), Failure> {
+    pub fn pull_images(&mut self, state: &State) -> Result<(), Failure> {
         let i = &state.images;
+        let (a, b) = (&state.slots.a, &state.slots.b);
         let mut wanted = vec![
             (&i.control_plane, true),
-            (&i.gateway, true),
+            (&a.gateway, true),
+            (&b.gateway, true),
             (&i.caddy, false),
-            (&i.bifrost, false),
+            (&a.bifrost, false),
+            (&b.bifrost, false),
         ];
         if !state.options.external_database {
             wanted.push((&i.postgres, false));
@@ -492,6 +630,8 @@ impl Run<'_> {
         if state.options.valkey {
             wanted.push((&i.valkey, false));
         }
+        let mut seen = BTreeSet::new();
+        wanted.retain(|(reference, _)| seen.insert(reference.as_str()));
         let config = self.dir.secret("docker");
         let mut logged_in = false;
         for (reference, ours) in wanted {
@@ -500,7 +640,7 @@ impl Run<'_> {
             }
             if ours
                 && !logged_in
-                && let Some(token) = &self.plan.registry_token
+                && let Some(token) = &self.registry_token
             {
                 let host = registry::Reference::parse(reference)
                     .map(|r| r.host)
@@ -520,7 +660,7 @@ impl Run<'_> {
 
     /// Starts the services of `names` that are not up, once their ports are free; true if
     /// it started some.
-    fn start(
+    pub fn start(
         &mut self,
         state: &State,
         compose: &Compose,
@@ -542,7 +682,7 @@ impl Run<'_> {
         Ok(true)
     }
 
-    fn database(
+    pub fn database(
         &mut self,
         state: &State,
         compose: &Compose,
@@ -742,7 +882,7 @@ impl Run<'_> {
         Ok(token)
     }
 
-    fn caddy(
+    pub fn caddy(
         &mut self,
         state: &State,
         compose: &Compose,

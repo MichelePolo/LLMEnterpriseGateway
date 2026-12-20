@@ -35,7 +35,8 @@ SCHEMA = ROOT / "spec/schemas/lgw/0.1/output.schema.json"
 REGISTRY = ("docker.io/library/registry:2@sha256:"
             "a3d8aaa63ed8681a604f1dea0aa03f100d5895b6a58ace528858a7b332415373")
 ADMIN = "admin@example.test"
-COMMANDS = ("check", "install", "status", "logs", "api", "backup", "restore", "uninstall")
+COMMANDS = ("check", "install", "status", "logs", "api", "backup", "restore", "upgrade",
+            "rollback", "uninstall")
 
 
 def free_port() -> int:
@@ -89,9 +90,9 @@ class Check:
         if not ok:
             self.failures.append(label)
 
-    def run_lgw(self, *args: str, timeout: int = 600) -> tuple[int, dict]:
-        """Runs lgw with --json; returns the exit code and the output object."""
-        done = subprocess.run([self.lgw, "--json", "--dir", str(self.dir), *args],
+    def run_lgw(self, *args: str, timeout: int = 600, binary: str = "") -> tuple[int, dict]:
+        """Runs lgw, or `binary`, with --json; returns the exit code and the output object."""
+        done = subprocess.run([binary or self.lgw, "--json", "--dir", str(self.dir), *args],
                               capture_output=True, text=True, timeout=timeout)
         self.outputs.append(done.stdout + done.stderr)
         command = next(a for a in args if a in COMMANDS)

@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Parser)]
 #[command(
     name = "lgw",
-    version,
+    version = crate::report::LGW_VERSION,
     about = "Installa e gestisce LLM Enterprise Gateway su questo host. Non fa domande: tutto arriva da opzioni e file.",
     disable_help_subcommand = true
 )]
@@ -59,6 +59,14 @@ pub enum Cmd {
     Install(InstallArgs),
     #[command(about = "Versione, slot attivo e stato di ogni servizio")]
     Status,
+    #[command(
+        about = "Aggiorna alla versione indicata, con un nodo nuovo nell'altro slot; rieseguito, riprende"
+    )]
+    Upgrade(UpgradeArgs),
+    #[command(
+        about = "Torna alla versione di prima dell'ultimo aggiornamento (irreversibile se ripristina il database, con --confirm)"
+    )]
+    Rollback,
     #[command(about = "Copia il database in un file")]
     Backup(BackupArgs),
     #[command(
@@ -219,6 +227,23 @@ pub struct LogsArgs {
         help = "Solo le righe più recenti di questa durata, per esempio 10m o 2h"
     )]
     pub since: Option<String>,
+}
+
+#[derive(Clone, Debug, Args)]
+pub struct UpgradeArgs {
+    #[arg(
+        long,
+        value_name = "VERSIONE",
+        help = "La versione a cui aggiornare, X.Y.Z"
+    )]
+    pub to: String,
+
+    #[arg(
+        long,
+        value_name = "FILE",
+        help = "Un file con un token nuovo per il registro e i rilasci; sostituisce quello tenuto"
+    )]
+    pub registry_token_file: Option<PathBuf>,
 }
 
 #[derive(Clone, Debug, Args)]

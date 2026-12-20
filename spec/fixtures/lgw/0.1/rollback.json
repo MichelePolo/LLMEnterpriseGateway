@@ -1,0 +1,15 @@
+{
+  "schema_version": "0.1.0",
+  "ok": true,
+  "command": "rollback",
+  "lgw_version": "0.3.0",
+  "changed": true,
+  "exit_code": 0,
+  "result": {
+    "from": "0.3.0",
+    "to": "0.2.0",
+    "active_slot": "a",
+    "backup": "/opt/lgw/backups/20261219T100212Z.dump",
+    "database_restored": true
+  }
+}

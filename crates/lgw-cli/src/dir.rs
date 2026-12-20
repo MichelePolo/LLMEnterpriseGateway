@@ -48,6 +48,15 @@ pub struct State {
     /// The images of `version`: on an existing installation every command uses these,
     /// whatever `lgw` runs it.
     pub images: Images,
+    /// The node each slot runs, or ran last: during an upgrade the two differ.
+    pub slots: Slots,
+    /// Where `rollback` goes back to: the version before the last upgrade.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub previous: Option<Previous>,
+    /// The node in service holds a snapshot newer than the ones of the control plane,
+    /// after a restore of the database: the next switch is due even with the same version.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub node_stale: bool,
     /// Whether the first-run setup is done and `secrets/admin-token` holds its token.
     pub setup_completed: bool,
     /// `uid:gid` of the control plane and of the nodes.
@@ -130,6 +139,66 @@ pub struct Images {
     pub valkey: String,
 }
 
+impl Images {
+    /// The node of these images.
+    pub fn node(&self, version: &str) -> Node {
+        Node {
+            version: version.to_string(),
+            gateway: self.gateway.clone(),
+            bifrost: self.bifrost.clone(),
+        }
+    }
+}
+
+/// A node: its version and the images of its gateway and its Bifrost.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Node {
+    pub version: String,
+    pub gateway: String,
+    pub bifrost: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Slots {
+    pub a: Node,
+    pub b: Node,
+}
+
+impl Slots {
+    pub fn both(node: Node) -> Slots {
+        Slots {
+            a: node.clone(),
+            b: node,
+        }
+    }
+
+    pub fn get(&self, slot: Slot) -> &Node {
+        match slot {
+            Slot::A => &self.a,
+            Slot::B => &self.b,
+        }
+    }
+
+    pub fn set(&mut self, slot: Slot, node: Node) {
+        match slot {
+            Slot::A => self.a = node,
+            Slot::B => self.b = node,
+        }
+    }
+}
+
+/// The version before the last upgrade, and what `rollback` needs to go back to it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Previous {
+    pub version: String,
+    pub images: Images,
+    /// The backup taken before the upgrade.
+    pub backup: PathBuf,
+    /// The migrations the database had then: more now means the new control plane
+    /// migrated, and going back needs the backup.
+    pub migrations: u64,
+}
+
 /// One of the two places of the node (ADR-0043).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -167,6 +236,40 @@ impl InstallDir {
 
     pub fn root(&self) -> &Path {
         &self.root
+    }
+
+    /// The `lgw` binaries of the versions installed, and `lgw`, the one in service.
+    pub fn bin(&self) -> PathBuf {
+        self.root.join("bin")
+    }
+
+    /// The `lgw` of `version`, kept in `bin/`.
+    pub fn binary(&self, version: &str) -> PathBuf {
+        self.bin().join(format!("lgw-{version}"))
+    }
+
+    /// Points `bin/lgw` to the `lgw` of `version`, if it is in `bin/`; true if it changed.
+    /// The link is replaced whole.
+    pub fn point_lgw(&self, version: &str) -> Result<bool, Failure> {
+        let target = PathBuf::from(format!("lgw-{version}"));
+        if !self.bin().join(&target).is_file() {
+            return Ok(false);
+        }
+        let link = self.bin().join("lgw");
+        if fs::read_link(&link).ok().as_ref() == Some(&target) {
+            return Ok(false);
+        }
+        let fail = |e: io::Error| Failure::internal(format!("{}: {e}", link.display()));
+        let partial = self.bin().join(".lgw.new");
+        let _ = fs::remove_file(&partial);
+        std::os::unix::fs::symlink(&target, &partial).map_err(fail)?;
+        fs::rename(&partial, &link).map_err(fail)?;
+        Ok(true)
+    }
+
+    /// The read token of the registry, kept for the upgrades.
+    pub fn registry_token(&self) -> PathBuf {
+        self.secret("registry-token")
     }
 
     pub fn state_file(&self) -> PathBuf {
@@ -318,6 +421,9 @@ pub fn sample_state(control_plane: u16) -> State {
         },
         active_slot: Slot::A,
         images: sample_images(),
+        slots: Slots::both(sample_images().node("0.1.0")),
+        previous: None,
+        node_stale: false,
         setup_completed: true,
         container_user: "65532:65532".into(),
     }
