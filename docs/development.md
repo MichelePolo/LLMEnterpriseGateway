@@ -767,6 +767,13 @@ persona; chi l'ha lanciato fa la persona (i comandi del punto 2 come `persona`) 
 risponde, e alla fine il sotto-agente consegna il risultato e il diario delle deviazioni.
 Così è andata la prima prova, il 2026-12-20 ([roadmap](roadmap.md)).
 
+Per l'aggiornamento, prima di lanciare l'agente la persona tiene traffico sul gateway:
+dalla VM, come `persona`, due cicli di richieste, una normale e una in streaming, attraverso
+l'URL pubblico. Ogni ciclo scrive una riga per richiesta con stato e durata. Uno stream
+conta come riuscito solo se arriva `[DONE]`, perché lo stato `200` parte con i primi byte.
+Il modello va scaldato prima, così un caricamento a freddo non si confonde con una
+richiesta persa. Alla fine si confrontano i registri dei cicli con i consumi dell'ora.
+
 ## Console
 
 **Stack:** Vite, React, TypeScript, Tailwind CSS 4, componenti

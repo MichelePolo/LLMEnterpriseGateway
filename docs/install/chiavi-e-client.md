@@ -48,7 +48,9 @@ done
 echo "nodi con l'ultima configurazione: $applied su $total"
 ```
 
-**Risultato atteso:** `1 su 1`. Con `0 su 1` dopo mezzo minuto, guarda i log del nodo:
+**Risultato atteso:** `1 su 1`. Nel minuto e mezzo dopo un aggiornamento il conto
+comprende anche il nodo dello slot spento, e `2 su 2` è normale. Con `0 su 1` dopo mezzo
+minuto, guarda i log del nodo:
 `lgw logs gateway --lines 100`; con `0 su 0` nessun nodo chiede la configurazione, e
 `lgw status` dice quale servizio non è pronto.
 

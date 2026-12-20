@@ -7,8 +7,9 @@ serve.
 
 - La persona ti ha indicato la versione nuova, nella forma `X.Y.Z`, per esempio `0.4.0`.
   Si aggiorna solo in avanti.
-- La persona ha letto le note del rilascio nuovo, sulla sua pagina GitHub: dicono se
-  cambia qualcosa per chi installa.
+- Hai letto le note del rilascio nuovo, sulla sua pagina GitHub: dicono se cambia
+  qualcosa per chi installa. Se chiedono una scelta o un'azione della persona, chiedila
+  prima di aggiornare.
 - L'installazione è in salute: in `lgw status --json` ogni servizio dello slot acceso,
   e quelli fuori dagli slot, sono `running`.
 
@@ -31,8 +32,10 @@ sed -i 's/^LGW_VERSION=.*/LGW_VERSION=0.4.0/' ~/lgw-guida/scelte.env
 ```
 
 Poi scarica la guida e `lgw` della versione nuova: ripeti il blocco di
-[Scaricare `lgw`](installazione.md#scaricare-lgw). Se la pagina `aggiornamento.md` di
-`~/lgw-guida/guida-<versione>/` dice altro, segui quella. Poi aggiorna:
+[Scaricare `lgw`](installazione.md#scaricare-lgw). Se li hai già scaricati con il blocco
+delle note del rilascio, ripeti solo `~/lgw-guida/lgw version --json`. Se la pagina
+`aggiornamento.md` di `~/lgw-guida/guida-<versione>/` dice altro, segui quella. Poi
+aggiorna:
 
 ```sh
 . ~/lgw-guida/lgw.sh
@@ -56,6 +59,13 @@ lgw status --json
 `result.version` è la versione nuova, e i servizi sono `running`, tranne quelli dello
 slot spento. Rifai la [prima richiesta](chiavi-e-client.md#la-prima-richiesta) per
 vedere il gateway rispondere.
+
+Le richieste fallite si contano nei [consumi di oggi](chiavi-e-client.md#verifica): ogni
+periodo ha `requests` ed `errors`, il più fine è l'ora (`&granularity=hour`). Gli errori
+dell'ora dell'aggiornamento comprendono anche quelli che non dipendono da lui, come un
+`504` di un modello lento. Mentre il nodo vecchio si ritira, `lgw logs` mostra le
+righe `retiring:`, e alla fine `every event delivered to the control plane before
+stopping`: anche i consumi delle sue ultime richieste sono arrivati.
 
 ## Tornare indietro
 

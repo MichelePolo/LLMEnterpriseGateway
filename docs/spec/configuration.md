@@ -86,7 +86,11 @@ Al primo SIGTERM o SIGINT il nodo si ritira in tre tempi
 3. **Eventi.** Scrive nel buffer su disco gli eventi di consumo ancora in memoria, poi
    tenta un ultimo invio al piano di controllo, per al massimo 10 secondi, ed esce con
    codice `0`. Quello che non è partito resta nel buffer e parte al prossimo avvio con la
-   stessa cartella.
+   stessa cartella. Il log dice quale dei due casi: tutto consegnato (`info`) o quanti
+   byte restano (`warn`).
+
+`/healthz` e `/readyz` restano fuori dalla traccia delle richieste: il proxy li chiede
+ogni secondo, e il `503` dell'avviso è voluto, non una richiesta fallita.
 
 Il tempo massimo lo decide chi gestisce il processo: la compose di `lgw` aspetta, prima
 del SIGKILL, quanto può durare una richiesta verso un provider. Un secondo segnale durante
