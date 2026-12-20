@@ -47,6 +47,9 @@ pub fn run(dir: &InstallDir, args: &ApiArgs) -> Result<Report, Failure> {
         Some(file) => Some(read_json(file)?),
         None => None,
     };
+    for (pointer, value) in values(&args.set)? {
+        set_pointer(body.get_or_insert_with(|| json!({})), &pointer, value)?;
+    }
     if !secret_in.is_empty() {
         let body = body.get_or_insert_with(|| json!({}));
         for (pointer, file) in &secret_in {
@@ -182,6 +185,24 @@ fn path(raw: &str) -> Result<String, Failure> {
     Ok(raw.to_string())
 }
 
+/// The `--set` pairs: `<pointer>=<JSON>`, the value parsed.
+fn values(raw: &[String]) -> Result<Vec<(String, Value)>, Failure> {
+    let wrong = |pair: &str| {
+        usage(
+            format!("--set «{pair}» non è nella forma <puntatore>=<JSON>."),
+            "Il valore è JSON: una stringa va fra virgolette, per esempio --set '/name=\"Produzione\"'.",
+        )
+    };
+    raw.iter()
+        .map(|pair| match pair.split_once('=') {
+            Some((pointer, value)) if pointer.starts_with('/') => serde_json::from_str(value)
+                .map(|v| (pointer.to_string(), v))
+                .map_err(|_| wrong(pair)),
+            _ => Err(wrong(pair)),
+        })
+        .collect()
+}
+
 /// `<pointer>=<file>` pairs. The pointer starts with `/`; the file is everything after
 /// the first `=`.
 fn pairs(raw: &[String], option: &str) -> Result<Vec<(String, PathBuf)>, Failure> {
@@ -222,12 +243,13 @@ fn unescape(token: &str) -> String {
     token.replace("~1", "/").replace("~0", "~")
 }
 
-/// Puts `value` at the JSON `pointer`, creating the objects on the way.
+/// Puts `value` at the JSON `pointer`, creating the objects on the way. In an array, `-`
+/// appends and an index replaces.
 pub fn set_pointer(root: &mut Value, pointer: &str, value: Value) -> Result<(), Failure> {
     let wrong = || {
         usage(
             format!("Il puntatore «{pointer}» non indica un posto del corpo della richiesta."),
-            "Usa un puntatore JSON verso un campo di un oggetto, per esempio /credential.",
+            "Usa un puntatore JSON verso un campo di un oggetto, per esempio /credential, o /- in fondo per aggiungere a un array.",
         )
     };
     let tokens: Vec<String> = pointer.split('/').skip(1).map(unescape).collect();
@@ -249,6 +271,19 @@ pub fn set_pointer(root: &mut Value, pointer: &str, value: Value) -> Result<(), 
     match here {
         Value::Object(map) => {
             map.insert(last.clone(), value);
+            Ok(())
+        }
+        Value::Array(items) if last == "-" => {
+            items.push(value);
+            Ok(())
+        }
+        Value::Array(items) => {
+            let slot = last
+                .parse::<usize>()
+                .ok()
+                .and_then(|i| items.get_mut(i))
+                .ok_or_else(wrong)?;
+            *slot = value;
             Ok(())
         }
         _ => Err(wrong()),
@@ -449,6 +484,7 @@ mod tests {
             idempotency_key: None,
             if_match: None,
             field: None,
+            set: Vec::new(),
         }
     }
 
@@ -476,6 +512,47 @@ mod tests {
         assert!(!report.text.contains("the_real_secret"), "{}", report.text);
         let saved: Value = serde_json::from_str(&report.text).unwrap();
         assert!(saved["saved_to"].as_str().unwrap().contains("issued"));
+    }
+
+    #[test]
+    fn set_changes_a_part_of_the_body_and_appends_to_an_array() {
+        let (port, requests) = serve(vec![Reply::json(200, r#"{"gateway_url":null}"#)]);
+        let f = installation("set", port);
+        let body = f.root.join("settings.json");
+        fs::write(&body, r#"{"egress_allowlist":[{"cidr_or_host":"10.0.0.1"}],"trusted_proxies":["127.0.0.1/32"]}"#).unwrap();
+        let mut a = args("PUT", "/installation/settings");
+        a.body_file = Some(body);
+        a.set = vec![
+            r#"/egress_allowlist/-={"cidr_or_host": "192.168.1.20", "ports": [8000]}"#.into(),
+            r#"/gateway_url="https://gw.example.com""#.into(),
+        ];
+        run(&f.dir, &a).unwrap();
+        let sent = requests.recv().unwrap().json();
+        assert_eq!(
+            sent,
+            json!({
+                "egress_allowlist": [
+                    {"cidr_or_host": "10.0.0.1"},
+                    {"cidr_or_host": "192.168.1.20", "ports": [8000]}
+                ],
+                "trusted_proxies": ["127.0.0.1/32"],
+                "gateway_url": "https://gw.example.com"
+            })
+        );
+
+        // Not JSON, or nowhere in the body: refused before any request.
+        for wrong in [
+            "/gateway_url=https://x",
+            "gateway_url=1",
+            "/trusted_proxies/7=1",
+        ] {
+            a.set = vec![wrong.into()];
+            assert_eq!(
+                run(&f.dir, &a).unwrap_err().code,
+                Code::UsageInvalid,
+                "{wrong}"
+            );
+        }
     }
 
     #[test]

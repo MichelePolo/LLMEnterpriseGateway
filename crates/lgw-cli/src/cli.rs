@@ -207,6 +207,13 @@ pub struct ApiArgs {
         help = "Stampa solo quel campo del risultato, per esempio /body/id, da usare nel comando dopo"
     )]
     pub field: Option<String>,
+
+    #[arg(
+        long,
+        value_name = "PUNTATORE=JSON",
+        help = "Mette nel corpo, al puntatore, il valore JSON; /- in fondo aggiunge a un array"
+    )]
+    pub set: Vec<String>,
 }
 
 /// The services `lgw logs` knows. `gateway` and `bifrost` are those of the active slot.

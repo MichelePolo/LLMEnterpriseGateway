@@ -1253,7 +1253,9 @@ mese precedente. Gli aggregati giornalieri restano senza scadenza.
    anche quello dei rilasci. `upgrade_check.py` controlla che nessuno dei due arrivi
    all'altro servizio. Poi `lgw api --field`, scelta di Michele dello stesso giorno: la
    guida prende gli ID dalle risposte senza strumenti per il JSON sull'host, e in CI i
-   suoi comandi girano così come sono scritti.
+   suoi comandi girano così come sono scritti. Con `--set`, che è il suo contrario,
+   cambia una parte di una risorsa che si sostituisce intera, come le impostazioni
+   dell'installazione.
 8. La prova con un agente:
    - una VM QEMU sul PC, creata e buttata via da uno script;
    - Claude Code, poi Codex;

@@ -36,7 +36,7 @@ contratto.
 | `backup` | | `--out <file>`, predefinito `backups/<data e ora>.dump` nella cartella |
 | `restore` | sì | `<file>` |
 | `logs` | | `<servizio>`, `--lines <n>` (predefinito `200`), `--since <durata>` |
-| `api` | | `<metodo> <percorso>`, `--body-file`, `--secret-in`, `--secret-out`, `--idempotency-key`, `--if-match`, `--field` |
+| `api` | | `<metodo> <percorso>`, `--body-file`, `--secret-in`, `--secret-out`, `--idempotency-key`, `--if-match`, `--field`, `--set` |
 | `uninstall` | con `--purge-data` | `--purge-data`: toglie anche database, backup e segreti |
 | `version` | | |
 
@@ -200,6 +200,20 @@ un segreto, e questo vale anche per i corpi delle risposte:
   - se il risultato non ha quel campo, l'uscita è `api.field_missing`. La richiesta però
     è stata eseguita: una creazione ripetuta con la stessa `--idempotency-key` dà lo
     stesso oggetto.
+- `--set <puntatore>=<JSON>` è il contrario: mette nel corpo della richiesta, al
+  puntatore, il valore JSON scritto dopo l'uguale. Si ripete, e vale dopo `--body-file`.
+  Serve a cambiare una parte di una risorsa che si sostituisce intera, senza strumenti
+  per il JSON:
+  - un puntatore che finisce con `/-` aggiunge il valore in coda a un array. Per
+    esempio, per ammettere un server in rete locale fra le destinazioni dei provider:
+    `lgw api GET /installation/settings --field /body > settings.json`, poi
+    `lgw api PUT /installation/settings --body-file settings.json --set
+    '/egress_allowlist/-={"cidr_or_host": "192.168.1.20", "ports": [8000]}' --if-match
+    "$ETAG"`;
+  - un valore che non è JSON valido, o un puntatore che non indica un posto del corpo,
+    è `usage.invalid`, prima di ogni richiesta;
+  - non è per i segreti, che nella riga di comando `ps` mostrerebbe: quelli arrivano da
+    file con `--secret-in`.
 
 ## Uscita JSON
 
