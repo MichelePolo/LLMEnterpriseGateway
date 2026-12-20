@@ -1,0 +1,36 @@
+# Changelog
+
+## [0.2.0](https://github.com/MichelePolo/LLMEnterpriseGateway/compare/v0.1.0...v0.2.0) (2026-12-20)
+
+
+### Novità
+
+* chat della console nel piano di controllo e nel nodo (ADR-0036) ([#70](https://github.com/MichelePolo/LLMEnterpriseGateway/issues/70)) ([2933230](https://github.com/MichelePolo/LLMEnterpriseGateway/commit/2933230b00cadcc7abb262523034cb0af5d5a089))
+* comando lgw con version, check e api (7.5, passo 5, prima parte) ([#89](https://github.com/MichelePolo/LLMEnterpriseGateway/issues/89)) ([3d50ad9](https://github.com/MichelePolo/LLMEnterpriseGateway/commit/3d50ad9afbfa03a38b24e304599746f76b58d973))
+* console servita dal control-plane con le intestazioni di sicurezza (7.3, passo 7) ([#81](https://github.com/MichelePolo/LLMEnterpriseGateway/issues/81)) ([d6c46f8](https://github.com/MichelePolo/LLMEnterpriseGateway/commit/d6c46f837132041f63f00d286fcee53c5d4d1696))
+* credenziali dei provider dal nodo con chiavi dirette e snapshot 0.7 (7.2, passo 2) ([#60](https://github.com/MichelePolo/LLMEnterpriseGateway/issues/60)) ([88c7a3b](https://github.com/MichelePolo/LLMEnterpriseGateway/commit/88c7a3bc49d79799384d4d249d8c03329574ecc2))
+* endpoint e documentazione d'uso nella console (ADR-0033) ([#62](https://github.com/MichelePolo/LLMEnterpriseGateway/issues/62)) ([aaa24cf](https://github.com/MichelePolo/LLMEnterpriseGateway/commit/aaa24cfab4d82738f107a2ab7b1cd3be963ca40b))
+* il nodo può usare il proprio Bifrost con GATEWAY_BIFROST_URL ([#90](https://github.com/MichelePolo/LLMEnterpriseGateway/issues/90)) ([ce264c1](https://github.com/MichelePolo/LLMEnterpriseGateway/commit/ce264c18f21d39f2e6f694fd422b9b19127ea750))
+* immagini di control-plane e gateway con la prova in CI (7.5, passo 4) ([#88](https://github.com/MichelePolo/LLMEnterpriseGateway/issues/88)) ([3bfd8b5](https://github.com/MichelePolo/LLMEnterpriseGateway/commit/3bfd8b556b80a1b20bac654ab2e6c58f38a62b26))
+* installazione con Bifrost senza stato, senza chiavi e senza registro (7.2, passo 3) ([#63](https://github.com/MichelePolo/LLMEnterpriseGateway/issues/63)) ([3e5e138](https://github.com/MichelePolo/LLMEnterpriseGateway/commit/3e5e13876a7fdb0ca4bbdfb092af4f004f1dcc77))
+* lgw backup e restore con il passaggio a un nodo nuovo (7.5, passo 5, terza parte) ([#92](https://github.com/MichelePolo/LLMEnterpriseGateway/issues/92)) ([2c5a5d7](https://github.com/MichelePolo/LLMEnterpriseGateway/commit/2c5a5d70dcfae1c1dca20cefa1a85ad8f18f5c54))
+* lgw install, status, logs e uninstall con compose e Caddy (7.5, passo 5, seconda parte) ([#91](https://github.com/MichelePolo/LLMEnterpriseGateway/issues/91)) ([f17e0d5](https://github.com/MichelePolo/LLMEnterpriseGateway/commit/f17e0d5968efdebb6b3550bd3b29ca833b7653a8))
+* lgw upgrade e rollback con gli slot (7.5, passo 5, quarta parte) ([#93](https://github.com/MichelePolo/LLMEnterpriseGateway/issues/93)) ([8f873fa](https://github.com/MichelePolo/LLMEnterpriseGateway/commit/8f873fa6022cc3ca6a590d2d2d93868807fe32a0))
+* modelli ospitati in casa dal provider e dal deployment (7.3, passo 4) ([#78](https://github.com/MichelePolo/LLMEnterpriseGateway/issues/78)) ([e19c478](https://github.com/MichelePolo/LLMEnterpriseGateway/commit/e19c4783dcf2f76889668880e6bd3deb555e9d1d))
+* pagina Chat della console (ADR-0036) ([#71](https://github.com/MichelePolo/LLMEnterpriseGateway/issues/71)) ([b3dd5df](https://github.com/MichelePolo/LLMEnterpriseGateway/commit/b3dd5dff4aa051e3058be35170442d7089e715eb))
+* prova di connessione eseguita da un nodo (ADR-0035, 7.2 passo 5) ([#66](https://github.com/MichelePolo/LLMEnterpriseGateway/issues/66)) ([e13fd6a](https://github.com/MichelePolo/LLMEnterpriseGateway/commit/e13fd6ab78ae77099347607f3a99c86612c05422))
+* proxy fidati, indirizzo del client e limiti sul login (7.3, passo 5) ([#79](https://github.com/MichelePolo/LLMEnterpriseGateway/issues/79)) ([2675b4e](https://github.com/MichelePolo/LLMEnterpriseGateway/commit/2675b4ee18735eb5f87cb9f3f2c9f215d164c7eb))
+* redazione degli stream ricomposti (7.3, passo 6) ([#80](https://github.com/MichelePolo/LLMEnterpriseGateway/issues/80)) ([6a09ed3](https://github.com/MichelePolo/LLMEnterpriseGateway/commit/6a09ed30c086ce1157c3d583a3da750d84393cd7))
+* regole di uscita a ogni connessione del client OIDC (7.3, passo 3) ([#77](https://github.com/MichelePolo/LLMEnterpriseGateway/issues/77)) ([0c2bc9b](https://github.com/MichelePolo/LLMEnterpriseGateway/commit/0c2bc9b47eced36851b18b3c7032223626184922))
+* regole di uscita a ogni connessione del nodo e snapshot 0.9 (7.3, passo 3) ([#76](https://github.com/MichelePolo/LLMEnterpriseGateway/issues/76)) ([490d884](https://github.com/MichelePolo/LLMEnterpriseGateway/commit/490d8845ea8eca4282ec3288fb15fe891f088d61))
+* retention del ledger, token di setup in un file e ritiro ordinato del nodo (7.5, passo 3) ([#87](https://github.com/MichelePolo/LLMEnterpriseGateway/issues/87)) ([478cc9b](https://github.com/MichelePolo/LLMEnterpriseGateway/commit/478cc9b43b4824db42164fab4b6b01b8b26471dd))
+* richieste e richieste contemporanee contate nello store all'ammissione (7.4, passi 2 e 3) ([#84](https://github.com/MichelePolo/LLMEnterpriseGateway/issues/84)) ([2f20ab1](https://github.com/MichelePolo/LLMEnterpriseGateway/commit/2f20ab1cf21d81f1978563027175a56c097980b6))
+* snapshot compatibile tra versioni minori e limite senza contatto dei nodi (7.1) ([#57](https://github.com/MichelePolo/LLMEnterpriseGateway/issues/57)) ([286890c](https://github.com/MichelePolo/LLMEnterpriseGateway/commit/286890c76619b333b81aba20e8e7dbf62f04a20c))
+
+
+### Correzioni
+
+* Bifrost senza il vecchio volume e promote con lo script nuovo ([#64](https://github.com/MichelePolo/LLMEnterpriseGateway/issues/64)) ([8a9e558](https://github.com/MichelePolo/LLMEnterpriseGateway/commit/8a9e5588ac438b9556743aed6bf26d690f27174f))
+* chat a tutta larghezza con le conversazioni a destra ([#73](https://github.com/MichelePolo/LLMEnterpriseGateway/issues/73)) ([9c9340d](https://github.com/MichelePolo/LLMEnterpriseGateway/commit/9c9340d6ca42695f96376b999fa03dd11c823848))
+* elenco dei modelli con la chiave diretta e credenziale mascherata nel modulo del provider ([#61](https://github.com/MichelePolo/LLMEnterpriseGateway/issues/61)) ([05def0c](https://github.com/MichelePolo/LLMEnterpriseGateway/commit/05def0c26ec79196df35ddb042b45a91c34a9a86))
+* il piano di controllo si ferma senza aspettare i long poll; 7.1 fatta ([#58](https://github.com/MichelePolo/LLMEnterpriseGateway/issues/58)) ([3b452e7](https://github.com/MichelePolo/LLMEnterpriseGateway/commit/3b452e7ae85ff3736b56004c91ebb77fb7acfec5))
