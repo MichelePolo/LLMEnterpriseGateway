@@ -43,7 +43,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     permissions:
-      contents: write # attaches lgw, the guide and SHA256SUMS to the release
+      contents: write # attaches lgw, the guide, the notices and SHA256SUMS to the release
       packages: write # the only job of the repository that publishes images
     env:
       TAG: ${{ needs.release-please.outputs.tag }}
@@ -80,11 +80,18 @@ jobs:
         run: >-
           python3 deploy/images/guide_bundle.py --version "$VERSION"
           --repo "$GITHUB_REPOSITORY" --out dist
-      - name: Attach lgw, the guide and SHA256SUMS to the release
+      # The notices of the third-party code in lgw and in the images (ADR-0051), from the
+      # stage the images were built with. Not in SHA256SUMS, which the guide checks whole.
+      - name: Third-party notices
+        run: >-
+          docker build -f deploy/images/Dockerfile --target third-party-notices
+          --output type=local,dest=dist .
+      - name: Attach lgw, the guide, the notices and SHA256SUMS to the release
         env:
           GH_TOKEN: ${{ github.token }}
         run: >-
-          gh release upload "$TAG" dist/lgw dist/guida.tar.gz dist/SHA256SUMS --clobber
+          gh release upload "$TAG" dist/lgw dist/guida.tar.gz dist/THIRD-PARTY-NOTICES.txt
+          dist/SHA256SUMS --clobber
           --repo "$GITHUB_REPOSITORY"
       # The release page says where the guide is: an agent can start from its address
       # alone. A re-run of the job finds the section already there.

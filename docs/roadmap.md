@@ -1323,12 +1323,13 @@ repository è privato, l'agente riceve anche i due file con i token di sola lett
   storia. La guida ha perso il passo dei due token di sola lettura
   ([ADR-0046](adr/0046-due-token-di-sola-lettura.md)): scarica dai link diretti del
   rilascio, senza token. Restano i pacchetti delle immagini da rendere pubblici, dalle
-  impostazioni di GHCR, e prima della 0.3.0 le note di terze parti.
+  impostazioni di GHCR.
 - La licenza: Apache-2.0 per tutto il progetto, scelta di Michele del 2026-12-20
   ([ADR-0051](adr/0051-licenza-apache.md), che supera la AGPL dell'ADR-0049). Fatti il file
   di licenza, `SECURITY.md`, `CONTRIBUTING.md` e la protezione di `main` (pull request e
-  controlli obbligatori, segnalazioni private, scansione dei segreti). Prima del rilascio
-  pubblico: il controllo delle licenze npm e le note di terze parti in immagini e release.
+  controlli obbligatori, segnalazioni private, scansione dei segreti). Le note di terze
+  parti, in immagini e release, con il controllo delle licenze npm nella build della
+  console ([development.md](development.md#note-di-terze-parti)).
 
 **Criterio di uscita:** i numeri sono pubblicati con il metodo per ripeterli. xAI risponde
 con la chiave vera e le due domande aperte su xAI si chiudono. Poi esce il primo rilascio

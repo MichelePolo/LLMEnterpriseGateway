@@ -26,7 +26,9 @@ React gestisce tutto dal primo avvio. Dettagli nella [roadmap](docs/roadmap.md).
 ## Licenza
 
 Tutto il progetto, codice e contratti di [spec/](spec/), è distribuito con la
-[licenza Apache-2.0](LICENSE) ([ADR-0051](docs/adr/0051-licenza-apache.md)).
+[licenza Apache-2.0](LICENSE) ([ADR-0051](docs/adr/0051-licenza-apache.md)). Le note del
+codice di terzi che contengono i binari sono in `THIRD-PARTY-NOTICES.txt`, fra gli allegati
+di ogni rilascio e in `/usr/share/doc/lgw/` delle immagini.
 
 Segnalazioni e issue sono benvenute, il codice da fuori per ora no
 ([CONTRIBUTING.md](CONTRIBUTING.md)). Vulnerabilità: [SECURITY.md](SECURITY.md).

@@ -1,0 +1,28 @@
+Note di terze parti di LLM Enterprise Gateway
+=============================================
+
+LLM Enterprise Gateway è distribuito con la licenza Apache-2.0 (file LICENSE). I binari
+lgw, control-plane e gateway contengono il codice delle crate Rust elencate qui sotto, e
+control-plane anche la console, con i pacchetti npm della seconda parte. Ogni testo di
+licenza è preceduto dai componenti che lo usano.
+
+
+Crate Rust
+----------
+
+{{#each licenses}}
+================================================================================
+{{{name}}} ({{{id}}})
+
+Usata da:
+{{#each used_by}}
+- {{{crate.name}}} {{{crate.version}}}{{#unless ../source_path}}{{#if crate.authors}} ({{#each crate.authors}}{{{this}}}{{#unless @last}}, {{/unless}}{{/each}}){{/if}}{{/unless}}
+{{/each}}
+
+{{{text}}}
+
+{{/each}}
+
+Pacchetti npm della console
+---------------------------
+

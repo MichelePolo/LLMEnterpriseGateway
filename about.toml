@@ -1,0 +1,27 @@
+# The notices of the third-party code in lgw, control-plane and gateway (ADR-0051).
+# `cargo about generate` writes them while the images are built, with the template in
+# deploy/images/; the release attaches them (docs/development.md, "Note di terze parti").
+
+# The same list as `allow` in deny.toml: check_security.py keeps the two equal.
+accepted = [
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "BSL-1.0",
+    "CDLA-Permissive-2.0",
+    "ISC",
+    "MIT",
+    "MIT-0",
+    "Unicode-3.0",
+    "Zlib",
+]
+# What we ship: the images (glibc) and lgw (musl), both linux amd64.
+targets = ["x86_64-unknown-linux-gnu", "x86_64-unknown-linux-musl"]
+# Build scripts, procedural macros run by the compiler and test code are not in a binary.
+ignore-build-dependencies = true
+ignore-dev-dependencies = true
+
+[private]
+# Our own crates (publish = false): under the Apache-2.0 of the workspace, in LICENSE.
+ignore = true

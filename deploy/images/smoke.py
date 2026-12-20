@@ -9,7 +9,8 @@ Costruire prima le immagini, dalla radice del repository:
 Lo script avvia PostgreSQL (l'immagine fissata in third-party.json), il piano di controllo
 e un nodo, tutti in container, e controlla che:
 
-1. le due immagini girino con un utente che non è root;
+1. le due immagini girino con un utente che non è root, e portino in /usr/share/doc/lgw/
+   la nostra LICENSE e le note di terze parti, con le crate e i pacchetti della console;
 2. il piano di controllo risponda, serva la console con la sua Content-Security-Policy e
    scriva il token di setup nel file di GATEWAY_SETUP_TOKEN_FILE, leggibile solo dal suo
    utente (il container gira con l'utente di chi lancia lo script, come farà lgw);
@@ -125,6 +126,20 @@ class Smoke:
         for image in (self.cp_image, self.gw_image):
             user = docker("image", "inspect", "-f", "{{.Config.User}}", image)
             self.check(user == NON_ROOT, f"{image} gira come {user or 'root'} (atteso {NON_ROOT})")
+            # A container created and never started: only to copy the documents out.
+            box = f"lgw-smoke-docs-{secrets.token_hex(3)}"
+            docker("create", "--name", box, image)
+            docs = self.tmp / box
+            try:
+                docker("cp", f"{box}:/usr/share/doc/lgw", str(docs))
+            finally:
+                docker("rm", "-v", box, check=False)
+            licence, notices = docs / "LICENSE", docs / "THIRD-PARTY-NOTICES.txt"
+            self.check(licence.is_file() and "Apache License" in licence.read_text()
+                       and notices.is_file()
+                       and all(part in notices.read_text() for part in
+                               ("Crate Rust", "Pacchetti npm della console", "tokio ", "react ")),
+                       f"{image} porta LICENSE e le note di terze parti in /usr/share/doc/lgw")
 
         print("Piano di controllo")
         _, database_url = self.postgres()

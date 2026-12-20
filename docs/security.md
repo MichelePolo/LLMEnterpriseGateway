@@ -167,7 +167,9 @@ dipendenza arriva senza un nostro commit ([security.yml](../.github/workflows/se
   - vulnerabilità note, crate non più mantenuti o ritirati;
   - solo licenze che chiedono al più la nota di copyright, nessun copyleft;
   - solo crates.io come origine, nessuna dipendenza da git.
-- **Dipendenze npm** della console, con `npm audit`.
+- **Dipendenze npm** della console, con `npm audit`. Le licenze dei pacchetti che finiscono
+  nel bundle le controlla la build della console, che scrive le loro note
+  ([development.md](development.md#note-di-terze-parti)).
 - **Segreti**: gitleaks legge ogni commit della storia, con le sue regole per le chiavi dei
   fornitori e una nostra per chiavi e token del gateway ([.gitleaks.toml](../.gitleaks.toml)).
 
