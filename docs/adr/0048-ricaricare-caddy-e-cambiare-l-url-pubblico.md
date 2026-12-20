@@ -1,9 +1,9 @@
 # ADR-0048: Ricaricare Caddy e cambiare l'URL pubblico dopo l'installazione
 
-- **Stato:** Proposto
+- **Stato:** Accettato
 - **Data:** 2026-12-20
 - **Decisori:** Michele Polo (richiesta del 2026-12-20: sistemare i limiti rimasti della
-  guida d'installazione)
+  guida d'installazione; accettato il 2026-12-20)
 
 Aggiunge due comandi a quelli dell'[ADR-0044](0044-comando-lgw.md), per l'installazione
 dell'[ADR-0043](0043-installazione-di-produzione-con-caddy-e-slot.md). Il resto dei due ADR
