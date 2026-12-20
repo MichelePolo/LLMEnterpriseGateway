@@ -43,7 +43,7 @@ controlla che i due elenchi coincidano.
 | `tls.files_invalid` | 4 | Certificato o chiave di `--tls files` mancanti, scaduti o che non combaciano: [url-pubblico-e-tls.md](url-pubblico-e-tls.md). Dopo `reload` o `reconfigure` resta in uso il certificato di prima |
 | `database.unreachable` | 4 | Il database esterno non risponde o rifiuta le credenziali: la persona controlla l'URL nel suo file |
 | `client.unreachable` | 4 | Il gateway di `error.details.url` non risponde: controlla l'URL con `lgw status --json` se è l'installazione di questo computer, altrimenti con la persona |
-| `client.unauthorized` | 4 | Il gateway rifiuta la chiave: è sbagliata, revocata o scaduta. Creane un'altra ([chiavi-e-client.md](chiavi-e-client.md#una-chiave)) |
+| `client.unauthorized` | 4 | Il gateway rifiuta la chiave. Appena creata, non è ancora arrivata ai nodi: aspetta la propagazione e ripeti ([cli.md](cli.md#una-chiave-per-la-cli)). Altrimenti è sbagliata, revocata o scaduta: creane un'altra |
 | `client.no_models` | 4 | La chiave non vede modelli che sanno usare strumenti: aggiungine uno con [provider.md](provider.md), o controlla i modelli ammessi della chiave |
 | `control_plane.not_ready` | 5 | Il piano di controllo non è pronto in tempo: guarda i log di `control-plane`, poi ripeti, anche con un `--timeout` più lungo |
 | `node.not_ready` | 5 | Il nodo nuovo non è pronto in tempo; lo slot vecchio resta in servizio. Guarda i log di `gateway-a` o `gateway-b` (`error.details.slot`), poi ripeti lo stesso comando |
@@ -68,9 +68,9 @@ Gli avvisi (`warnings`) non fanno fallire il comando.
 | `tls.off` | L'installazione è senza TLS: va bene dietro un proxy che fa il TLS, da dichiarare fra i proxy fidati ([url-pubblico-e-tls.md](url-pubblico-e-tls.md)), o per una prova |
 | `oidc.redirect_uri_changed` | L'URL pubblico è cambiato e c'è un identity provider: la persona registra nell'identity provider il redirect URI del messaggio, altrimenti l'accesso alla console fallisce ([accesso.md](accesso.md)) |
 | `limits.per_node_during_upgrade` | Senza Valkey, durante l'aggiornamento i limiti contano per nodo, quindi per poco tempo possono raddoppiare |
-| `client.cli_missing` | La CLI non è installata: il lanciatore è pronto. Installarla è un'azione della persona |
+| `client.cli_missing` | La CLI non è installata: il lanciatore è pronto. Installarla è un'azione della persona ([cli.md](cli.md#la-scelta-della-persona-h6)) |
 | `client.bin_dir_not_in_path` | La cartella del lanciatore non è nel `PATH`: usa il percorso intero di `result.run`, o la persona aggiunge la cartella al suo `PATH` |
-| `client.small_context` | Un modello ha poco contesto per una CLI di coding: proponi alla persona di alzarlo, con `OLLAMA_CONTEXT_LENGTH` per Ollama |
+| `client.small_context` | Un modello ha poco contesto per una CLI di coding, o uno che il gateway non conosce: proponi alla persona di alzarlo; per Ollama, [in-locale.md](in-locale.md#il-contesto) |
 | `client.plain_http` | La chiave viaggia in chiaro verso un altro host: va bene solo in una rete fidata, altrimenti serve un URL `https://` |
 
 ## Richieste lente

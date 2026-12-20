@@ -1376,6 +1376,9 @@ Il lavoro, in ordine:
    di Ollama, `127.0.0.1:11434` fra gli indirizzi ammessi e `OLLAMA_CONTEXT_LENGTH` come
    azione della persona. Il compose non cambia: i nodi sono sulla rete dell'host
    ([ADR-0053](adr/0053-ollama-sullo-stesso-computer-dal-loopback.md)).
+
+   Fatto il 2026-12-21: [in-locale.md](install/in-locale.md) dà le risposte di H1 e H2 per
+   questo caso e l'ordine delle pagine; il contesto alzato dalla persona va nel provider.
 3. I modelli dal catalogo della prova: [provider.md](install/provider.md) propone i
    modelli con `tools` e il loro contesto, e crea deployment con le capacità del catalogo.
 
@@ -1393,8 +1396,11 @@ Il lavoro, in ordine:
    `cli_auth_credentials_store` e `analytics.enabled`, per OpenCode `--standalone` davanti
    a un sottocomando, per Claude Code `apiKeyHelper` senza domanda di approvazione) si
    provano nelle sessioni vere del passo 6.
-5. La pagina `docs/install/cli.md` con H6; [chiavi-e-client.md](install/chiavi-e-client.md)
+5. La pagina [cli.md](install/cli.md) con H6; [chiavi-e-client.md](install/chiavi-e-client.md)
    smette di far scrivere i file della persona.
+
+   Fatto il 2026-12-21. `cli.md` crea una chiave per la CLI e il suo lanciatore con
+   `lgw client`, e `guide_check.py` lo prova con Pi.
 6. Le sessioni vere, una per CLI, con un modello Ollama attraverso il gateway, scritte in
    [clients.md](clients.md) con le versioni provate.
 7. La prova con un agente nella VM, con un Ollama «locale» per la VM.

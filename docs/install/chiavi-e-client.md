@@ -1,7 +1,7 @@
 # Chiavi e client
 
-**Scopo:** dare una chiave a un'applicazione, fare la prima richiesta attraverso l'URL
-pubblico e collegare Claude Code o Codex.
+**Scopo:** dare una chiave a un'applicazione e fare la prima richiesta attraverso l'URL
+pubblico. Le CLI di coding hanno una pagina loro, [cli.md](cli.md).
 
 ## Prima di cominciare
 
@@ -82,36 +82,13 @@ dallo stato ([inference-api.md](../spec/inference-api.md)):
 | `504` con `timeout` | Il provider non ha cominciato a rispondere entro il suo tempo, 60 secondi se nessuno l'ha cambiato. Con un server in casa succede di solito quando il modello si carica a freddo: [diagnosi.md](diagnosi.md#richieste-lente) |
 | `502`, `503`, altri `504` | La richiesta è arrivata al provider, che ha risposto con un errore o non ha risposto: torna alla [prova di connessione](provider.md#la-prova-di-connessione) |
 
-## Claude Code
+## Le CLI di coding
 
-Sul computer della persona, non sull'host. Claude Code parla il dialetto Messages di
-Anthropic e vuole un modello Claude ([clients.md](../clients.md#claude-code)):
-
-| Variabile | Valore |
-| --- | --- |
-| `ANTHROPIC_BASE_URL` | L'URL pubblico, senza `/v1` |
-| `ANTHROPIC_AUTH_TOKEN` | Una chiave del gateway, creata come sopra |
-
-La persona la imposta nel suo ambiente, per esempio in `~/.claude/settings.json` sotto
-`env`; la chiave non passa dalla conversazione.
-
-## Codex
-
-In `~/.codex/config.toml` della persona ([clients.md](../clients.md#openai-codex-cli)):
-
-```toml
-model_provider = "gateway"
-model = "gpt-5.4"
-
-[model_providers.gateway]
-name = "LLM Enterprise Gateway"
-base_url = "https://gateway.example.com/v1"
-wire_api = "responses"
-env_key = "LGW_API_KEY"
-```
-
-`base_url` è l'URL pubblico con `/v1`, `model` un modello logico, e la variabile
-`LGW_API_KEY` contiene una chiave del gateway.
+Claude Code, Codex, Aider, OpenCode e Pi si configurano con [cli.md](cli.md): `lgw client`
+scrive un lanciatore e una configurazione suoi, e i file della persona, come
+`~/.claude/settings.json` o `~/.codex/config.toml`, restano come sono. Per un'altra
+applicazione bastano l'URL pubblico, con `/v1` per i dialetti di OpenAI, e una chiave
+creata come sopra ([clients.md](../clients.md)).
 
 ## Verifica
 
@@ -131,6 +108,7 @@ lgw api GET "/usage?organization_id=$(cat ~/lgw-guida/org)&from=$(date -u +%Y-%m
 - `curl: (60)`: il certificato non è valido per quel nome. Con `acme` il primo
   certificato può richiedere un minuto: guarda i log di `caddy`.
 
-Il gateway è pronto. Le altre pagine si aprono quando servono: [accesso.md](accesso.md),
+Il gateway è pronto. Per una CLI di coding: [cli.md](cli.md). Le altre pagine si aprono
+quando servono: [accesso.md](accesso.md),
 [listini-e-budget.md](listini-e-budget.md), [aggiornamento.md](aggiornamento.md),
 [backup-e-ripristino.md](backup-e-ripristino.md).
