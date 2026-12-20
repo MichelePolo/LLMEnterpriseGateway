@@ -2,10 +2,12 @@ name: Immagini
 
 # Builds the control plane and gateway images and starts them (deploy/images/smoke.py),
 # then rehearses the release job: publish.py pushes them to a local registry and builds
-# the static lgw with their digests (ADR-0045). A release build of both binaries takes
-# several minutes, so pull requests run it only when they touch the images, lgw, the
-# release or the toolchain; after a merge into main it runs whenever the code changed, so
-# a build broken by the code shows up before the release.
+# the static lgw with their digests (ADR-0045). Last, lgw installs, backs up, restores,
+# upgrades and rolls back for real on the runner, with those images (install_check.py,
+# upgrade_check.py). A release build of both binaries takes several minutes, so pull
+# requests run it only when they touch the images, lgw, the release or the toolchain;
+# after a merge into main it runs whenever the code changed, so a build broken by the
+# code shows up before the release.
 on:
   pull_request:
     paths:
@@ -45,7 +47,10 @@ jobs:
   images:
     name: Immagini (build e avvio)
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 75
+    env:
+      # The checks build lgw in debug: line tables keep file and line in the backtraces.
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
@@ -76,3 +81,20 @@ jobs:
           python3 deploy/images/publish.py --registry 127.0.0.1:5000/lgw --version "$version" \
             --out "$RUNNER_TEMP/release"
           "$RUNNER_TEMP/release/lgw" version
+      # The checks of lgw on a host (docs/development.md, "Il comando lgw"). They build lgw
+      # with cargo, and validate every --json output with the schema.
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          toolchain: stable
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        with:
+          python-version: "3.13"
+      - run: pip install "jsonschema>=4.18"
+      - name: Installation check
+        run: python3 -u deploy/images/install_check.py
+      - name: Upgrade check
+        if: ${{ !cancelled() }}
+        run: python3 -u deploy/images/upgrade_check.py
+      - name: Disk left on the runner
+        if: always()
+        run: df -h /
