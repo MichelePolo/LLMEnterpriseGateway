@@ -194,12 +194,91 @@ impl<'a> Compose<'a> {
         }
     }
 
+    /// Starts `services` in new containers, even if theirs are already there.
+    pub fn up_fresh(&self, services: &[&str]) -> Result<(), Failure> {
+        let mut c = self.command();
+        c.args(["up", "--detach", "--no-deps", "--force-recreate"])
+            .args(services);
+        let out = run(c, None)?;
+        if out.status.success() {
+            Ok(())
+        } else {
+            Err(failed(
+                &format!("docker compose up {}", services.join(" ")),
+                &out,
+            ))
+        }
+    }
+
+    /// Stops `services`, each within its grace period: a node finishes the requests in
+    /// progress. A service without a container is already stopped.
+    pub fn stop(&self, services: &[&str]) -> Result<(), Failure> {
+        let mut c = self.command();
+        c.arg("stop").args(services);
+        let out = run(c, None)?;
+        if out.status.success() {
+            Ok(())
+        } else {
+            Err(failed(
+                &format!("docker compose stop {}", services.join(" ")),
+                &out,
+            ))
+        }
+    }
+
+    /// `args` to run in the running container of `service`, with `env`, for a caller that
+    /// connects its input and output.
+    pub fn exec_command(&self, service: &str, env: &[(&str, &str)], args: &[&str]) -> Command {
+        let mut c = self.command();
+        c.args(["exec", "-T"]);
+        for (key, value) in env {
+            c.arg("--env").arg(format!("{key}={value}"));
+        }
+        c.arg(service).args(args);
+        c
+    }
+
     /// Runs `args` in the running container of `service`; true if it exits with 0.
     pub fn exec_ok(&self, service: &str, args: &[&str]) -> bool {
         let mut c = self.command();
         c.args(["exec", "-T", service]).args(args);
         run(c, None).is_ok_and(|o| o.status.success())
     }
+}
+
+/// `args` to run in a temporary container of `image` on the network of the host, with
+/// the variables of `env_file`, for a caller that connects its input and output.
+pub fn one_off(image: &str, env_file: &Path, args: &[&str]) -> Command {
+    let mut c = Command::new("docker");
+    c.args([
+        "run",
+        "--rm",
+        "--interactive",
+        "--network",
+        "host",
+        "--env-file",
+    ])
+    .arg(env_file)
+    .arg(image)
+    .args(args);
+    c
+}
+
+/// Starts a command built here, with its input and output as given. A failure to start
+/// means there is no Docker.
+pub fn spawn(command: &mut Command) -> Result<std::process::Child, Failure> {
+    command.spawn().map_err(|e| {
+        Failure::new(
+            Code::DockerMissing,
+            format!("Il comando docker non parte: {e}."),
+            "Installa Docker Engine con il plugin compose.",
+        )
+    })
+}
+
+/// The last lines of an error output, without the noise of blank lines.
+pub fn last_lines(bytes: &[u8]) -> String {
+    tail(bytes)
 }
 
 /// Whether Docker already has containers or volumes of a compose project by that name.

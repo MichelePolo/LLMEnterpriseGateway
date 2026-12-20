@@ -12,10 +12,13 @@ Docker con il plugin compose. Lo script:
    servizi, Caddy davanti a piano di controllo e nodo, log, Admin API e segreti: nessuna
    uscita di lgw e nessun file fuori da secrets/ contiene un segreto;
    Installa anche Valkey, che il nodo usa con la password del suo file;
-4. reinstalla (nulla cambia), prova opzioni diverse (rifiutate), disinstalla tenendo i
-   dati, occupa la porta del piano di controllo (install si ferma senza mandare token),
-   reinstalla (tutto torna, senza un nuovo primo avvio), poi disinstalla con
-   --purge-data, prima senza e poi con --confirm.
+4. reinstalla (nulla cambia) e prova opzioni diverse (rifiutate);
+5. fa un backup e cambia un'impostazione che arriva ai nodi. Un backup troncato non cambia
+   nulla; quello vero, ripristinato due volte, porta il nodo allo slot b e poi di nuovo
+   allo slot a, ogni volta senza la copia dello snapshot, e la modifica sparisce;
+6. disinstalla tenendo i dati, occupa la porta del piano di controllo (install si ferma
+   senza mandare token), reinstalla (tutto torna, senza un nuovo primo avvio), poi
+   disinstalla con --purge-data, prima senza e poi con --confirm.
 
 Ogni uscita JSON di lgw è validata con lo schema, se c'è il modulo jsonschema. Alla fine
 lo script toglie container, volumi, registro e cartella, anche se un controllo fallisce.
@@ -32,7 +35,7 @@ SCHEMA = ROOT / "spec/schemas/lgw/0.1/output.schema.json"
 REGISTRY = ("docker.io/library/registry:2@sha256:"
             "a3d8aaa63ed8681a604f1dea0aa03f100d5895b6a58ace528858a7b332415373")
 ADMIN = "admin@example.test"
-COMMANDS = ("check", "install", "status", "logs", "api", "uninstall")
+COMMANDS = ("check", "install", "status", "logs", "api", "backup", "restore", "uninstall")
 
 
 def free_port() -> int:
@@ -244,6 +247,7 @@ class Check:
         self.check(code == 6 and out["error"]["code"] == "install.options_differ"
                    and out["error"]["details"]["options"] == ["--admin-email"],
                    "install con un'altra email: install.options_differ")
+        self.backup_and_restore(port)
         code, out = self.run_lgw("uninstall")
         self.check(code == 0 and out["changed"] and not out["result"]["data_removed"],
                    "uninstall toglie i container e tiene i dati")
@@ -280,6 +284,82 @@ class Check:
         volumes = docker("volume", "ls", "-q", "--filter", f"label=com.docker.compose.project={project}")
         self.check(volumes == "", "nessun volume del progetto")
         return not self.failures
+
+    def backup_and_restore(self, port: int):
+        print("Backup e ripristino")
+        mode = lambda p: stat.S_IMODE(p.stat().st_mode)
+        code, out = self.run_lgw("backup")
+        dump = pathlib.Path(out["result"]["file"]) if code == 0 else self.dir / "missing"
+        self.check(code == 0 and dump.parent == self.dir / "backups" and mode(dump) == 0o600
+                   and dump.read_bytes()[:5] == b"PGDMP"
+                   and out["result"]["bytes"] == dump.stat().st_size,
+                   "backup: un dump di pg_dump in backups/, con permessi 600")
+        code, out = self.run_lgw("backup", "--out", str(dump))
+        self.check(code == 2 and out["error"]["code"] == "usage.invalid",
+                   "backup non sovrascrive un file")
+
+        # A change after the backup, which the restore takes away. It reaches the nodes:
+        # the node of slot a gets a snapshot newer than the ones of the restored control
+        # plane, which it would refuse if it kept its disk copy.
+        code, out = self.run_lgw("api", "GET", "/installation/settings")
+        before = out["result"]["body"]
+        body = self.dir.parent / "settings.json"
+        limit = before.get("node_max_disconnected_seconds")
+        body.write_text(json.dumps(dict(before, node_max_disconnected_seconds=(limit or 86400) + 1)))
+        code, out = self.run_lgw("api", "PUT", "/installation/settings", "--body-file",
+                                 str(body), "--if-match", out["result"]["etag"])
+        body.unlink()
+        self.check(code == 0, "una modifica dopo il backup")
+
+        # A dump cut in half: pg_restore stops, psql gets no COMMIT, nothing changes.
+        broken = self.dir / "backups" / "broken.dump"
+        whole = dump.read_bytes()
+        broken.write_bytes(whole[: len(whole) // 2])
+        code, out = self.run_lgw("--confirm", "--timeout", "180", "restore", str(broken))
+        broken.unlink()
+        self.check(code == 1 and out["error"]["code"] == "internal.error",
+                   "un backup troncato: restore fallisce")
+        code, out = self.run_lgw("api", "GET", "/installation/settings")
+        self.check(code == 0 and out["result"]["body"].get("node_max_disconnected_seconds")
+                   == (limit or 86400) + 1,
+                   "il database è rimasto com'era, e il piano di controllo risponde")
+        active = json.loads((self.dir / "state.json").read_text())["active_slot"]
+        self.check(active == "a", "lo slot attivo non cambia")
+
+        code, out = self.run_lgw("restore", str(dump))
+        self.check(code == 3 and out["error"]["code"] == "confirmation.required"
+                   and len(out["error"]["details"]["plan"]) == 5,
+                   "restore senza --confirm: solo il piano")
+        for back_to in ("b", "a"):
+            started = time.monotonic()
+            code, out = self.run_lgw("--confirm", "--timeout", "180", "restore", str(dump))
+            safety = pathlib.Path(out.get("result", {}).get("safety_backup", "/missing"))
+            self.check(code == 0 and safety.exists() and mode(safety) == 0o600
+                       and safety != dump,
+                       f"restore riesce in {time.monotonic() - started:.0f} s, "
+                       "con una copia di sicurezza")
+            active = json.loads((self.dir / "state.json").read_text())["active_slot"]
+            self.check(active == back_to, f"nodo nuovo in servizio nello slot {back_to}")
+            code, out = self.run_lgw("status")
+            states = {s["name"]: (s["state"], s.get("ready")) for s in out["result"]["services"]}
+            old = "a" if back_to == "b" else "b"
+            self.check(states[f"gateway-{back_to}"] == ("running", True)
+                       and states[f"gateway-{old}"][0] == "stopped"
+                       and states[f"bifrost-{old}"][0] == "stopped",
+                       f"slot {back_to} pronto, slot {old} fermo")
+            code, out = self.run_lgw("api", "GET", "/installation/settings")
+            self.check(code == 0
+                       and out["result"]["body"].get("node_max_disconnected_seconds") == limit,
+                       "la modifica fatta dopo il backup non c'è più")
+            status, _ = get(port, "/v1/models")
+            self.check(status == 401, f"Caddy manda /v1 al nodo dello slot {back_to} ({status})")
+            code, out = self.run_lgw("logs", f"gateway-{back_to}", "--since", "5m")
+            refused = [l for l in out["result"]["lines"] if "refused snapshot" in l]
+            self.check(code == 0 and not refused,
+                       f"il nodo dello slot {back_to} accetta gli snapshot del piano di controllo")
+            for line in refused[:2]:
+                print(f"       {line[:200]}")
+        self.no_secret_outside("dopo il ripristino")
 
     def show_logs(self):
         if not (self.dir / "state.json").exists() or not self.lgw:

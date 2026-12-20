@@ -142,6 +142,8 @@ fn managing_commands_without_an_installation_are_a_conflict() {
         vec!["logs", "gateway"],
         vec!["uninstall"],
         vec!["uninstall", "--purge-data", "--confirm"],
+        vec!["backup"],
+        vec!["restore", "x.dump", "--confirm"],
     ] {
         let mut full = args.clone();
         full.extend(["--json", "--dir", d]);
@@ -245,6 +247,14 @@ fn installation(root: &Path, port: u16) {
                 "public": [47080]
             },
             "active_slot": "a",
+            "images": {
+                "control_plane": "example.test/control-plane:1",
+                "gateway": "example.test/gateway:1",
+                "caddy": "example.test/caddy:1",
+                "postgres": "example.test/postgres:1",
+                "bifrost": "example.test/bifrost:1",
+                "valkey": "example.test/valkey:1"
+            },
             "setup_completed": true,
             "container_user": user
         })
@@ -332,5 +342,77 @@ fn api_reports_a_refusal_with_the_problem() {
         v["error"]["details"]["problem"]["detail"],
         "name is required"
     );
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn restore_checks_the_file_and_without_confirm_only_explains() {
+    let root = temp("restoreplan");
+    installation(&root, 1);
+    let d = root.to_str().unwrap();
+    let not_dump = root.join("notes.sql");
+    std::fs::write(&not_dump, "-- not a custom dump\n").unwrap();
+    for file in [not_dump.clone(), root.join("missing.dump")] {
+        let v = object(&lgw(&[
+            "restore",
+            file.to_str().unwrap(),
+            "--confirm",
+            "--json",
+            "--dir",
+            d,
+        ]));
+        assert_eq!(v["error"]["code"], "backup.not_found", "{v}");
+        assert_eq!(v["error"]["details"]["file"], file.to_str().unwrap());
+    }
+
+    let dump = root.join("backups/20261219T100212Z.dump");
+    std::fs::create_dir_all(dump.parent().unwrap()).unwrap();
+    std::fs::write(&dump, b"PGDMP\x01\x0e\x00").unwrap();
+    let before = std::fs::read_dir(&root).unwrap().count();
+    let v = object(&lgw(&[
+        "restore",
+        dump.to_str().unwrap(),
+        "--json",
+        "--dir",
+        d,
+    ]));
+    assert_eq!(v["error"]["code"], "confirmation.required");
+    assert_eq!(v["changed"], false);
+    let plan: Vec<&str> = v["error"]["details"]["plan"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| s.as_str().unwrap())
+        .collect();
+    assert_eq!(plan.len(), 5, "{plan:?}");
+    assert!(plan[2].ends_with("20261219T100212Z.dump"), "{plan:?}");
+    assert_eq!(
+        plan[4], "avvia un nodo nuovo nello slot b e ritira lo slot a",
+        "the slot that is not active"
+    );
+    assert_eq!(
+        std::fs::read_dir(&root).unwrap().count(),
+        before,
+        "nothing written"
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn backup_never_overwrites_a_file() {
+    let root = temp("backupout");
+    installation(&root, 1);
+    let taken = root.join("taken.dump");
+    std::fs::write(&taken, "keep me").unwrap();
+    let v = object(&lgw(&[
+        "backup",
+        "--out",
+        taken.to_str().unwrap(),
+        "--json",
+        "--dir",
+        root.to_str().unwrap(),
+    ]));
+    assert_eq!(v["error"]["code"], "usage.invalid");
+    assert_eq!(std::fs::read_to_string(&taken).unwrap(), "keep me");
     std::fs::remove_dir_all(root).unwrap();
 }

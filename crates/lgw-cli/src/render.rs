@@ -24,17 +24,6 @@ const NODE_STOP_GRACE: &str = "15m";
 /// The Bifrost configuration: direct keys only, nothing stored, no request log.
 pub const BIFROST_CONFIG: &str = include_str!("../../../deploy/local/bifrost-config.json");
 
-/// The images of an installation, by reference pinned with a digest.
-#[derive(Clone, Debug)]
-pub struct Images {
-    pub control_plane: String,
-    pub gateway: String,
-    pub caddy: String,
-    pub postgres: String,
-    pub bifrost: String,
-    pub valkey: String,
-}
-
 /// The secrets the files carry.
 pub struct Secrets<'a> {
     pub master_key: &'a Secret,
@@ -96,7 +85,8 @@ fn local(port: u16) -> String {
     format!("127.0.0.1:{port}")
 }
 
-pub fn compose(state: &State, images: &Images) -> String {
+pub fn compose(state: &State) -> String {
+    let images = &state.images;
     let mut services = Map::new();
     if !state.options.external_database {
         let port = state.ports.postgres.unwrap_or_default();
@@ -419,18 +409,6 @@ mod tests {
     use super::*;
     use crate::dir::sample_state;
 
-    fn images() -> Images {
-        let pinned = |name: &str| format!("example.test/{name}:1@sha256:{}", "a".repeat(64));
-        Images {
-            control_plane: pinned("control-plane"),
-            gateway: pinned("gateway"),
-            caddy: pinned("caddy"),
-            postgres: pinned("postgres"),
-            bifrost: pinned("bifrost"),
-            valkey: pinned("valkey"),
-        }
-    }
-
     #[test]
     fn yaml_quotes_every_string_and_nests_lists_of_objects() {
         let mut out = String::new();
@@ -448,7 +426,7 @@ mod tests {
     #[test]
     fn the_compose_puts_the_slots_in_profiles_and_secrets_in_files() {
         let state = sample_state(47081);
-        let text = compose(&state, &images());
+        let text = compose(&state);
         for needle in [
             "name: \"lgw\"",
             "  gateway-a:\n",
@@ -480,7 +458,7 @@ mod tests {
         state.options.tls = Tls::Files;
         state.options.tls_cert = Some("/etc/ssl/gw cert.pem".into());
         state.options.tls_key = Some("/etc/ssl/gw.key".into());
-        let text = compose(&state, &images());
+        let text = compose(&state);
         assert!(text.contains("  valkey:\n"));
         assert!(text.contains("\"127.0.0.1:47087:6379\""));
         assert!(

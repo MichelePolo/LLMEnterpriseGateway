@@ -1,0 +1,13 @@
+{
+  "schema_version": "0.1.0",
+  "ok": true,
+  "command": "restore",
+  "lgw_version": "0.3.0",
+  "changed": true,
+  "exit_code": 0,
+  "result": {
+    "file": "/opt/lgw/backups/20261219T100212Z.dump",
+    "bytes": 184320,
+    "safety_backup": "/opt/lgw/backups/20261220T091544Z.dump"
+  }
+}

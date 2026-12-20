@@ -19,15 +19,15 @@ use crate::api::{self, Answer};
 use crate::check;
 use crate::cli::{InstallArgs, Tls};
 use crate::dir::{
-    InstallDir, Options, Ports, Secret, Slot, State, private_dir, random_secret, write_file,
-    write_new_secret,
+    Images, InstallDir, Options, Ports, Secret, Slot, State, private_dir, random_secret,
+    write_file, write_new_secret,
 };
 use crate::docker::{self, Compose};
 use crate::host::Probe;
 use crate::images;
 use crate::plan::Plan;
 use crate::registry;
-use crate::render::{self, Images};
+use crate::render;
 use crate::report::{Code, Command, Failure, LGW_VERSION, Report, Warning, WarningCode};
 use crate::wait;
 
@@ -64,10 +64,12 @@ fn install(
             "Codifica il carattere nell'URL (un apice è %27) e riprova.",
         ));
     }
-    let images = install_images()?;
-
     // Checks first: a failure leaves the host as it was.
     let resuming = recorded(dir, &options)?.is_some();
+    if !resuming {
+        // A new installation takes the images of this lgw; an existing one keeps its own.
+        install_images()?;
+    }
     let token = plan.registry_token.clone();
     let registry = move |reference: &str| registry::check_pull(reference, token.as_ref());
     let skip = |_: &str| Ok(String::new());
@@ -94,14 +96,13 @@ fn install(
         dir,
         probe,
         plan: &plan,
-        images,
         timeout,
         changed: false,
     };
     let mut state = match recorded(dir, &options)? {
         Some(state) => state,
         None => {
-            let state = run.new_state(options, probe)?;
+            let state = run.new_state(options, install_images()?, probe)?;
             say(&format!("installazione nuova in {}", dir.root().display()));
             state
         }
@@ -255,13 +256,17 @@ struct Run<'a> {
     dir: &'a InstallDir,
     probe: &'a dyn Probe,
     plan: &'a Plan,
-    images: Images,
     timeout: Duration,
     changed: bool,
 }
 
 impl Run<'_> {
-    fn new_state(&mut self, options: Options, probe: &dyn Probe) -> Result<State, Failure> {
+    fn new_state(
+        &mut self,
+        options: Options,
+        images: Images,
+        probe: &dyn Probe,
+    ) -> Result<State, Failure> {
         let project = project_name(self.dir.root(), &docker::project_in_use)?;
         let listening = probe
             .listening_ports()
@@ -285,6 +290,7 @@ impl Run<'_> {
             },
             options,
             active_slot: Slot::A,
+            images,
             setup_completed: false,
             container_user: container_user().0,
         };
@@ -334,11 +340,7 @@ impl Run<'_> {
             valkey_password: valkey_password.as_ref(),
         };
 
-        self.write(
-            &dir.compose_file(),
-            &render::compose(state, &self.images),
-            0o640,
-        )?;
+        self.write(&dir.compose_file(), &render::compose(state), 0o640)?;
         self.write(
             &dir.root().join("caddy/Caddyfile"),
             &render::caddyfile(state),
@@ -477,7 +479,7 @@ impl Run<'_> {
     }
 
     fn pull_images(&mut self, state: &State) -> Result<(), Failure> {
-        let i = &self.images;
+        let i = &state.images;
         let mut wanted = vec![
             (&i.control_plane, true),
             (&i.gateway, true),
@@ -516,10 +518,8 @@ impl Run<'_> {
         Ok(())
     }
 
-    /// Starts the services of `names` that are not up; true if it started some.
-    /// Starts the services of `names` that are not up; true if it started some. The
-    /// ports of a service that is down must be free: a process that took one would get
-    /// the traffic, and the tokens, of the service.
+    /// Starts the services of `names` that are not up, once their ports are free; true if
+    /// it started some.
     fn start(
         &mut self,
         state: &State,
@@ -535,24 +535,7 @@ impl Run<'_> {
         if missing.is_empty() {
             return Ok(false);
         }
-        let listening = self
-            .probe
-            .listening_ports()
-            .map_err(|e| Failure::internal(format!("listening ports: {e}")))?;
-        for name in &missing {
-            let ports = match *name {
-                "caddy" => state.ports.public.clone(),
-                other => render::port(state, other).into_iter().collect(),
-            };
-            if let Some(port) = ports.into_iter().find(|p| listening.contains(p)) {
-                return Err(Failure::new(
-                    Code::PortInUse,
-                    format!("La porta {port} di {name} è occupata da un processo che non è dell'installazione."),
-                    format!("Guarda chi la usa (ss -ltnp 'sport = :{port}'), fermalo, poi ripeti lgw install."),
-                )
-                .with_details(json!({ "port": port })));
-            }
-        }
+        crate::services::ports_free(state, self.probe, &missing, "lgw install")?;
         compose.up(&missing)?;
         running.extend(missing.iter().map(|n| n.to_string()));
         self.changed = true;
