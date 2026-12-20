@@ -27,6 +27,7 @@ use crate::host::Probe;
 use crate::images;
 use crate::plan::Plan;
 use crate::registry;
+use crate::release;
 use crate::render;
 use crate::report::{Code, Command, Failure, LGW_VERSION, Report, Warning, WarningCode};
 use crate::wait;
@@ -73,14 +74,16 @@ fn install(
     let token = plan.registry_token.clone();
     let registry = move |reference: &str| registry::check_pull(reference, token.as_ref());
     let skip = |_: &str| Ok(String::new());
+    let skip_releases = |_: &Secret| Ok(String::new());
     let items = if resuming {
-        // The ports may be taken by the installation itself, and the images may be here.
-        check::items(dir, &plan, probe, &skip)
+        // The ports may be taken by the installation itself, the images may be here and
+        // the releases are not needed to finish it.
+        check::items(dir, &plan, probe, &skip, &skip_releases)
             .into_iter()
-            .filter(|i| !i.name.starts_with("porta") && i.name != "registro")
+            .filter(|i| !i.name.starts_with("porta") && i.name != "registro" && i.name != "rilasci")
             .collect()
     } else {
-        check::items(dir, &plan, probe, &registry)
+        check::items(dir, &plan, probe, &registry, &release::check)
     };
     if let Some(failure) = items.into_iter().find_map(|i| i.outcome.err()) {
         return Err(failure);
@@ -98,7 +101,8 @@ fn install(
         timeout,
         plan.database_url.clone(),
         plan.registry_token.clone(),
-    );
+    )
+    .keeping_releases_token(plan.releases_token.clone());
     let mut state = match recorded(dir, &options)? {
         Some(state) => state,
         None => {
@@ -284,6 +288,9 @@ pub struct Run<'a> {
     database_url: Option<Secret>,
     /// From `--registry-token-file`: kept in `secrets/registry-token`.
     registry_token: Option<Secret>,
+    /// From `--releases-token-file` of `install`: kept in `secrets/releases-token`.
+    /// `upgrade` keeps its own before the handover, so it never sets this.
+    releases_token: Option<Secret>,
     pub changed: bool,
 }
 
@@ -301,8 +308,15 @@ impl<'a> Run<'a> {
             timeout,
             database_url,
             registry_token,
+            releases_token: None,
             changed: false,
         }
+    }
+
+    /// The releases token to keep for the upgrades (ADR-0046).
+    pub fn keeping_releases_token(mut self, token: Option<Secret>) -> Run<'a> {
+        self.releases_token = token;
+        self
     }
 
     fn new_state(
@@ -347,12 +361,15 @@ impl<'a> Run<'a> {
     }
 
     /// The directories and the secrets of the installation: made the first time, then
-    /// read. The registry token given now replaces the one kept.
+    /// read. The read tokens given now replace the ones kept.
     pub fn keys(&mut self, state: &State) -> Result<Keys, Failure> {
         let dir = self.dir;
         self.layout()?;
         if let Some(token) = &self.registry_token {
             self.changed |= write_file(&dir.registry_token(), token.expose(), 0o600)?;
+        }
+        if let Some(token) = &self.releases_token {
+            self.changed |= write_file(&dir.releases_token(), token.expose(), 0o600)?;
         }
         let secret = |run: &mut Run, name: &str| -> Result<Secret, Failure> {
             let (secret, new) = dir.ensure_secret(name)?;

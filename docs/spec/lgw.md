@@ -29,9 +29,9 @@ contratto.
 | Comando | H5 | Opzioni proprie |
 | --- | --- | --- |
 | `check` | | Le stesse di `install`: controlla i prerequisiti di quell'installazione |
-| `install` | | `--public-url`, `--admin-email`, `--tls acme\|files\|off`, `--tls-cert` e `--tls-key` (con `files`), `--acme-email` (facoltativa, con `acme`), `--database-url-file` (database esterno), `--valkey`, `--registry-token-file` |
+| `install` | | `--public-url`, `--admin-email`, `--tls acme\|files\|off`, `--tls-cert` e `--tls-key` (con `files`), `--acme-email` (facoltativa, con `acme`), `--database-url-file` (database esterno), `--valkey`, `--registry-token-file`, `--releases-token-file` |
 | `status` | | |
-| `upgrade` | | `--to <versione>`, obbligatoria; `--registry-token-file` |
+| `upgrade` | | `--to <versione>`, obbligatoria; `--registry-token-file`, `--releases-token-file` |
 | `rollback` | sì | |
 | `backup` | | `--out <file>`, predefinito `backups/<data e ora>.dump` nella cartella |
 | `restore` | sì | `<file>` |
@@ -42,13 +42,15 @@ contratto.
 
 - `check` esegue tutti i controlli e li riporta tutti, anche dopo il primo che non passa:
   una sola esecuzione mostra tutto da sistemare. Il comando fallisce con il primo
-  controllo fallito, il cui codice decide l'uscita. Non crea e non cambia nulla.
+  controllo fallito, il cui codice decide l'uscita. Non crea e non cambia nulla. Con
+  `--releases-token-file` prova anche il token dei rilasci: legge la release della
+  propria versione.
 - `install`:
   - L'URL pubblico decide anche le porte di Caddy. Con `acme` e `files` sono la 80 e
     quella dell'URL, la 443 se l'URL non la indica. Con `--tls off` l'URL può essere
     `http://` e Caddy prende solo la sua porta, la 80 se l'URL non la indica.
-  - L'URL del database e il token del registro arrivano da file, mai come valori nella riga
-    di comando, dove `ps` li mostrerebbe.
+  - L'URL del database e i token arrivano da file, mai come valori nella riga di comando,
+    dove `ps` li mostrerebbe.
   - Le porte interne le sceglie `lgw` fra quelle libere e le ricorda in `state.json`;
     `status` le mostra.
   - `--admin-email` è l'amministratore dell'installazione creato al primo avvio. Entrerà
@@ -57,16 +59,20 @@ contratto.
   - Dopo il primo avvio `install` mette Caddy (`127.0.0.1/32`) fra i proxy fidati
     dell'installazione, e l'URL pubblico come indirizzo del gateway (`gateway_url`) se
     non ce n'è già uno: un valore scelto dalla console resta.
-  - Con `--registry-token-file` fa il login al registro con una configurazione Docker sua,
-    in `secrets/docker`, senza toccare quella dell'utente; i comandi successivi la
-    riusano.
+  - I token sono due, di sola lettura, finché il repository è privato
+    ([ADR-0046](../adr/0046-due-token-di-sola-lettura.md)):
+    - con `--registry-token-file` fa il login al registro delle immagini, con una
+      configurazione Docker sua, in `secrets/docker`, senza toccare quella dell'utente; i
+      comandi successivi la riusano;
+    - il token di `--releases-token-file` va solo all'API dei rilasci, mai al registro né
+      nella configurazione Docker.
   - Su un'installazione completa `install` non rifà nulla: niente setup, niente segreti
     nuovi. Avvia solo i servizi fermi, per esempio dopo `uninstall` senza
     `--purge-data`, e risponde `changed: true` solo se ne ha avviato qualcuno.
   - Su un'installazione a metà riprende: ogni passo che è già fatto lo salta. I controlli
-    delle porte e del registro valgono solo per un'installazione nuova: su una esistente
-    le porte sono già dei suoi servizi. Prima di avviare un servizio fermo, però, ne
-    controlla le porte: occupate da altri, `port.in_use`.
+    delle porte, del registro e dei rilasci valgono solo per un'installazione nuova: su
+    una esistente le porte sono già dei suoi servizi. Prima di avviare un servizio fermo,
+    però, ne controlla le porte: occupate da altri, `port.in_use`.
 - `install` e `api` mandano un token al piano di controllo solo se chi ascolta sulla sua
   porta è l'utente dei container dell'installazione; altrimenti `port.in_use`, e il
   token non parte.
@@ -118,17 +124,18 @@ contratto.
   accetterebbe più la configurazione.
 - `install` copia il proprio binario in `bin/lgw-<versione>`, nella cartella, e
   `bin/lgw` punta a quello della versione in esercizio: è il `lgw` con cui gestire
-  l'installazione. Con `--registry-token-file` tiene il token anche in
-  `secrets/registry-token`, per gli aggiornamenti.
+  l'installazione. Tiene i token in `secrets/registry-token` e `secrets/releases-token`,
+  per gli aggiornamenti.
 - `upgrade --to <versione>`:
   - la versione ha la forma `X.Y.Z`. Una più vecchia di quella installata è
     `upgrade.older_version`; la stessa, con il nodo già aggiornato, non fa nulla;
   - se il `lgw` che lo esegue è di un'altra versione, scarica dalla release
     `v<versione>` il suo `lgw` e `SHA256SUMS`, controlla il checksum
     (`release.not_found`, `release.checksum_mismatch`), lo mette in `bin/` e gli passa il
-    comando con le stesse opzioni: l'uscita è la sua. Usa il token di
-    `secrets/registry-token`; `--registry-token-file` lo sostituisce, per esempio quando
-    è scaduto;
+    comando con le stesse opzioni: l'uscita è la sua. Per scaricare usa il token di
+    `secrets/releases-token`, e per le immagini quello di `secrets/registry-token`;
+    `--releases-token-file` e `--registry-token-file` li sostituiscono, per esempio quando
+    sono scaduti;
   - poi segue l'[ADR-0043](../adr/0043-installazione-di-produzione-con-caddy-e-slot.md):
     scarica le immagini e fa un backup del database in `backups/`. Poi aggiorna il piano
     di controllo, che applica le migrazioni, e passa a un nodo nuovo nell'altro slot.
@@ -229,7 +236,7 @@ significato cambia, si crea un codice nuovo.
 | `internal.error` | 1 | Un errore imprevisto. `details` porta quello che si sa, senza segreti |
 | `usage.invalid` | 2 | Opzione sconosciuta, valore non valido o argomento mancante |
 | `usage.option_missing` | 2 | Manca un'opzione obbligatoria in questo caso, per esempio `--tls-cert` con `--tls files`. `details.option` la nomina |
-| `release.not_found` | 2 | La versione di `upgrade --to` non esiste, o il suo rilascio non ha `lgw` e `SHA256SUMS`. Con un repository privato e senza token, GitHub risponde allo stesso modo |
+| `release.not_found` | 2 | La versione di `upgrade --to` non esiste, o il suo rilascio non ha `lgw` e `SHA256SUMS`. Con un repository privato, senza il token dei rilasci o con un token che non vede il repository, GitHub risponde allo stesso modo |
 | `backup.not_found` | 2 | Il file di `restore` non esiste o non è un backup di `lgw` |
 | `secret.file_unreadable` | 2 | Un file di `--secret-in` o di un'opzione `-file` non si legge o è vuoto. `details.file` lo nomina |
 | `api.request_refused` | 2 | L'Admin API ha risposto con un `4xx`. `details.status` e `details.problem` riportano la risposta |
@@ -242,7 +249,8 @@ significato cambia, si crea un codice nuovo.
 | `disk.insufficient` | 4 | Spazio libero insufficiente nella cartella. `details.required_bytes` dice quanto serve |
 | `dir.not_writable` | 4 | La cartella dell'installazione non si può creare o scrivere |
 | `registry.token_missing` | 4 | Il registro delle immagini è privato e manca il file del token |
-| `registry.unauthorized` | 4 | Il registro delle immagini, o quello dei rilasci per `upgrade`, rifiuta il token |
+| `registry.unauthorized` | 4 | Il registro delle immagini rifiuta il token di `--registry-token-file` |
+| `release.unauthorized` | 4 | L'API dei rilasci rifiuta il token di `--releases-token-file`: non valido o scaduto |
 | `registry.unreachable` | 4 | Il registro non risponde |
 | `release.checksum_mismatch` | 4 | Il `lgw` scaricato per l'aggiornamento non corrisponde al checksum del rilascio |
 | `tls.files_invalid` | 4 | Con `--tls files`: certificato o chiave mancanti, illeggibili, scaduti o che non combaciano |

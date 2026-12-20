@@ -267,9 +267,14 @@ impl InstallDir {
         Ok(true)
     }
 
-    /// The read token of the registry, kept for the upgrades.
+    /// The read token of the image registry, kept for the upgrades (ADR-0046).
     pub fn registry_token(&self) -> PathBuf {
         self.secret("registry-token")
+    }
+
+    /// The read token of the releases API, kept for the upgrades (ADR-0046).
+    pub fn releases_token(&self) -> PathBuf {
+        self.secret("releases-token")
     }
 
     pub fn state_file(&self) -> PathBuf {

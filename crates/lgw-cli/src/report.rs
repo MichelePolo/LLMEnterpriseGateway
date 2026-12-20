@@ -55,6 +55,7 @@ codes! {
     RegistryTokenMissing = "registry.token_missing" => 4,
     RegistryUnauthorized = "registry.unauthorized" => 4,
     RegistryUnreachable = "registry.unreachable" => 4,
+    ReleaseUnauthorized = "release.unauthorized" => 4,
     ReleaseChecksumMismatch = "release.checksum_mismatch" => 4,
     TlsFilesInvalid = "tls.files_invalid" => 4,
     DatabaseUnreachable = "database.unreachable" => 4,

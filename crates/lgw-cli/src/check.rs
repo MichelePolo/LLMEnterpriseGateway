@@ -6,11 +6,12 @@ use std::path::Path;
 
 use serde_json::{Value, json};
 
-use crate::dir::InstallDir;
+use crate::dir::{InstallDir, Secret};
 use crate::host::{MIN_COMPOSE, Probe, compose_missing, nearest_existing, parse_version};
 use crate::images;
 use crate::plan::Plan;
 use crate::registry;
+use crate::release;
 use crate::report::{Code, Command, Failure, Report};
 
 /// Free space for the database, the backups and the logs of a small installation.
@@ -42,13 +43,14 @@ impl Item {
     }
 }
 
-/// Every check, in order. `registry` decides the access to an image (a function, for the
-/// tests).
+/// Every check, in order. `registry` decides the access to an image and `releases` the
+/// access of the releases token to the releases (functions, for the tests).
 pub fn items(
     dir: &InstallDir,
     plan: &Plan,
     probe: &dyn Probe,
     registry: &dyn Fn(&str) -> Result<String, Failure>,
+    releases: &dyn Fn(&Secret) -> Result<String, Failure>,
 ) -> Vec<Item> {
     let mut items = Vec::new();
 
@@ -114,13 +116,17 @@ pub fn items(
         None => Err(images::development_build()),
     };
     items.push(Item::new("registro", outcome));
+    // Only with the token: without it, a public repository needs none.
+    if let Some(token) = &plan.releases_token {
+        items.push(Item::new("rilasci", releases(token)));
+    }
     items
 }
 
 pub fn run(dir: &InstallDir, plan: &Plan, probe: &dyn Probe) -> Report {
     let token = plan.registry_token.clone();
     let registry = move |reference: &str| registry::check_pull(reference, token.as_ref());
-    report(items(dir, plan, probe, &registry))
+    report(items(dir, plan, probe, &registry, &release::check))
 }
 
 pub fn report(items: Vec<Item>) -> Report {
@@ -341,8 +347,12 @@ mod tests {
         Ok("ok".into())
     }
 
+    fn open_releases(_: &Secret) -> Result<String, Failure> {
+        Ok("ok".into())
+    }
+
     fn outcomes(host: &FakeHost, plan: &Plan, dir: &InstallDir) -> Vec<(String, Option<Code>)> {
-        items(dir, plan, host, &open_registry)
+        items(dir, plan, host, &open_registry, &open_releases)
             .into_iter()
             .map(|i| (i.name, i.outcome.err().map(|f| f.code)))
             .collect()
@@ -386,6 +396,33 @@ mod tests {
                 [&("registro".to_string(), Some(Code::InternalError))]
             );
         }
+    }
+
+    #[test]
+    fn the_releases_token_is_checked_only_when_given() {
+        let mut p = plan(Tls::Acme, "https://gw.example.com");
+        p.releases_token = Some(Secret::new("t".into()));
+        let refused = |_: &Secret| -> Result<String, Failure> {
+            Err(Failure::new(Code::ReleaseUnauthorized, "no", "fix"))
+        };
+        let all: Vec<_> = items(
+            &fresh_dir("releases"),
+            &p,
+            &FakeHost::default(),
+            &open_registry,
+            &refused,
+        )
+        .into_iter()
+        .map(|i| (i.name, i.outcome.err().map(|f| f.code)))
+        .collect();
+        assert_eq!(
+            all.last(),
+            Some(&("rilasci".to_string(), Some(Code::ReleaseUnauthorized)))
+        );
+        // Without the token, no item: the releases of a public repository need none.
+        p.releases_token = None;
+        let all = outcomes(&FakeHost::default(), &p, &fresh_dir("noreleases"));
+        assert!(all.iter().all(|(n, _)| n != "rilasci"), "{all:?}");
     }
 
     #[test]
@@ -450,7 +487,13 @@ mod tests {
             ..FakeHost::default()
         };
         let p = plan(Tls::Acme, "https://gw.example.com");
-        let report = report(items(&fresh_dir("first"), &p, &host, &open_registry));
+        let report = report(items(
+            &fresh_dir("first"),
+            &p,
+            &host,
+            &open_registry,
+            &open_releases,
+        ));
         assert_eq!(report.exit_code(), 4);
         let out = report.to_json();
         assert_eq!(out["error"]["code"], "port.in_use");

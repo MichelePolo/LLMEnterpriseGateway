@@ -459,3 +459,58 @@ fn upgrade_and_rollback_refuse_what_they_cannot_do_without_touching_anything() {
     );
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn upgrade_keeps_each_read_token_in_its_own_file() {
+    use std::os::unix::fs::PermissionsExt;
+    let root = temp("upgradetokens");
+    installation(&root, 1);
+    let d = root.to_str().unwrap();
+    let given = root.join("given");
+    std::fs::create_dir_all(&given).unwrap();
+    std::fs::write(given.join("registry"), "fake-registry-token\n").unwrap();
+    std::fs::write(given.join("releases"), "fake-releases-token\n").unwrap();
+    let (registry, releases) = (given.join("registry"), given.join("releases"));
+
+    // An unreadable file is refused before anything is kept.
+    let v = object(&lgw(&[
+        "upgrade",
+        "--to",
+        "0.1.0",
+        "--releases-token-file",
+        given.join("missing").to_str().unwrap(),
+        "--json",
+        "--dir",
+        d,
+    ]));
+    assert_eq!(v["error"]["code"], "secret.file_unreadable", "{v}");
+    assert!(!root.join("secrets/releases-token").exists());
+
+    // The version installed: nothing to do, but the tokens given replace the kept ones.
+    let v = object(&lgw(&[
+        "upgrade",
+        "--to",
+        "0.1.0",
+        "--registry-token-file",
+        registry.to_str().unwrap(),
+        "--releases-token-file",
+        releases.to_str().unwrap(),
+        "--json",
+        "--dir",
+        d,
+    ]));
+    assert_eq!(v["ok"], true, "{v}");
+    for (name, content) in [
+        ("registry-token", "fake-registry-token"),
+        ("releases-token", "fake-releases-token"),
+    ] {
+        let kept = root.join("secrets").join(name);
+        assert_eq!(std::fs::read_to_string(&kept).unwrap().trim(), content);
+        let mode = std::fs::metadata(&kept).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o600, "{name}");
+    }
+    // No login without images to pull, and no token in the output.
+    assert!(!root.join("secrets/docker").exists());
+    assert!(!v.to_string().contains("fake-"), "{v}");
+    std::fs::remove_dir_all(root).unwrap();
+}

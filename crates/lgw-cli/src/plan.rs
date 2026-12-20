@@ -22,7 +22,9 @@ pub struct Plan {
     /// An external database instead of the PostgreSQL of the compose.
     pub database_url: Option<Secret>,
     pub valkey: bool,
+    /// Two read tokens while the repository is private (ADR-0046).
     pub registry_token: Option<Secret>,
+    pub releases_token: Option<Secret>,
 }
 
 fn missing(option: &str, why: &str) -> Failure {
@@ -118,6 +120,10 @@ impl Plan {
             Some(file) => Some(read_secret_file(file, "--registry-token-file")?),
             None => None,
         };
+        let releases_token = match &args.releases_token_file {
+            Some(file) => Some(read_secret_file(file, "--releases-token-file")?),
+            None => None,
+        };
 
         Ok(Plan {
             public_url,
@@ -128,6 +134,7 @@ impl Plan {
             database_url,
             valkey: args.valkey,
             registry_token,
+            releases_token,
         })
     }
 

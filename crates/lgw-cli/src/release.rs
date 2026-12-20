@@ -57,19 +57,40 @@ pub fn checksum_of<'a>(sums: &'a str, name: &str) -> Option<&'a str> {
     })
 }
 
+fn client(timeout: Duration) -> Result<Client, Failure> {
+    Client::builder()
+        .user_agent(format!("lgw/{LGW_VERSION}"))
+        .connect_timeout(Duration::from_secs(30))
+        .timeout(timeout)
+        .build()
+        .map_err(|e| Failure::internal(format!("http client: {e}")))
+}
+
+/// `lgw check`: the releases token reads the release of this `lgw` (ADR-0046), so a wrong
+/// token shows up at the first command and not at the first upgrade.
+pub fn check(token: &Secret) -> Result<String, Failure> {
+    let client = client(Duration::from_secs(20))?;
+    get(
+        &client,
+        &format!("{RELEASES_URL}/tags/v{LGW_VERSION}"),
+        "application/vnd.github+json",
+        Some(token),
+        LGW_VERSION,
+    )?;
+    Ok(format!(
+        "Il token dei rilasci legge il rilascio v{LGW_VERSION}."
+    ))
+}
+
 /// Downloads the `lgw` of `version` into `bin/`, after checking it against the
 /// `SHA256SUMS` of the same release; returns its path. One already there is used again.
+/// `token` is the releases token, never the one of the image registry (ADR-0046).
 pub fn fetch(dir: &InstallDir, version: &str, token: Option<&Secret>) -> Result<PathBuf, Failure> {
     let target = dir.binary(version);
     if target.is_file() {
         return Ok(target);
     }
-    let client = Client::builder()
-        .user_agent(format!("lgw/{LGW_VERSION}"))
-        .connect_timeout(Duration::from_secs(30))
-        .timeout(Duration::from_secs(600))
-        .build()
-        .map_err(|e| Failure::internal(format!("http client: {e}")))?;
+    let client = client(Duration::from_secs(600))?;
     let tag = format!("v{version}");
     let release = get(
         &client,
@@ -173,12 +194,12 @@ fn get(
         s if s.is_success() => Ok(response),
         StatusCode::NOT_FOUND => Err(not_found(
             version,
-            format!("Il rilascio v{version} non esiste, o non è visibile senza un token."),
+            format!("Il rilascio v{version} non esiste, o non è visibile con questo token."),
         )),
         StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => Err(Failure::new(
-            Code::RegistryUnauthorized,
-            "Il registro dei rilasci rifiuta il token.",
-            "Controlla il token: deve poter leggere i contenuti e i pacchetti del repository. Passane uno nuovo con --registry-token-file.",
+            Code::ReleaseUnauthorized,
+            "L'API dei rilasci rifiuta il token dei rilasci.",
+            "Controlla il token: un token fine-grained, valido, con accesso a questo repository e Contents: read. Passane uno nuovo con --releases-token-file.",
         )),
         s => Err(unreachable_release(format!("{url}: {s}"))),
     }
@@ -188,7 +209,7 @@ fn not_found(version: &str, message: String) -> Failure {
     Failure::new(
         Code::ReleaseNotFound,
         message,
-        "Controlla la versione fra i rilasci del repository. Se il repository è privato serve il token, con --registry-token-file.",
+        "Controlla la versione fra i rilasci del repository. Se il repository è privato serve il token dei rilasci, con --releases-token-file, e il token deve vedere questo repository.",
     )
     .with_details(json!({ "version": version }))
 }
