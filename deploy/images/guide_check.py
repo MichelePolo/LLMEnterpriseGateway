@@ -29,6 +29,7 @@ fallisce. Esce con 0 se tutti i controlli passano, 1 altrimenti.
 import argparse, hashlib, http.server, json, os, pathlib, re, subprocess, sys, threading, time
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+from guide_bundle import NAME as GUIDE, bundle  # noqa: E402
 from install_check import ADMIN, ROOT, Check, docker, free_port  # noqa: E402
 
 REPO = "MichelePolo/LLMEnterpriseGateway"
@@ -244,6 +245,12 @@ class Guide(Check):
         self.check(any(auth == f"Bearer {RELEASES_TOKEN}" for _, auth in self.releases.seen)
                    and downloads and not any(downloads),
                    "lgw scaricato con il token dei rilasci, che non segue il rinvio")
+        unpacked = self.home / "lgw-guida" / f"guida-{self.version}"
+        self.check("guida.tar.gz: OK" in "".join(out["installazione.md"])
+                   and (unpacked / "INSTALL.md").exists()
+                   and len(list((unpacked / "docs/install").glob("*.md")))
+                   == len(list((ROOT / "docs/install").glob("*.md"))),
+                   "la guida della versione scaricata con lgw, verificata ed estratta")
         state = json.loads((self.dir / "state.json").read_text())
         self.check(state["version"] == self.version and state["setup_completed"],
                    f"installata la {self.version}, primo avvio fatto")
@@ -304,9 +311,12 @@ class Guide(Check):
                             if p["name"] == "lgw-cli")
         self.prepare()
         binary = pathlib.Path(self.lgw).read_bytes()
+        guide, errors = bundle(self.version, REPO)
+        self.check(not errors, f"il pacchetto della guida si costruisce {errors[:1]}")
         self.releases.files = {
-            "lgw": binary,
-            "SHA256SUMS": f"{hashlib.sha256(binary).hexdigest()}  lgw\n".encode()}
+            "lgw": binary, GUIDE: guide,
+            "SHA256SUMS": (f"{hashlib.sha256(binary).hexdigest()}  lgw\n"
+                           f"{hashlib.sha256(guide).hexdigest()}  {GUIDE}\n").encode()}
         self.port = free_port()
         (self.home / "lgw-input").mkdir(parents=True, mode=0o700)
         for name, value in (("registry-token", REGISTRY_TOKEN),

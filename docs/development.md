@@ -576,9 +576,15 @@ dal tag e:
    - chiede al registro il loro digest;
    - compila `lgw` statico (musl) con quei riferimenti, nel target `lgw` del Dockerfile;
    - controlla che `lgw version` dica la versione e le immagini giuste;
-4. allega alla release `lgw` e `SHA256SUMS`, nella forma che legge `lgw upgrade`.
-
-La guida (`INSTALL.md` e `docs/install/`) entra negli allegati con il passo 7 della 7.5.
+4. con [guide_bundle.py](../deploy/images/guide_bundle.py) mette la guida, `INSTALL.md`
+   e `docs/install/` com'è al tag, in `guida.tar.gz`, e aggiunge la sua riga a
+   `SHA256SUMS`. I rimandi fra le pagine restano relativi, quelli verso il resto del
+   repository diventano indirizzi GitHub del tag
+   ([ADR-0030](adr/0030-installazione-eseguibile-da-un-agente.md)). Un rimando che non
+   porta a un file o a un titolo che esiste ferma il rilascio. L'archivio è riproducibile:
+   stessi file, stessi byte;
+5. allega alla release `lgw`, `guida.tar.gz` e `SHA256SUMS`, nella forma che leggono
+   `lgw upgrade` e la guida.
 
 **Se qualcosa va storto.**
 - **Il job del rilascio fallisce.** La release esiste già, senza allegati: si rilancia
@@ -601,8 +607,9 @@ La guida (`INSTALL.md` e `docs/install/`) entra negli allegati con il passo 7 de
   rilancia il job. `publish.py` lo ricorda quando il registro risponde `denied`.
 
 **La prova generale.** `images.yml`, dopo la prova di fumo, esegue `publish.py` verso un
-registro locale. La build di `lgw` e i controlli sono gli stessi del rilascio; mancano solo
-il login e gli allegati. In locale, con le immagini della prova di fumo e la versione del
+registro locale e `guide_bundle.py`, e controlla `SHA256SUMS`. La build di `lgw` e i
+controlli sono gli stessi del rilascio; mancano solo il login e gli allegati.
+`guide_check.py` scarica poi la guida dal rilascio finto con il blocco della guida stessa. In locale, con le immagini della prova di fumo e la versione del
 workspace:
 
 ```bash
@@ -610,6 +617,7 @@ v=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["wo
 docker run -d --name lgw-registry -p 127.0.0.1:5000:5000 registry:2
 for n in control-plane gateway; do docker tag lgw/$n:smoke 127.0.0.1:5000/lgw/$n:$v; done
 python3 deploy/images/publish.py --registry 127.0.0.1:5000/lgw --version $v --out /tmp/rilascio
+python3 deploy/images/guide_bundle.py --version $v --repo MichelePolo/LLMEnterpriseGateway --out /tmp/rilascio
 docker rm -f -v lgw-registry
 ```
 

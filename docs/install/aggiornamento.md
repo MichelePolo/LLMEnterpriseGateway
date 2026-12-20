@@ -31,7 +31,9 @@ Prima scrivi la versione nuova fra le scelte, al posto di quella installata:
 sed -i 's/^LGW_VERSION=.*/LGW_VERSION=0.4.0/' ~/lgw-guida/scelte.env
 ```
 
-Poi aggiorna:
+Poi scarica la guida e `lgw` della versione nuova: ripeti il blocco di
+[Scaricare `lgw`](installazione.md#scaricare-lgw). Se la pagina `aggiornamento.md` di
+`~/lgw-guida/guida-<versione>/` dice altro, segui quella. Poi aggiorna:
 
 ```sh
 . ~/lgw-guida/lgw.sh

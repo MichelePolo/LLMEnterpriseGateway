@@ -92,9 +92,10 @@ pagina.
 
 ## Scaricare `lgw`
 
-Il binario viene dal rilascio della versione scelta, insieme a `SHA256SUMS`: lo usi solo
-se il checksum corrisponde. Il token passa a `curl` da stdin, mai nella riga di comando, e
-`curl` non lo porta all'host dei file dove GitHub rinvia il download.
+Il binario viene dal rilascio della versione scelta, insieme alla guida della stessa
+versione (`guida.tar.gz`) e a `SHA256SUMS`: li usi solo se i checksum corrispondono. Il
+token passa a `curl` da stdin, mai nella riga di comando, e `curl` non lo porta all'host
+dei file dove GitHub rinvia il download.
 
 ```sh
 . ~/lgw-guida/lgw.sh
@@ -113,16 +114,19 @@ cd ~/lgw-guida && (
       /"url": ".*\/releases\/assets\/[0-9]+"/ { url = $2 }
       index($0, want) && url != "" { gsub(/[",]/, "", url); print url; exit }' release.json
   }
-  github -H 'Accept: application/octet-stream' -o lgw "$(asset lgw)"
-  github -H 'Accept: application/octet-stream' -o SHA256SUMS "$(asset SHA256SUMS)"
-  sha256sum -c --ignore-missing SHA256SUMS
+  for name in lgw guida.tar.gz SHA256SUMS; do
+    github -H 'Accept: application/octet-stream' -o "$name" "$(asset "$name")"
+  done
+  sha256sum -c SHA256SUMS
   chmod 755 lgw
+  tar -xzf guida.tar.gz
 )
 ~/lgw-guida/lgw version --json
 ```
 
-**Risultato atteso:** `sha256sum` stampa `lgw: OK`, e `lgw version` risponde con
-`"ok": true` e `result.lgw` uguale alla versione scelta.
+**Risultato atteso:** `sha256sum` stampa `lgw: OK` e `guida.tar.gz: OK`, e `lgw version`
+risponde con `"ok": true` e `result.lgw` uguale alla versione scelta. La guida di quella
+versione è in `~/lgw-guida/guida-<versione>/`, ed è quella da seguire.
 
 ## Controllare l'host
 
