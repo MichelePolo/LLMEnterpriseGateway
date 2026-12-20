@@ -654,9 +654,12 @@ python3 deploy/vm/agent_vm.py destroy   # spegne e cancella disco e chiave
 - Nella VM ci sono due utenti. `agente` non ha sudo e ha Claude Code installato. `persona`
   ha sudo, e serve per i passi che la guida chiede alla persona. Docker non c'è: è un
   prerequisito, e installarlo tocca alla persona.
-- Dalla VM, l'host è `10.0.2.2`. Un firewall nella VM lascia passare solo la porta di
-  Ollama, la 11434: il provider della prova è l'Ollama del PC, e gli altri servizi del PC
-  restano fuori portata.
+- Dalla VM, l'host è `10.0.2.2`, e la rete della VM non ha IPv6. Un firewall nella VM
+  lascia passare solo la porta di Ollama, la 11434: il provider della prova è l'Ollama del
+  PC, e gli altri servizi del PC restano fuori portata. `create` lo verifica prima di dare
+  la VM per pronta. Il firewall ripara dagli errori, non da un agente ostile: con il
+  gruppo `docker` l'agente è root nella VM, e potrebbe toglierlo. Con la rete di QEMU che
+  usiamo, l'unica chiusura dal lato del PC toglierebbe anche Internet.
 - La porta 18080 di 127.0.0.1 sul PC porta alla stessa porta della VM. Con l'URL pubblico
   `http://127.0.0.1:18080` e TLS `off`, la console si apre anche dal browser del PC.
 

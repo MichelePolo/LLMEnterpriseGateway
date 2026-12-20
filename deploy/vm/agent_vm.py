@@ -6,9 +6,12 @@ The VM is a clean Ubuntu 24.04 with two users and nothing else installed:
 - `persona`, with sudo, for what the guide asks the person to do: install Docker, add
   `agente` to the `docker` group, create /opt/lgw.
 
-From the guest the host is 10.0.2.2, and a firewall in the guest lets through only
-Ollama's port, so the agent can use the host's Ollama and nothing else the host serves on
-its loopback. The SSH port and the public URL's port are forwarded from the host's
+From the guest the host is 10.0.2.2, with no IPv6, and a firewall in the guest lets
+through only Ollama's port, so the agent can use the host's Ollama and nothing else the
+host serves on its loopback; `create` proves it before calling the VM ready. It guards
+against mistakes, not against a hostile agent: with the `docker` group the agent is root
+in the guest. The only host-side closure of QEMU's user networking, `restrict=on`, would
+also cut the Internet the agent needs. The SSH port and the public URL's port are forwarded from the host's
 127.0.0.1, so the console opens in the host's browser at the same URL as in the guest.
 
     python3 deploy/vm/agent_vm.py create
@@ -271,6 +274,25 @@ def wait_ready(vm: Path) -> None:
     raise Failure(f"La VM non è pronta dopo {READY_TIMEOUT} secondi: guarda {vm / 'serial.log'}.")
 
 
+def check_isolation(vm: Path) -> None:
+    """The firewall works: a port opened now on the host's loopback is out of the VM's reach.
+
+    It guards against mistakes, not against a hostile agent: with the `docker` group the
+    agent is root in the VM, and could remove it.
+    """
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
+        listener.bind(("127.0.0.1", 0))
+        listener.listen()
+        port = listener.getsockname()[1]
+        for host in (HOST, "fec0::2"):
+            probe = remote(vm, "agente", f"timeout 5 bash -c 'exec 3<>/dev/tcp/{host}/{port}'")
+            if probe.returncode == 0:
+                raise Failure(
+                    f"Dalla VM si raggiunge il loopback del PC ({host}): il firewall non "
+                    "funziona. La VM resta accesa per la diagnosi; `destroy` la toglie."
+                )
+
+
 def create(args: argparse.Namespace) -> None:
     vm = vm_dir(args.name)
     if vm.exists():
@@ -313,7 +335,9 @@ def create(args: argparse.Namespace) -> None:
          "-smp", str(args.cpus), "-m", str(args.memory),
          "-drive", f"file={vm / 'disk.qcow2'},if=virtio,format=qcow2",
          "-drive", f"file={seed},if=virtio,format=raw,readonly=on",
-         "-netdev", f"user,id=net0,hostfwd=tcp:127.0.0.1:{args.ssh_port}-:22{forwards}",
+         # No IPv6: the host would also be fec0::2, which the firewall does not cover.
+         "-netdev",
+         f"user,id=net0,ipv6=off,hostfwd=tcp:127.0.0.1:{args.ssh_port}-:22{forwards}",
          "-device", "virtio-net-pci,netdev=net0",
          "-display", "none", "-serial", f"file:{vm / 'serial.log'}",
          "-pidfile", str(vm / "qemu.pid"), "-daemonize"],
@@ -321,14 +345,19 @@ def create(args: argparse.Namespace) -> None:
     )
     say(f"VM {args.name} avviata, aspetto cloud-init (qualche minuto) ...")
     wait_ready(vm)
+    check_isolation(vm)
     claude = remote(vm, "agente", "bash -lc 'claude --version'")
+    ollama = remote(vm, "agente", f"curl -s -m 5 http://{HOST}:{OLLAMA_PORT}/api/version")
     me = Path(sys.argv[0])
     say(f"Pronta. Claude Code per `agente`: {claude.stdout.strip() or 'non trovato'}.")
     say(f"  agente:  python3 {me} ssh agente")
     say(f"  persona: python3 {me} ssh persona")
     for port in args.forward:
         say(f"  porta {port}: http://127.0.0.1:{port} sull'host e nella VM")
-    say(f"  Ollama dell'host, dalla VM: http://{HOST}:{OLLAMA_PORT}")
+    say(
+        f"  Ollama dell'host, dalla VM: http://{HOST}:{OLLAMA_PORT} "
+        f"({ollama.stdout.strip() or 'non risponde: è acceso sul PC?'})"
+    )
 
 
 def stop(vm: Path) -> None:
