@@ -259,9 +259,43 @@ puntare Ollama a una porta chiusa con `--ollama-url http://127.0.0.1:9`: rispond
 l'evento elenca i due tentativi.
 
 Verificato il 2026-12-12 con Claude Haiku 4.5 (testo, streaming, strumenti) e un modello
-Ollama locale. **Overhead** misurato con un provider finto che risponde subito, build di
-release, richieste non in streaming in sequenza sulla stessa connessione: circa 0,05 ms in
-più a p50 e 0,08 ms a p95 rispetto alla chiamata diretta. Lo streaming non è ancora misurato.
+Ollama locale.
+
+### Overhead del nodo
+
+```bash
+python3 deploy/dev/stream_overhead.py    # compila il nodo in release, poi circa 30 secondi
+```
+
+[stream_overhead.py](../deploy/dev/stream_overhead.py) avvia un provider finto e un nodo
+in build di release, con uno snapshot locale che usa l'adattatore nativo. Poi manda le
+stesse richieste per due strade, alternandole: direttamente al provider e attraverso il
+nodo. La differenza è l'overhead del nodo. Nello streaming ogni frammento porta l'istante
+in cui il provider l'ha scritto, e il client misura quanto ci mette ad arrivare.
+`--json FILE` salva i risultati.
+
+Tre giri il 2026-12-20 sul PC di sviluppo, con il nodo senza esportatore OpenTelemetry e
+senza store dei contatori. Ogni giro fa 500 richieste senza streaming e 40 in streaming per
+strada e per modo; la tabella dà il più basso e il più alto dei tre giri:
+
+| Cosa | In più col nodo, p50 | p95 |
+| --- | --- | --- |
+| Richiesta intera senza streaming | 0,09–0,12 ms | 0,19–0,21 ms |
+| Ritardo di ogni frammento, uno ogni 5 ms | 0,24–0,27 ms | 0,37–0,41 ms |
+| Tempo al primo frammento, uno ogni 5 ms | 0,85–0,90 ms | 1,38–1,44 ms |
+| Tempo al primo frammento, 2000 frammenti senza pause | 1,75–2,09 ms | 2,25–2,40 ms |
+
+- **Frammenti al secondo.** A raffica il nodo ne passa 142–155 mila, contro i 160–207 mila
+  della strada diretta, dove il limite è il provider finto in Python.
+- **Connessioni.** Il nodo riusa la connessione verso il provider, anche dopo uno stream:
+  lo script conta le connessioni che il provider riceve.
+- **Cosa vuol dire.** Con un modello vero il primo token arriva dopo centinaia di
+  millisecondi e gli altri ogni 10–50 ms: il nodo aggiunge meno di un millisecondo al
+  primo e circa un quarto di millisecondo a ognuno degli altri.
+- **Cosa non comprende.** Né Caddy né Bifrost: per i provider remoti c'è anche il salto
+  verso il sidecar.
+- **La misura del 2026-12-12.** Dava 0,05 ms a p50 senza streaming, con un altro provider
+  finto e senza uno script da ripetere: questi numeri la sostituiscono.
 
 ### Claude Code e Codex verso il gateway
 

@@ -1311,7 +1311,9 @@ repository è privato, l'agente riceve anche i due file con i token di sola lett
 **Dentro:**
 
 - L'overhead dello streaming (tempo al primo frammento e frammenti al secondo), accanto a
-  quello già misurato senza streaming ([development.md](development.md#prova-del-poc)).
+  quello già misurato senza streaming. Fatto il 2026-12-20: meno di un millisecondo al
+  primo frammento e un quarto di millisecondo per frammento, con lo script per ripeterlo
+  ([development.md](development.md#overhead-del-nodo)).
 - xAI con una chiave vera: Bifrost fedele, poi le capacità `supports_n` e
   `supports_freeform_tools`. La chiave la inserisce Michele.
 - La propagazione delle tracce verso il sidecar Bifrost ([observability.md](observability.md)).
