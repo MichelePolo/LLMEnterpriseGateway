@@ -1,0 +1,22 @@
+{
+  "schema_version": "0.1.0",
+  "ok": false,
+  "command": "restore",
+  "lgw_version": "0.3.0",
+  "changed": false,
+  "exit_code": 3,
+  "error": {
+    "code": "confirmation.required",
+    "message": "Il ripristino sostituisce tutto il database con il contenuto di /opt/lgw/backups/20261219T100212Z.dump: le modifiche fatte dopo quel backup si perdono.",
+    "remedy": "Chiedi conferma alla persona; con il suo consenso ripeti il comando con --confirm.",
+    "details": {
+      "plan": [
+        "copia di sicurezza del database com'è, in /opt/lgw/backups",
+        "ferma il piano di controllo",
+        "ripristina il database da /opt/lgw/backups/20261219T100212Z.dump",
+        "avvia il piano di controllo",
+        "avvia un nodo nuovo nello slot b e ritira lo slot a"
+      ]
+    }
+  }
+}

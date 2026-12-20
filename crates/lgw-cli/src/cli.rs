@@ -59,6 +59,12 @@ pub enum Cmd {
     Install(InstallArgs),
     #[command(about = "Versione, slot attivo e stato di ogni servizio")]
     Status,
+    #[command(about = "Copia il database in un file")]
+    Backup(BackupArgs),
+    #[command(
+        about = "Riporta il database al contenuto di un backup (irreversibile, con --confirm)"
+    )]
+    Restore(RestoreArgs),
     #[command(about = "Il log di un servizio")]
     Logs(LogsArgs),
     #[command(about = "Chiama l'Admin API con il token dell'installazione, senza mostrare segreti")]
@@ -213,6 +219,25 @@ pub struct LogsArgs {
         help = "Solo le righe più recenti di questa durata, per esempio 10m o 2h"
     )]
     pub since: Option<String>,
+}
+
+#[derive(Clone, Debug, Args)]
+pub struct BackupArgs {
+    #[arg(
+        long,
+        value_name = "FILE",
+        help = "Il file da scrivere, che non deve esistere; predefinito backups/<data e ora>.dump"
+    )]
+    pub out: Option<PathBuf>,
+}
+
+#[derive(Clone, Debug, Args)]
+pub struct RestoreArgs {
+    #[arg(
+        value_name = "FILE",
+        help = "Il backup da ripristinare, scritto da lgw backup"
+    )]
+    pub file: PathBuf,
 }
 
 #[derive(Clone, Debug, Args)]

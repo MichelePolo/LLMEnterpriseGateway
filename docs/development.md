@@ -451,9 +451,16 @@ target/debug/lgw check --dir /tmp/lgw-prova --public-url http://127.0.0.1:8443 -
   stato, con le chiavi YAML in ordine: lo stesso stato dà sempre gli stessi byte, ed è
   così che `install` vede che non c'è nulla da cambiare.
 
-Comandi già pronti: `version`, `check`, `install`, `status`, `logs`, `api` e
-`uninstall`. `upgrade`, `rollback`, `backup` e `restore` arrivano con il prossimo passo
+Comandi già pronti: `version`, `check`, `install`, `status`, `logs`, `api`, `backup`,
+`restore` e `uninstall`. `upgrade` e `rollback` arrivano con la prossima pull request
 della 7.5.
+
+`restore` sostituisce il database in una sola transazione. `pg_restore` trasforma il
+dump in SQL, e `psql` lo esegue dopo `BEGIN` e lo svuotamento dello schema `public`;
+`lgw` manda `COMMIT` solo se `pg_restore` ha letto tutto il dump. Se si ferma prima,
+`psql` arriva alla fine dell'input senza `COMMIT`, e PostgreSQL annulla tutto. Dopo il
+ripristino il nodo passa all'altro slot e parte senza la copia dello snapshot
+(`services.rs`).
 
 **La prova dell'installazione.** Con le immagini della prova di fumo
 ([sopra](#immagini)):
@@ -473,7 +480,10 @@ libera, in una cartella temporanea, e controlla:
   setup sia cancellato;
 - che una seconda `install` non cambi nulla, che opzioni diverse siano rifiutate, che
   dopo `uninstall` la stessa `install` riporti tutto con i dati, e che
-  `uninstall --purge-data` chieda `--confirm` e poi tolga anche i volumi.
+  `uninstall --purge-data` chieda `--confirm` e poi tolga anche i volumi;
+- `backup`, poi una modifica e due `restore`: il nodo passa allo slot b e torna allo
+  slot a, la modifica sparisce, e nessun nodo rifiuta gli snapshot del piano di
+  controllo ripristinato.
 
 Ogni uscita `--json` è validata con lo schema. Alla fine toglie container, volumi,
 registro e cartella. Sul PC dura un paio di minuti, quasi tutti per la compilazione.

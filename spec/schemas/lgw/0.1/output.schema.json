@@ -185,8 +185,9 @@
       "type": "object",
       "required": ["file"],
       "properties": {
-        "file": {"type": "string", "minLength": 1},
-        "bytes": {"type": "integer", "minimum": 0}
+        "file": {"type": "string", "minLength": 1, "description": "The backup written, or with restore the one restored."},
+        "bytes": {"type": "integer", "minimum": 0},
+        "safety_backup": {"type": "string", "minLength": 1, "description": "Restore only: the copy of the database taken just before."}
       },
       "additionalProperties": false
     },

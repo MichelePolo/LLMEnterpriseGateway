@@ -45,6 +45,9 @@ pub struct State {
     pub options: Options,
     pub ports: Ports,
     pub active_slot: Slot,
+    /// The images of `version`: on an existing installation every command uses these,
+    /// whatever `lgw` runs it.
+    pub images: Images,
     /// Whether the first-run setup is done and `secrets/admin-token` holds its token.
     pub setup_completed: bool,
     /// `uid:gid` of the control plane and of the nodes.
@@ -116,6 +119,17 @@ impl Ports {
     }
 }
 
+/// The images of an installation, by reference pinned with a digest.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Images {
+    pub control_plane: String,
+    pub gateway: String,
+    pub caddy: String,
+    pub postgres: String,
+    pub bifrost: String,
+    pub valkey: String,
+}
+
 /// One of the two places of the node (ADR-0043).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -129,6 +143,13 @@ impl Slot {
         match self {
             Slot::A => "a",
             Slot::B => "b",
+        }
+    }
+
+    pub fn other(self) -> Slot {
+        match self {
+            Slot::A => Slot::B,
+            Slot::B => Slot::A,
         }
     }
 }
@@ -296,8 +317,22 @@ pub fn sample_state(control_plane: u16) -> State {
             public: vec![47080],
         },
         active_slot: Slot::A,
+        images: sample_images(),
         setup_completed: true,
         container_user: "65532:65532".into(),
+    }
+}
+
+#[cfg(test)]
+pub fn sample_images() -> Images {
+    let pinned = |name: &str| format!("example.test/{name}:1@sha256:{}", "a".repeat(64));
+    Images {
+        control_plane: pinned("control-plane"),
+        gateway: pinned("gateway"),
+        caddy: pinned("caddy"),
+        postgres: pinned("postgres"),
+        bifrost: pinned("bifrost"),
+        valkey: pinned("valkey"),
     }
 }
 

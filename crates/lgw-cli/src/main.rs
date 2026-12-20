@@ -3,8 +3,10 @@
 //! never prints a secret (docs/spec/lgw.md).
 
 mod api;
+mod backup;
 mod check;
 mod cli;
+mod database;
 mod dir;
 mod docker;
 mod host;
@@ -14,6 +16,7 @@ mod plan;
 mod registry;
 mod render;
 mod report;
+mod services;
 mod status;
 #[cfg(test)]
 mod testing;
@@ -58,6 +61,17 @@ fn run(cli: Cli) -> Report {
             install::run(&dir, &args, &host::System, Duration::from_secs(cli.timeout))
         }
         Cmd::Status => status::status(&dir).unwrap_or_else(|f| Report::failure(Command::Status, f)),
+        Cmd::Backup(args) => {
+            backup::backup(&dir, &args).unwrap_or_else(|f| Report::failure(Command::Backup, f))
+        }
+        Cmd::Restore(args) => backup::restore(
+            &dir,
+            &args,
+            cli.confirm,
+            &host::System,
+            Duration::from_secs(cli.timeout),
+        )
+        .unwrap_or_else(|f| Report::failure(Command::Restore, f)),
         Cmd::Logs(args) => {
             status::logs(&dir, &args).unwrap_or_else(|f| Report::failure(Command::Logs, f))
         }

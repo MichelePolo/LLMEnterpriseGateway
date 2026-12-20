@@ -12,7 +12,7 @@
     "details": {
       "plan": [
         "ferma il piano di controllo 0.3.0",
-        "ripristina il database da /opt/lgw/backups/20261219-100212.dump",
+        "ripristina il database da /opt/lgw/backups/20261219T100212Z.dump",
         "avvia il piano di controllo 0.2.0",
         "avvia il nodo 0.2.0 nello slot a e ritira lo slot b"
       ]

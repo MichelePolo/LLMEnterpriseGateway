@@ -85,6 +85,37 @@ contratto.
   l'installazione non ha, come `postgres` con un database esterno, è `usage.invalid`.
 - `uninstall` senza `--purge-data` ferma e toglie i container e lascia dati, segreti e
   backup: `install` con le stesse opzioni la riporta com'era.
+- `state.json` registra anche le immagini dell'installazione. Su un'installazione
+  esistente `install` usa quelle, non quelle del binario: la versione la cambiano solo
+  `upgrade` e `rollback`.
+- `backup` copia il database con `pg_dump`, in formato custom, in un file con permessi 600:
+  - con il PostgreSQL della compose lo esegue dentro il suo container. Con un database
+    esterno usa un container temporaneo con l'immagine di PostgreSQL dell'installazione,
+    che copia server fino alla versione 16;
+  - non sovrascrive: un `--out` che esiste già è `usage.invalid`;
+  - non avvia servizi: con il PostgreSQL della compose fermo esce con
+    `database.not_ready`.
+- `restore` riporta il database al contenuto di un backup:
+  - controlla prima il file, che deve essere un backup di `lgw` (`backup.not_found`
+    altrimenti);
+  - senza `--confirm` mostra il piano e non fa nulla;
+  - con `--confirm` fa una copia di sicurezza del database com'è, in `backups/`. Poi ferma
+    il piano di controllo e sostituisce tutto il contenuto del database con quello del file,
+    in una sola transazione: se qualcosa va storto, il database resta com'era. Infine
+    riavvia il piano di controllo e passa a un nodo nuovo nell'altro slot (sotto);
+  - il traffico continua durante il ripristino, con la configurazione di prima, fino al
+    passaggio al nodo nuovo;
+  - il backup deve essere della versione dell'installazione o di una precedente: il piano
+    di controllo applica all'avvio le migrazioni che mancano;
+  - con un database esterno, l'utente dell'URL deve essere il proprietario del database;
+  - il risultato riporta il file ripristinato e la copia di sicurezza
+    (`safety_backup`). Se il nodo nuovo non diventa pronto, ripetere lo stesso `restore`
+    dà lo stesso database.
+- Ogni passaggio di slot (`restore`, `upgrade`, `rollback`) avvia il nodo nuovo senza la
+  copia su disco dello snapshot, che prende dal piano di controllo; gli eventi in attesa
+  di invio restano. Un nodo accetta solo snapshot più recenti di quello che ha, e dopo un
+  ripristino il piano di controllo riparte da una versione più bassa: il nodo vecchio non
+  accetterebbe più la configurazione.
 - `rollback` decide da solo se serve il ripristino del database: lo serve se il piano di
   controllo nuovo ha migrato. Il piano che mostra senza `--confirm` lo dice.
 
