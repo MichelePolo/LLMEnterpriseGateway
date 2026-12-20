@@ -2,8 +2,9 @@ name: Rilascio
 
 # release-please keeps the release pull request open (ADR-0045): its merge creates the tag
 # and the GitHub Release. Then the second job builds and tries the images, publishes them
-# on GHCR and attaches the lgw that knows their digests. A release created with the
-# GITHUB_TOKEN starts no other workflow, so both jobs live here.
+# on GHCR and attaches the lgw that knows their digests, with the installation guide of
+# the tag. A release created with the GITHUB_TOKEN starts no other workflow, so both jobs
+# live here.
 on:
   push:
     branches: [main]
@@ -42,7 +43,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     permissions:
-      contents: write # attaches lgw and SHA256SUMS to the release
+      contents: write # attaches lgw, the guide and SHA256SUMS to the release
       packages: write # the only job of the repository that publishes images
     env:
       TAG: ${{ needs.release-please.outputs.tag }}
@@ -73,10 +74,18 @@ jobs:
         run: echo "$TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
       - name: Publish the images and build lgw with their digests
         run: python3 deploy/images/publish.py --registry "$REGISTRY" --version "$VERSION" --out dist
-      - name: Attach lgw and SHA256SUMS to the release
+      # INSTALL.md and docs/install/ as at the tag, the links outside the guide pinned to
+      # it (ADR-0030); its line joins SHA256SUMS.
+      - name: Bundle the installation guide
+        run: >-
+          python3 deploy/images/guide_bundle.py --version "$VERSION"
+          --repo "$GITHUB_REPOSITORY" --out dist
+      - name: Attach lgw, the guide and SHA256SUMS to the release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload "$TAG" dist/lgw dist/SHA256SUMS --clobber --repo "$GITHUB_REPOSITORY"
+        run: >-
+          gh release upload "$TAG" dist/lgw dist/guida.tar.gz dist/SHA256SUMS --clobber
+          --repo "$GITHUB_REPOSITORY"
       - name: Log out of GHCR
         if: always()
         run: docker logout ghcr.io

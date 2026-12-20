@@ -6,6 +6,9 @@ va bene anche per una persona. Questo file è l'ingresso: leggi le pagine di
 [docs/install/](docs/install/) solo quando ti servono
 ([ADR-0030](docs/adr/0030-installazione-eseguibile-da-un-agente.md)).
 
+La guida viaggia con il rilascio: è `guida.tar.gz` fra i suoi allegati, con il checksum in
+`SHA256SUMS`. Quella della versione X installa la X e aggiorna alla X.
+
 ## Cosa si installa
 
 Un gateway LLM: un'unica API (Chat Completions, Messages, Responses, embeddings) davanti a

@@ -1269,6 +1269,11 @@ mese precedente. Gli aggregati giornalieri restano senza scadenza.
    Caddy lasciava passare `Forwarded` come arriva, e sostituiva l'`X-Forwarded-For` di un
    proxy davanti a lui. Ora mette in fondo a entrambe chi si collega, e di chi fidarsi lo
    decide il piano di controllo.
+
+   La guida negli allegati, lo stesso giorno: `guida.tar.gz` con `INSTALL.md` e
+   `docs/install/` com'è al tag, nei `SHA256SUMS`, con i rimandi esterni fissati al tag. Il
+   blocco di download della guida la scarica e la verifica insieme a `lgw`, e `aggiornamento.md`
+   lo fa ripetere per la versione nuova.
 8. La prova con un agente:
    - una VM QEMU sul PC, creata e buttata via da uno script;
    - Claude Code, poi Codex;

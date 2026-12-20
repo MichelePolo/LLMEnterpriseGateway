@@ -85,6 +85,9 @@ jobs:
           done
           python3 deploy/images/publish.py --registry 127.0.0.1:5000/lgw --version "$version" \
             --out "$RUNNER_TEMP/release"
+          python3 deploy/images/guide_bundle.py --version "$version" \
+            --repo "$GITHUB_REPOSITORY" --out "$RUNNER_TEMP/release"
+          (cd "$RUNNER_TEMP/release" && sha256sum -c SHA256SUMS && tar -tzf guida.tar.gz)
           "$RUNNER_TEMP/release/lgw" version
       # The checks of lgw on a host (docs/development.md, "Il comando lgw"). They build lgw
       # with cargo, and validate every --json output with the schema.
