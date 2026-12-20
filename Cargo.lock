@@ -2101,11 +2101,13 @@ name = "lgw-cli"
 version = "0.1.0"
 dependencies = [
  "clap",
+ "hex",
  "jsonschema",
  "reqwest",
  "rustix",
  "serde",
  "serde_json",
+ "sha2 0.11.3",
  "time",
  "url",
 ]

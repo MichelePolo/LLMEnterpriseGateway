@@ -14,12 +14,14 @@ mod images;
 mod install;
 mod plan;
 mod registry;
+mod release;
 mod render;
 mod report;
 mod services;
 mod status;
 #[cfg(test)]
 mod testing;
+mod upgrade;
 mod wait;
 
 use std::ffi::OsString;
@@ -61,6 +63,15 @@ fn run(cli: Cli) -> Report {
             install::run(&dir, &args, &host::System, Duration::from_secs(cli.timeout))
         }
         Cmd::Status => status::status(&dir).unwrap_or_else(|f| Report::failure(Command::Status, f)),
+        Cmd::Upgrade(args) => {
+            upgrade::upgrade(&dir, &args, &host::System, Duration::from_secs(cli.timeout))
+        }
+        Cmd::Rollback => upgrade::rollback(
+            &dir,
+            cli.confirm,
+            &host::System,
+            Duration::from_secs(cli.timeout),
+        ),
         Cmd::Backup(args) => {
             backup::backup(&dir, &args).unwrap_or_else(|f| Report::failure(Command::Backup, f))
         }

@@ -22,7 +22,7 @@ lavoro esplorativo dichiarato.
 2026-12-19, dopo le scelte di Michele; contratti (passo 2) e codice di piano di controllo e
 nodo (passo 3) e immagini (passo 4) lo stesso giorno; il comando `lgw` (passo 5) è a
 metà: `version`, `check` e `api`, poi `install`, `status`, `logs` e `uninstall`, poi
-`backup` e `restore`.
+`backup` e `restore`, poi `upgrade` e `rollback`; manca la prova in CI.
 La 7.4 (più nodi) è fatta il
 2026-12-19: richieste e richieste contemporanee contate nello store all'ammissione, con
 lease che scadono
@@ -1212,8 +1212,12 @@ mese precedente. Gli aggregati giornalieri restano senza scadenza.
    La terza, fatta il 2026-12-20: `backup` e `restore`. Il ripristino sostituisce il
    database in una sola transazione e passa a un nodo nuovo nell'altro slot, senza la
    copia dello snapshot: il nodo vecchio rifiuterebbe gli snapshot del piano di controllo
-   ripristinato, che hanno una versione più bassa. Poi `upgrade` e `rollback`, che usano
-   lo stesso passaggio di slot; infine l'installazione e l'aggiornamento veri in CI.
+   ripristinato, che hanno una versione più bassa. La quarta, lo stesso giorno: `upgrade`
+   e `rollback`, con lo stesso passaggio di slot. `upgrade` verso un'altra versione scarica
+   il `lgw` di quel rilascio, ne verifica il checksum e gli passa il comando; `install`
+   tiene il proprio binario in `bin/`. Provati con `upgrade_check.py`, che aggiorna fra
+   due build senza perdere richieste e torna indietro ripristinando il database. Infine
+   l'installazione e l'aggiornamento veri in CI.
 6. release-please e il job del rilascio; il primo rilascio di prova, privato.
 7. `INSTALL.md` e `docs/install/`, con i passi eseguiti in CI.
 8. La prova con un agente:

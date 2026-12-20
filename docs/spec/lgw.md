@@ -31,7 +31,7 @@ contratto.
 | `check` | | Le stesse di `install`: controlla i prerequisiti di quell'installazione |
 | `install` | | `--public-url`, `--admin-email`, `--tls acme\|files\|off`, `--tls-cert` e `--tls-key` (con `files`), `--acme-email` (facoltativa, con `acme`), `--database-url-file` (database esterno), `--valkey`, `--registry-token-file` |
 | `status` | | |
-| `upgrade` | | `--to <versione>`, obbligatoria |
+| `upgrade` | | `--to <versione>`, obbligatoria; `--registry-token-file` |
 | `rollback` | sì | |
 | `backup` | | `--out <file>`, predefinito `backups/<data e ora>.dump` nella cartella |
 | `restore` | sì | `<file>` |
@@ -116,8 +116,42 @@ contratto.
   di invio restano. Un nodo accetta solo snapshot più recenti di quello che ha, e dopo un
   ripristino il piano di controllo riparte da una versione più bassa: il nodo vecchio non
   accetterebbe più la configurazione.
-- `rollback` decide da solo se serve il ripristino del database: lo serve se il piano di
-  controllo nuovo ha migrato. Il piano che mostra senza `--confirm` lo dice.
+- `install` copia il proprio binario in `bin/lgw-<versione>`, nella cartella, e
+  `bin/lgw` punta a quello della versione in esercizio: è il `lgw` con cui gestire
+  l'installazione. Con `--registry-token-file` tiene il token anche in
+  `secrets/registry-token`, per gli aggiornamenti.
+- `upgrade --to <versione>`:
+  - la versione ha la forma `X.Y.Z`. Una più vecchia di quella installata è
+    `upgrade.older_version`; la stessa, con il nodo già aggiornato, non fa nulla;
+  - se il `lgw` che lo esegue è di un'altra versione, scarica dalla release
+    `v<versione>` il suo `lgw` e `SHA256SUMS`, controlla il checksum
+    (`release.not_found`, `release.checksum_mismatch`), lo mette in `bin/` e gli passa il
+    comando con le stesse opzioni: l'uscita è la sua. Usa il token di
+    `secrets/registry-token`; `--registry-token-file` lo sostituisce, per esempio quando
+    è scaduto;
+  - poi segue l'[ADR-0043](../adr/0043-installazione-di-produzione-con-caddy-e-slot.md):
+    scarica le immagini e fa un backup del database in `backups/`. Poi aggiorna il piano
+    di controllo, che applica le migrazioni, e passa a un nodo nuovo nell'altro slot.
+    Caddy, Valkey e PostgreSQL ripartono solo se la loro immagine cambia, e una versione
+    maggiore nuova di PostgreSQL non arriva con `upgrade`;
+  - `state.json` ricorda la versione di prima, con le sue immagini, il backup e il numero
+    di migrazioni del database in quel momento: servono a `rollback`;
+  - un aggiornamento interrotto, anche da `node.not_ready`, si riprende ripetendo lo
+    stesso comando, senza un altro backup;
+  - alla fine `bin/lgw` punta al `lgw` della versione nuova.
+- `rollback` torna alla versione di prima dell'ultimo `upgrade`:
+  - senza una versione di prima è `rollback.no_previous`;
+  - decide da solo se serve il ripristino del database: lo serve se il piano di controllo
+    nuovo ha migrato, cioè se il database ha più migrazioni di quando è stato fatto il
+    backup. Il piano che mostra senza `--confirm` lo dice;
+  - con la conferma ferma il piano di controllo e, se serve, ripristina il database come
+    `restore`, in una sola transazione. Poi avvia il piano di controllo della versione di
+    prima e passa a un nodo di quella versione nell'altro slot;
+  - un `rollback` interrotto si riprende ripetendo lo stesso comando, che non ripristina
+    una seconda volta;
+  - alla fine la versione di prima non c'è più: un secondo `rollback` è
+    `rollback.no_previous`, e per tornare avanti si usa `upgrade`. `bin/lgw` torna al
+    `lgw` della versione di prima.
 
 ## `lgw api` e i segreti
 
@@ -195,7 +229,7 @@ significato cambia, si crea un codice nuovo.
 | `internal.error` | 1 | Un errore imprevisto. `details` porta quello che si sa, senza segreti |
 | `usage.invalid` | 2 | Opzione sconosciuta, valore non valido o argomento mancante |
 | `usage.option_missing` | 2 | Manca un'opzione obbligatoria in questo caso, per esempio `--tls-cert` con `--tls files`. `details.option` la nomina |
-| `release.not_found` | 2 | La versione di `upgrade --to` non esiste |
+| `release.not_found` | 2 | La versione di `upgrade --to` non esiste, o il suo rilascio non ha `lgw` e `SHA256SUMS`. Con un repository privato e senza token, GitHub risponde allo stesso modo |
 | `backup.not_found` | 2 | Il file di `restore` non esiste o non è un backup di `lgw` |
 | `secret.file_unreadable` | 2 | Un file di `--secret-in` o di un'opzione `-file` non si legge o è vuoto. `details.file` lo nomina |
 | `api.request_refused` | 2 | L'Admin API ha risposto con un `4xx`. `details.status` e `details.problem` riportano la risposta |
@@ -208,7 +242,7 @@ significato cambia, si crea un codice nuovo.
 | `disk.insufficient` | 4 | Spazio libero insufficiente nella cartella. `details.required_bytes` dice quanto serve |
 | `dir.not_writable` | 4 | La cartella dell'installazione non si può creare o scrivere |
 | `registry.token_missing` | 4 | Il registro delle immagini è privato e manca il file del token |
-| `registry.unauthorized` | 4 | Il registro rifiuta il token |
+| `registry.unauthorized` | 4 | Il registro delle immagini, o quello dei rilasci per `upgrade`, rifiuta il token |
 | `registry.unreachable` | 4 | Il registro non risponde |
 | `release.checksum_mismatch` | 4 | Il `lgw` scaricato per l'aggiornamento non corrisponde al checksum del rilascio |
 | `tls.files_invalid` | 4 | Con `--tls files`: certificato o chiave mancanti, illeggibili, scaduti o che non combaciano |

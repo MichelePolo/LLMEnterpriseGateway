@@ -6,8 +6,12 @@ use serde_json::{Map, Value, json};
 
 /// Version of the output schema, spec/schemas/lgw/0.1.
 pub const SCHEMA_VERSION: &str = "0.1.0";
-/// Version of this `lgw`: the one of the workspace, which release-please moves.
-pub const LGW_VERSION: &str = env!("CARGO_PKG_VERSION");
+/// Version of this `lgw`: the one of the workspace, which release-please moves. The test
+/// of `upgrade` builds two versions from the same sources with `LGW_BUILD_VERSION`.
+pub const LGW_VERSION: &str = match option_env!("LGW_BUILD_VERSION") {
+    Some(version) => version,
+    None => env!("CARGO_PKG_VERSION"),
+};
 
 macro_rules! codes {
     ($($variant:ident = $text:literal => $exit:literal,)*) => {
