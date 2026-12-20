@@ -6,6 +6,9 @@
 !crates/
 !spec/
 !console/
+# Embedded in lgw at compile time.
+!deploy/images/third-party.json
+!deploy/local/bifrost-config.json
 console/node_modules/
 console/dist/
 console/src/api/*.d.ts

@@ -67,3 +67,32 @@ WORKDIR /var/lib/lgw
 USER 65532:65532
 EXPOSE 8080
 ENTRYPOINT ["/usr/local/bin/gateway"]
+
+# --- lgw (ADR-0044): one static binary for linux amd64, with musl, so it runs on any
+# distribution. The release job passes the references of the images it has just published
+# (ADR-0045); without them lgw is a development build, which cannot install.
+#
+#   docker build -f deploy/images/Dockerfile --target lgw --output type=local,dest=dist \
+#     --build-arg LGW_CONTROL_PLANE_IMAGE=... --build-arg LGW_GATEWAY_IMAGE=... .
+FROM ${RUST_IMAGE} AS lgw-builder
+RUN apt-get update \
+ && apt-get install --yes --no-install-recommends musl-tools \
+ && rm -rf /var/lib/apt/lists/* \
+ && RUSTUP_TOOLCHAIN="$RUST_VERSION" rustup target add x86_64-unknown-linux-musl
+WORKDIR /src
+COPY Cargo.toml Cargo.lock ./
+COPY crates crates
+COPY spec spec
+COPY deploy/images/third-party.json deploy/images/third-party.json
+COPY deploy/local/bifrost-config.json deploy/local/bifrost-config.json
+ARG LGW_CONTROL_PLANE_IMAGE=
+ARG LGW_GATEWAY_IMAGE=
+RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
+    --mount=type=cache,target=/src/target,sharing=locked \
+    RUSTUP_TOOLCHAIN="$RUST_VERSION" cargo build --release --locked \
+        --target x86_64-unknown-linux-musl -p lgw-cli \
+ && mkdir -p /out \
+ && cp target/x86_64-unknown-linux-musl/release/lgw /out/
+
+FROM scratch AS lgw
+COPY --from=lgw-builder /out/lgw /lgw

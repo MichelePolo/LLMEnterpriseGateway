@@ -2,7 +2,7 @@
 
 Uso: python3 spec/tools/check_security.py
 
-Due controlli, senza dipendenze oltre la libreria standard. Esce con codice 1 se trova errori.
+Quattro controlli, senza dipendenze oltre la libreria standard. Esce con codice 1 se trova errori.
 
 1. La tabella «Minacce principali» di docs/security.md ha per ogni minaccia la contromisura e
    il test che la prova. Ogni test nominato come `file::nome` deve esistere ancora: per un
@@ -16,6 +16,10 @@ Due controlli, senza dipendenze oltre la libreria standard. Esce con codice 1 se
 3. Ogni immagine da cui partono le nostre (i `FROM` dei Dockerfile in deploy/) e ogni
    immagine di terzi di un'installazione (deploy/images/third-party.json) è fissata a un
    digest `sha256:`, per la stessa ragione (ADR-0045).
+
+4. Solo il workflow del rilascio (release.yml) chiede permessi di scrittura, e non parte da
+   eventi che chiunque può creare, come una pull request: il codice di una pull request
+   non gira mai con il permesso di pubblicare (ADR-0045).
 """
 import json, pathlib, re, sys
 
@@ -24,6 +28,9 @@ DOC = ROOT / "docs/security.md"
 TABLE = "## Minacce principali"
 CITATION = re.compile(r"`((?:crates|console)/[^`:]+)::([^`]+)`")
 RUST_TEST = re.compile(r"#\[(?:tokio::)?test[^\]]*\]\s*(?:pub )?(?:async )?fn ([a-z0-9_]+)\(")
+RELEASE = ROOT / ".github/workflows/release.yml"
+WRITE = re.compile(r"^\s*([\w-]+):\s*write\b|\bwrite-all\b", re.M)
+OUTSIDE_TRIGGER = re.compile(r"^\s*(pull_request(?:_target)?|workflow_run|issue_comment)\s*:", re.M)
 USES = re.compile(r"^\s*(?:-\s*)?uses:\s*(\S+)", re.M)
 DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
 ARG = re.compile(r"^ARG\s+(\w+)=(\S+)", re.M | re.I)
@@ -108,15 +115,32 @@ def pinned_images():
     return checked, errors
 
 
+def write_permissions():
+    errors, checked = [], 0
+    for workflow in sorted((ROOT / ".github/workflows").glob("*.y*ml")):
+        checked += 1
+        name = workflow.relative_to(ROOT)
+        text = workflow.read_text()
+        writes = [m.group(1) or "write-all" for m in WRITE.finditer(text)]
+        if workflow != RELEASE and writes:
+            errors.append(f"{name}: permessi di scrittura ({', '.join(writes)}) fuori da release.yml")
+        trigger = OUTSIDE_TRIGGER.search(text)
+        if workflow == RELEASE and trigger:
+            errors.append(f"{name}: parte anche da {trigger.group(1)}, con i permessi di pubblicare")
+    return checked, errors
+
+
 def main():
     tests, test_errors = cited_tests()
     actions, action_errors = pinned_actions()
     images, image_errors = pinned_images()
-    for e in test_errors + action_errors + image_errors:
+    workflows, write_errors = write_permissions()
+    all_errors = test_errors + action_errors + image_errors + write_errors
+    for e in all_errors:
         print(e)
-    errors = len(test_errors) + len(action_errors) + len(image_errors)
-    print(f"{tests} test citati, {actions} azioni e {images} immagini controllati, {errors} errori")
-    sys.exit(1 if errors or not tests or not actions or not images else 0)
+    print(f"{tests} test citati, {actions} azioni, {images} immagini e {workflows} workflow "
+          f"controllati, {len(all_errors)} errori")
+    sys.exit(1 if all_errors or not tests or not actions or not images else 0)
 
 
 if __name__ == "__main__":

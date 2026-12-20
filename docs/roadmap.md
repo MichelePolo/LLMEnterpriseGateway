@@ -20,9 +20,11 @@ lavoro esplorativo dichiarato.
 
 **Fase 7.5** (pacchetto, rilascio e guida per agenti): piano e ADR 0043-0045 accettati il
 2026-12-19, dopo le scelte di Michele; contratti (passo 2) e codice di piano di controllo e
-nodo (passo 3) e immagini (passo 4) lo stesso giorno; il comando `lgw` (passo 5) è a
-metà: `version`, `check` e `api`, poi `install`, `status`, `logs` e `uninstall`, poi
-`backup` e `restore`, poi `upgrade` e `rollback`; manca la prova in CI.
+nodo (passo 3) e immagini (passo 4) lo stesso giorno; il comando `lgw` (passo 5) quasi
+tutto il 2026-12-20: `version`, `check` e `api`, poi `install`, `status`, `logs` e
+`uninstall`, poi `backup` e `restore`, poi `upgrade` e `rollback`; manca la prova in CI.
+release-please e il job del rilascio (passo 6) lo stesso giorno; il primo rilascio di prova
+esce con il merge della pull request di rilascio.
 La 7.4 (più nodi) è fatta il
 2026-12-19: richieste e richieste contemporanee contate nello store all'ammissione, con
 lease che scadono
@@ -1219,6 +1221,18 @@ mese precedente. Gli aggregati giornalieri restano senza scadenza.
    due build senza perdere richieste e torna indietro ripristinando il database. Infine
    l'installazione e l'aggiornamento veri in CI.
 6. release-please e il job del rilascio; il primo rilascio di prova, privato.
+
+   Scritti il 2026-12-20 ([come](development.md#rilasci)):
+   - release-please aggiorna una versione sola: workspace con i crate in `Cargo.lock`, e
+     console;
+   - il job del rilascio prova le immagini, le pubblica su GHCR e allega un `lgw` statico,
+     compilato con musl nel Dockerfile e con i digest letti dal registro;
+   - `images.yml` fa la prova generale su un registro locale, su ogni pull request che
+     tocca immagini o `lgw`.
+
+   In più del piano: `check_security.py` rifiuta permessi di scrittura fuori da
+   `release.yml`. La guida entra negli allegati con il passo 7. Il primo rilascio di prova
+   esce con il merge della pull request che release-please apre dopo questo passo.
 7. `INSTALL.md` e `docs/install/`, con i passi eseguiti in CI.
 8. La prova con un agente:
    - una VM QEMU sul PC, creata e buttata via da uno script;
