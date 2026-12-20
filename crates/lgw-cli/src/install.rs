@@ -8,6 +8,7 @@
 
 use std::collections::{BTreeSet, HashMap};
 use std::fs::{self, DirBuilder};
+use std::ops::RangeInclusive;
 use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
 use std::path::Path;
 use std::time::Duration;
@@ -23,7 +24,7 @@ use crate::dir::{
     write_file, write_new_secret,
 };
 use crate::docker::{self, Compose};
-use crate::host::Probe;
+use crate::host::{self, Probe};
 use crate::images;
 use crate::plan::Plan;
 use crate::registry;
@@ -32,8 +33,9 @@ use crate::render;
 use crate::report::{Code, Command, Failure, LGW_VERSION, Report, Warning, WarningCode};
 use crate::wait;
 
-/// The first internal port `lgw` tries; the next free ones follow.
-const FIRST_PORT: u16 = 47081;
+/// The first internal port `lgw` tries; the next free ones follow. Below the ephemeral
+/// range of Linux (32768-60999 by default), where it can stay.
+const FIRST_PORT: u16 = 17081;
 /// The user of the control plane and the nodes when `lgw` runs as root: the `nonroot`
 /// user of their images.
 const IMAGE_USER: u32 = 65532;
@@ -231,16 +233,31 @@ fn project_name(
 }
 
 /// The first `count` ports from [`FIRST_PORT`] that nobody listens on and that are not in
-/// `avoid`.
-fn free_ports(listening: &BTreeSet<u16>, avoid: &[u16], count: usize) -> Result<Vec<u16>, Failure> {
-    let ports: Vec<u16> = (FIRST_PORT..=u16::MAX)
-        .filter(|p| !listening.contains(p) && !avoid.contains(p))
+/// `avoid`, outside the `ephemeral` range when there are enough. The kernel gives the
+/// ports of that range to outgoing connections: one of them, say from the pool of the
+/// control plane to PostgreSQL, would keep a node from listening on its port, at
+/// install or at the switch of an upgrade, for as long as the connection lasts.
+fn free_ports(
+    listening: &BTreeSet<u16>,
+    avoid: &[u16],
+    ephemeral: &RangeInclusive<u16>,
+    count: usize,
+) -> Result<Vec<u16>, Failure> {
+    let free = |p: &u16| !listening.contains(p) && !avoid.contains(p);
+    let outside: Vec<u16> = (FIRST_PORT..=u16::MAX)
+        .filter(|p| free(p) && !ephemeral.contains(p))
         .take(count)
         .collect();
-    if ports.len() == count {
-        Ok(ports)
+    if outside.len() == count {
+        return Ok(outside);
+    }
+    let any: Vec<u16> = (FIRST_PORT..=u16::MAX).filter(free).take(count).collect();
+    if any.len() == count {
+        Ok(any)
     } else {
-        Err(Failure::internal("no free ports above 47081"))
+        Err(Failure::internal(format!(
+            "no free ports above {FIRST_PORT}"
+        )))
     }
 }
 
@@ -331,7 +348,8 @@ impl<'a> Run<'a> {
             .listening_ports()
             .map_err(|e| Failure::internal(format!("listening ports: {e}")))?;
         let count = 5 + usize::from(!options.external_database) + usize::from(options.valkey);
-        let mut ports = free_ports(&listening, &public, count)?.into_iter();
+        let mut ports =
+            free_ports(&listening, &public, &host::ephemeral_ports(), count)?.into_iter();
         let mut next = || ports.next().expect("counted above");
         let state = State {
             version: LGW_VERSION.to_string(),
@@ -996,15 +1014,28 @@ mod tests {
     use crate::dir::sample_state;
 
     #[test]
-    fn ports_skip_the_taken_ones_and_those_of_caddy() {
-        let listening = BTreeSet::from([47081, 47083]);
+    fn ports_skip_the_taken_ones_those_of_caddy_and_the_ephemeral_range() {
+        let linux = 32768..=60999;
+        let listening = BTreeSet::from([17081, 17083]);
         assert_eq!(
-            free_ports(&listening, &[47082], 3).unwrap(),
-            [47084, 47085, 47086]
+            free_ports(&listening, &[17082], &linux, 3).unwrap(),
+            [17084, 17085, 17086]
+        );
+        // The ports an outgoing connection may take are left out while others are free.
+        let from_17084 = 17084..=60999;
+        assert_eq!(
+            free_ports(&listening, &[17082], &from_17084, 2).unwrap(),
+            [61000, 61001]
+        );
+        // A range over everything: free ports anyway, as before.
+        let all = 1024..=65535;
+        assert_eq!(
+            free_ports(&listening, &[17082], &all, 2).unwrap(),
+            [17084, 17085]
         );
         let everything: BTreeSet<u16> = (FIRST_PORT..=u16::MAX).collect();
         assert_eq!(
-            free_ports(&everything, &[], 1).unwrap_err().code,
+            free_ports(&everything, &[], &linux, 1).unwrap_err().code,
             Code::InternalError
         );
     }
