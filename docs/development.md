@@ -491,7 +491,13 @@ libera, in una cartella temporanea, e controlla:
   `uninstall --purge-data` chieda `--confirm` e poi tolga anche i volumi;
 - `backup`, poi una modifica e due `restore`: il nodo passa allo slot b e torna allo
   slot a, la modifica sparisce, e nessun nodo rifiuta gli snapshot del piano di
-  controllo ripristinato.
+  controllo ripristinato;
+- `reload` mentre una long poll del nodo passa da Caddy: la richiesta arriva in fondo;
+- un'installazione con `--tls files` e un certificato fatto con `openssl`, rinnovato per
+  rinomina come fa certbot: con `reload` Caddy usa quello nuovo senza interrompere la
+  richiesta in corso, e una chiave che non combacia lascia in uso quello di prima. Serve
+  la porta 80 libera, che Caddy prende per il redirect a HTTPS: sul PC, se è occupata, la
+  prova si salta; in CI no.
 
 Ogni uscita `--json` è validata con lo schema. Alla fine toglie container, volumi,
 registro e cartella. Sul PC dura un paio di minuti, quasi tutti per la compilazione. In CI

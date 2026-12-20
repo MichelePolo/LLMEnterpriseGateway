@@ -64,3 +64,4 @@ discussione.
 | [0045](0045-rilasci-release-please-e-immagini.md) | Rilasci con release-please, immagini su GHCR e `lgw` legato alle immagini per digest | Accettato, in parte superato da 0046 |
 | [0046](0046-due-token-di-sola-lettura.md) | Due token di sola lettura finché il repository è privato | Accettato |
 | [0047](0047-caddy-passa-la-catena-degli-indirizzi.md) | Caddy passa la catena degli indirizzi, decide il piano di controllo | Accettato |
+| [0048](0048-ricaricare-caddy-e-cambiare-l-url-pubblico.md) | Ricaricare Caddy e cambiare l'URL pubblico dopo l'installazione | Accettato |

@@ -4,6 +4,7 @@
 
 mod api;
 mod backup;
+mod caddy;
 mod check;
 mod cli;
 mod database;
@@ -63,6 +64,7 @@ fn run(cli: Cli) -> Report {
             install::run(&dir, &args, &host::System, Duration::from_secs(cli.timeout))
         }
         Cmd::Status => status::status(&dir).unwrap_or_else(|f| Report::failure(Command::Status, f)),
+        Cmd::Reload => caddy::reload(&dir).unwrap_or_else(|f| Report::failure(Command::Reload, f)),
         Cmd::Upgrade(args) => {
             upgrade::upgrade(&dir, &args, &host::System, Duration::from_secs(cli.timeout))
         }

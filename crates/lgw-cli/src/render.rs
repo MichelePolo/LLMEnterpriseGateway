@@ -21,6 +21,14 @@ pub const SETUP_TOKEN: &str = "/run/lgw/setup-token";
 /// How long a node may take to finish the requests in progress when it is stopped:
 /// a stream of a coding agent can last minutes.
 const NODE_STOP_GRACE: &str = "15m";
+/// The admin API of Caddy: a socket in its container, reached only with `docker exec`.
+/// `lgw reload` and `upgrade` use it to reload Caddy without a restart (ADR-0048).
+pub const CADDY_ADMIN_SOCKET: &str = "/run/caddy-admin.sock";
+/// The copies of certificate and key with `--tls files`, in the installation directory,
+/// and where Caddy sees them. A directory, not two files: a bind-mounted file stays the
+/// inode it was, and a renewal by rename would never reach Caddy (ADR-0048).
+pub const TLS_COPIES: &str = "tls";
+const CADDY_TLS: &str = "/etc/caddy-tls";
 /// The Bifrost configuration: direct keys only, nothing stored, no request log.
 pub const BIFROST_CONFIG: &str = include_str!("../../../deploy/local/bifrost-config.json");
 
@@ -150,21 +158,21 @@ pub fn compose(state: &State) -> String {
             }),
         );
     }
-    let mut caddy_volumes = vec![
+    // The directory of the certificates is there in every TLS mode, empty but with
+    // `files`: a change of mode does not change the compose, and Caddy is reloaded, not
+    // recreated (ADR-0048). lgw creates the directory: compose would create it as root.
+    let caddy_volumes = vec![
         json!("./caddy:/etc/caddy:ro"),
+        json!({
+            "type": "bind",
+            "source": format!("./secrets/{TLS_COPIES}"),
+            "target": CADDY_TLS,
+            "read_only": true,
+            "bind": {"create_host_path": false},
+        }),
         json!("caddy-data:/data"),
         json!("caddy-config:/config"),
     ];
-    if let (Some(cert), Some(key)) = (&state.options.tls_cert, &state.options.tls_key) {
-        for (source, target) in [(cert, "cert.pem"), (key, "key.pem")] {
-            caddy_volumes.push(json!({
-                "type": "bind",
-                "source": source.display().to_string(),
-                "target": format!("/etc/caddy-tls/{target}"),
-                "read_only": true,
-            }));
-        }
-    }
     services.insert(
         "caddy".into(),
         json!({
@@ -268,7 +276,7 @@ pub fn caddyfile(state: &State) -> String {
     // The active health checks log every failure: with one slot stopped, a line a
     // second. `lgw status` shows the readiness of the slots instead.
     let mut global = vec![
-        "\tadmin off".to_string(),
+        format!("\tadmin unix/{CADDY_ADMIN_SOCKET}"),
         "\tservers {\n\t\ttrusted_proxies static 0.0.0.0/0 ::/0\n\t}".to_string(),
         "\tlog {\n\t\texclude http.handlers.reverse_proxy.health_checker.active\n\t}".to_string(),
     ];
@@ -285,8 +293,8 @@ pub fn caddyfile(state: &State) -> String {
         },
     };
     let tls = match o.tls {
-        Tls::Files => "\ttls /etc/caddy-tls/cert.pem /etc/caddy-tls/key.pem\n",
-        _ => "",
+        Tls::Files => format!("\ttls {CADDY_TLS}/cert.pem {CADDY_TLS}/key.pem\n"),
+        _ => String::new(),
     };
     let p = &state.ports;
     format!(
@@ -478,10 +486,14 @@ mod tests {
         let text = compose(&state);
         assert!(text.contains("  valkey:\n"));
         assert!(text.contains("\"127.0.0.1:47087:6379\""));
+        // The copies, never the files of the person: their path is only in state.json.
         assert!(
-            text.contains("      - read_only: true\n        source: \"/etc/ssl/gw cert.pem\"\n"),
+            text.contains(
+                "        source: \"./secrets/tls\"\n        target: \"/etc/caddy-tls\"\n"
+            ),
             "{text}"
         );
+        assert!(!text.contains("/etc/ssl/gw"), "{text}");
         assert!(!text.contains("postgres"));
         assert_eq!(
             services(&state),
@@ -504,7 +516,10 @@ mod tests {
         assert!(off.contains("\nhttp://:47080 {\n"), "{off}");
         assert!(off.contains("reverse_proxy 127.0.0.1:47082 127.0.0.1:47083 {"));
         assert!(off.contains("\t\treverse_proxy 127.0.0.1:47081\n"));
-        assert!(off.contains("\tadmin off\n"));
+        assert!(
+            off.contains("\tadmin unix//run/caddy-admin.sock\n"),
+            "{off}"
+        );
         assert!(off.contains("\t\texclude http.handlers.reverse_proxy.health_checker.active\n"));
 
         state.options.tls = Tls::Acme;

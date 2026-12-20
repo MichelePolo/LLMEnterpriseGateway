@@ -1274,6 +1274,14 @@ mese precedente. Gli aggregati giornalieri restano senza scadenza.
    `docs/install/` com'è al tag, nei `SHA256SUMS`, con i rimandi esterni fissati al tag. Il
    blocco di download della guida la scarica e la verifica insieme a `lgw`, e `aggiornamento.md`
    lo fa ripetere per la versione nuova.
+
+   Poi gli altri tre limiti, lo stesso giorno. La propagazione conta solo i nodi attivi,
+   quelli che hanno chiesto la configurazione negli ultimi 90 secondi: lo slot spento
+   esce dal conto. `lgw reload` fa rileggere a Caddy Caddyfile e certificati senza
+   riavviarlo, dal socket di amministrazione nel suo container; `lgw` copia i certificati
+   `files` in `secrets/tls/`, così anche un rinnovo per rinomina arriva a Caddy, e
+   `upgrade` ricarica invece di ricreare
+   ([ADR-0048](adr/0048-ricaricare-caddy-e-cambiare-l-url-pubblico.md)).
 8. La prova con un agente:
    - una VM QEMU sul PC, creata e buttata via da uno script;
    - Claude Code, poi Codex;

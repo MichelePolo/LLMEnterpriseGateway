@@ -1,0 +1,11 @@
+{
+  "schema_version": "0.1.1",
+  "ok": true,
+  "command": "reload",
+  "lgw_version": "0.3.0",
+  "changed": true,
+  "exit_code": 0,
+  "result": {
+    "certificate_changed": true
+  }
+}

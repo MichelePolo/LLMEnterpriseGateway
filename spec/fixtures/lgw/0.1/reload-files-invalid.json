@@ -1,0 +1,14 @@
+{
+  "schema_version": "0.1.1",
+  "ok": false,
+  "command": "reload",
+  "lgw_version": "0.3.0",
+  "changed": false,
+  "exit_code": 4,
+  "error": {
+    "code": "tls.files_invalid",
+    "message": "Caddy rifiuta il certificato nuovo: resta in uso quello di prima.",
+    "remedy": "Controlla che certificato e chiave combacino e non siano scaduti, poi ripeti il comando.",
+    "details": {"caddy": "loading new config: ... tls: private key does not match public key"}
+  }
+}
