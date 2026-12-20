@@ -23,9 +23,8 @@ lavoro esplorativo dichiarato.
 nodo (passo 3) e immagini (passo 4) lo stesso giorno; il comando `lgw` (passo 5) il
 2026-12-20: `version`, `check` e `api`, poi `install`, `status`, `logs` e `uninstall`, poi
 `backup` e `restore`, poi `upgrade` e `rollback`, provati in CI con un'installazione e un
-aggiornamento veri. release-please e il job del rilascio (passo 6) lo stesso giorno; il
-primo rilascio di prova esce con il merge della pull request di rilascio. Prossimo: la
-guida (passo 7).
+aggiornamento veri. release-please e il job del rilascio (passo 6) lo stesso giorno, con
+il primo rilascio di prova, la 0.2.0, privato. Prossimo: la guida (passo 7).
 La 7.4 (più nodi) è fatta il
 2026-12-19: richieste e richieste contemporanee contate nello store all'ammissione, con
 lease che scadono
@@ -1233,8 +1232,16 @@ mese precedente. Gli aggregati giornalieri restano senza scadenza.
      tocca immagini o `lgw`.
 
    In più del piano: `check_security.py` rifiuta permessi di scrittura fuori da
-   `release.yml`. La guida entra negli allegati con il passo 7. Il primo rilascio di prova
-   esce con il merge della pull request che release-please apre dopo questo passo.
+   `release.yml`. La guida entra negli allegati con il passo 7.
+
+   Il primo rilascio di prova, la 0.2.0, è uscito lo stesso giorno. Al primo tentativo GHCR
+   ha rifiutato il push di `control-plane`; dopo aver dato al repository il ruolo Write sul
+   pacchetto, il job rilanciato ha pubblicato tutto ([cosa fare](development.md#rilasci)).
+   Provato da fuori:
+   - gli allegati scaricati tornano con `SHA256SUMS`, e `lgw` è statico;
+   - un `lgw` 0.1.0 scarica dalla release privata, con un token, quello della 0.2.0, ne
+     verifica il checksum e gli passa il comando;
+   - quello entra in GHCR come utente `lgw` e scarica l'immagine privata.
 7. `INSTALL.md` e `docs/install/`, con i passi eseguiti in CI.
 8. La prova con un agente:
    - una VM QEMU sul PC, creata e buttata via da uno script;

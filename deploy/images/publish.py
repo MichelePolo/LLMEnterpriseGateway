@@ -41,7 +41,15 @@ def run(*args: str, capture: bool = True) -> str:
 def push(registry: str, name: str, version: str) -> str:
     """Pushes the image and returns its reference pinned to the digest the registry serves."""
     tagged = f"{registry}/{name}:{version}"
-    run("docker", "push", "--quiet", tagged)
+    done = subprocess.run(["docker", "push", "--quiet", tagged], capture_output=True, text=True)
+    if done.returncode != 0:
+        detail = done.stderr.strip()
+        if "denied" in detail:
+            # Seen at the first release: GHCR created the package and refused the push.
+            detail += ("\nIl registro rifiuta il push. Su GHCR: nella pagina del pacchetto, "
+                       "Package settings, Manage Actions access, aggiungi il repository con il "
+                       "ruolo Write, poi rilancia il job (docs/development.md, «Rilasci»).")
+        raise SystemExit(f"docker push {tagged}: uscita {done.returncode}\n{detail}")
     # The registry, not the local store, says what a pull of the tag gets.
     manifest = json.loads(run("docker", "buildx", "imagetools", "inspect", tagged,
                               "--format", "{{json .Manifest}}"))
