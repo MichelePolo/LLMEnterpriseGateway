@@ -515,6 +515,34 @@ migrazione e torna indietro con `rollback`, che ripristina il database.
 Caddy non scrive nel log i controlli di salute dei nodi: con uno slot spento sarebbe una
 riga al secondo. La prontezza degli slot la mostra `lgw status`.
 
+**La prova della guida.** La [guida d'installazione](../INSTALL.md) la eseguirà un
+agente, così com'è scritta: la prova esegue i suoi comandi allo stesso modo.
+
+```bash
+python3 deploy/images/guide_check.py
+```
+
+Lo script prepara registro e immagini come la prova dell'installazione, e compila `lgw`
+in `target/guide-check` con i rilasci su un server finto con la forma dell'API di
+GitHub, che chiede il token dei rilasci e rinvia i file a un altro host. Poi, con una
+HOME temporanea, esegue nell'ordine i blocchi `sh` delle pagine di `docs/install/`, ognuno
+in una bash nuova, come un agente che non conserva la shell fra un comando e l'altro. Il
+provider è un server finto con l'API di OpenAI sull'host.
+
+Un blocco si cambia solo con un marcatore `<!-- prova: <nome> -->` sulla riga prima:
+- `scelte`, `provider`, `prezzi` e `versione` sono le risposte della persona ai punti di
+  sosta, e lo script le sostituisce con le sue;
+- `conferma` è il piano di un'operazione H5: il blocco deve uscire con 3 e
+  `confirmation.required`;
+- `salta` è un blocco che la prova non esegue, come il `rollback`, provato da
+  `upgrade_check.py`;
+- un altro nome lascia il blocco com'è, e dà ai controlli la sua uscita.
+
+Controlla i risultati che ogni pagina promette, che nessun segreto finisca nelle uscite
+o fuori da `secrets/`, e alla fine che la disinstallazione tolga tutto. Una pagina nuova
+della guida va aggiunta a `PAGES`, con i suoi controlli. In CI gira in
+[images.yml](../.github/workflows/images.yml), dopo le altre due prove.
+
 ## Rilasci
 
 Versione, changelog, tag e GitHub Release li fa release-please

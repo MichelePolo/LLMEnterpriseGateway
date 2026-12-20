@@ -1,0 +1,371 @@
+"""Prova della guida d'installazione su questo host (fase 7.5, passo 7, ADR-0030).
+
+Uso: python3 deploy/images/guide_check.py [--control-plane IMMAGINE] [--gateway IMMAGINE]
+
+Servono le immagini della prova di fumo (vedi smoke.py) e Docker con il plugin compose.
+La guida è di prima classe: i suoi comandi devono girare così come sono scritti. Lo script:
+
+1. prepara registro locale e immagini come install_check.py, e compila lgw con i rilasci
+   su un server finto con la forma dell'API di GitHub, che chiede il token dei rilasci e
+   rinvia i file a un altro host, come GitHub;
+2. crea una HOME temporanea con i file che la persona scrive in ~/lgw-input/;
+3. esegue nell'ordine i blocchi `sh` delle pagine di PAGES, ognuno in una bash nuova,
+   come un agente che non conserva la shell fra un comando e l'altro. Cambia solo
+   l'indirizzo dell'API di GitHub. Un blocco preceduto da `<!-- prova: <nome> -->`:
+   - con un nome di REPLACED, è sostituito dai valori dello script (le risposte della
+     persona ai punti di sosta);
+   - con `conferma`, deve uscire con 3 e `confirmation.required`: è il piano di un
+     punto di sosta H5, e il blocco dopo lo esegue con --confirm;
+   - con `salta`, non gira: la prova lo copre altrove (upgrade_check.py);
+   - con un altro nome, gira così com'è, e i controlli ne leggono l'uscita per nome;
+4. controlla i risultati che ogni pagina promette. La disinstallazione, per ultima,
+   toglie tutto: i controlli sull'installazione vengono prima.
+
+Il provider è un server finto con l'API di OpenAI sull'host, che passa dalle regole di
+rete come un vLLM in rete locale. Le cartelle sono temporanee: lo script non tocca mai
+/opt/lgw. Alla fine toglie container, volumi, registro e cartelle, anche se un controllo
+fallisce. Esce con 0 se tutti i controlli passano, 1 altrimenti.
+"""
+import argparse, hashlib, http.server, json, os, pathlib, re, subprocess, sys, threading, time
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+from install_check import ADMIN, ROOT, Check, docker, free_port  # noqa: E402
+
+REPO = "MichelePolo/LLMEnterpriseGateway"
+RELEASES_TOKEN = "lgw-guide-check-releases-0123456789"
+REGISTRY_TOKEN = "lgw-guide-check-registry-0123456789"
+PROVIDER_KEY = "lgw-guide-check-provider-key-0123456789"
+OIDC_SECRET = "lgw-guide-check-oidc-client-secret-0123456789"
+MODEL = "guide-model"
+# The pages run in this order: a new installation, then the work of the days after.
+PAGES = ["installazione.md", "primo-avvio.md", "provider.md", "chiavi-e-client.md",
+         "accesso.md", "listini-e-budget.md", "url-pubblico-e-tls.md", "aggiornamento.md",
+         "backup-e-ripristino.md", "disinstallazione.md"]
+# The markers whose block the script replaces with its own values.
+REPLACED = {"scelte", "provider", "prezzi", "versione"}
+
+
+class Releases(http.server.ThreadingHTTPServer):
+    """The releases API of GitHub as the guide reads it: the release by tag as indented
+    JSON, an asset by its API URL, a redirect to another host for the file."""
+
+    def __init__(self):
+        super().__init__(("127.0.0.1", 0), ReleaseHandler)
+        self.files: dict[str, bytes] = {}
+        self.seen: list[tuple[str, str]] = []
+
+    @property
+    def base(self) -> str:
+        return f"http://127.0.0.1:{self.server_address[1]}"
+
+
+class ReleaseHandler(http.server.BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+    def send(self, status: int, body: bytes = b"", headers: dict | None = None):
+        self.send_response(status)
+        for key, value in (headers or {}).items():
+            self.send_header(key, value)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self):
+        server: Releases = self.server  # type: ignore[assignment]
+        auth = self.headers.get("Authorization", "")
+        server.seen.append((self.path, auth))
+        names = sorted(server.files)
+        if self.path.startswith("/download/"):
+            name = self.path.removeprefix("/download/")
+            return self.send(200, server.files[name]) if name in server.files else self.send(404)
+        if auth != f"Bearer {RELEASES_TOKEN}":
+            return self.send(404)
+        prefix = f"/repos/{REPO}/releases/"
+        if self.path.startswith(prefix + "tags/v"):
+            assets = [{"url": f"{server.base}{prefix}assets/{100 + i}", "id": 100 + i,
+                       "name": name, "label": None, "uploader": {"login": "bot"},
+                       "browser_download_url": f"https://example.test/{name}"}
+                      for i, name in enumerate(names)]
+            release = {"url": f"{server.base}{prefix}1", "id": 1, "name": "release",
+                       "tag_name": self.path.removeprefix(prefix + "tags/"), "assets": assets}
+            return self.send(200, json.dumps(release, indent=2).encode(),
+                             {"Content-Type": "application/json"})
+        if self.path.startswith(prefix + "assets/"):
+            if self.headers.get("Accept") != "application/octet-stream":
+                return self.send(415)
+            name = names[int(self.path.removeprefix(prefix + "assets/")) - 100]
+            other = server.base.replace("127.0.0.1", "localhost")
+            return self.send(302, headers={"Location": f"{other}/download/{name}"})
+        self.send(404)
+
+
+class Provider(http.server.ThreadingHTTPServer):
+    """An OpenAI-compatible server: the list of models and a chat that answers "ok"."""
+
+    def __init__(self):
+        super().__init__(("127.0.0.1", 0), ProviderHandler)
+        self.daemon_threads = True
+        self.keys: list[str] = []
+
+
+class ProviderHandler(http.server.BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+    def answer(self, body: dict):
+        data = json.dumps(body).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def do_GET(self):
+        self.server.keys.append(self.headers.get("Authorization", ""))  # type: ignore[attr-defined]
+        if self.path == "/v1/models":
+            return self.answer({"object": "list", "data": [{"id": MODEL, "object": "model"}]})
+        self.send_response(404)
+        self.end_headers()
+
+    def do_POST(self):
+        self.server.keys.append(self.headers.get("Authorization", ""))  # type: ignore[attr-defined]
+        self.rfile.read(int(self.headers.get("Content-Length", 0)))
+        self.answer({"id": "chatcmpl-guide", "object": "chat.completion", "created": 0,
+                     "model": MODEL, "choices": [{"index": 0, "finish_reason": "stop",
+                     "message": {"role": "assistant", "content": "ok"}}],
+                     "usage": {"prompt_tokens": 5, "completion_tokens": 1, "total_tokens": 6}})
+
+
+def blocks(page: pathlib.Path) -> list[tuple[str | None, str]]:
+    """The `sh` blocks of a page, each with the name of its `<!-- prova: ... -->` marker."""
+    found, marker, lines, inside = [], None, [], False
+    for line in page.read_text().splitlines():
+        if inside:
+            if line.startswith("```"):
+                found.append((marker, "\n".join(lines) + "\n"))
+                marker, lines, inside = None, [], False
+            else:
+                lines.append(line)
+        elif line.startswith("```sh"):
+            inside = True
+        elif m := re.fullmatch(r"<!-- prova: ([a-z-]+) -->", line.strip()):
+            marker = m.group(1)
+        elif line.strip():
+            marker = None
+    return found
+
+
+class Guide(Check):
+    def __init__(self, cp_image: str, gw_image: str):
+        super().__init__(cp_image, gw_image)
+        self.releases = Releases()
+        self.provider = Provider()
+        for server in (self.releases, self.provider):
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.home = self.tmp / "home"
+        self.target = "guide-check"
+        self.build_env = {"LGW_RELEASES_URL": f"{self.releases.base}/repos/{REPO}/releases"}
+        self.version = ""
+        self.port = 0
+        self.named: dict[str, str] = {}
+
+    def replacement(self, marker: str) -> str:
+        """The answers of the person at the stop points, in place of the examples."""
+        if marker == "scelte":
+            return ("mkdir -p ~/lgw-guida ~/lgw-input\nchmod 700 ~/lgw-input\n"
+                    "cat > ~/lgw-guida/scelte.env <<'EOF'\n"
+                    f"LGW_VERSION={self.version}\nLGW_DIR={self.dir}\n"
+                    f"LGW_URL=http://127.0.0.1:{self.port}\nLGW_TLS=off\n"
+                    f"LGW_ADMIN_EMAIL={ADMIN}\nLGW_EXTRA=\nEOF\n")
+        if marker == "provider":
+            port = self.provider.server_address[1]
+            return ("cat > ~/lgw-guida/provider.env <<'EOF'\n"
+                    'PROVIDER="finto"\nFAMILY="openai_compatible"\nNAME="Server finto"\n'
+                    f'BASE_URL="http://127.0.0.1:{port}"\nON_PREMISES="true"\n'
+                    f'ALLOW_HOST="127.0.0.1"\nALLOW_PORT="{port}"\nMODELS="{MODEL}"\nEOF\n')
+        if marker == "prezzi":
+            return f"cat > ~/lgw-guida/prezzi.txt <<'EOF'\n{MODEL}  1.5  6\nEOF\n"
+        if marker == "versione":
+            # The same version: upgrade runs, finds the node up to date, and does nothing.
+            return (f"sed -i 's/^LGW_VERSION=.*/LGW_VERSION={self.version}/' "
+                    "~/lgw-guida/scelte.env\n")
+        raise RuntimeError(f"no replacement for the marker {marker!r}")
+
+    def run_block(self, page: str, number: int, marker: str | None, script: str) -> str:
+        label = f"{page}, blocco {number}{f' ({marker})' if marker else ''}"
+        if marker == "salta":
+            print(f"  --  {label}: saltato")
+            return ""
+        if marker in REPLACED:
+            script = self.replacement(marker)
+        # The only change to a block: the GitHub API is the fake one.
+        script = script.replace("https://api.github.com", self.releases.base)
+        env = {"HOME": str(self.home), "PATH": os.environ["PATH"], "LANG": "C.UTF-8"}
+        done = subprocess.run(["bash", "-euo", "pipefail", "-c", script], env=env,
+                              cwd=self.home, capture_output=True, text=True, timeout=900)
+        self.outputs.append(done.stdout + done.stderr)
+        if marker:
+            self.named[marker] = done.stdout
+        if marker == "conferma":
+            ok = done.returncode == 3 and '"confirmation.required"' in done.stdout
+            self.check(ok, f"{label}: esce con 3, confirmation.required, e non fa nulla")
+        else:
+            ok = done.returncode == 0
+            self.check(ok, f"{label}: esce con 0")
+        if not ok:
+            print("\n".join(f"       | {line}" for line in
+                            (done.stdout + done.stderr).strip().splitlines()[-25:]))
+            raise RuntimeError(f"{page}, block {number} failed")
+        return done.stdout
+
+    def read(self, name: str) -> str:
+        return (self.home / "lgw-guida" / name).read_text().strip()
+
+    def propagated(self):
+        """What provider.md says of the propagation: two nodes registered, one per slot,
+        and the one running applies the configuration within seconds."""
+        path = f"/organizations/{self.read('org')}/config/propagation"
+        body: dict = {}
+        for _ in range(30):
+            _, report = self.run_lgw("api", "GET", path)
+            body = report.get("result", {}).get("body", {})
+            if body.get("nodes_applied", 0) >= 1:
+                break
+            time.sleep(1)
+        self.check(body.get("nodes_total") == 2 and body.get("nodes_applied") == 1,
+                   f"propagazione: 1 nodo su 2 registrati, quello acceso ({body})")
+
+    def installed(self, out: dict[str, list[str]]):
+        """What the pages before the uninstallation promise, while the installation is
+        there."""
+        print("Quello che le pagine promettono")
+        downloads = [auth for path, auth in self.releases.seen if path.startswith("/download/")]
+        self.check(any(auth == f"Bearer {RELEASES_TOKEN}" for _, auth in self.releases.seen)
+                   and downloads and not any(downloads),
+                   "lgw scaricato con il token dei rilasci, che non segue il rinvio")
+        state = json.loads((self.dir / "state.json").read_text())
+        self.check(state["version"] == self.version and state["setup_completed"],
+                   f"installata la {self.version}, primo avvio fatto")
+        self.check(self.read("org").startswith("org_") and self.read("project").startswith("prj_"),
+                   "ID di organizzazione e progetto nei file della guida")
+        self.check(f"Bearer {PROVIDER_KEY}" in self.provider.keys,
+                   "la chiave del provider arriva al provider dal file della persona")
+        self.check('"ok":true' in "".join(out["provider.md"]), "la prova di connessione riesce")
+        answer = "".join(out["chiavi-e-client.md"])
+        self.check("HTTP 200" in answer and '"content":"ok"' in answer,
+                   "la prima richiesta attraverso l'URL pubblico riceve la risposta")
+        self.check('"Google"' in out["accesso.md"][-1],
+                   "l'identity provider è sulla pagina di accesso")
+        prices = out["listini-e-budget.md"][-1].replace(" ", "")
+        deployment = self.read(f"deployment-{MODEL}")
+        self.check(f'"deployment_id":"{deployment}"' in prices
+                   and '"input_per_mtok":"1.5"' in prices
+                   and re.search(r'"amount":"50(\.0+)?","currency":"EUR"', prices) is not None,
+                   "listino del modello in EUR e budget dell'organizzazione")
+        names = self.named.get("caddy", "").split()
+        self.check(len(names) == 1 and docker(
+            "inspect", "--format", '{{index .Config.Labels "com.docker.compose.service"}}',
+            names[0]).strip() == "caddy" if names else False,
+            "il comando della guida trova il solo container di Caddy dell'installazione")
+        self.check(self.named.get("proxy", "").strip() == "200",
+                   "l'indirizzo del gateway si cambia con le impostazioni")
+        upgrade = json.loads(out["aggiornamento.md"][1])
+        self.check(upgrade["ok"] and not upgrade["changed"],
+                   "upgrade alla versione installata non fa nulla")
+        kept = self.home / "lgw-guida" / "backup"
+        self.check(kept.exists() and pathlib.Path(kept.read_text().strip()).stat().st_mode
+                   & 0o777 == 0o600, "il backup della guida, con permessi 600, ricordato")
+        restored = json.loads(out["backup-e-ripristino.md"][3])
+        self.check(restored["ok"] and restored["result"]["file"] == kept.read_text().strip()
+                   and "safety_backup" in restored["result"],
+                   "ripristinato il backup della guida, con la copia di sicurezza")
+        # Bifrost checks its own health every 30 seconds: `starting` until then, as
+        # INSTALL.md says.
+        for _ in range(45):
+            _, status = self.run_lgw("status")
+            off = "b" if status["result"]["active_slot"] == "a" else "a"
+            states = {s["name"]: s["state"] for s in status["result"]["services"]}
+            ok = all(state in (("missing", "stopped") if name.endswith(f"-{off}")
+                               else ("running",)) for name, state in states.items())
+            if ok or "starting" not in states.values():
+                break
+            time.sleep(1)
+        self.check(ok, f"status: i servizi running, tranne lo slot spento ({states})")
+        self.no_secret_outside("prima di disinstallare")
+
+    def run(self) -> bool:
+        self.version = subprocess.run(
+            ["cargo", "metadata", "--no-deps", "--format-version", "1"], cwd=ROOT,
+            capture_output=True, text=True, check=True)
+        self.version = next(p["version"] for p in json.loads(self.version.stdout)["packages"]
+                            if p["name"] == "lgw-cli")
+        self.prepare()
+        binary = pathlib.Path(self.lgw).read_bytes()
+        self.releases.files = {
+            "lgw": binary,
+            "SHA256SUMS": f"{hashlib.sha256(binary).hexdigest()}  lgw\n".encode()}
+        self.port = free_port()
+        (self.home / "lgw-input").mkdir(parents=True, mode=0o700)
+        for name, value in (("registry-token", REGISTRY_TOKEN),
+                            ("releases-token", RELEASES_TOKEN),
+                            ("finto-key", PROVIDER_KEY),
+                            ("oidc-client-secret", OIDC_SECRET)):
+            path = self.home / "lgw-input" / name
+            path.write_text(value + "\n")
+            path.chmod(0o600)
+
+        out: dict[str, list[str]] = {}
+        for page in PAGES:
+            if page == "disinstallazione.md":
+                self.installed(out)
+            print(f"Pagina {page}")
+            found = blocks(ROOT / "docs/install" / page)
+            self.check(bool(found), f"{page} ha dei blocchi sh")
+            out[page] = [self.run_block(page, i + 1, marker, script)
+                         for i, (marker, script) in enumerate(found)]
+            if page == "provider.md":
+                self.propagated()
+
+        print("Dopo la disinstallazione")
+        kept, purged = (json.loads(o) for o in (out["disinstallazione.md"][0],
+                                                 out["disinstallazione.md"][2]))
+        self.check(kept["result"]["data_removed"] is False and purged["result"]["data_removed"],
+                   "prima i dati restano, poi la conferma toglie tutto")
+        self.check(self.dir.is_dir() and not any(self.dir.iterdir()),
+                   "la cartella dell'installazione resta, vuota")
+        for name, value in (("dei rilasci", RELEASES_TOKEN), ("del registro", REGISTRY_TOKEN),
+                            ("del provider", PROVIDER_KEY), ("del client OIDC", OIDC_SECRET)):
+            self.check(not any(value in o for o in self.outputs),
+                       f"il segreto {name} non è mai nelle uscite dei comandi della guida")
+        return not self.failures
+
+    def close(self):
+        self.releases.shutdown()
+        self.provider.shutdown()
+        super().close()
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--control-plane", default="lgw/control-plane:smoke")
+    parser.add_argument("--gateway", default="lgw/gateway:smoke")
+    args = parser.parse_args()
+    check = Guide(args.control_plane, args.gateway)
+    try:
+        ok = check.run()
+    except Exception as e:  # noqa: BLE001 - whatever breaks, the host is cleaned below
+        check.failures.append(repr(e))
+        print(f"  NO  {e!r}")
+        ok = False
+    try:
+        if not ok:
+            check.show_logs()
+    finally:
+        check.close()
+    print("Tutto bene." if ok else f"Controlli falliti: {len(check.failures)}.")
+    return 0 if ok else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

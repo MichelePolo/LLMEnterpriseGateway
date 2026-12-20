@@ -1256,6 +1256,17 @@ mese precedente. Gli aggregati giornalieri restano senza scadenza.
    suoi comandi girano così come sono scritti. Con `--set`, che è il suo contrario,
    cambia una parte di una risorsa che si sostituisce intera, come le impostazioni
    dell'installazione.
+
+   La guida, lo stesso giorno: [INSTALL.md](../INSTALL.md), con le regole, i punti di
+   sosta e la mappa, e dodici pagine in [docs/install/](install/). Ogni blocco di comandi
+   rilegge da file le scelte della persona e gli ID, perché un agente non conserva la
+   shell fra un comando e l'altro, e i segreti passano solo da file. `guide_check.py`
+   esegue i blocchi così come sono scritti, in CI, dall'installazione alla
+   disinstallazione ([come](development.md#il-comando-lgw)); un test confronta i codici
+   di [diagnosi.md](install/diagnosi.md) con quelli di `lgw`. Scrivendola sono emersi
+   quattro limiti, nelle [domande aperte](open-questions.md#installazione): il più serio
+   è che Caddy lascia passare `Forwarded` come arriva, e non conosce i proxy davanti a
+   sé.
 8. La prova con un agente:
    - una VM QEMU sul PC, creata e buttata via da uno script;
    - Claude Code, poi Codex;
