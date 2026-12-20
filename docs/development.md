@@ -531,8 +531,8 @@ Versione, changelog, tag e GitHub Release li fa release-please
   `chore(main): release X.Y.Z`, con il changelog e le versioni nei file. Il merge di quella
   pull request è il rilascio. Versioni, changelog e tag non si cambiano a mano: il
   manifesto di release-please non li riconoscerebbe più.
-- La storia parte dal tag `fase-6-mvp` (`bootstrap-sha`). Il manifesto dice 0.1.0, quindi
-  il primo rilascio è la 0.2.0, con la fase 7 nel changelog.
+- La storia parte dal tag `fase-6-mvp` (`bootstrap-sha`): il primo rilascio, la 0.2.0 del
+  2026-12-20, ha nel changelog la fase 7.
 - release-please aggiorna la versione del workspace e quella dei crate in `Cargo.lock`
   (quelli senza `source`). Senza la seconda, `cargo build --locked` fallirebbe sulla pull
   request di rilascio.
@@ -566,6 +566,11 @@ La guida (`INSTALL.md` e `docs/install/`) entra negli allegati con il passo 7 de
 - **release-please non riesce ad aprire la pull request.** Serve l'impostazione del
   repository «Allow GitHub Actions to create and approve pull requests», in Settings →
   Actions → General.
+- **GHCR rifiuta il push (`denied`).** Al primo rilascio GHCR ha creato il pacchetto
+  `control-plane`, collegato al repository, e poi ha rifiutato il push; al rilancio,
+  `gateway` è nato e passato senza errori. Rimedio: nella pagina del pacchetto, Package
+  settings → Manage Actions access, si aggiunge il repository con il ruolo Write, poi si
+  rilancia il job. `publish.py` lo ricorda quando il registro risponde `denied`.
 
 **La prova generale.** `images.yml`, dopo la prova di fumo, esegue `publish.py` verso un
 registro locale. La build di `lgw` e i controlli sono gli stessi del rilascio; mancano solo
@@ -573,9 +578,10 @@ il login e gli allegati. In locale, con le immagini della prova di fumo e la ver
 workspace:
 
 ```bash
+v=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["workspace"]["package"]["version"])')
 docker run -d --name lgw-registry -p 127.0.0.1:5000:5000 registry:2
-for n in control-plane gateway; do docker tag lgw/$n:smoke 127.0.0.1:5000/lgw/$n:0.1.0; done
-python3 deploy/images/publish.py --registry 127.0.0.1:5000/lgw --version 0.1.0 --out /tmp/rilascio
+for n in control-plane gateway; do docker tag lgw/$n:smoke 127.0.0.1:5000/lgw/$n:$v; done
+python3 deploy/images/publish.py --registry 127.0.0.1:5000/lgw --version $v --out /tmp/rilascio
 docker rm -f -v lgw-registry
 ```
 
