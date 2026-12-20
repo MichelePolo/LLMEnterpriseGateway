@@ -1,10 +1,42 @@
-//! A fake HTTP server for the tests: one reply per connection, in order, and what it
-//! received sent back to the test. `{port}` in a reply becomes the port of the server, for
-//! replies that point back to it.
+//! Fakes for the tests: a host that only says which ports are taken, and an HTTP server
+//! with one reply per connection, in order, that sends what it received back to the test.
+//! `{port}` in a reply becomes the port of the server, for replies that point back to it.
 
+use std::collections::BTreeSet;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpListener;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc;
+
+use crate::host::Probe;
+use crate::report::Failure;
+
+/// A host where someone listens on these ports, and nothing else is asked.
+pub struct Listening(pub BTreeSet<u16>);
+
+impl Probe for Listening {
+    fn platform(&self) -> (&'static str, &'static str) {
+        ("linux", "x86_64")
+    }
+    fn docker(&self) -> Result<String, Failure> {
+        unimplemented!()
+    }
+    fn compose(&self) -> Result<String, Failure> {
+        unimplemented!()
+    }
+    fn docker_root(&self) -> Option<PathBuf> {
+        None
+    }
+    fn listening_ports(&self) -> std::io::Result<BTreeSet<u16>> {
+        Ok(self.0.clone())
+    }
+    fn free_bytes(&self, _: &Path) -> std::io::Result<u64> {
+        unimplemented!()
+    }
+    fn writable(&self, _: &Path) -> bool {
+        true
+    }
+}
 
 pub struct Reply {
     status: u16,

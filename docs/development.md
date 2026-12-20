@@ -495,9 +495,11 @@ libera, in una cartella temporanea, e controlla:
 - `reload` mentre una long poll del nodo passa da Caddy: la richiesta arriva in fondo;
 - un'installazione con `--tls files` e un certificato fatto con `openssl`, rinnovato per
   rinomina come fa certbot: con `reload` Caddy usa quello nuovo senza interrompere la
-  richiesta in corso, e una chiave che non combacia lascia in uso quello di prima. Serve
-  la porta 80 libera, che Caddy prende per il redirect a HTTPS: sul PC, se è occupata, la
-  prova si salta; in CI no.
+  richiesta in corso, e una chiave che non combacia lascia in uso quello di prima. Con
+  quella chiave `reconfigure` verso un'altra porta è rifiutato da Caddy, e piano di
+  controllo, Caddy e `state.json` restano com'erano; con la chiave giusta tutto passa
+  all'URL nuovo, `gateway_url` compreso. Serve la porta 80 libera, che Caddy prende per il
+  redirect a HTTPS: sul PC, se è occupata, la prova si salta; in CI no.
 
 Ogni uscita `--json` è validata con lo schema. Alla fine toglie container, volumi,
 registro e cartella. Sul PC dura un paio di minuti, quasi tutti per la compilazione. In CI
@@ -536,8 +538,9 @@ in una bash nuova, come un agente che non conserva la shell fra un comando e l'a
 provider è un server finto con l'API di OpenAI sull'host.
 
 Un blocco si cambia solo con un marcatore `<!-- prova: <nome> -->` sulla riga prima:
-- `scelte`, `provider`, `prezzi` e `versione` sono le risposte della persona ai punti di
-  sosta, e lo script le sostituisce con le sue;
+- `scelte`, `provider`, `prezzi`, `versione` e `nuove-scelte` sono le risposte della
+  persona ai punti di sosta, e lo script le sostituisce con le sue. Con `nuove-scelte`,
+  `reconfigure` sposta l'installazione su un'altra porta, e le pagine dopo usano quella;
 - `conferma` è il piano di un'operazione H5: il blocco deve uscire con 3 e
   `confirmation.required`;
 - `salta` è un blocco che la prova non esegue, come il `rollback`, provato da

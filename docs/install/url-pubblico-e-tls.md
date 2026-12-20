@@ -1,11 +1,13 @@
 # URL pubblico e TLS
 
-**Scopo:** scegliere con la persona URL pubblico e TLS (punto di sosta **H1**), e sapere
-cosa fare per DNS, certificati e un proxy davanti a Caddy.
+**Scopo:** scegliere con la persona URL pubblico e TLS (punto di sosta **H1**), sapere
+cosa fare per DNS, certificati e un proxy davanti a Caddy, e cambiarli dopo
+l'installazione (punto di sosta **H5**).
 
 Caddy è l'unico servizio raggiungibile da fuori. L'URL pubblico si sceglie
-all'installazione e decide anche le porte di Caddy; `lgw` oggi non lo cambia dopo:
-`install` con un altro URL risponde `install.options_differ`.
+all'installazione e decide anche le porte di Caddy. Dopo, URL e TLS si cambiano con
+`lgw reconfigure` ([Cambiare URL pubblico o TLS](#cambiare-url-pubblico-o-tls)), non con
+`install`, che con un altro URL risponde `install.options_differ`.
 
 ## Le tre scelte
 
@@ -47,6 +49,82 @@ Per un rinnovo automatico, lo stesso comando va nel hook dello strumento che rin
 l'utente che ha installato. Con certbot, per esempio, nel `--deploy-hook`:
 `runuser -u <utente> -- /opt/lgw/bin/lgw --dir /opt/lgw reload`, con la cartella
 dell'installazione al posto di `/opt/lgw`. Mettere il hook è una scelta della persona.
+
+## Cambiare URL pubblico o TLS
+
+`lgw reconfigure` cambia URL pubblico e TLS di un'installazione fatta
+([ADR-0048](../adr/0048-ricaricare-caddy-e-cambiare-l-url-pubblico.md)). È un punto di
+sosta **H5**: il cambio si può disfare, ma tocca chi sta fuori. I client e le CLI di coding
+con l'URL vecchio non raggiungono più il gateway, l'identity provider deve conoscere il
+nuovo URI di reindirizzamento, e chi è nella console rientra.
+
+La persona sceglie URL e TLS nuovi come in [Le tre scelte](#le-tre-scelte). Scrivi le sue
+risposte in `~/lgw-guida/nuove-scelte.env`. `NEW_TLS_EXTRA` porta solo le opzioni del TLS,
+dalla tabella di [installazione.md](installazione.md#le-scelte), tra virgolette doppie:
+`--tls-cert` e `--tls-key`, oppure `--acme-email`. Resta vuota se non servono, anche con
+`files` e gli stessi file di prima.
+
+<!-- prova: nuove-scelte -->
+```sh
+cat > ~/lgw-guida/nuove-scelte.env <<'EOF'
+NEW_URL=https://gateway2.example.com
+NEW_TLS=acme
+NEW_TLS_EXTRA=""
+EOF
+```
+
+Poi chiedi il piano:
+
+<!-- prova: conferma -->
+```sh
+. ~/lgw-guida/lgw.sh
+. ~/lgw-guida/nuove-scelte.env
+lgw reconfigure --json --public-url "$NEW_URL" --tls "$NEW_TLS" $NEW_TLS_EXTRA
+```
+
+**Risultato atteso:** esce con `3` e `confirmation.required`, senza cambiare nulla.
+`error.details.plan` dice URL, TLS e porte prima e dopo, cosa succede all'indirizzo del
+gateway (`gateway_url`) e il nuovo URI di reindirizzamento. Mostra il piano alla persona;
+con il suo sì:
+
+<!-- prova: riconfigura -->
+```sh
+. ~/lgw-guida/lgw.sh
+. ~/lgw-guida/nuove-scelte.env
+lgw reconfigure --json --confirm --public-url "$NEW_URL" --tls "$NEW_TLS" $NEW_TLS_EXTRA
+```
+
+**Risultato atteso:** `ok: true`, e `result` dà URL, TLS e porte in esercizio:
+- il piano di controllo riparte: Admin API e console si fermano qualche secondo, i nodi
+  continuano a servire. Caddy ricarica senza interrompere le richieste in corso;
+- `gateway_url_updated` è `true` se l'indirizzo del gateway era l'URL vecchio ed è passato
+  al nuovo. Un indirizzo scelto dalla console, come quello di un proxy davanti, resta;
+- con un identity provider attivo c'è l'avviso `oidc.redirect_uri_changed`: la persona
+  registra nell'identity provider l'URI di reindirizzamento del messaggio, come in
+  [accesso.md](accesso.md). Fino ad allora l'accesso alla console con quell'identity
+  provider fallisce.
+
+Un `reconfigure` interrotto, per esempio da `control_plane.not_ready`, si riprende
+ripetendo lo stesso comando. Un `restore` di un backup fatto prima del cambio riporta
+l'indirizzo del gateway di allora: si corregge come in
+[Dietro un altro proxy](#dietro-un-altro-proxy).
+
+Infine `scelte.env` segue l'installazione: prende URL e TLS nuovi, e in `LGW_EXTRA` le
+opzioni del TLS nuovo al posto di quelle del vecchio. Le altre, come `--valkey`, restano.
+
+```sh
+. ~/lgw-guida/lgw.sh
+. ~/lgw-guida/nuove-scelte.env
+extra=$(printf '%s\n' $LGW_EXTRA | sed -E '/^--(tls-cert|tls-key|acme-email)$/{N;d}')
+extra=$(printf '%s\n' $extra $NEW_TLS_EXTRA | paste -sd ' ')
+sed -i -e "s#^LGW_URL=.*#LGW_URL=$NEW_URL#" -e "s#^LGW_TLS=.*#LGW_TLS=$NEW_TLS#" \
+  -e "s#^LGW_EXTRA=.*#LGW_EXTRA=\"$extra\"#" ~/lgw-guida/scelte.env
+rm ~/lgw-guida/nuove-scelte.env
+. ~/lgw-guida/lgw.sh
+lgw status --json | grep -o '"public_url":"[^"]*"'
+```
+
+**Risultato atteso:** l'URL nuovo, lo stesso di `LGW_URL` in `scelte.env`.
 
 ## Dietro un altro proxy
 
@@ -92,11 +170,17 @@ Stampa `200`.
 - Con `acme`, `curl: (35)` o `(60)` nei primi minuti: il certificato non c'è ancora.
   I log di `caddy` dicono se Let's Encrypt non raggiunge l'host: DNS sbagliato, o porte 80
   e 443 chiuse da un firewall.
-- `tls.files_invalid` durante `install`: certificato o chiave mancanti, scaduti o che non
-  combaciano. La persona controlla i file.
+- `tls.files_invalid` durante `install` o `reconfigure`: certificato o chiave mancanti,
+  scaduti o che non combaciano. La persona controlla i file. Dopo `reconfigure`
+  l'installazione resta com'era: corretti i file, si ripete lo stesso comando.
 - `tls.files_invalid` da `reload`: i file nuovi non vanno, per lo stesso motivo. Caddy
   tiene il certificato di prima; corretti i file, si ripete `reload`.
 - `caddy.not_ready` da `reload`: Caddy è fermo. `lgw status` lo conferma, e `install` con
   le opzioni dell'installazione riavvia i servizi fermi.
-- `port.in_use`: un altro servizio usa la porta di Caddy. Liberarla, o scegliere un'altra
-  porta nell'URL, è una scelta della persona.
+- `caddy.not_ready` da `reconfigure`: Caddy è fermo, o rifiuta la configurazione nuova
+  (`error.details.caddy` dice perché). L'installazione resta com'era.
+- `port.in_use`: un altro servizio usa la porta di Caddy, o con `reconfigure` la porta del
+  nuovo URL. Liberarla, o scegliere un'altra porta nell'URL, è una scelta della persona.
+- Dopo `reconfigure` l'accesso alla console con l'identity provider torna alla pagina di
+  accesso con un errore: l'URI di reindirizzamento nuovo non è ancora registrato
+  nell'identity provider.

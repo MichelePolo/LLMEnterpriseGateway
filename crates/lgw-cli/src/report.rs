@@ -80,16 +80,22 @@ codes! {
 pub enum WarningCode {
     TlsOff,
     LimitsPerNodeDuringUpgrade,
+    OidcRedirectUriChanged,
 }
 
 impl WarningCode {
     #[cfg(test)]
-    pub const ALL: &[WarningCode] = &[WarningCode::TlsOff, WarningCode::LimitsPerNodeDuringUpgrade];
+    pub const ALL: &[WarningCode] = &[
+        WarningCode::TlsOff,
+        WarningCode::LimitsPerNodeDuringUpgrade,
+        WarningCode::OidcRedirectUriChanged,
+    ];
 
     pub fn as_str(self) -> &'static str {
         match self {
             WarningCode::TlsOff => "tls.off",
             WarningCode::LimitsPerNodeDuringUpgrade => "limits.per_node_during_upgrade",
+            WarningCode::OidcRedirectUriChanged => "oidc.redirect_uri_changed",
         }
     }
 }
@@ -101,6 +107,7 @@ pub enum Command {
     Install,
     Status,
     Reload,
+    Reconfigure,
     Upgrade,
     Rollback,
     Backup,
@@ -117,6 +124,7 @@ impl Command {
         Command::Install,
         Command::Status,
         Command::Reload,
+        Command::Reconfigure,
         Command::Upgrade,
         Command::Rollback,
         Command::Backup,
@@ -133,6 +141,7 @@ impl Command {
             Command::Install => "install",
             Command::Status => "status",
             Command::Reload => "reload",
+            Command::Reconfigure => "reconfigure",
             Command::Upgrade => "upgrade",
             Command::Rollback => "rollback",
             Command::Backup => "backup",

@@ -1,0 +1,24 @@
+{
+  "schema_version": "0.1.1",
+  "ok": false,
+  "command": "reconfigure",
+  "lgw_version": "0.3.0",
+  "changed": false,
+  "exit_code": 3,
+  "error": {
+    "code": "confirmation.required",
+    "message": "Il cambio di URL pubblico e TLS tocca chi sta fuori: i client con l'URL vecchio, l'identity provider, le sessioni della console.",
+    "remedy": "Mostra il piano alla persona; con il suo consenso ripeti lo stesso comando con --confirm.",
+    "details": {
+      "plan": [
+        "URL pubblico: http://192.0.2.10:8080 → https://gateway.example.com",
+        "TLS: off → acme",
+        "porte di Caddy: 8080 → 80, 443",
+        "gateway_url: passa a https://gateway.example.com",
+        "redirect URI dell'OIDC: https://gateway.example.com/admin/v1/auth/callback, da registrare nell'identity provider",
+        "riavvia il piano di controllo: Admin API e console si fermano qualche secondo, il traffico dei nodi continua",
+        "ricarica Caddy senza interrompere le richieste in corso"
+      ]
+    }
+  }
+}

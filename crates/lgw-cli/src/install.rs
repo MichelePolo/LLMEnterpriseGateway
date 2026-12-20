@@ -28,6 +28,7 @@ use crate::docker::{self, Compose};
 use crate::host::{self, Probe};
 use crate::images;
 use crate::plan::Plan;
+use crate::reconfigure;
 use crate::registry;
 use crate::release;
 use crate::render;
@@ -169,23 +170,36 @@ fn recorded(dir: &InstallDir, options: &Options) -> Result<Option<State>, Failur
     if differ.is_empty() {
         return Ok(Some(state));
     }
-    Err(Failure::new(
+    Err(options_differ(dir, &differ))
+}
+
+/// `install.options_differ`. When only URL and TLS differ, the remedy is `reconfigure`.
+fn options_differ(dir: &InstallDir, differ: &[&str]) -> Failure {
+    let remedy = if differ.iter().all(|o| reconfigure::OPTIONS.contains(o)) {
+        format!(
+            "Per cambiare URL pubblico o TLS usa lgw reconfigure, con un piano da far approvare alla persona; per tenerli, ripeti install con le opzioni registrate in {}.",
+            dir.state_file().display()
+        )
+    } else {
+        format!(
+            "Ripeti install con le opzioni registrate in {} (non contiene segreti), oppure installa in un'altra cartella.",
+            dir.state_file().display()
+        )
+    };
+    Failure::new(
         Code::InstallOptionsDiffer,
         format!(
             "In {} c'è un'installazione fatta con opzioni diverse: {}.",
             dir.root().display(),
             differ.join(", ")
         ),
-        format!(
-            "Ripeti install con le opzioni registrate in {} (non contiene segreti), oppure installa in un'altra cartella.",
-            dir.state_file().display()
-        ),
+        remedy,
     )
-    .with_details(json!({ "options": differ })))
+    .with_details(json!({ "options": differ }))
 }
 
 /// The options, by name, whose values differ.
-fn differing(old: &Options, new: &Options) -> Vec<&'static str> {
+pub fn differing(old: &Options, new: &Options) -> Vec<&'static str> {
     let mut names = Vec::new();
     let mut compare = |same: bool, name| {
         if !same {
@@ -286,7 +300,7 @@ pub struct Keys {
 }
 
 impl Keys {
-    fn secrets(&self) -> render::Secrets<'_> {
+    pub fn secrets(&self) -> render::Secrets<'_> {
         render::Secrets {
             master_key: &self.master_key,
             database_url: &self.database_url,
@@ -994,6 +1008,12 @@ fn done_elsewhere() -> Failure {
 
 /// An answer of the Admin API that `install` did not expect.
 fn refused(answer: Answer) -> Failure {
+    refused_during(answer, "lgw install")
+}
+
+/// An answer of the Admin API that `command` did not expect: `api.unavailable` for a
+/// `5xx`, `api.request_refused` otherwise, with the problem and without secrets.
+pub fn refused_during(answer: Answer, command: &str) -> Failure {
     let mut problem = answer.body.unwrap_or(Value::Null);
     api::hide_secrets(&mut problem);
     let code = if answer.status >= 500 {
@@ -1004,10 +1024,10 @@ fn refused(answer: Answer) -> Failure {
     Failure::new(
         code,
         format!(
-            "L'Admin API ha risposto {} durante l'installazione.",
+            "L'Admin API ha risposto {} durante {command}.",
             answer.status
         ),
-        "Guarda il log con lgw logs control-plane, poi ripeti lgw install.",
+        format!("Guarda il log con lgw logs control-plane, poi ripeti {command}."),
     )
     .with_details(json!({ "status": answer.status, "problem": problem }))
 }
@@ -1070,6 +1090,16 @@ mod tests {
             differing(&old, &new),
             ["--public-url", "--database-url-file", "--valkey"]
         );
+    }
+
+    #[test]
+    fn only_another_url_or_tls_points_to_reconfigure() {
+        let dir = InstallDir::new(Path::new("/opt/lgw"));
+        let f = options_differ(&dir, &["--public-url", "--tls", "--tls-cert"]);
+        assert_eq!(f.code, Code::InstallOptionsDiffer);
+        assert!(f.remedy.contains("lgw reconfigure"), "{}", f.remedy);
+        let f = options_differ(&dir, &["--public-url", "--valkey"]);
+        assert!(!f.remedy.contains("reconfigure"), "{}", f.remedy);
     }
 
     #[test]

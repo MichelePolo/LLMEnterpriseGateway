@@ -22,8 +22,10 @@ Docker con il plugin compose. Lo script:
    disinstalla con --purge-data, prima senza e poi con --confirm;
 7. installa con --tls files e un certificato fatto con openssl, lo rinnova per rinomina e
    lo fa usare a Caddy con lgw reload, con una richiesta in corso; poi una chiave che non
-   combacia: tls.files_invalid, e Caddy tiene il certificato di prima. Serve la porta 80
-   libera; in CI la prova non si salta.
+   combacia: tls.files_invalid, e Caddy tiene il certificato di prima. Con quella chiave
+   lgw reconfigure verso un'altra porta è rifiutato da Caddy e rimette tutto com'era; con
+   la chiave giusta sposta Caddy, piano di controllo e gateway_url sull'URL nuovo. Serve la
+   porta 80 libera; in CI la prova non si salta.
 
 Ogni uscita JSON di lgw è validata con lo schema, se c'è il modulo jsonschema. Alla fine
 lo script toglie container, volumi, registro e cartella, anche se un controllo fallisce.
@@ -40,8 +42,8 @@ SCHEMA = ROOT / "spec/schemas/lgw/0.1/output.schema.json"
 REGISTRY = ("docker.io/library/registry:2@sha256:"
             "a3d8aaa63ed8681a604f1dea0aa03f100d5895b6a58ace528858a7b332415373")
 ADMIN = "admin@example.test"
-COMMANDS = ("check", "install", "status", "reload", "logs", "api", "backup", "restore",
-            "upgrade", "rollback", "uninstall")
+COMMANDS = ("check", "install", "status", "reload", "reconfigure", "logs", "api", "backup",
+            "restore", "upgrade", "rollback", "uninstall")
 
 
 def free_port() -> int:
@@ -81,6 +83,12 @@ def self_signed(cert: pathlib.Path, key: pathlib.Path, name: str):
                     "ec_paramgen_curve:prime256v1", "-nodes", "-days", "2", "-subj", f"/CN={name}",
                     "-addext", "subjectAltName=IP:127.0.0.1", "-keyout", str(key), "-out", str(cert)],
                    check=True, capture_output=True)
+
+
+def port_open(port: int) -> bool:
+    with socket.socket() as s:
+        s.settimeout(2)
+        return s.connect_ex(("127.0.0.1", port)) == 0
 
 
 def served(port: int) -> bytes:
@@ -367,7 +375,9 @@ class Check:
     def files_certificate(self):
         """ADR-0048 with --tls files: a certificate renewed by rename, as certbot does,
         reaches Caddy with lgw reload, without interrupting a request in progress; a pair
-        that does not match is refused, and the certificate of before stays."""
+        that does not match is refused, and the certificate of before stays. Then
+        reconfigure to another port: refused by Caddy with that pair, everything as it was;
+        with the right key, Caddy, control plane and gateway_url on the new URL."""
         print("Il certificato con files")
         if subprocess.run(["ss", "-ltnH", "sport = :80"], capture_output=True,
                           text=True).stdout.strip():
@@ -416,15 +426,52 @@ class Check:
 
         # A key that is not the one of the certificate: the check of the form passes, Caddy
         # refuses it, and keeps the certificate it has.
+        renewed_key = key.read_bytes()
         key.write_bytes(old_key)
         code, out = self.run_lgw("reload")
         self.check(code == 4 and out["error"]["code"] == "tls.files_invalid",
                    "chiave che non combacia: tls.files_invalid")
         self.check(served(port) == renewed, "Caddy tiene il certificato di prima")
         self.check(der(copies / "cert.pem") == renewed, "le copie tornano quelle di prima")
+        self.reconfigure(port, key, renewed_key, renewed)
         self.no_secret_outside("con --tls files")
         code, out = self.run_lgw("--confirm", "uninstall", "--purge-data")
         self.check(code == 0 and not any(self.dir.iterdir()), "disinstallazione completa")
+
+    def reconfigure(self, port: int, key: pathlib.Path, right_key: bytes, renewed: bytes):
+        """ADR-0048: lgw reconfigure to another port, first with the key that does not
+        match, which Caddy refuses, then with the right one."""
+        old_url = f"https://127.0.0.1:{port}"
+        new_port = free_port()
+        new_url = f"https://127.0.0.1:{new_port}"
+        env = self.dir / "secrets/control-plane.env"
+        code, out = self.run_lgw("reconfigure", "--public-url", new_url)
+        self.check(code == 3 and out["error"]["code"] == "confirmation.required"
+                   and json.loads((self.dir / "state.json").read_text())["options"]["public_url"]
+                   == old_url, "reconfigure senza conferma: il piano, e nulla cambia")
+
+        code, out = self.run_lgw("--confirm", "reconfigure", "--public-url", new_url)
+        self.check(code == 4 and out["error"]["code"] == "tls.files_invalid",
+                   "reconfigure con la chiave che non combacia: tls.files_invalid")
+        state = json.loads((self.dir / "state.json").read_text())
+        self.check(state["options"]["public_url"] == old_url
+                   and env_value(env, "GATEWAY_PUBLIC_URL") == old_url
+                   and served(port) == renewed and not port_open(new_port),
+                   "rifiutato da Caddy: URL, piano di controllo e Caddy restano com'erano")
+
+        key.write_bytes(right_key)
+        code, out = self.run_lgw("--confirm", "reconfigure", "--public-url", new_url)
+        self.check(code == 0 and out["changed"] and out["result"]["public_ports"] == [80, new_port]
+                   and out["result"]["gateway_url_updated"],
+                   f"reconfigure con la chiave giusta ({out.get('error') or out.get('result')})")
+        self.check(served(new_port) == renewed and not port_open(port),
+                   "Caddy sull'URL nuovo, con lo stesso certificato, e la porta vecchia libera")
+        _, settings = self.run_lgw("api", "GET", "/installation/settings")
+        self.check(env_value(env, "GATEWAY_PUBLIC_URL") == new_url
+                   and settings["result"]["body"]["gateway_url"] == new_url,
+                   "il piano di controllo e gateway_url sull'URL nuovo")
+        code, out = self.run_lgw("--confirm", "reconfigure", "--public-url", new_url)
+        self.check(code == 0 and not out["changed"], "reconfigure ripetuto: changed false")
 
     def client_address(self, port: int):
         """ADR-0047: through Caddy the control plane sees who connects, and believes what

@@ -434,8 +434,9 @@ fn converge(
     not_ready: impl Fn(Slot) -> Failure,
 ) -> Result<(), Failure> {
     let keys = run.keys(state)?;
-    // The copies of the certificates Caddy has, to put back if it refuses new ones.
-    let certificates = caddy::current(dir);
+    // The Caddyfile and the copies of the certificates Caddy has, to put back if it
+    // refuses new ones.
+    let served = caddy::served(dir);
     let caddy_changed = run.write_files(state, &keys)?;
     run.pull_images(state)?;
     let project = state.project.clone();
@@ -506,7 +507,7 @@ fn converge(
     run.caddy(state, &compose, &mut running, probe)?;
     if caddy_changed {
         if caddy::reloadable(&compose) {
-            caddy::reload_or_restore(dir, &compose, &certificates)?;
+            caddy::reload_or_restore(dir, &compose, &served)?;
         } else {
             say("Caddy senza socket di amministrazione: lo riavvio");
             compose.up_fresh(&["caddy"])?;

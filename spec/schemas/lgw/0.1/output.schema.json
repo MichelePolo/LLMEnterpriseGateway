@@ -9,7 +9,7 @@
     "schema_version": {"type": "string", "pattern": "^0\\.1\\.[0-9]+$"},
     "ok": {"type": "boolean"},
     "command": {
-      "enum": ["check", "install", "status", "reload", "upgrade", "rollback", "backup", "restore", "logs", "api", "uninstall", "version"]
+      "enum": ["check", "install", "status", "reload", "reconfigure", "upgrade", "rollback", "backup", "restore", "logs", "api", "uninstall", "version"]
     },
     "lgw_version": {"$ref": "#/$defs/version"},
     "changed": {
@@ -77,6 +77,10 @@
     {
       "if": {"properties": {"command": {"const": "reload"}}, "required": ["result"]},
       "then": {"properties": {"result": {"$ref": "#/$defs/reload"}}}
+    },
+    {
+      "if": {"properties": {"command": {"const": "reconfigure"}}, "required": ["result"]},
+      "then": {"properties": {"result": {"$ref": "#/$defs/reconfigure"}}}
     },
     {
       "if": {"properties": {"command": {"const": "uninstall"}}, "required": ["result"]},
@@ -223,6 +227,30 @@
         "certificate_changed": {
           "type": "boolean",
           "description": "With --tls files, whether the copies in secrets/tls/ changed; always false with the other modes."
+        }
+      },
+      "additionalProperties": false
+    },
+    "reconfigure": {
+      "type": "object",
+      "required": ["public_url", "tls", "public_ports", "gateway_url_updated", "oidc_redirect_uri"],
+      "properties": {
+        "public_url": {"type": "string", "format": "uri", "description": "The public URL in use after the command."},
+        "tls": {"enum": ["acme", "files", "off"]},
+        "public_ports": {
+          "type": "array",
+          "minItems": 1,
+          "items": {"type": "integer", "minimum": 1, "maximum": 65535},
+          "description": "The ports of the host Caddy listens on."
+        },
+        "gateway_url_updated": {
+          "type": "boolean",
+          "description": "Whether gateway_url moved to the new public URL. False when it holds another value, chosen from the console, or when the URL did not change."
+        },
+        "oidc_redirect_uri": {
+          "type": "string",
+          "format": "uri",
+          "description": "The callback URL to register at every identity provider."
         }
       },
       "additionalProperties": false
