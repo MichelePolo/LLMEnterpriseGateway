@@ -1359,8 +1359,8 @@ rilascio pubblico.
 
 Su richiesta di Michele del 2026-12-20: un agente installa il gateway sul computer della
 persona, collega il suo Ollama e configura la CLI di coding che lei sceglie, senza toccare
-la sua configurazione ([ADR-0052](adr/0052-configurazione-iniziale-in-locale.md), da
-accettare). Le scelte di Michele:
+la sua configurazione ([ADR-0052](adr/0052-configurazione-iniziale-in-locale.md),
+accettato lo stesso giorno). Le scelte di Michele:
 - l'utenza è l'amministratore con l'email della persona, con il token personale e Google
   se lo vuole;
 - la configurazione delle CLI la scrive `lgw client`;

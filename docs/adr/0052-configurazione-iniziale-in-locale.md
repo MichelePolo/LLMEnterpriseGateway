@@ -1,7 +1,7 @@
 # ADR-0052: Configurazione iniziale in locale, con Ollama e le CLI di coding
 
-- **Stato:** Proposto
-- **Data:** 2026-12-20
+- **Stato:** Accettato
+- **Data:** 2026-12-20 (accettato lo stesso giorno)
 - **Decisori:** Michele Polo (scenario e scelte del 2026-12-20)
 
 ## Contesto
