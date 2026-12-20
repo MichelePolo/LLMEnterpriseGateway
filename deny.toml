@@ -24,7 +24,8 @@ ignore = [
 # This list stays narrower on purpose: only licences that ask for no more than the notice,
 # no copyleft, strong or weak; widening it is a change here, with its reason. A crate under
 # "A OR B" passes with either. The CI runs with `-D license-not-encountered`: a licence no
-# dependency has any more leaves the list.
+# dependency has any more leaves the list. about.toml, which writes the third-party notices,
+# holds the same list, and check_security.py keeps the two equal.
 allow = [
     "Apache-2.0",
     "Apache-2.0 WITH LLVM-exception",

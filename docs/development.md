@@ -30,6 +30,7 @@ Le scelte di fondo sono negli ADR [0002](adr/0002-rust-e-react.md),
 | `deploy/images/` | Dockerfile delle immagini di `control-plane` e `gateway` e di `lgw` statico, digest delle immagini di terzi, prove delle immagini e pubblicazione di un rilascio ([sotto](#immagini), [rilasci](#rilasci)) |
 | `deploy/vm/` | La VM QEMU usa e getta della prova con un agente ([sotto](#la-prova-con-un-agente)) |
 | `spec/` | Contratti eseguibili: JSON Schema, OpenAPI, casi, script di verifica |
+| `deny.toml`, `about.toml` | Le regole delle dipendenze Rust (cargo-deny) e le note di terze parti (cargo-about), con le stesse licenze ammesse ([sotto](#note-di-terze-parti)) |
 
 I crate di libreria si chiamano `lgw-*`. Un nuovo plugin è un nuovo crate che implementa
 un trait di `lgw-spi` ([ADR-0016](adr/0016-plugin-compilati-nel-binario.md)).
@@ -352,7 +353,7 @@ python3 spec/tools/validate_documents.py          # snapshot ed eventi di consum
 cd console && npm run lint && npm run typecheck && npm test && npm run build
 cargo clippy -p lgw-control-plane --all-targets --features console -- -D warnings
 cargo test -p lgw-control-plane --features console --test console   # dopo la build della console
-python3 spec/tools/check_security.py              # test citati in security.md, azioni e immagini fissate, permessi dei workflow
+python3 spec/tools/check_security.py              # test citati in security.md, azioni, immagini e download fissati, permessi dei workflow, licenze uguali in deny.toml e about.toml
 ```
 
 Dipendenze e segreti hanno un workflow loro, [sotto](#sicurezza-di-dipendenze-e-ci); le
@@ -396,7 +397,8 @@ gitleaks git --log-opts=--all --redact .           # ogni commit, non solo l'ult
   c'è e l'avviso non ci riguarda, si aggiunge a `ignore` in [deny.toml](../deny.toml) con
   il motivo e con ciò che deve cambiare perché la voce se ne vada. Quando non corrisponde
   più a niente il controllo fallisce, e la voce si toglie.
-- **Una licenza nuova.** Entra in `allow` solo se chiede al più la nota di copyright.
+- **Una licenza nuova.** Entra in `allow` solo se chiede al più la nota di copyright, e
+  con lei in `about.toml` ([note di terze parti](#note-di-terze-parti)).
 - **Un valore finto che gitleaks segnala.** Si aggiunge a
   [.gitleaks.toml](../.gitleaks.toml) una voce con la sua regola e i suoi file, mai un
   percorso intero senza regola. I token finti dei test restano più corti di quelli veri
@@ -446,6 +448,36 @@ python3 deploy/images/smoke.py                     # le avvia e le prova
   così la stessa build dà lo stesso binario anche fra un mese.
 - Il contesto della build è un elenco di ciò che entra
   ([.dockerignore](../.dockerignore)): crate, `spec/` e console, nessun file locale.
+- Le due immagini portano in `/usr/share/doc/lgw/` la nostra `LICENSE` e le note di terze
+  parti ([sotto](#note-di-terze-parti)).
+
+### Note di terze parti
+
+Chi riceve i binari riceve anche il codice di terzi che contengono, con le sue licenze
+([ADR-0051](adr/0051-licenza-apache.md)). Le note stanno in un file,
+`THIRD-PARTY-NOTICES.txt`, scritto dallo stadio `notices` del Dockerfile in due parti:
+- **le crate** dei tre binari, con [cargo-about](https://github.com/EmbarkStudios/cargo-about)
+  e la configurazione di [about.toml](../about.toml): per ogni testo di licenza, le crate
+  che lo usano. cargo-about si scarica dalla sua release, con l'hash nel Dockerfile, e
+  lavora senza rete sui sorgenti appena scaricati da `cargo fetch`: stesso `Cargo.lock`,
+  stesso file. Le crate senza un file di licenza hanno il testo standard, con i loro
+  autori al posto della riga di copyright;
+- **i pacchetti npm della console**, dal plugin di Vite in
+  [console/notices.ts](../console/notices.ts): solo quelli il cui codice o i cui file (il
+  font Geist) finiscono nel bundle, non gli strumenti di build. La build della console
+  fallisce su una licenza fuori dall'elenco del plugin o su un pacchetto senza file di
+  licenza: è il controllo delle licenze npm, e gira in CI con la build.
+
+Per rigenerarle e leggerle in locale:
+
+```bash
+docker build -f deploy/images/Dockerfile --target third-party-notices --output type=local,dest=dist .
+```
+
+Le licenze ammesse per le crate sono le stesse in `deny.toml` e in `about.toml`, e
+`check_security.py` lo controlla. Una licenza nuova entra nei due file insieme, e in
+`console/notices.ts` se arriva da npm. cargo-about si aggiorna come cargo-deny: versione e
+hash pubblicato nel Dockerfile.
 
 `smoke.py` avvia PostgreSQL, il piano di controllo e un nodo in container e controlla:
 utente non root, console con la Content-Security-Policy, token di setup nel file con
@@ -630,7 +662,8 @@ dal tag e:
    porta a un file o a un titolo che esiste ferma il rilascio. L'archivio è riproducibile:
    stessi file, stessi byte;
 5. allega alla release `lgw`, `guida.tar.gz` e `SHA256SUMS`, nella forma che leggono
-   `lgw upgrade` e la guida;
+   `lgw upgrade` e la guida, e `THIRD-PARTY-NOTICES.txt`, le note di terze parti delle
+   immagini e di `lgw` ([sopra](#note-di-terze-parti)), fuori da `SHA256SUMS`;
 6. mette in testa alle note della release, prima del changelog, la sezione «Installazione»
    di [release-notes.md](../deploy/images/release-notes.md): dice dov'è la guida, così un
    agente parte dal solo indirizzo del rilascio.

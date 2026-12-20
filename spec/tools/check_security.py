@@ -2,7 +2,7 @@
 
 Uso: python3 spec/tools/check_security.py
 
-Quattro controlli, senza dipendenze oltre la libreria standard. Esce con codice 1 se trova errori.
+Cinque controlli, senza dipendenze oltre la libreria standard. Esce con codice 1 se trova errori.
 
 1. La tabella «Minacce principali» di docs/security.md ha per ogni minaccia la contromisura e
    il test che la prova. Ogni test nominato come `file::nome` deve esistere ancora: per un
@@ -15,13 +15,17 @@ Quattro controlli, senza dipendenze oltre la libreria standard. Esce con codice 
 
 3. Ogni immagine da cui partono le nostre (i `FROM` dei Dockerfile in deploy/) e ogni
    immagine di terzi di un'installazione (deploy/images/third-party.json) è fissata a un
-   digest `sha256:`, per la stessa ragione (ADR-0045).
+   digest `sha256:`, per la stessa ragione (ADR-0045). Allo stesso modo un file che un
+   Dockerfile scarica con `ADD` da un URL, come cargo-about, ha il suo `--checksum=sha256:`.
 
 4. Solo il workflow del rilascio (release.yml) chiede permessi di scrittura, e non parte da
    eventi che chiunque può creare, come una pull request: il codice di una pull request
    non gira mai con il permesso di pubblicare (ADR-0045).
+
+5. Le licenze ammesse per le crate sono le stesse in deny.toml, che le controlla, e in
+   about.toml, che scrive le note di terze parti (ADR-0051).
 """
-import json, pathlib, re, sys
+import json, pathlib, re, sys, tomllib
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 DOC = ROOT / "docs/security.md"
@@ -37,6 +41,8 @@ ARG = re.compile(r"^ARG\s+(\w+)=(\S+)", re.M | re.I)
 FROM = re.compile(r"^FROM\s+(?:--\S+\s+)*(\S+)(?:\s+AS\s+(\S+))?", re.M | re.I)
 SYNTAX = re.compile(r"^#\s*syntax\s*=\s*(\S+)", re.I)
 THIRD_PARTY = ROOT / "deploy/images/third-party.json"
+ADD_URL = re.compile(r"^ADD\s+((?:--\S+\s+|\\\n\s*)*)(https?://\S+)", re.M | re.I)
+CHECKSUM = re.compile(r"--checksum=(\S+)")
 
 
 def threats():
@@ -107,6 +113,13 @@ def pinned_images():
                 errors.append(f"{name}: FROM {image} ({ref}) non è fissata a un digest")
             if stage:
                 stages.add(stage.lower())
+        for flags, url in ADD_URL.findall(text):
+            checked += 1
+            checksum = CHECKSUM.search(flags)
+            value = re.sub(r"\$\{?(\w+)\}?", lambda m: args.get(m.group(1), m.group(0)),
+                           checksum.group(1)) if checksum else ""
+            if not DIGEST.fullmatch(value):
+                errors.append(f"{name}: ADD {url} non ha un --checksum=sha256:")
     images = json.loads(THIRD_PARTY.read_text())["images"]
     for key, image in sorted(images.items()):
         checked += 1
@@ -130,12 +143,22 @@ def write_permissions():
     return checked, errors
 
 
+def same_licences():
+    deny = tomllib.loads((ROOT / "deny.toml").read_text())["licenses"]["allow"]
+    about = tomllib.loads((ROOT / "about.toml").read_text())["accepted"]
+    if sorted(deny) == sorted(about):
+        return []
+    return [f"about.toml e deny.toml ammettono licenze diverse: solo in deny.toml "
+            f"{sorted(set(deny) - set(about))}, solo in about.toml {sorted(set(about) - set(deny))}"]
+
+
 def main():
     tests, test_errors = cited_tests()
     actions, action_errors = pinned_actions()
     images, image_errors = pinned_images()
     workflows, write_errors = write_permissions()
-    all_errors = test_errors + action_errors + image_errors + write_errors
+    licence_errors = same_licences()
+    all_errors = test_errors + action_errors + image_errors + write_errors + licence_errors
     for e in all_errors:
         print(e)
     print(f"{tests} test citati, {actions} azioni, {images} immagini e {workflows} workflow "

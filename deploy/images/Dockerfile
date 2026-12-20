@@ -3,6 +3,8 @@
 #
 #   docker build -f deploy/images/Dockerfile --target control-plane -t lgw/control-plane .
 #   docker build -f deploy/images/Dockerfile --target gateway -t lgw/gateway .
+#   docker build -f deploy/images/Dockerfile --target third-party-notices \
+#     --output type=local,dest=dist .
 #
 # Base images are pinned by digest: update them with a pull request, like the CI actions
 # and the third-party images in third-party.json. Both images run as a non-root user and
@@ -39,6 +41,38 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
  && mkdir -p /out/data \
  && cp target/release/control-plane target/release/gateway /out/
 
+# --- Third-party notices (ADR-0051): the crates of the three binaries, written by
+# cargo-about with about.toml, then the npm packages in the console bundle, which its build
+# lists (console/notices.ts). The release attaches the file, and both images carry it with
+# our LICENSE in /usr/share/doc/lgw/.
+FROM ${RUST_IMAGE} AS notices
+ARG CARGO_ABOUT_VERSION=0.9.3
+ARG CARGO_ABOUT_SHA256=3ad1e94ea1e63d69d1961f4fb15ccbbe9575d906111f96d2cb4dce6df48f71b4
+ADD --checksum=sha256:${CARGO_ABOUT_SHA256} \
+    https://github.com/EmbarkStudios/cargo-about/releases/download/${CARGO_ABOUT_VERSION}/cargo-about-${CARGO_ABOUT_VERSION}-x86_64-unknown-linux-musl.tar.gz \
+    /tmp/cargo-about.tar.gz
+RUN tar -xzf /tmp/cargo-about.tar.gz -C /usr/local/bin --strip-components=1 \
+        "cargo-about-${CARGO_ABOUT_VERSION}-x86_64-unknown-linux-musl/cargo-about" \
+ && rm /tmp/cargo-about.tar.gz
+WORKDIR /src
+COPY Cargo.toml Cargo.lock about.toml LICENSE ./
+COPY crates crates
+COPY deploy/images/third-party-notices.hbs deploy/images/
+COPY --from=console /src/console/dist/third-party-notices.txt /tmp/console.txt
+# cargo-about reads the licence files from the sources cargo fetches into the cache, so
+# both run in one step; --frozen: no network beyond cargo fetch, no change to Cargo.lock.
+RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
+    export RUSTUP_TOOLCHAIN="$RUST_VERSION" \
+ && cargo fetch --locked \
+ && cargo about generate --workspace --all-features --frozen --fail \
+        -o /tmp/crates.txt deploy/images/third-party-notices.hbs \
+ && mkdir -p /out \
+ && cat /tmp/crates.txt /tmp/console.txt > /out/THIRD-PARTY-NOTICES.txt \
+ && cp LICENSE /out/LICENSE
+
+FROM scratch AS third-party-notices
+COPY --from=notices /out/THIRD-PARTY-NOTICES.txt /THIRD-PARTY-NOTICES.txt
+
 # --- Control plane: Admin API, console and distribution to the nodes.
 FROM ${RUNTIME_IMAGE} AS control-plane
 ARG VERSION=dev
@@ -48,6 +82,7 @@ LABEL org.opencontainers.image.title="LLM Enterprise Gateway control plane" \
       org.opencontainers.image.version="${VERSION}" \
       org.opencontainers.image.revision="${REVISION}"
 COPY --from=builder /out/control-plane /usr/local/bin/control-plane
+COPY --from=notices /out/ /usr/share/doc/lgw/
 USER 65532:65532
 EXPOSE 8081
 ENTRYPOINT ["/usr/local/bin/control-plane"]
@@ -61,6 +96,7 @@ LABEL org.opencontainers.image.title="LLM Enterprise Gateway node" \
       org.opencontainers.image.version="${VERSION}" \
       org.opencontainers.image.revision="${REVISION}"
 COPY --from=builder /out/gateway /usr/local/bin/gateway
+COPY --from=notices /out/ /usr/share/doc/lgw/
 COPY --from=builder --chown=65532:65532 /out/data /var/lib/lgw
 ENV GATEWAY_SNAPSHOT_PATH=/var/lib/lgw/snapshot.json
 WORKDIR /var/lib/lgw

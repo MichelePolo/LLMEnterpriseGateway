@@ -6,6 +6,10 @@
 !crates/
 !spec/
 !console/
+# Our licence and what writes the third-party notices.
+!LICENSE
+!about.toml
+!deploy/images/third-party-notices.hbs
 # Embedded in lgw at compile time.
 !deploy/images/third-party.json
 !deploy/local/bifrost-config.json
