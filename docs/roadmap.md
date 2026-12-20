@@ -1293,6 +1293,11 @@ mese precedente. Gli aggregati giornalieri restano senza scadenza.
 
    Ogni deviazione corregge la guida, e la prova si ripete.
 
+   La VM dal 2026-12-20: Ubuntu 24.04 pulita, un utente per l'agente senza sudo e uno per
+   la persona, l'Ollama del PC come provider e nient'altro del PC raggiungibile
+   ([development.md](development.md#la-prova-con-un-agente)). Le note di ogni release
+   dicono dov'è la guida, così l'agente parte dal solo indirizzo del rilascio.
+
 **Criterio di uscita:** un agente di coding in una macchina pulita parte con il solo
 indirizzo del rilascio. Installa, configura un provider e una chiave dall'Admin API, fa una
 richiesta e aggiorna alla release successiva senza perdere traffico. Chiede alla persona
