@@ -160,7 +160,7 @@
     "modelsEnabled_one": "{{count}} attivo",
     "modelsEnabled_other": "{{count}} attivi",
     "nodes": "Nodi aggiornati",
-    "noNodes": "Nessun nodo",
+    "noNodes": "Nessun nodo attivo",
     "nodesVersion": "Versione di configurazione {{version}}",
     "start": {
       "title": "Primi passi",
@@ -797,7 +797,7 @@
     "version": "Versione {{version}}: propagazione ai nodi in corso…",
     "propagating": "Versione {{version}}: applicata da {{applied}} nodi su {{total}}…",
     "propagated": "Versione {{version}}: applicata da tutti i {{total}} nodi in {{seconds}} s",
-    "noNodes": "Versione {{version}}. Nessun nodo registrato a cui propagarla.",
+    "noNodes": "Versione {{version}}. Nessun nodo attivo a cui propagarla.",
     "slow": "Versione {{version}}: non tutti i nodi l'hanno ancora applicata. Controlla lo stato in Installazione."
   },
   "problem": {

@@ -108,30 +108,26 @@ pub async fn propagation(
     let Some(snapshot) = snapshot else {
         return Err(ApiError::not_found());
     };
-    let total: i64 = sqlx::query_scalar("SELECT count(*) FROM nodes WHERE revoked_at IS NULL")
-        .fetch_one(&state.pool)
-        .await?;
-    let (applied, first, last) = match snapshot {
-        // Not compiled yet: no node can have it.
-        None => (0, None, None),
-        Some(sv) => {
-            let row = sqlx::query(
-                "SELECT count(*) AS applied, min(t) AS first, max(t) AS last FROM (
-                   SELECT a.node_id, min(a.applied_at) AS t
-                   FROM node_applications a JOIN nodes n ON n.id = a.node_id
-                   WHERE n.revoked_at IS NULL AND a.snapshot_version >= $1
-                   GROUP BY a.node_id) x",
-            )
-            .bind(sv)
-            .fetch_one(&state.pool)
-            .await?;
-            (
-                row.try_get::<i64, _>("applied")?,
-                row.try_get::<Option<OffsetDateTime>, _>("first")?,
-                row.try_get::<Option<OffsetDateTime>, _>("last")?,
-            )
-        }
-    };
+    // The active nodes, each with when it first applied this version (null if it has
+    // not, or if the version is not compiled yet). A running node polls at least every
+    // 30 seconds (distribution long poll): a stopped one, like the idle slot of an `lgw`
+    // installation, leaves the count after three polls, and one that never polled has no
+    // `last_seen_at` and never enters it.
+    let row = sqlx::query(
+        "SELECT count(*) AS total, count(x.t) AS applied, min(x.t) AS first, max(x.t) AS last
+         FROM nodes n
+         LEFT JOIN LATERAL (
+           SELECT min(a.applied_at) AS t FROM node_applications a
+           WHERE a.node_id = n.id AND a.snapshot_version >= $1) x ON true
+         WHERE n.revoked_at IS NULL AND n.last_seen_at > now() - interval '90 seconds'",
+    )
+    .bind(snapshot)
+    .fetch_one(&state.pool)
+    .await?;
+    let total: i64 = row.try_get("total")?;
+    let applied: i64 = row.try_get("applied")?;
+    let first: Option<OffsetDateTime> = row.try_get("first")?;
+    let last: Option<OffsetDateTime> = row.try_get("last")?;
     let all = total > 0 && applied >= total;
     Ok(Json(json!({
         "version": version,

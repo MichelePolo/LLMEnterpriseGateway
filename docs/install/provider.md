@@ -168,11 +168,14 @@ lgw api GET "/organizations/$org/models" --json
 lgw api GET "/organizations/$org/config/propagation" --field /body
 ```
 
-`result.body.data` elenca i modelli. La propagazione dice su quanti nodi registrati
+`result.body.data` elenca i modelli. La propagazione dice su quanti nodi attivi
 (`nodes_total`) quanti hanno applicato l'ultima versione della configurazione
-(`nodes_applied`). Un'installazione fatta con `lgw` registra due nodi, uno per slot, e ne
-tiene acceso uno: `nodes_total` è 2, e basta che `nodes_applied` sia almeno 1. Se è 0,
-ripeti il blocco dopo qualche secondo.
+(`nodes_applied`). Attivo vuol dire che il nodo ha chiesto la configurazione negli ultimi
+90 secondi. Un'installazione fatta con `lgw` registra due nodi, uno per slot, e ne tiene
+acceso uno: `nodes_total` è 1. Subito dopo un aggiornamento può essere 2 per un minuto e
+mezzo, finché il nodo dello slot spento esce dal conto. La configurazione è arrivata
+dappertutto quando `nodes_applied` è uguale a `nodes_total`; se è minore, ripeti il blocco
+dopo qualche secondo.
 
 ## Se fallisce
 

@@ -343,6 +343,8 @@ async fn nodes_pull_and_propagation_counts_them() {
     let node_token = r.body["token"].as_str().unwrap().to_string();
     let node_id = r.body["id"].as_str().unwrap().to_string();
     let snap = h.settled().await;
+    // Registered but never seen: not an active node yet.
+    assert_eq!(propagation(&h, &token, &org).await, (0, 0));
 
     let r = h
         .call(
@@ -400,6 +402,28 @@ async fn nodes_pull_and_propagation_counts_them() {
         "{}",
         p.body
     );
+    assert!(p.body["last_applied_at"].is_string(), "{}", p.body);
+
+    // A second node that has polled counts until it stops: after 90 seconds without a
+    // poll (the idle slot of an lgw installation) it leaves the count.
+    let (idle_id, idle_token) = new_node(&h, &token, "node-2").await;
+    let r = h
+        .call(
+            "GET",
+            "/distribution/v1/snapshot?wait=0",
+            &idle_token,
+            &[],
+            None,
+        )
+        .await;
+    assert_eq!(r.status, 200);
+    assert_eq!(propagation(&h, &token, &org).await, (2, 1));
+    sqlx::query("UPDATE nodes SET last_seen_at = now() - interval '91 seconds' WHERE id = $1")
+        .bind(&idle_id)
+        .execute(&h.state.pool)
+        .await
+        .unwrap();
+    assert_eq!(propagation(&h, &token, &org).await, (1, 1));
 
     // A long poll returns as soon as a change is published.
     let waiting = {
@@ -455,6 +479,24 @@ async fn nodes_pull_and_propagation_counts_them() {
         )
         .await;
     assert_eq!(r.status, 401);
+}
+
+/// `(nodes_total, nodes_applied)` of the current version of `org`.
+async fn propagation(h: &Harness, token: &str, org: &str) -> (i64, i64) {
+    let p = h
+        .call(
+            "GET",
+            &format!("/admin/v1/organizations/{org}/config/propagation"),
+            token,
+            &[],
+            None,
+        )
+        .await;
+    assert_eq!(p.status, 200, "{}", p.body);
+    (
+        p.body["nodes_total"].as_i64().unwrap(),
+        p.body["nodes_applied"].as_i64().unwrap(),
+    )
 }
 
 /// The snapshot published after `before`, once the compiler has run.
