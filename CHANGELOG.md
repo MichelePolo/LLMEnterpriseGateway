@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.3.0](https://github.com/MichelePolo/LLMEnterpriseGateway/compare/v0.2.0...v0.3.0) (2026-12-20)
+
+
+### Novità
+
+* due token di sola lettura per immagini e rilasci (ADR-0046, 7.5 passo 7) ([#98](https://github.com/MichelePolo/LLMEnterpriseGateway/issues/98)) ([3b41e0d](https://github.com/MichelePolo/LLMEnterpriseGateway/commit/3b41e0d50df74b476fa1530cf6567bf41f841133))
+* la guida installa senza token, dai link diretti del rilascio (ADR-0050) ([#112](https://github.com/MichelePolo/LLMEnterpriseGateway/issues/112)) ([3565bda](https://github.com/MichelePolo/LLMEnterpriseGateway/commit/3565bdaa67f6b49cc0ae3a2b08cf3c5e25d19146))
+* lgw api --field e --set per i comandi della guida (7.5 passo 7) ([#100](https://github.com/MichelePolo/LLMEnterpriseGateway/issues/100)) ([8aa3f93](https://github.com/MichelePolo/LLMEnterpriseGateway/commit/8aa3f93a0bf4876bf1c4dff1cb7c8886fb48d26f))
+* lgw reconfigure cambia URL pubblico e TLS (ADR-0048) ([#107](https://github.com/MichelePolo/LLMEnterpriseGateway/issues/107)) ([b15bff6](https://github.com/MichelePolo/LLMEnterpriseGateway/commit/b15bff6c212088776a6fa19f2fd839a14129b220))
+* lgw reload ricarica Caddy senza riavviarlo (ADR-0048) ([#106](https://github.com/MichelePolo/LLMEnterpriseGateway/issues/106)) ([ce3679b](https://github.com/MichelePolo/LLMEnterpriseGateway/commit/ce3679b8869f3f9e09b9219c92c929f1545fbb65))
+* note di terze parti in immagini e rilasci (ADR-0051) ([#113](https://github.com/MichelePolo/LLMEnterpriseGateway/issues/113)) ([2391bde](https://github.com/MichelePolo/LLMEnterpriseGateway/commit/2391bde32ee5f334bb36db6be497836f9758d006))
+
+
+### Correzioni
+
+* Caddy passa la catena degli indirizzi, decide il piano di controllo (ADR-0047) ([#102](https://github.com/MichelePolo/LLMEnterpriseGateway/issues/102)) ([818a87e](https://github.com/MichelePolo/LLMEnterpriseGateway/commit/818a87e2a9fd4264722b528306c3b4420d593905))
+* la propagazione conta solo i nodi attivi ([#104](https://github.com/MichelePolo/LLMEnterpriseGateway/issues/104)) ([ee32821](https://github.com/MichelePolo/LLMEnterpriseGateway/commit/ee3282178e672be4a4ad72dd16a3ffc44cd3ec72))
+* le porte interne di lgw fuori dall'intervallo delle porte effimere ([#105](https://github.com/MichelePolo/LLMEnterpriseGateway/issues/105)) ([67f9588](https://github.com/MichelePolo/LLMEnterpriseGateway/commit/67f958804fffb0fb5cf2bd47522975ea61fb5834))
+
 ## [0.2.0](https://github.com/MichelePolo/LLMEnterpriseGateway/compare/v0.1.0...v0.2.0) (2026-12-20)
 
 
