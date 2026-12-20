@@ -36,7 +36,7 @@ contratto.
 | `backup` | | `--out <file>`, predefinito `backups/<data e ora>.dump` nella cartella |
 | `restore` | sì | `<file>` |
 | `logs` | | `<servizio>`, `--lines <n>` (predefinito `200`), `--since <durata>` |
-| `api` | | `<metodo> <percorso>`, `--body-file`, `--secret-in`, `--secret-out`, `--idempotency-key`, `--if-match` |
+| `api` | | `<metodo> <percorso>`, `--body-file`, `--secret-in`, `--secret-out`, `--idempotency-key`, `--if-match`, `--field`, `--set` |
 | `uninstall` | con `--purge-data` | `--purge-data`: toglie anche database, backup e segreti |
 | `version` | | |
 
@@ -188,6 +188,32 @@ un segreto, e questo vale anche per i corpi delle risposte:
   `PUT /installation/settings`) vogliono l'etag dell'ultima lettura: il risultato di
   `lgw api` lo riporta in `etag`, e `--if-match <etag>` lo rimanda. Un etag superato dà
   `api.request_refused` con `412`: si rilegge e si riprova.
+- `--field <puntatore>` serve a prendere un valore per il comando dopo, senza strumenti
+  per il JSON sull'host, per esempio `ORG=$(lgw api GET /organizations --field
+  /body/data/0/id)`:
+  - il puntatore JSON vale sul `result` dell'uscita: `/body/...` per il corpo, `/etag`
+    per l'etag, `/status` per lo stato;
+  - senza `--json`, su stdout c'è solo quel valore e un a capo. Una stringa esce senza
+    virgolette, ogni altro valore come JSON compatto. Con `--json` l'uscita non cambia;
+  - i segreti sono già nei loro file: il puntatore di un campo segreto dà
+    `{"saved_to": ...}`, mai il segreto;
+  - se il risultato non ha quel campo, l'uscita è `api.field_missing`. La richiesta però
+    è stata eseguita: una creazione ripetuta con la stessa `--idempotency-key` dà lo
+    stesso oggetto.
+- `--set <puntatore>=<JSON>` è il contrario: mette nel corpo della richiesta, al
+  puntatore, il valore JSON scritto dopo l'uguale. Si ripete, e vale dopo `--body-file`.
+  Serve a cambiare una parte di una risorsa che si sostituisce intera, senza strumenti
+  per il JSON:
+  - un puntatore che finisce con `/-` aggiunge il valore in coda a un array. Per
+    esempio, per ammettere un server in rete locale fra le destinazioni dei provider:
+    `lgw api GET /installation/settings --field /body > settings.json`, poi
+    `lgw api PUT /installation/settings --body-file settings.json --set
+    '/egress_allowlist/-={"cidr_or_host": "192.168.1.20", "ports": [8000]}' --if-match
+    "$ETAG"`;
+  - un valore che non è JSON valido, o un puntatore che non indica un posto del corpo,
+    è `usage.invalid`, prima di ogni richiesta;
+  - non è per i segreti, che nella riga di comando `ps` mostrerebbe: quelli arrivano da
+    file con `--secret-in`.
 
 ## Uscita JSON
 
@@ -240,6 +266,7 @@ significato cambia, si crea un codice nuovo.
 | `backup.not_found` | 2 | Il file di `restore` non esiste o non è un backup di `lgw` |
 | `secret.file_unreadable` | 2 | Un file di `--secret-in` o di un'opzione `-file` non si legge o è vuoto. `details.file` lo nomina |
 | `api.request_refused` | 2 | L'Admin API ha risposto con un `4xx`. `details.status` e `details.problem` riportano la risposta |
+| `api.field_missing` | 2 | Il risultato di `lgw api` non ha il campo di `--field`. La richiesta è stata eseguita: `details.status` ne dà lo stato, `details.field` il puntatore |
 | `confirmation.required` | 3 | Operazione H5 senza `--confirm`. `details.plan` elenca cosa farebbe |
 | `os.unsupported` | 4 | Il sistema non è Linux su amd64 |
 | `docker.missing` | 4 | Docker non è installato |

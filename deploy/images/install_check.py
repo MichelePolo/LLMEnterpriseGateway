@@ -304,11 +304,22 @@ class Check:
         # plane, which it would refuse if it kept its disk copy.
         code, out = self.run_lgw("api", "GET", "/installation/settings")
         before = out["result"]["body"]
+        # --field and --set, as the guide uses them: read, change a part, write back.
+        def field(pointer: str) -> str:
+            return subprocess.run([self.lgw, "--dir", str(self.dir), "api", "GET",
+                                   "/installation/settings", "--field", pointer],
+                                  capture_output=True, text=True).stdout
+        etag = field("/etag")
+        self.check(etag == out["result"]["etag"] + "\n", "lgw api --field /etag stampa solo l'etag")
         body = self.dir.parent / "settings.json"
+        body.write_text(field("/body"))
+        self.check(json.loads(body.read_text()) == before,
+                   "lgw api --field /body stampa il corpo, in JSON")
         limit = before.get("node_max_disconnected_seconds")
-        body.write_text(json.dumps(dict(before, node_max_disconnected_seconds=(limit or 86400) + 1)))
         code, out = self.run_lgw("api", "PUT", "/installation/settings", "--body-file",
-                                 str(body), "--if-match", out["result"]["etag"])
+                                 str(body), "--set",
+                                 f"/node_max_disconnected_seconds={(limit or 86400) + 1}",
+                                 "--if-match", etag.strip())
         body.unlink()
         self.check(code == 0, "una modifica dopo il backup")
 

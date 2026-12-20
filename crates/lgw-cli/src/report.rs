@@ -44,6 +44,7 @@ codes! {
     BackupNotFound = "backup.not_found" => 2,
     SecretFileUnreadable = "secret.file_unreadable" => 2,
     ApiRequestRefused = "api.request_refused" => 2,
+    ApiFieldMissing = "api.field_missing" => 2,
     ConfirmationRequired = "confirmation.required" => 3,
     OsUnsupported = "os.unsupported" => 4,
     DockerMissing = "docker.missing" => 4,
