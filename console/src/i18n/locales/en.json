@@ -160,7 +160,7 @@
     "modelsEnabled_one": "{{count}} enabled",
     "modelsEnabled_other": "{{count}} enabled",
     "nodes": "Nodes up to date",
-    "noNodes": "No nodes",
+    "noNodes": "No active nodes",
     "nodesVersion": "Configuration version {{version}}",
     "start": {
       "title": "Getting started",
@@ -797,7 +797,7 @@
     "version": "Version {{version}}: propagating to the nodes…",
     "propagating": "Version {{version}}: applied by {{applied}} of {{total}} nodes…",
     "propagated": "Version {{version}}: applied by all {{total}} nodes in {{seconds}} s",
-    "noNodes": "Version {{version}}. No registered node to propagate it to.",
+    "noNodes": "Version {{version}}. No active node to propagate it to.",
     "slow": "Version {{version}}: not every node has applied it yet. Check the status under Installation."
   },
   "problem": {

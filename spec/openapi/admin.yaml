@@ -4694,23 +4694,32 @@ components:
               value: {}
     ConfigPropagation:
       type: object
+      description: |
+        Counts only the active nodes: not revoked, and seen in the last 90 seconds. A
+        running node asks for the snapshot at least every 30 seconds, so a stopped node
+        (for example the idle slot of an installation made with `lgw`) leaves the count
+        after a minute and a half, and a node that has never asked never enters it. The
+        nodes list (`/installation/nodes`) shows every node with its `last_seen_at`.
       required: [version, nodes_total, nodes_applied]
       properties:
         version:
           type: integer
         nodes_total:
           type: integer
+          description: Active nodes.
         nodes_applied:
           type: integer
+          description: Active nodes that have applied this version or a later one.
         first_applied_at:
           oneOf:
             - $ref: '#/components/schemas/Timestamp'
             - type: 'null'
+          description: When the first active node applied the version.
         last_applied_at:
           oneOf:
             - $ref: '#/components/schemas/Timestamp'
             - type: 'null'
-          description: When all nodes have applied the version.
+          description: When all active nodes have applied the version.
     ConfigDocument:
       type: object
       description: |

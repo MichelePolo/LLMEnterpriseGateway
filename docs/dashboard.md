@@ -32,7 +32,8 @@ pratiche sono in [development.md](development.md#console).
 - **Chiavi mostrate una volta sola** alla creazione; poi solo prefisso e ultimi caratteri.
   Accanto alla chiave appena creata ci sono gli indirizzi per Claude Code, Codex e i client
   OpenAI-compatibili, mai blocchi di configurazione con la chiave dentro.
-- **Ogni salvataggio** mostra la nuova versione e il tempo di propagazione ai nodi.
+- **Ogni salvataggio** mostra la nuova versione e il tempo di propagazione ai nodi attivi,
+  quelli che hanno chiesto la configurazione negli ultimi 90 secondi.
 
 ## Bifrost è invisibile
 

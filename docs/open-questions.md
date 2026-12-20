@@ -66,6 +66,5 @@ esce dalla memoria; strumenti a testo libero evitati a monte con `supports_freef
 
 | Domanda | Blocca | Note |
 | --- | --- | --- |
-| La propagazione conta anche il nodo dello slot spento: un'installazione fatta con `lgw` mostra 1 nodo su 2 per sempre, e la panoramica della console non dà mai la configurazione come applicata dappertutto | No | I nodi registrati sono due, uno per slot ([ADR-0043](adr/0043-installazione-di-produzione-con-caddy-e-slot.md)). Contare solo i nodi visti di recente, o solo lo slot attivo? La guida oggi chiede almeno 1 ([provider.md](install/provider.md#verifica)) |
 | Un certificato `files` rinnovato richiede di riavviare Caddy, e `lgw` non ha un comando per farlo | No | La guida usa `docker restart` sul container di Caddy dell'installazione ([url-pubblico-e-tls.md](install/url-pubblico-e-tls.md#il-certificato-con-files)) |
 | L'URL pubblico non si cambia dopo l'installazione: `install` con un altro URL risponde `install.options_differ` | No | Cambiano il Caddyfile, le porte e il `gateway_url`. Un backup non basta per spostarsi su un'installazione nuova: le chiavi dei provider sono cifrate con la chiave master, che sta in `secrets/` e non nel backup |

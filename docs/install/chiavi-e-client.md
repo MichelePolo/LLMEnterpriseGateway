@@ -34,21 +34,23 @@ una volta sola: se il file si perde, se ne crea un'altra e si revoca questa
 ## La prima richiesta
 
 Una chiave nuova è una nuova versione della configurazione, che arriva ai nodi in pochi
-secondi. Prima aspetta che un nodo l'abbia applicata:
+secondi. Prima aspetta che i nodi attivi l'abbiano applicata:
 
 ```sh
 . ~/lgw-guida/lgw.sh
 org=$(cat ~/lgw-guida/org)
 for i in $(seq 1 30); do
+  total=$(lgw api GET "/organizations/$org/config/propagation" --field /body/nodes_total)
   applied=$(lgw api GET "/organizations/$org/config/propagation" --field /body/nodes_applied)
-  [ "$applied" -ge 1 ] && break
+  [ "$total" -ge 1 ] && [ "$applied" -eq "$total" ] && break
   sleep 1
 done
-echo "nodi con l'ultima configurazione: $applied"
+echo "nodi con l'ultima configurazione: $applied su $total"
 ```
 
-**Risultato atteso:** almeno `1`. Con `0` dopo mezzo minuto, guarda i log del nodo:
-`lgw logs gateway --lines 100`.
+**Risultato atteso:** `1 su 1`. Con `0 su 1` dopo mezzo minuto, guarda i log del nodo:
+`lgw logs gateway --lines 100`; con `0 su 0` nessun nodo chiede la configurazione, e
+`lgw status` dice quale servizio non è pronto.
 
 Poi la richiesta, attraverso Caddy e l'URL pubblico, come farà un client. La chiave passa
 a `curl` da stdin; il modello è il primo di `MODELS`. Una richiesta a un fornitore remoto

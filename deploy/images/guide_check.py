@@ -225,7 +225,8 @@ class Guide(Check):
 
     def propagated(self):
         """What provider.md says of the propagation: two nodes registered, one per slot,
-        and the one running applies the configuration within seconds."""
+        but only the running one is active, and it applies the configuration within
+        seconds."""
         path = f"/organizations/{self.read('org')}/config/propagation"
         body: dict = {}
         for _ in range(30):
@@ -234,8 +235,8 @@ class Guide(Check):
             if body.get("nodes_applied", 0) >= 1:
                 break
             time.sleep(1)
-        self.check(body.get("nodes_total") == 2 and body.get("nodes_applied") == 1,
-                   f"propagazione: 1 nodo su 2 registrati, quello acceso ({body})")
+        self.check(body.get("nodes_total") == 1 and body.get("nodes_applied") == 1,
+                   f"propagazione: 1 nodo attivo su 1, quello acceso ({body})")
 
     def installed(self, out: dict[str, list[str]]):
         """What the pages before the uninstallation promise, while the installation is
