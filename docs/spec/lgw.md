@@ -40,6 +40,7 @@ contratto.
 | `logs` | | `<servizio>`, `--lines <n>` (predefinito `200`), `--since <durata>` |
 | `api` | | `<metodo> <percorso>`, `--body-file`, `--secret-in`, `--secret-out`, `--idempotency-key`, `--if-match`, `--field`, `--set` |
 | `uninstall` | con `--purge-data` | `--purge-data`: toglie anche database, backup e segreti |
+| `client` | | `<cli>` (`claude-code`, `codex`, `aider`, `opencode`, `pi`), `--key-file`, obbligatoria; `--url`, `--model` (ripetibile), `--default-model`, `--bin-dir`, `--config-dir` ([sotto](#lgw-client)) |
 | `version` | | |
 
 - `check` esegue tutti i controlli e li riporta tutti, anche dopo il primo che non passa:
@@ -271,6 +272,77 @@ un segreto, e questo vale anche per i corpi delle risposte:
   - non è per i segreti, che nella riga di comando `ps` mostrerebbe: quelli arrivano da
     file con `--secret-in`.
 
+## `lgw client`
+
+`lgw client <cli>` configura una CLI di coding perché usi il gateway, senza toccare la
+configurazione della persona ([ADR-0052](../adr/0052-configurazione-iniziale-in-locale.md)).
+Scrive un lanciatore, `<cli>-lgw`, e i file della CLI in una cartella sua. Gira sul
+computer dove la persona usa la CLI, con il suo utente: non serve un'installazione né il
+token di amministrazione.
+
+- **Il gateway.** `--url` è l'URL del gateway, senza `/v1`. Senza, vale l'URL pubblico
+  dell'installazione di `--dir`; se lì non c'è un'installazione, è `usage.option_missing`.
+  Credenziali, query e frammento nell'URL sono `usage.invalid`, perché finirebbero nei
+  file della CLI; nei file va la forma normalizzata dell'URL, senza `/v1` e senza la barra
+  finale. Un URL `http://` verso un host che non è questo computer dà l'avviso
+  `client.plain_http`: la chiave viaggerebbe in chiaro.
+- **La chiave.** `--key-file` è un file con una chiave del gateway, che la persona o
+  `lgw api --secret-out` hanno scritto. Deve esistere, non essere vuoto e non essere
+  leggibile da altri utenti (`secret.file_exposed`, rimedio `chmod 600`). `lgw` non la
+  copia: il lanciatore la rilegge dal file a ogni avvio.
+- **I modelli.** `lgw` chiede `GET <url>/v1/models` con la chiave: è anche la prova che
+  URL e chiave funzionano. Prende i modelli che sanno fare chat e usare strumenti
+  (`gateway.chat` e `gateway.tools`), o quelli di `--model`, che devono saper fare chat.
+  Ignora i nomi fuori dalla regola dell'Admin API (`^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$`),
+  che un gateway vero non serve: nei file di alcune CLI certi caratteri hanno un
+  significato, e in quello di OpenCode `{file:...}` leggerebbe un file della persona.
+  Il modello di partenza è `--default-model`, altrimenti il primo dell'elenco. Di ognuno
+  scrive nei file della CLI finestra di contesto, uscita massima, ragionamento e immagini.
+  Le CLI che hanno un solo valore per tutta la sessione (contesto e uscita massima di
+  Claude Code e Codex) ricevono il più piccolo fra i modelli scelti: un modello più grande
+  compatta prima del necessario, nessuno va oltre il suo contesto. Un modello sotto i 64k
+  token di contesto, o senza un contesto noto, dà l'avviso `client.small_context`.
+- **Dove scrive.** Il lanciatore in `--bin-dir`, predefinita `~/.local/bin`; i file della
+  CLI in `--config-dir`/`<cli>`, con `--config-dir` predefinita
+  `$XDG_CONFIG_HOME/lgw/clients` (`~/.config/lgw/clients`). Le cartelle che crea hanno
+  permessi `700`, i file `600`, il lanciatore `700`. Nient'altro, e degli altri file della
+  persona non apre nulla: di un file che ha già il nome del lanciatore legge solo la
+  seconda riga, per sapere se l'ha scritto lui.
+- **Rieseguirlo.** Riscrive i suoi file, per esempio dopo un modello nuovo, e `changed`
+  dice se qualcosa è cambiato. Un file che esiste e che non ha scritto lui lo lascia com'è
+  ed esce con `client.file_conflict`, prima di scrivere qualunque cosa: il lanciatore
+  porta in seconda riga il marcatore `# Written by lgw client`, e la cartella della CLI un
+  file `.lgw-client` con l'elenco dei suoi file.
+- **Avvisi.** `client.cli_missing` se l'eseguibile della CLI non è nel `PATH`: il
+  lanciatore è pronto, e installare la CLI è un'azione della persona.
+  `client.bin_dir_not_in_path` se `--bin-dir` non è nel `PATH`: `result.run` dà allora il
+  percorso intero.
+
+Ogni lanciatore:
+- si rifiuta di partire, con un messaggio su stderr e uscita `1`, se il file della chiave
+  manca o è vuoto: senza credenziale una CLI può ripiegare sul login del suo fornitore e
+  mandarlo al gateway;
+- non mette mai la chiave in una riga di comando né in un file suo. Dove la CLI sa
+  leggerla da un file o da un comando, la chiave non entra nemmeno nell'ambiente del
+  processo: i comandi che la CLI esegue per il modello ereditano l'ambiente, e un `env`
+  la porterebbe nella conversazione;
+- passa alla CLI tutti gli argomenti che riceve, per esempio un altro modello.
+
+Cosa scrive per ogni CLI ([clients.md](../clients.md) dice con quale versione è provato):
+
+| `<cli>` | Lanciatore | File in `<config-dir>/<cli>/` | Come resta fuori la configurazione della persona | La chiave |
+| --- | --- | --- | --- | --- |
+| `claude-code` | `claude-lgw` | `settings.json`, `home/` | `CLAUDE_CONFIG_DIR` su `home/`, senza login; le impostazioni in `--settings`, che vincono anche su quelle del progetto | `apiKeyHelper`, che legge il file; il lanciatore toglie `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN` e `CLAUDE_CODE_OAUTH_TOKEN`, che la precederebbero |
+| `codex` | `codex-lgw` | nessuno | Provider, modello, contesto e soglia di compattazione con `-c`, sopra il `config.toml` della persona; credenziali effimere (`cli_auth_credentials_store`) | Nell'ambiente, `LGW_CLIENT_KEY` per `env_key`: Codex toglie le variabili `*KEY*` ai comandi che esegue |
+| `aider` | `aider-lgw` | `conf.yml`, `metadata.json` | `--config` legge solo il suo file; l'URL in `AIDER_OPENAI_API_BASE`, che vince sui `.env` | Nell'ambiente, `AIDER_OPENAI_API_KEY`: Aider non sa leggerla altrimenti, ed esegue comandi solo con il consenso della persona |
+| `opencode` | `opencode-lgw` | `opencode.json` | `OPENCODE_CONFIG` con il suo file, sopra quelli della persona, e il server privato (`--standalone`) | `{file:...}` nel suo file |
+| `pi` | `pi-lgw` | `models.json`, `settings.json` | `PI_CODING_AGENT_DIR` sulla sua cartella | `!cat` del file in `models.json` |
+
+Il risultato porta `cli`, `url`, il percorso del `launcher`, la `config_dir` (per Codex,
+che non ha file, `lgw` non la crea), i `models`
+con i loro dati, il `default_model`, i `files` scritti con `changed` per ognuno, `run`
+(il comando da lanciare) e `cli_found`.
+
 ## Uscita JSON
 
 Un oggetto, sempre con la stessa forma:
@@ -321,6 +393,8 @@ significato cambia, si crea un codice nuovo.
 | `release.not_found` | 2 | La versione di `upgrade --to` non esiste, o il suo rilascio non ha `lgw` e `SHA256SUMS`. Con un repository privato, senza il token dei rilasci o con un token che non vede il repository, GitHub risponde allo stesso modo |
 | `backup.not_found` | 2 | Il file di `restore` non esiste o non è un backup di `lgw` |
 | `secret.file_unreadable` | 2 | Un file di `--secret-in` o di un'opzione `-file` non si legge o è vuoto. `details.file` lo nomina |
+| `secret.file_exposed` | 2 | Il file di `--key-file` si legge anche da altri utenti. `details.file` lo nomina |
+| `client.model_unknown` | 2 | Un modello di `--model` o `--default-model` non è fra quelli che la chiave vede, o non sa fare chat. `details.model` lo nomina |
 | `api.request_refused` | 2 | L'Admin API ha risposto con un `4xx`. `details.status` e `details.problem` riportano la risposta |
 | `api.field_missing` | 2 | Il risultato di `lgw api` non ha il campo di `--field`. La richiesta è stata eseguita: `details.status` ne dà lo stato, `details.field` il puntatore |
 | `confirmation.required` | 3 | Operazione H5 senza `--confirm`. `details.plan` elenca cosa farebbe |
@@ -338,6 +412,9 @@ significato cambia, si crea un codice nuovo.
 | `release.checksum_mismatch` | 4 | Il `lgw` scaricato per l'aggiornamento non corrisponde al checksum del rilascio |
 | `tls.files_invalid` | 4 | Con `--tls files`: certificato o chiave mancanti, illeggibili, scaduti o che non combaciano. Con `reload` e `reconfigure` resta in uso il certificato di prima |
 | `database.unreachable` | 4 | Il database esterno non risponde, o rifiuta le credenziali |
+| `client.unreachable` | 4 | Il gateway non risponde all'URL di `lgw client`, o non risponde come un gateway. `details.url` lo nomina |
+| `client.unauthorized` | 4 | Il gateway rifiuta la chiave di `--key-file`: sbagliata, revocata o scaduta |
+| `client.no_models` | 4 | La chiave non vede nessun modello che sappia fare chat e usare strumenti |
 | `control_plane.not_ready` | 5 | Il piano di controllo non è pronto entro il tempo massimo |
 | `node.not_ready` | 5 | Il nodo nuovo non è pronto entro il tempo massimo. Lo slot vecchio resta in servizio; il piano di controllo, aggiornato per primo, resta alla versione nuova, che serve anche i nodi della precedente. `details.slot` nomina lo slot fermato |
 | `caddy.not_ready` | 5 | Caddy non è in esecuzione, o rifiuta la configurazione nuova. `details.caddy` riporta la sua risposta, se c'è |
@@ -350,6 +427,7 @@ significato cambia, si crea un codice nuovo.
 | `setup.done_elsewhere` | 6 | Il primo avvio risulta già completato da qualcun altro, e `lgw` non ha il token di amministrazione |
 | `upgrade.older_version` | 6 | `upgrade --to` indica una versione più vecchia di quella installata: si torna indietro con `rollback` |
 | `rollback.no_previous` | 6 | Non c'è una versione precedente a cui tornare |
+| `client.file_conflict` | 6 | Un file che `lgw client` deve scrivere esiste e non l'ha scritto lui. Nulla è cambiato. `details.file` lo nomina |
 
 ## Codici degli avvisi
 
@@ -358,3 +436,7 @@ significato cambia, si crea un codice nuovo.
 | `tls.off` | Installazione senza TLS: va bene dietro un proxy che fa il TLS, da dichiarare fra i proxy fidati, o per una prova |
 | `oidc.redirect_uri_changed` | `reconfigure` ha cambiato l'URL pubblico e c'è un identity provider attivo: il redirect URI nuovo, nel messaggio, va registrato nell'identity provider, altrimenti l'accesso alla console fallisce |
 | `limits.per_node_during_upgrade` | Aggiornamento senza Valkey: mentre i due slot sono accesi, i limiti contano per nodo ([ADR-0043](../adr/0043-installazione-di-produzione-con-caddy-e-slot.md#conseguenze)) |
+| `client.cli_missing` | L'eseguibile della CLI non è nel `PATH`: il lanciatore è pronto, la CLI va installata |
+| `client.bin_dir_not_in_path` | La cartella del lanciatore non è nel `PATH`: `result.run` dà il percorso intero |
+| `client.small_context` | Un modello scelto ha meno di 64k token di contesto, o un contesto che il gateway non conosce: il messaggio li nomina |
+| `client.plain_http` | L'URL è `http://` e non porta a questo computer: la chiave viaggia in chiaro |

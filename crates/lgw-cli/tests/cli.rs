@@ -188,33 +188,51 @@ fn install_from_a_development_build_touches_nothing() {
 }
 
 fn one_answer(status: u16, body: &'static str) -> (u16, std::thread::JoinHandle<String>) {
+    let (port, handle) = answers(1, status, body);
+    (
+        port,
+        std::thread::spawn(move || handle.join().unwrap().remove(0)),
+    )
+}
+
+/// A server that gives the same answer `count` times on one port, and returns the
+/// requests it got.
+fn answers(
+    count: usize,
+    status: u16,
+    body: &'static str,
+) -> (u16, std::thread::JoinHandle<Vec<String>>) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
     let handle = std::thread::spawn(move || {
-        let (mut stream, _) = listener.accept().unwrap();
-        let mut reader = BufReader::new(stream.try_clone().unwrap());
-        let mut head = String::new();
-        let mut length = 0;
-        loop {
-            let mut line = String::new();
-            reader.read_line(&mut line).unwrap();
-            if let Some(v) = line.to_ascii_lowercase().strip_prefix("content-length:") {
-                length = v.trim().parse().unwrap();
-            }
-            head.push_str(&line);
-            if line == "\r\n" {
-                break;
-            }
-        }
-        let mut body_in = vec![0; length];
-        reader.read_exact(&mut body_in).unwrap();
-        write!(
-            stream,
-            "HTTP/1.1 {status} X\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
-            body.len()
-        )
-        .unwrap();
-        head + &String::from_utf8(body_in).unwrap()
+        (0..count)
+            .map(|_| {
+                let (mut stream, _) = listener.accept().unwrap();
+                let mut reader = BufReader::new(stream.try_clone().unwrap());
+                let mut head = String::new();
+                let mut length = 0;
+                loop {
+                    let mut line = String::new();
+                    reader.read_line(&mut line).unwrap();
+                    if let Some(v) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+                        length = v.trim().parse().unwrap();
+                    }
+                    head.push_str(&line);
+                    if line == "\r\n" {
+                        break;
+                    }
+                }
+                let mut body_in = vec![0; length];
+                reader.read_exact(&mut body_in).unwrap();
+                write!(
+                    stream,
+                    "HTTP/1.1 {status} X\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                    body.len()
+                )
+                .unwrap();
+                head + &String::from_utf8(body_in).unwrap()
+            })
+            .collect()
     });
     (port, handle)
 }
@@ -513,4 +531,370 @@ fn upgrade_keeps_each_read_token_in_its_own_file() {
     assert!(!root.join("secrets/docker").exists());
     assert!(!v.to_string().contains("fake-"), "{v}");
     std::fs::remove_dir_all(root).unwrap();
+}
+
+/// A `/v1/models` answer of the gateway: one model for coding, one without tools, one
+/// for embeddings only.
+const MODELS: &str = r#"{"object":"list","data":[
+  {"id":"qwen4:64k","object":"model","owned_by":"ollama","gateway":{"chat":true,"embeddings":false,"vision":true,"documents":false,"reasoning":true,"tools":true,"context_window":65536}},
+  {"id":"plain","object":"model","owned_by":"ollama","gateway":{"chat":true,"embeddings":false,"vision":false,"documents":false,"reasoning":false,"tools":false,"context_window":4096}},
+  {"id":"embed","object":"model","owned_by":"ollama","gateway":{"chat":false,"embeddings":true,"vision":false,"documents":false,"reasoning":false,"tools":false}}
+]}"#;
+
+const FAKE_KEY: &str = "lgw-fake-client-key";
+
+/// `lgw` with its own home and `PATH`, as the person runs it.
+fn lgw_as(home: &Path, path: &str, args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_lgw"))
+        .args(args)
+        .env("HOME", home)
+        .env("PATH", path)
+        .env_remove("XDG_CONFIG_HOME")
+        .output()
+        .expect("lgw runs")
+}
+
+/// A person's folder: `home/`, the key in a private file, and in `fakebin/` a fake CLI
+/// that writes down its arguments and environment in `$LGW_TEST_SEEN` instead of starting.
+fn person(name: &str, executable: &str) -> (PathBuf, PathBuf) {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = temp(name);
+    let key = dir.join("key");
+    std::fs::write(&key, format!("{FAKE_KEY}\n")).unwrap();
+    std::fs::set_permissions(&key, std::fs::Permissions::from_mode(0o600)).unwrap();
+    std::fs::create_dir_all(dir.join("fakebin")).unwrap();
+    std::fs::create_dir_all(dir.join("home")).unwrap();
+    let fake = dir.join("fakebin").join(executable);
+    std::fs::write(
+        &fake,
+        "#!/bin/sh\n{ echo ARGS; for a in \"$@\"; do echo \"$a\"; done; echo ENV; env; } > \"$LGW_TEST_SEEN\"\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+    (dir, key)
+}
+
+fn mode(path: &Path) -> u32 {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::metadata(path).unwrap().permissions().mode() & 0o777
+}
+
+fn codes(v: &Value) -> Vec<&str> {
+    v["warnings"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|w| w["code"].as_str().unwrap())
+        .collect()
+}
+
+#[test]
+fn client_writes_launchers_that_keep_the_key_off_the_command_line() {
+    // The CLI, its executable, and whether the key reaches the CLI's environment: only
+    // where the CLI can neither read a file nor run a command for it.
+    let cases = [
+        ("claude-code", "claude", false),
+        ("codex", "codex", true),
+        ("aider", "aider", true),
+        ("opencode", "opencode", false),
+        ("pi", "pi", false),
+    ];
+    for (cli, executable, key_in_env) in cases {
+        let (dir, key) = person(&format!("client-{cli}"), executable);
+        let home = dir.join("home");
+        let bin = home.join(".local/bin");
+        let path = format!(
+            "{}:{}:/usr/bin:/bin",
+            dir.join("fakebin").display(),
+            bin.display()
+        );
+        let (port, requests) = answers(2, 200, MODELS);
+        let url = format!("http://127.0.0.1:{port}/v1/");
+        let args = [
+            "client",
+            cli,
+            "--json",
+            "--key-file",
+            key.to_str().unwrap(),
+            "--url",
+            &url,
+        ];
+        let v = object(&lgw_as(&home, &path, &args));
+        assert_eq!(
+            (&v["ok"], &v["changed"]),
+            (&json!(true), &json!(true)),
+            "{cli}: {v}"
+        );
+        assert!(!v.to_string().contains(FAKE_KEY), "{v}");
+        assert!(codes(&v).is_empty(), "{v}");
+        let r = &v["result"];
+        assert_eq!(r["url"], format!("http://127.0.0.1:{port}"));
+        assert_eq!(r["default_model"], "qwen4:64k");
+        assert_eq!(
+            r["models"].as_array().unwrap().len(),
+            1,
+            "only the one with tools"
+        );
+        assert_eq!(r["run"], format!("{executable}-lgw"));
+        assert_eq!(r["cli_found"], true);
+
+        let launcher = PathBuf::from(r["launcher"].as_str().unwrap());
+        assert_eq!(launcher, bin.join(format!("{executable}-lgw")));
+        assert_eq!(mode(&launcher), 0o700);
+        let folder = PathBuf::from(r["config_dir"].as_str().unwrap());
+        assert_eq!(folder, home.join(".config/lgw/clients").join(cli));
+        for f in r["files"].as_array().unwrap() {
+            let p = PathBuf::from(f["path"].as_str().unwrap());
+            assert_eq!(f["changed"], true);
+            if p != launcher {
+                assert_eq!(mode(&p), 0o600, "{}", p.display());
+            }
+            assert!(!std::fs::read_to_string(&p).unwrap().contains(FAKE_KEY));
+        }
+        if folder.exists() {
+            assert_eq!(mode(&folder), 0o700);
+        }
+
+        // Again, with the same answer: nothing changes.
+        let again = object(&lgw_as(&home, &path, &args));
+        assert_eq!(again["changed"], false, "{again}");
+        assert!(
+            again["result"]["files"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|f| f["changed"] == false)
+        );
+        for head in requests.join().unwrap() {
+            let head = head.to_ascii_lowercase();
+            assert!(head.starts_with("get /v1/models "), "{head}");
+            assert!(head.contains(&format!("authorization: bearer {FAKE_KEY}")));
+        }
+
+        // The launcher starts the CLI with the person's arguments, never with the key, and
+        // without a key of the person's that would come before the gateway's.
+        let seen = dir.join("seen");
+        let run = Command::new(&launcher)
+            .args(["--flag", "two words"])
+            .env("PATH", &path)
+            .env("HOME", &home)
+            .env("LGW_TEST_SEEN", &seen)
+            .env("ANTHROPIC_API_KEY", "the-persons-own-key")
+            .output()
+            .unwrap();
+        let stderr = String::from_utf8_lossy(&run.stderr);
+        assert!(run.status.success(), "{cli}: {stderr}");
+        let seen_text = std::fs::read_to_string(&seen).unwrap();
+        let (args_part, env_part) = seen_text.split_once("\nENV\n").unwrap();
+        assert!(
+            args_part.ends_with("\n--flag\ntwo words"),
+            "{cli}: {args_part}"
+        );
+        assert!(!args_part.contains(FAKE_KEY), "{cli}: {args_part}");
+        assert_eq!(env_part.contains(FAKE_KEY), key_in_env, "{cli}: {env_part}");
+        if cli == "claude-code" {
+            assert!(!env_part.contains("the-persons-own-key"));
+            let config = format!("CLAUDE_CONFIG_DIR={}", folder.join("home").display());
+            assert!(env_part.lines().any(|l| l == config), "{env_part}");
+            assert!(folder.join("home").is_dir());
+        }
+
+        // Without the key the launcher refuses, and the CLI does not start.
+        std::fs::remove_file(&seen).unwrap();
+        std::fs::write(&key, "").unwrap();
+        let refused = Command::new(&launcher)
+            .env("PATH", &path)
+            .env("LGW_TEST_SEEN", &seen)
+            .output()
+            .unwrap();
+        assert_eq!(refused.status.code(), Some(1), "{cli}");
+        assert!(String::from_utf8_lossy(&refused.stderr).contains("la chiave del gateway"));
+        assert!(!seen.exists());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+}
+
+#[test]
+fn client_never_overwrites_files_it_did_not_write() {
+    let (dir, key) = person("client-conflict", "pi");
+    let home = dir.join("home");
+    let path = "/usr/bin:/bin";
+    let bin = dir.join("bin");
+    let config = dir.join("config");
+    let run = |cli: &str, port: u16| {
+        object(&lgw_as(
+            &home,
+            path,
+            &[
+                "client",
+                cli,
+                "--json",
+                "--key-file",
+                key.to_str().unwrap(),
+                "--url",
+                &format!("http://127.0.0.1:{port}"),
+                "--model",
+                "plain",
+                "--bin-dir",
+                bin.to_str().unwrap(),
+                "--config-dir",
+                config.to_str().unwrap(),
+            ],
+        ))
+    };
+    // A configuration of the person's in the folder lgw would write in.
+    let theirs = config.join("pi/settings.json");
+    std::fs::create_dir_all(theirs.parent().unwrap()).unwrap();
+    std::fs::write(&theirs, "{\"theirs\": true}\n").unwrap();
+    let (port, _r) = one_answer(200, MODELS);
+    let v = run("pi", port);
+    assert_eq!(v["error"]["code"], "client.file_conflict", "{v}");
+    assert_eq!(v["exit_code"], 6);
+    assert_eq!(v["error"]["details"]["file"], theirs.display().to_string());
+    assert_eq!(codes(&v), ["client.small_context"], "plain has 4096 tokens");
+    assert_eq!(
+        std::fs::read_to_string(&theirs).unwrap(),
+        "{\"theirs\": true}\n"
+    );
+    assert!(!bin.exists() && !config.join("pi/models.json").exists());
+
+    // A command of the person's with the launcher's name.
+    std::fs::create_dir_all(&bin).unwrap();
+    std::fs::write(bin.join("codex-lgw"), "#!/bin/sh\necho mine\n").unwrap();
+    let (port, _r) = one_answer(200, MODELS);
+    let v = run("codex", port);
+    assert_eq!(v["error"]["code"], "client.file_conflict", "{v}");
+    assert_eq!(
+        v["error"]["details"]["file"],
+        bin.join("codex-lgw").display().to_string()
+    );
+    assert_eq!(
+        std::fs::read_to_string(bin.join("codex-lgw")).unwrap(),
+        "#!/bin/sh\necho mine\n"
+    );
+
+    // Neither the CLI nor the folder of the launcher on PATH: it works, and says so.
+    let (port, _r) = one_answer(200, MODELS);
+    let v = run("aider", port);
+    assert_eq!(v["ok"], true, "{v}");
+    let mut warnings = codes(&v);
+    warnings.sort();
+    assert_eq!(
+        warnings,
+        [
+            "client.bin_dir_not_in_path",
+            "client.cli_missing",
+            "client.small_context"
+        ]
+    );
+    assert_eq!(v["result"]["cli_found"], false);
+    assert_eq!(
+        v["result"]["run"],
+        bin.join("aider-lgw").display().to_string()
+    );
+    assert_eq!(v["result"]["default_model"], "plain");
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn client_checks_key_url_and_models_before_writing_anything() {
+    use std::os::unix::fs::PermissionsExt;
+    let (dir, key) = person("client-refusals", "pi");
+    let home = dir.join("home");
+    let k = key.to_str().unwrap().to_string();
+    let attempt = |extra: &[&str]| {
+        let mut args = vec!["client", "pi", "--json", "--key-file", &k];
+        args.extend_from_slice(extra);
+        object(&lgw_as(&home, "/usr/bin:/bin", &args))
+    };
+    let error = |v: &Value| {
+        (
+            v["error"]["code"].as_str().map(str::to_string),
+            v["exit_code"].as_i64(),
+        )
+    };
+
+    // No URL and no installation to take it from.
+    let empty = dir.join("no-install");
+    let v = attempt(&["--dir", empty.to_str().unwrap()]);
+    assert_eq!(
+        error(&v),
+        (Some("usage.option_missing".into()), Some(2)),
+        "{v}"
+    );
+    assert_eq!(v["error"]["details"]["option"], "--url");
+
+    let v = attempt(&["--url", "ftp://127.0.0.1"]);
+    assert_eq!(error(&v), (Some("usage.invalid".into()), Some(2)), "{v}");
+
+    // The key readable by others: refused before any request.
+    std::fs::set_permissions(&key, std::fs::Permissions::from_mode(0o644)).unwrap();
+    let v = attempt(&["--url", "http://127.0.0.1:1"]);
+    assert_eq!(
+        error(&v),
+        (Some("secret.file_exposed".into()), Some(2)),
+        "{v}"
+    );
+    assert_eq!(v["error"]["details"]["file"], key.display().to_string());
+    std::fs::set_permissions(&key, std::fs::Permissions::from_mode(0o600)).unwrap();
+
+    let closed = TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
+    let v = attempt(&["--url", &format!("http://127.0.0.1:{closed}")]);
+    assert_eq!(
+        error(&v),
+        (Some("client.unreachable".into()), Some(4)),
+        "{v}"
+    );
+    assert_eq!(
+        v["error"]["details"]["url"],
+        format!("http://127.0.0.1:{closed}")
+    );
+
+    let (port, _r) = one_answer(401, r#"{"error":{"message":"invalid key"}}"#);
+    let v = attempt(&["--url", &format!("http://127.0.0.1:{port}")]);
+    assert_eq!(
+        error(&v),
+        (Some("client.unauthorized".into()), Some(4)),
+        "{v}"
+    );
+
+    // Something else answering on that port: an OpenAI-like list without our field.
+    let (port, _r) = one_answer(
+        200,
+        r#"{"object":"list","data":[{"id":"x","object":"model"}]}"#,
+    );
+    let v = attempt(&["--url", &format!("http://127.0.0.1:{port}")]);
+    assert_eq!(
+        error(&v),
+        (Some("client.unreachable".into()), Some(4)),
+        "{v}"
+    );
+
+    let (port, _r) = one_answer(200, MODELS);
+    let v = attempt(&[
+        "--url",
+        &format!("http://127.0.0.1:{port}"),
+        "--model",
+        "embed",
+    ]);
+    assert_eq!(
+        error(&v),
+        (Some("client.model_unknown".into()), Some(2)),
+        "{v}"
+    );
+    assert_eq!(v["error"]["details"]["model"], "embed");
+
+    let (port, _r) = one_answer(
+        200,
+        r#"{"object":"list","data":[{"id":"plain","object":"model","gateway":{"chat":true,"tools":false}}]}"#,
+    );
+    let v = attempt(&["--url", &format!("http://127.0.0.1:{port}")]);
+    assert_eq!(error(&v), (Some("client.no_models".into()), Some(4)), "{v}");
+
+    assert!(!home.join(".local").exists() && !home.join(".config").exists());
+    std::fs::remove_dir_all(dir).unwrap();
 }

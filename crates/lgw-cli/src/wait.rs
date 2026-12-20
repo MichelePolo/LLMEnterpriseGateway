@@ -72,6 +72,9 @@ mod tests {
         let port = listener.local_addr().unwrap().port();
         assert!(tcp_open("127.0.0.1", port));
         drop(listener);
-        assert!(!tcp_open("127.0.0.1", port));
+        // Not at once: a test spawning a process in another thread holds a copy of the
+        // socket in the child until its exec, and the port still accepts until then.
+        let closed = || !tcp_open("127.0.0.1", port);
+        assert!(until(Duration::from_secs(5), closed));
     }
 }

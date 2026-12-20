@@ -1,0 +1,26 @@
+{
+  "schema_version": "0.1.2",
+  "ok": true,
+  "command": "client",
+  "lgw_version": "0.4.0",
+  "changed": true,
+  "exit_code": 0,
+  "result": {
+    "cli": "claude-code",
+    "url": "http://127.0.0.1:18080",
+    "launcher": "/home/persona/.local/bin/claude-lgw",
+    "config_dir": "/home/persona/.config/lgw/clients/claude-code",
+    "default_model": "qwen4:64k",
+    "models": [
+      {"name": "qwen4:64k", "context_window": 65536, "tools": true, "reasoning": true, "vision": true},
+      {"name": "agility:latest", "context_window": 262144, "tools": true, "reasoning": true, "vision": false}
+    ],
+    "files": [
+      {"path": "/home/persona/.config/lgw/clients/claude-code/settings.json", "changed": true},
+      {"path": "/home/persona/.config/lgw/clients/claude-code/.lgw-client", "changed": true},
+      {"path": "/home/persona/.local/bin/claude-lgw", "changed": true}
+    ],
+    "run": "claude-lgw",
+    "cli_found": true
+  }
+}

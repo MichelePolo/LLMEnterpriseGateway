@@ -1,0 +1,17 @@
+{
+  "schema_version": "0.1.2",
+  "ok": false,
+  "command": "client",
+  "lgw_version": "0.4.0",
+  "changed": false,
+  "exit_code": 6,
+  "error": {
+    "code": "client.file_conflict",
+    "message": "Il file /home/persona/.local/bin/claude-lgw esiste e non l'ha scritto lgw client: non lo tocco.",
+    "remedy": "Chiedi alla persona se toglierlo, oppure scegli un'altra cartella con --bin-dir.",
+    "details": {"file": "/home/persona/.local/bin/claude-lgw"}
+  },
+  "warnings": [
+    {"code": "client.small_context", "message": "nimble:latest ha 8194 token di contesto: per una CLI di coding ne servono almeno 64k."}
+  ]
+}
