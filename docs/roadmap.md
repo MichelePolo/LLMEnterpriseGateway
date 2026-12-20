@@ -1317,7 +1317,7 @@ repository è privato, l'agente riceve anche i due file con i token di sola lett
 - La propagazione delle tracce verso il sidecar Bifrost ([observability.md](observability.md)).
 - La visibilità di repository, release e immagini: pubblici da subito, scelta di Michele
   del 2026-12-20, quando le run del repository privato si sono fermate per i minuti finiti
-  ([ADR-0050](adr/0050-repository-pubblico-da-subito.md), proposto). L'email resta nella
+  ([ADR-0050](adr/0050-repository-pubblico-da-subito.md)). L'email resta nella
   storia. Poi la guida perde il passo dei due token di sola lettura
   ([ADR-0046](adr/0046-due-token-di-sola-lettura.md)), e prima della 0.3.0 arrivano le note
   di terze parti.

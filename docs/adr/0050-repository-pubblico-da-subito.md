@@ -1,8 +1,9 @@
 # ADR-0050: Repository, release e immagini pubblici da subito
 
-- **Stato:** Proposto
+- **Stato:** Accettato
 - **Data:** 2026-12-20
-- **Decisori:** Michele Polo (2026-12-20: l'email resta nella storia, le run non si pagano)
+- **Decisori:** Michele Polo (2026-12-20: l'email resta nella storia, le run non si pagano;
+  accettato il 2026-12-20)
 
 Supera solo il punto «La visibilità» dell'[ADR-0049](0049-licenza-agpl.md). Licenza,
 contributi e il resto di quell'ADR restano come sono.

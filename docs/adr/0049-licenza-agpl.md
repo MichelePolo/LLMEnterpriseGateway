@@ -1,6 +1,6 @@
 # ADR-0049: Licenza AGPL-3.0 per il primo rilascio pubblico
 
-- **Stato:** Accettato
+- **Stato:** Accettato; in parte superato da [ADR-0050](0050-repository-pubblico-da-subito.md) (la visibilità)
 - **Data:** 2026-12-20
 - **Decisori:** Michele Polo (la licenza AGPL, 2026-12-20; accettato il 2026-12-20)
 
