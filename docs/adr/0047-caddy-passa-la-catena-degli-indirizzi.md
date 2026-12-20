@@ -1,9 +1,9 @@
 # ADR-0047: Caddy passa la catena degli indirizzi, decide il piano di controllo
 
-- **Stato:** Proposto
+- **Stato:** Accettato
 - **Data:** 2026-12-20
 - **Decisori:** Michele Polo (richiesta del 2026-12-20: correggere prima di allegare la
-  guida al rilascio)
+  guida al rilascio; accettato il 2026-12-20)
 
 Completa l'[ADR-0041](0041-intestazione-dell-indirizzo-del-client.md) per l'installazione
 dell'[ADR-0043](0043-installazione-di-produzione-con-caddy-e-slot.md), in cui Caddy sta
