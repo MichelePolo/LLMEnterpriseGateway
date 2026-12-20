@@ -1,7 +1,7 @@
 # ADR-0053: Ollama sullo stesso computer raggiunto dal loopback
 
-- **Stato:** Proposto
-- **Data:** 2026-12-21
+- **Stato:** Accettato
+- **Data:** 2026-12-21 (accettato lo stesso giorno)
 - **Decisori:** Michele Polo
 
 Supera solo il punto 2, «Ollama sullo stesso computer», dell'[ADR-0052](0052-configurazione-iniziale-in-locale.md),

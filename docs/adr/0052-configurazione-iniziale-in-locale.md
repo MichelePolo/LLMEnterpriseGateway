@@ -1,6 +1,6 @@
 # ADR-0052: Configurazione iniziale in locale, con Ollama e le CLI di coding
 
-- **Stato:** Accettato
+- **Stato:** Accettato, punto 2 superato dall'[ADR-0053](0053-ollama-sullo-stesso-computer-dal-loopback.md)
 - **Data:** 2026-12-20 (accettato lo stesso giorno)
 - **Decisori:** Michele Polo (scenario e scelte del 2026-12-20)
 
