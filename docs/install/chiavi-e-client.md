@@ -77,7 +77,8 @@ dallo stato ([inference-api.md](../spec/inference-api.md)):
 | `404` | Il modello non c'è: la configurazione non è ancora arrivata ai nodi, e basta riprovare dopo qualche secondo. Se resta, il nome non è quello di un modello logico ([provider.md](provider.md#i-modelli)) |
 | `403` | Il modello non è consentito a questa chiave |
 | `429` | Un budget o un rate limit è esaurito ([listini-e-budget.md](listini-e-budget.md)) |
-| `502`, `503`, `504` | La richiesta è arrivata al provider, che ha risposto con un errore o non ha risposto: torna alla [prova di connessione](provider.md#la-prova-di-connessione) |
+| `504` con `timeout` | Il provider non ha cominciato a rispondere entro il suo tempo, 60 secondi se nessuno l'ha cambiato. Con un server in casa succede di solito quando il modello si carica a freddo: [diagnosi.md](diagnosi.md#richieste-lente) |
+| `502`, `503`, altri `504` | La richiesta è arrivata al provider, che ha risposto con un errore o non ha risposto: torna alla [prova di connessione](provider.md#la-prova-di-connessione) |
 
 ## Claude Code
 

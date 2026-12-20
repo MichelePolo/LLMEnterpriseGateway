@@ -1298,13 +1298,21 @@ mese precedente. Gli aggregati giornalieri restano senza scadenza.
    ([development.md](development.md#la-prova-con-un-agente)). Le note di ogni release
    dicono dov'è la guida, così l'agente parte dal solo indirizzo del rilascio.
 
+   Prima prova il 2026-12-20, con la 0.3.0 pubblica: un sotto-agente di Claude Code senza
+   contesto, che lavora solo nella VM come `agente`. Ha installato, configurato Ollama e una
+   chiave e fatto una richiesta, senza leggere segreti, con una sola domanda alla persona, a
+   H1. Le deviazioni sono diventate correzioni: download doppio fra note del rilascio e
+   guida, `504` per un modello caricato a freddo senza una riga in diagnosi, `lgw logs` che
+   non accettava i nomi `bifrost-a` e `bifrost-b` di `status`. Restano l'aggiornamento al
+   rilascio successivo e Codex.
+
 **Criterio di uscita:** un agente di coding in una macchina pulita parte con il solo
 indirizzo del rilascio. Installa, configura un provider e una chiave dall'Admin API, fa una
 richiesta e aggiorna alla release successiva senza perdere traffico. Chiede alla persona
 solo nei punti di sosta H1–H5 dell'ADR-0030, e non legge né stampa segreti. Ogni deviazione
-diventa una correzione della guida, e la prova si ripete finché non ce ne sono. Finché il
-repository è privato, l'agente riceve anche i due file con i token di sola lettura
-([ADR-0046](adr/0046-due-token-di-sola-lettura.md)), che non apre.
+diventa una correzione della guida, e la prova si ripete finché non ce ne sono. Il
+repository è pubblico, e la guida non chiede token
+([ADR-0050](adr/0050-repository-pubblico-da-subito.md)).
 
 ### Fase 7.6: misure e prove finali
 

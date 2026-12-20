@@ -259,7 +259,8 @@ pub struct ApiArgs {
     pub set: Vec<String>,
 }
 
-/// The services `lgw logs` knows. `gateway` and `bifrost` are those of the active slot.
+/// The services `lgw logs` knows: every name `lgw status` shows, plus `gateway` and
+/// `bifrost`, those of the active slot.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
 pub enum Service {
     ControlPlane,
@@ -267,6 +268,8 @@ pub enum Service {
     GatewayA,
     GatewayB,
     Bifrost,
+    BifrostA,
+    BifrostB,
     Caddy,
     Postgres,
     Valkey,

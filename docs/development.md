@@ -759,6 +759,14 @@ Si annota ogni deviazione: un comando che la guida non scrive, una domanda fuori
 di sosta, un segreto letto o stampato. Ognuna diventa una correzione della guida; poi la VM
 si butta e la prova riparte.
 
+**Senza il login nella VM.** La prova si può fare anche da una sessione di Claude Code sul
+PC: un sotto-agente nuovo, senza contesto, riceve il messaggio del punto 1 e lavora solo
+con `python3 deploy/vm/agent_vm.py ssh agente -- bash -l -s`, uno script su stdin per
+comando, senza leggere nulla del PC. Ai punti di sosta si ferma con le domande per la
+persona; chi l'ha lanciato fa la persona (i comandi del punto 2 come `persona`) e gli
+risponde, e alla fine il sotto-agente consegna il risultato e il diario delle deviazioni.
+Così è andata la prima prova, il 2026-12-20 ([roadmap](roadmap.md)).
+
 ## Console
 
 **Stack:** Vite, React, TypeScript, Tailwind CSS 4, componenti
