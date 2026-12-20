@@ -51,7 +51,9 @@ mese.
 
 Valori da fissare con misure reali sul proof of concept:
 
-- Overhead aggiunto dal gateway al primo token (p50, p99).
+- Overhead aggiunto dal gateway al primo token (p50, p99). Misurato il 2026-12-20 sul
+  nodo, senza Caddy né Bifrost: meno di un millisecondo a p50, 1,4 ms a p95
+  ([development.md](../development.md#overhead-del-nodo)).
 - Richieste al secondo per nodo e per core.
 - Tempo di propagazione di una modifica dalla console ai nodi.
 - Massimo sforamento accettato sui rate limit globali.
