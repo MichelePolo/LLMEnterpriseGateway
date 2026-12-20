@@ -415,6 +415,7 @@ async fn main() -> anyhow::Result<()> {
         .map(|t| lgw_config::secrets::NodeKey::from_token(t.expose()));
     let state = Arc::new(AppState::new(initial.and_then(|s| {
         Runtime::new(s, node_key.as_ref())
+            .map(|rt| rt.with_bifrost_url(boot.bifrost_url.as_deref()))
             .inspect_err(|e| tracing::error!(error = %e, "local snapshot refused: its access policies do not compile"))
             .ok()
     }), metering));

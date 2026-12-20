@@ -146,6 +146,10 @@ pub struct GatewayBootstrap {
     /// SIGINT the node reports not ready but keeps serving this long, so that the proxy in
     /// front moves new requests elsewhere before it stops accepting connections.
     pub shutdown_delay: std::time::Duration,
+    /// `GATEWAY_BIFROST_URL`: this node's own Bifrost sidecar, in place of the address the
+    /// snapshot gives every node. Two nodes on one host, as the two slots of an `lgw`
+    /// installation (ADR-0043), each have their own.
+    pub bifrost_url: Option<String>,
 }
 
 /// Default of `GATEWAY_SHUTDOWN_DELAY_SECONDS`: a proxy that checks readiness every
@@ -186,8 +190,13 @@ impl GatewayBootstrap {
                     ),
                 })?,
         };
+        let bifrost_url = match env.get("GATEWAY_BIFROST_URL") {
+            Some(_) => Some(http_url(env, "GATEWAY_BIFROST_URL")?),
+            None => None,
+        };
         Ok(Self {
             shutdown_delay: std::time::Duration::from_secs(shutdown_delay),
+            bifrost_url,
             counter_store_url,
             control_plane_url,
             node_token: env.get("GATEWAY_NODE_TOKEN").map(Secret::new),
@@ -278,6 +287,18 @@ mod tests {
         assert_eq!(cfg.spool_dir, std::path::PathBuf::from("lgw-events"));
         assert!(cfg.counter_store_url.is_none());
         assert_eq!(cfg.shutdown_delay, std::time::Duration::from_secs(5));
+        assert!(cfg.bifrost_url.is_none());
+        let own = GatewayBootstrap::from_env(&MapEnv(HashMap::from([(
+            "GATEWAY_BIFROST_URL",
+            "http://127.0.0.1:47191/",
+        )])))
+        .unwrap();
+        assert_eq!(own.bifrost_url.as_deref(), Some("http://127.0.0.1:47191"));
+        let wrong = GatewayBootstrap::from_env(&MapEnv(HashMap::from([(
+            "GATEWAY_BIFROST_URL",
+            "127.0.0.1:47191",
+        )])));
+        assert!(wrong.is_err());
         let bad = GatewayBootstrap::from_env(&MapEnv(HashMap::from([(
             "GATEWAY_COUNTER_STORE_URL",
             "valkey:6379",

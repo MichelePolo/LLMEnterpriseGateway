@@ -25,6 +25,8 @@ pub struct Source {
     pub path: Option<PathBuf>,
     /// Opens the provider credentials of the snapshots (ADR-0032), derived from the token.
     pub node_key: NodeKey,
+    /// `GATEWAY_BIFROST_URL`: the node's own Bifrost, over the snapshot's.
+    pub bifrost_url: Option<String>,
 }
 
 impl Source {
@@ -48,6 +50,7 @@ impl Source {
             token,
             key: signing::parse_public_key(key)?,
             path: boot.snapshot_path.clone(),
+            bifrost_url: boot.bifrost_url.clone(),
         }))
     }
 }
@@ -260,7 +263,8 @@ async fn poll(state: &AppState, src: &Source, client: &reqwest::Client) -> anyho
     }
     // Compile the policies before anything else changes: a snapshot this node cannot
     // enforce is refused whole, and never becomes the copy a restart starts from.
-    let runtime = Runtime::new(snapshot, Some(&src.node_key))?;
+    let runtime =
+        Runtime::new(snapshot, Some(&src.node_key))?.with_bifrost_url(src.bifrost_url.as_deref());
     let s = &runtime.snapshot;
     tracing::info!(version = s.version(), hash = %s.hash, counts = ?s.summary(), "snapshot applied");
     if let Some(path) = &src.path
@@ -356,6 +360,7 @@ mod tests {
             key: key.verifying_key(),
             path: Some(path.clone()),
             node_key: NodeKey::from_token(NODE_TOKEN),
+            bifrost_url: Some("http://127.0.0.1:47191".into()),
         };
         let state = AppState::new(None, Metering::start("/gateway/test".into(), vec![]));
         let client = reqwest::Client::new();
@@ -388,6 +393,11 @@ mod tests {
         assert_eq!(in_use(), Some(5));
         assert_eq!(std::fs::read(&path).unwrap(), v5);
         assert!(sig_path(&path).exists());
+        // The node's own Bifrost: in the runtime, never in the signed copy on disk.
+        let bifrost = state
+            .current()
+            .and_then(|rt| rt.bifrost_url().map(str::to_string));
+        assert_eq!(bifrost.as_deref(), Some("http://127.0.0.1:47191"));
 
         // An older one, or the same again, signed as it should be: the version never
         // goes back, so a snapshot from before a revocation cannot be played again.
@@ -432,6 +442,7 @@ mod tests {
             spool_dir: path.parent().unwrap().to_path_buf(),
             counter_store_url: None,
             shutdown_delay: std::time::Duration::ZERO,
+            bifrost_url: None,
         };
         let verifying = key.verifying_key();
         let loaded = || load_disk(&boot, Some(&verifying)).map(|s| s.version());

@@ -606,6 +606,78 @@ async fn messages_are_forwarded_faithfully() {
     assert_eq!(ev[0].data["usage"]["input_tokens"], 11);
 }
 
+/// Two slots on one host each call their own Bifrost (ADR-0043), whatever address the
+/// snapshot gives every node.
+#[tokio::test]
+async fn the_node_calls_its_own_bifrost_over_the_snapshots() {
+    let ollama = fake_ollama().await;
+    let snapshot = snapshot_with(&ollama, |doc| {
+        doc["sidecars"]["bifrost"]["base_url"] = json!("http://127.0.0.1:9");
+    })
+    .await;
+    let metering = || Metering::start("/gateway/test".into(), vec![]);
+    let dead = Runtime::new(snapshot.clone(), Some(&node_key())).unwrap();
+    assert_eq!(dead.bifrost_url(), Some("http://127.0.0.1:9"));
+    let state = Arc::new(AppState::new(Some(dead), metering()));
+    let body = claude_code_body("Ciao", false);
+    let (status, _, _) =
+        call_at(&state, "/v1/messages", body.clone(), Some(KEY), CLAUDE_CODE).await;
+    assert_ne!(status, StatusCode::OK, "the snapshot's Bifrost is down");
+
+    let own = fake_bifrost().await;
+    let runtime = Runtime::new(snapshot, Some(&node_key()))
+        .unwrap()
+        .with_bifrost_url(Some(&own));
+    assert_eq!(runtime.bifrost_url(), Some(own.as_str()));
+    let state = Arc::new(AppState::new(Some(runtime), metering()));
+    let (status, _, body) = call_at(&state, "/v1/messages", body, Some(KEY), CLAUDE_CODE).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert!(body.contains("Da Claude"));
+}
+
+#[test]
+fn a_snapshot_without_bifrost_stays_without() {
+    let raw = include_str!("../../../spec/fixtures/snapshot/0.9/example.json");
+    let mut doc: Value = serde_json::from_str(raw).unwrap();
+    doc["sidecars"] = json!({});
+    doc["providers"]
+        .as_array_mut()
+        .unwrap()
+        .retain(|p| p["adapter"] != "bifrost");
+    let keep: Vec<String> = doc["providers"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p["id"].as_str().unwrap().to_string())
+        .collect();
+    doc["deployments"]
+        .as_array_mut()
+        .unwrap()
+        .retain(|d| keep.iter().any(|k| d["provider_id"] == k.as_str()));
+    let deployments: Vec<String> = doc["deployments"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|d| d["id"].as_str().unwrap().to_string())
+        .collect();
+    for m in doc["models"].as_array_mut().unwrap() {
+        m["route"]["targets"]
+            .as_array_mut()
+            .unwrap()
+            .retain(|t| deployments.iter().any(|d| t["deployment_id"] == d.as_str()));
+    }
+    doc["models"]
+        .as_array_mut()
+        .unwrap()
+        .retain(|m| !m["route"]["targets"].as_array().unwrap().is_empty());
+    doc["prices"] = json!([]);
+    let snapshot = Snapshot::from_json(doc.to_string().as_bytes()).unwrap();
+    let runtime = Runtime::new(snapshot, Some(&node_key()))
+        .unwrap()
+        .with_bifrost_url(Some("http://127.0.0.1:47191"));
+    assert_eq!(runtime.bifrost_url(), None);
+}
+
 #[tokio::test]
 async fn messages_stream_is_relayed_byte_for_byte() {
     let (state, sink) = node(&fake_ollama().await).await;

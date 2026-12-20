@@ -88,6 +88,8 @@ pub struct Runtime {
     pub snapshot: Snapshot,
     self_hosted: SelfHosted,
     bifrost: Option<Arc<BifrostAdapter>>,
+    /// The address of the Bifrost sidecar in use: the snapshot's, or this node's own.
+    bifrost_url: Option<String>,
     strategies: Vec<Box<dyn RoutingStrategy>>,
     /// Access policies of the snapshot, compiled once (ADR-0026).
     policies: Engine,
@@ -255,6 +257,12 @@ impl ProviderAdapter for Unconfigured {
     }
 }
 
+fn bifrost_adapter(base_url: &str) -> Arc<BifrostAdapter> {
+    Arc::new(BifrostAdapter::new(BifrostConfig {
+        base_url: base_url.to_string(),
+    }))
+}
+
 impl Runtime {
     /// Fails if a policy of the snapshot does not compile against the schema of this node:
     /// the snapshot is then refused and the node keeps the one in use. `key` opens the
@@ -263,19 +271,38 @@ impl Runtime {
     pub fn new(snapshot: Snapshot, key: Option<&NodeKey>) -> Result<Self, EngineError> {
         let policies = Engine::build(&snapshot.document.policies)?;
         let credentials = credentials(&snapshot, key);
-        let bifrost = snapshot.document.sidecars.bifrost.as_ref().map(|s| {
-            Arc::new(BifrostAdapter::new(BifrostConfig {
-                base_url: s.base_url.clone(),
-            }))
-        });
+        let bifrost_url = snapshot
+            .document
+            .sidecars
+            .bifrost
+            .as_ref()
+            .map(|s| s.base_url.clone());
         Ok(Self {
             self_hosted: SelfHosted::new(&snapshot),
             snapshot,
-            bifrost,
+            bifrost: bifrost_url.as_deref().map(bifrost_adapter),
+            bifrost_url,
             strategies: vec![Box::new(PriorityStrategy)],
             policies,
             credentials,
         })
+    }
+
+    /// Uses the node's own Bifrost (`GATEWAY_BIFROST_URL`) instead of the snapshot's. A
+    /// snapshot without Bifrost stays without: no provider needs it.
+    pub fn with_bifrost_url(mut self, own: Option<&str>) -> Self {
+        if let Some(url) = own
+            && self.bifrost_url.is_some()
+        {
+            self.bifrost = Some(bifrost_adapter(url));
+            self.bifrost_url = Some(url.to_string());
+        }
+        self
+    }
+
+    /// The Bifrost sidecar this node calls, if a provider of the snapshot needs one.
+    pub fn bifrost_url(&self) -> Option<&str> {
+        self.bifrost_url.as_deref()
     }
 
     fn target(&self, deployment_id: &str) -> Option<Target> {
