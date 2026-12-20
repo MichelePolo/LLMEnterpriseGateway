@@ -420,9 +420,10 @@ stampati; alla fine rimuove tutto.
 
 In CI lo fa [images.yml](../.github/workflows/images.yml): sulle pull request che toccano
 le immagini, `lgw`, il workflow del rilascio, `Cargo.lock` o il toolchain, e su `main` dopo
-ogni merge che cambia il codice. Dopo la prova di fumo fa anche la prova generale del
-rilascio ([sotto](#rilasci)). La build in release dei due binari dura parecchi minuti, per
-questo non gira su ogni pull request.
+ogni merge che cambia il codice. Dopo la prova di fumo fa la prova generale del rilascio
+([sotto](#rilasci)), poi le prove d'installazione e d'aggiornamento di `lgw`
+([sotto](#il-comando-lgw)). Il job dura una ventina di minuti, quasi tutti per le build:
+per questo non gira su ogni pull request.
 
 ## Il comando `lgw`
 
@@ -493,7 +494,9 @@ libera, in una cartella temporanea, e controlla:
   controllo ripristinato.
 
 Ogni uscita `--json` è validata con lo schema. Alla fine toglie container, volumi,
-registro e cartella. Sul PC dura un paio di minuti, quasi tutti per la compilazione.
+registro e cartella. Sul PC dura un paio di minuti, quasi tutti per la compilazione. In CI
+gira in [images.yml](../.github/workflows/images.yml), dopo la prova di fumo, insieme alla
+prova dell'aggiornamento.
 
 **La prova dell'aggiornamento.** Con le stesse immagini:
 
