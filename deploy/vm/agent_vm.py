@@ -280,16 +280,27 @@ def check_isolation(vm: Path) -> None:
     It guards against mistakes, not against a hostile agent: with the `docker` group the
     agent is root in the VM, and could remove it.
     """
+    keep = "La VM resta accesa per la diagnosi; `destroy` la toglie."
+    table = remote(vm, "persona", "sudo nft list table inet lgw_vm")
+    if table.returncode != 0 or f"ip daddr {HOST} drop" not in table.stdout:
+        raise Failure(f"Il firewall della VM non è caricato. {keep}")
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
         listener.bind(("127.0.0.1", 0))
         listener.listen()
         port = listener.getsockname()[1]
         for host in (HOST, "fec0::2"):
             probe = remote(vm, "agente", f"timeout 5 bash -c 'exec 3<>/dev/tcp/{host}/{port}'")
+            # Blocked means 124 (timeout: the packet was dropped) or 1 (no route, refused).
+            # Anything else, ssh's 255 included, proves nothing: fail closed.
             if probe.returncode == 0:
                 raise Failure(
                     f"Dalla VM si raggiunge il loopback del PC ({host}): il firewall non "
-                    "funziona. La VM resta accesa per la diagnosi; `destroy` la toglie."
+                    f"funziona. {keep}"
+                )
+            if probe.returncode not in (1, 124):
+                raise Failure(
+                    f"Non riesco a verificare l'isolamento verso {host} "
+                    f"(uscita {probe.returncode}). {keep}"
                 )
 
 
