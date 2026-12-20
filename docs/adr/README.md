@@ -63,3 +63,4 @@ discussione.
 | [0044](0044-comando-lgw.md) | Il comando `lgw` per installare e gestire, scritto in Rust | Accettato |
 | [0045](0045-rilasci-release-please-e-immagini.md) | Rilasci con release-please, immagini su GHCR e `lgw` legato alle immagini per digest | Accettato, in parte superato da 0046 |
 | [0046](0046-due-token-di-sola-lettura.md) | Due token di sola lettura finché il repository è privato | Accettato |
+| [0047](0047-caddy-passa-la-catena-degli-indirizzi.md) | Caddy passa la catena degli indirizzi, decide il piano di controllo | Proposto |

@@ -256,12 +256,20 @@ fn scalar(value: &Value) -> String {
 
 /// The Caddyfile. `/v1/*`, the inference API, goes to the node of a ready slot; the rest
 /// (console, Admin API, distribution) to the control plane.
+///
+/// Caddy does not decide whom to trust (ADR-0047): it puts the address that connects to
+/// it at the end of `X-Forwarded-For` and of `Forwarded`, and the control plane reads the
+/// chain with the trusted proxies of the installation settings. "Trusting" every address
+/// makes Caddy append to `X-Forwarded-For` instead of replacing it; Caddy's own idea of
+/// the client (`{client_ip}`) is used nowhere. `X-Forwarded-Host` and `-Proto` written by
+/// a client are dropped, and Caddy sets its own, as it does for an untrusted caller.
 pub fn caddyfile(state: &State) -> String {
     let o = &state.options;
     // The active health checks log every failure: with one slot stopped, a line a
     // second. `lgw status` shows the readiness of the slots instead.
     let mut global = vec![
         "\tadmin off".to_string(),
+        "\tservers {\n\t\ttrusted_proxies static 0.0.0.0/0 ::/0\n\t}".to_string(),
         "\tlog {\n\t\texclude http.handlers.reverse_proxy.health_checker.active\n\t}".to_string(),
     ];
     if let Some(email) = &o.acme_email {
@@ -288,6 +296,13 @@ pub fn caddyfile(state: &State) -> String {
          \n\
          {site} {{\n\
          {tls}\
+         \t# The caller goes at the end of the chains; the control plane decides (ADR-0047).\n\
+         \trequest_header -X-Forwarded-Host\n\
+         \trequest_header -X-Forwarded-Proto\n\
+         \t@caller_v4 remote_ip 0.0.0.0/0\n\
+         \trequest_header @caller_v4 +Forwarded \"for={{remote_host}}\"\n\
+         \t@caller_v6 remote_ip ::/0\n\
+         \trequest_header @caller_v6 +Forwarded `for=\"[{{remote_host}}]\"`\n\
          \thandle /v1/* {{\n\
          \t\t# Both slots: only the ready one gets requests (ADR-0043).\n\
          \t\treverse_proxy {gw_a} {gw_b} {{\n\
@@ -510,6 +525,26 @@ mod tests {
             ),
             "{files}"
         );
+    }
+
+    #[test]
+    fn caddy_passes_the_caller_at_the_end_of_both_chains() {
+        // ADR-0047: Caddy appends to X-Forwarded-For (it "trusts" everyone) and adds a
+        // Forwarded line with the caller, IPv6 in quotes and brackets as RFC 7239 wants;
+        // the forwarded host and scheme are Caddy's own.
+        let caddy = caddyfile(&sample_state(47081));
+        for line in [
+            "\tservers {\n\t\ttrusted_proxies static 0.0.0.0/0 ::/0\n\t}\n",
+            "\trequest_header -X-Forwarded-Host\n",
+            "\trequest_header -X-Forwarded-Proto\n",
+            "\t@caller_v4 remote_ip 0.0.0.0/0\n\trequest_header @caller_v4 +Forwarded \"for={remote_host}\"\n",
+            "\t@caller_v6 remote_ip ::/0\n\trequest_header @caller_v6 +Forwarded `for=\"[{remote_host}]\"`\n",
+        ] {
+            assert!(caddy.contains(line), "{line:?} in\n{caddy}");
+        }
+        let site = caddy.find("\nhttp://:47080 {").unwrap();
+        let header = caddy.find("\trequest_header -X-Forwarded-Host").unwrap();
+        assert!(site < header && header < caddy.find("\thandle /v1/*").unwrap());
     }
 
     #[test]

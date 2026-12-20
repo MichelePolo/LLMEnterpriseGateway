@@ -1264,9 +1264,11 @@ mese precedente. Gli aggregati giornalieri restano senza scadenza.
    esegue i blocchi così come sono scritti, in CI, dall'installazione alla
    disinstallazione ([come](development.md#il-comando-lgw)); un test confronta i codici
    di [diagnosi.md](install/diagnosi.md) con quelli di `lgw`. Scrivendola sono emersi
-   quattro limiti, nelle [domande aperte](open-questions.md#installazione): il più serio
-   è che Caddy lascia passare `Forwarded` come arriva, e non conosce i proxy davanti a
-   sé.
+   quattro limiti, nelle [domande aperte](open-questions.md#installazione). Il più serio,
+   corretto subito dopo con l'[ADR-0047](adr/0047-caddy-passa-la-catena-degli-indirizzi.md):
+   Caddy lasciava passare `Forwarded` come arriva, e sostituiva l'`X-Forwarded-For` di un
+   proxy davanti a lui. Ora mette in fondo a entrambe chi si collega, e di chi fidarsi lo
+   decide il piano di controllo.
 8. La prova con un agente:
    - una VM QEMU sul PC, creata e buttata via da uno script;
    - Claude Code, poi Codex;

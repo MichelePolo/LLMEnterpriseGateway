@@ -351,6 +351,52 @@ mod tests {
     }
 
     #[test]
+    fn behind_caddy_the_caller_is_the_last_entry() {
+        // ADR-0047: Caddy, on 127.0.0.1, appends the address that connects to it to
+        // X-Forwarded-For and adds a Forwarded line with it (the Caddyfile of lgw-cli,
+        // render.rs). What a client writes stays on the left.
+        let caddy = ip("127.0.0.1");
+        let chains = |client: &str, caller: &str, v6: bool| {
+            let node = if v6 {
+                format!("for=\"[{caller}]\"")
+            } else {
+                format!("for={caller}")
+            };
+            [
+                headers(&[("x-forwarded-for", &format!("{client}, {caller}"))]),
+                headers(&[
+                    ("forwarded", &format!("for={client}")),
+                    ("forwarded", &node),
+                ]),
+            ]
+        };
+        for header in [
+            ClientAddressHeader::XForwardedFor,
+            ClientAddressHeader::Forwarded,
+        ] {
+            let i = usize::from(header == ClientAddressHeader::Forwarded);
+            // Only Caddy trusted: whoever connects is the client, whatever it wrote.
+            let only_caddy = proxies(&["127.0.0.1/32"], header);
+            let h = &chains("6.6.6.6", "198.51.100.7", false)[i];
+            assert_eq!(
+                only_caddy.client(caddy, h),
+                ip("198.51.100.7"),
+                "{header:?}"
+            );
+            let h = &chains("6.6.6.6", "2001:db8::7", true)[i];
+            assert_eq!(only_caddy.client(caddy, h), ip("2001:db8::7"), "{header:?}");
+            // A trusted proxy in front of Caddy: its entry names the client.
+            let with_proxy = proxies(&["127.0.0.1/32", "10.0.0.0/8"], header);
+            let h = &chains("198.51.100.9", "10.0.0.5", false)[i];
+            assert_eq!(
+                with_proxy.client(caddy, h),
+                ip("198.51.100.9"),
+                "{header:?}"
+            );
+        }
+    }
+
+    #[test]
     fn a_6to4_client_is_not_the_proxy_it_embeds() {
         let p = proxies(&["10.0.0.0/8"], ClientAddressHeader::XForwardedFor);
         let h = headers(&[("x-forwarded-for", "1.2.3.4")]);
