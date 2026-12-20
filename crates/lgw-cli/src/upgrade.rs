@@ -10,6 +10,7 @@
 //! command run again resumes where it stopped. While a rollback is in progress, the
 //! previous version is the one recorded: [`converge`] forgets it at the end.
 
+use std::path::Path;
 use std::time::Duration;
 
 use serde_json::json;
@@ -85,10 +86,15 @@ fn upgrade_to(
             "Indica la versione di un rilascio, per esempio --to 0.3.0.",
         )
     })?;
-    let given = args
+    let given_registry = args
         .registry_token_file
         .as_ref()
         .map(|file| read_secret_file(file, "--registry-token-file"))
+        .transpose()?;
+    let given_releases = args
+        .releases_token_file
+        .as_ref()
+        .map(|file| read_secret_file(file, "--releases-token-file"))
         .transpose()?;
     let state = dir.load_state()?;
     let installed = Version::parse(&state.version)
@@ -113,12 +119,22 @@ fn upgrade_to(
             )));
         }
         let lock = dir.lock()?;
-        let token = keep_token(dir, given)?;
+        // Both kept now: the new lgw reads them from secrets/ (ADR-0046).
+        keep(
+            &dir.registry_token(),
+            given_registry,
+            "--registry-token-file",
+        )?;
+        let releases = keep(
+            &dir.releases_token(),
+            given_releases,
+            "--releases-token-file",
+        )?;
         say(&format!(
             "scarico lgw {} dal rilascio v{}",
             args.to, args.to
         ));
-        let binary = release::fetch(dir, &args.to, token.as_ref())?;
+        let binary = release::fetch(dir, &args.to, releases.as_ref())?;
         drop(lock);
         say(&format!("passo il comando a {}", binary.display()));
         return Err(release::hand_over(&binary, &args.to));
@@ -126,7 +142,16 @@ fn upgrade_to(
 
     let _lock = dir.lock()?;
     let mut state = dir.load_state()?;
-    let token = keep_token(dir, given)?;
+    let token = keep(
+        &dir.registry_token(),
+        given_registry,
+        "--registry-token-file",
+    )?;
+    keep(
+        &dir.releases_token(),
+        given_releases,
+        "--releases-token-file",
+    )?;
     let mut run = Run::new(dir, probe, timeout, None, token);
     let resuming = target == installed;
     let from = match (&state.previous, resuming) {
@@ -293,7 +318,7 @@ fn roll_back(
 
     let _lock = dir.lock()?;
     let mut state = dir.load_state()?;
-    let token = keep_token(dir, None)?;
+    let token = keep(&dir.registry_token(), None, "--registry-token-file")?;
     let mut run = Run::new(dir, probe, timeout, None, token);
     if restore {
         if !database::is_dump(&previous.backup) {
@@ -379,15 +404,16 @@ fn converged(state: &State) -> bool {
             .is_none_or(|p| p.version != state.version)
 }
 
-/// The registry token: the one given now, which replaces the one kept, or the one kept.
-fn keep_token(dir: &InstallDir, given: Option<Secret>) -> Result<Option<Secret>, Failure> {
-    let file = dir.registry_token();
+/// A read token kept in `file`: the one given now with `option`, which replaces the one
+/// kept, or the one kept. Each token has its own file and goes only to its own service
+/// (ADR-0046).
+fn keep(file: &Path, given: Option<Secret>, option: &str) -> Result<Option<Secret>, Failure> {
     match given {
         Some(token) => {
-            crate::dir::write_file(&file, token.expose(), 0o600)?;
+            crate::dir::write_file(file, token.expose(), 0o600)?;
             Ok(Some(token))
         }
-        None if file.is_file() => Ok(Some(read_secret_file(&file, "--registry-token-file")?)),
+        None if file.is_file() => Ok(Some(read_secret_file(file, option)?)),
         None => Ok(None),
     }
 }

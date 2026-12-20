@@ -146,6 +146,13 @@ pub struct InstallArgs {
         help = "Un file con il token di lettura del registro delle immagini"
     )]
     pub registry_token_file: Option<PathBuf>,
+
+    #[arg(
+        long,
+        value_name = "FILE",
+        help = "Un file con il token di lettura dei rilasci, per gli aggiornamenti"
+    )]
+    pub releases_token_file: Option<PathBuf>,
 }
 
 #[derive(Clone, Debug, Args)]
@@ -241,9 +248,16 @@ pub struct UpgradeArgs {
     #[arg(
         long,
         value_name = "FILE",
-        help = "Un file con un token nuovo per il registro e i rilasci; sostituisce quello tenuto"
+        help = "Un file con un token nuovo per il registro delle immagini; sostituisce quello tenuto"
     )]
     pub registry_token_file: Option<PathBuf>,
+
+    #[arg(
+        long,
+        value_name = "FILE",
+        help = "Un file con un token nuovo per i rilasci; sostituisce quello tenuto"
+    )]
+    pub releases_token_file: Option<PathBuf>,
 }
 
 #[derive(Clone, Debug, Args)]

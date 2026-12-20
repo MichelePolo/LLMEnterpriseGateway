@@ -8,12 +8,15 @@ Lo script:
 1. carica in un registro locale due versioni delle immagini, con digest diversi: la
    seconda aggiunge solo un'etichetta;
 2. compila due lgw dagli stessi sorgenti, 0.90.0 e 0.91.0, ognuno con le sue immagini e
-   con i rilasci su un server finto con la forma dell'API di GitHub, che chiede il token;
-3. installa la 0.90.0 con un token del registro, e prova gli errori di upgrade: versione
-   più vecchia, rilascio che non c'è, checksum sbagliato;
+   con i rilasci su un server finto con la forma dell'API di GitHub, che chiede il token
+   dei rilasci;
+3. installa la 0.90.0 con i due token, del registro e dei rilasci (ADR-0046), dopo aver
+   visto rifiutare un token dei rilasci sbagliato prima di toccare l'host; poi prova gli
+   errori di upgrade: versione più vecchia, rilascio che non c'è, checksum sbagliato;
 4. aggiorna alla 0.91.0 con il lgw della 0.90.0, che scarica quello della 0.91.0 e gli
    passa il comando; il file arriva da un rinvio verso un altro host, che non deve
-   ricevere il token. Intanto chiede /v1 attraverso Caddy ogni 50 ms: nessuna richiesta
+   ricevere il token. Il token del registro non arriva mai al server dei rilasci, né quello
+   dei rilasci al registro. Intanto chiede /v1 attraverso Caddy ogni 50 ms: nessuna richiesta
    deve andare persa. Poi controlla versione, slot, immagini, bin/lgw e che ripetere non
    cambi nulla;
 5. simula una migrazione del piano di controllo nuovo e torna indietro con rollback: il
@@ -24,14 +27,16 @@ Ogni uscita JSON di lgw è validata con lo schema, se c'è il modulo jsonschema.
 lo script toglie container, volumi, registro e cartella, anche se un controllo fallisce.
 Esce con 0 se tutti i controlli passano, 1 altrimenti.
 """
-import argparse, hashlib, http.server, json, os, pathlib, shutil, subprocess, sys
+import argparse, base64, hashlib, http.server, json, os, pathlib, shutil, subprocess, sys
 import threading, time
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from install_check import ADMIN, REGISTRY, ROOT, Check, docker, free_port, get  # noqa: E402
 
 OLD, NEW, BROKEN = "0.90.0", "0.91.0", "0.92.0"
-TOKEN = "lgw-upgrade-check-token-0123456789"
+# Two read tokens, each for its own service (ADR-0046).
+REGISTRY_TOKEN = "lgw-upgrade-check-registry-0123456789"
+RELEASES_TOKEN = "lgw-upgrade-check-releases-0123456789"
 # A migration the control plane of 0.90.0 does not know: it refuses to start on it.
 FAKE_MIGRATION = ("INSERT INTO _sqlx_migrations (version, description, success, checksum,"
                   " execution_time) VALUES (99990101000000, 'upgrade check', true, '\\x00', 0)")
@@ -70,8 +75,11 @@ class ReleaseHandler(http.server.BaseHTTPRequestHandler):
         if self.path.startswith("/download/"):
             name = self.path.removeprefix("/download/")
             return self.send(200, server.files[name]) if name in server.files else self.send(404)
-        if self.headers.get("Authorization") != f"Bearer {TOKEN}":
+        auth = self.headers.get("Authorization")
+        if auth is None:
             return self.send(404)  # what GitHub says of a private repository
+        if auth != f"Bearer {RELEASES_TOKEN}":
+            return self.send(401)  # bad credentials
         prefix = "/repos/o/r/releases/tags/"
         if self.path.startswith(prefix):
             tag = self.path.removeprefix(prefix)
@@ -149,9 +157,22 @@ class Upgrade(Check):
         files[f"v{BROKEN}/SHA256SUMS"] = files[f"v{NEW}/SHA256SUMS"]
         for version in (NEW, BROKEN):
             self.releases.tags[f"v{version}"] = [f"v{version}/lgw", f"v{version}/SHA256SUMS"]
+        # The release of the installed lgw, which `install` reads to check the token.
+        self.releases.tags[f"v{OLD}"] = []
 
     def state(self) -> dict:
         return json.loads((self.dir / "state.json").read_text())
+
+    def token_in_docker_config(self, token: str) -> bool:
+        """Whether `token` is in the docker config of the installation, also as the
+        base64 of user:token that docker login writes."""
+        config = self.dir / "secrets/docker/config.json"
+        if not config.is_file():
+            return False
+        text = config.read_text()
+        decoded = [base64.b64decode(entry.get("auth", "")).decode(errors="replace")
+                   for entry in json.loads(text).get("auths", {}).values()]
+        return token in text or any(token in d for d in decoded)
 
     def services(self) -> dict:
         code, out = self.run_lgw("status")
@@ -175,21 +196,34 @@ class Upgrade(Check):
     def run(self) -> bool:
         self.prepare()
         port = free_port()
-        token_file = self.tmp / "registry-token"
-        token_file.write_text(TOKEN + "\n")
-        options = ["--public-url", f"http://127.0.0.1:{port}", "--tls", "off"]
+        tokens = {"registry": REGISTRY_TOKEN, "releases": RELEASES_TOKEN,
+                  "wrong": "lgw-upgrade-check-wrong-0123456789"}
+        for name, value in tokens.items():
+            (self.tmp / f"{name}-token").write_text(value + "\n")
+        options = ["--public-url", f"http://127.0.0.1:{port}", "--tls", "off",
+                   "--admin-email", ADMIN,
+                   "--registry-token-file", str(self.tmp / "registry-token")]
 
         print(f"Installazione della {OLD}")
-        code, out = self.run_lgw("--timeout", "180", "install", *options, "--admin-email", ADMIN,
-                                 "--registry-token-file", str(token_file))
+        code, out = self.run_lgw("install", *options,
+                                 "--releases-token-file", str(self.tmp / "wrong-token"))
+        self.check(code == 4 and out.get("error", {}).get("code") == "release.unauthorized"
+                   and not (self.dir / "state.json").exists(),
+                   "un token dei rilasci rifiutato: release.unauthorized, l'host non cambia")
+        code, out = self.run_lgw("--timeout", "180", "install", *options,
+                                 "--releases-token-file", str(self.tmp / "releases-token"))
         self.check(code == 0 and out["result"]["version"] == OLD, f"install della {OLD}")
         if code != 0:
             return False
         bin_lgw = self.dir / "bin/lgw"
         self.check(os.readlink(bin_lgw) == f"lgw-{OLD}", f"bin/lgw punta al lgw della {OLD}")
-        kept = self.dir / "secrets/registry-token"
-        self.check(kept.read_text() == TOKEN and kept.stat().st_mode & 0o777 == 0o600,
-                   "il token del registro è tenuto in secrets/, con permessi 600")
+        for name, label, value in (("registry", "del registro", REGISTRY_TOKEN),
+                                   ("releases", "dei rilasci", RELEASES_TOKEN)):
+            kept = self.dir / f"secrets/{name}-token"
+            self.check(kept.read_text() == value and kept.stat().st_mode & 0o777 == 0o600,
+                       f"il token {label} è tenuto in secrets/{name}-token, con permessi 600")
+        self.check(not self.token_in_docker_config(RELEASES_TOKEN),
+                   "il token dei rilasci non arriva alla configurazione di docker")
         self.lgw = str(bin_lgw)
 
         print("Errori di upgrade")
@@ -231,9 +265,13 @@ class Upgrade(Check):
                    and result.get("to") == NEW,
                    f"upgrade riesce in {time.monotonic() - started:.0f} s, eseguito dal lgw "
                    f"della {NEW}")
-        self.check(any(path.startswith("/repos/") and auth == f"Bearer {TOKEN}"
+        self.check(any(path.startswith("/repos/") and auth == f"Bearer {RELEASES_TOKEN}"
                        for path, auth in self.releases.seen),
-                   "il rilascio è chiesto con il token tenuto")
+                   "il rilascio è chiesto con il token dei rilasci tenuto")
+        self.check(not any(REGISTRY_TOKEN in auth for _, auth in self.releases.seen),
+                   "il token del registro non arriva mai al server dei rilasci")
+        self.check(not self.token_in_docker_config(RELEASES_TOKEN),
+                   "il token dei rilasci non arriva alla configurazione di docker")
         downloads = [auth for path, auth in self.releases.seen if path.startswith("/download/")]
         self.check(downloads and not any(downloads),
                    f"il rinvio verso un altro host non porta il token ({len(downloads)} file)")

@@ -24,7 +24,8 @@ nodo (passo 3) e immagini (passo 4) lo stesso giorno; il comando `lgw` (passo 5)
 2026-12-20: `version`, `check` e `api`, poi `install`, `status`, `logs` e `uninstall`, poi
 `backup` e `restore`, poi `upgrade` e `rollback`, provati in CI con un'installazione e un
 aggiornamento veri. release-please e il job del rilascio (passo 6) lo stesso giorno, con
-il primo rilascio di prova, la 0.2.0, privato. Prossimo: la guida (passo 7).
+il primo rilascio di prova, la 0.2.0, privato. Passo 7 in corso: prima i due token di sola
+lettura ([ADR-0046](adr/0046-due-token-di-sola-lettura.md)), poi la guida.
 La 7.4 (più nodi) è fatta il
 2026-12-19: richieste e richieste contemporanee contate nello store all'ammissione, con
 lease che scadono
@@ -1243,6 +1244,14 @@ mese precedente. Gli aggregati giornalieri restano senza scadenza.
      verifica il checksum e gli passa il comando;
    - quello entra in GHCR come utente `lgw` e scarica l'immagine privata.
 7. `INSTALL.md` e `docs/install/`, con i passi eseguiti in CI.
+
+   Prima della guida, il 2026-12-20: i due token di sola lettura
+   ([ADR-0046](adr/0046-due-token-di-sola-lettura.md)). Il token unico dell'ADR-0045 non
+   esiste, perché GHCR vuole un token classico e i rilasci privati uno fine-grained.
+   `install` e `upgrade` hanno `--releases-token-file` accanto a `--registry-token-file`,
+   ogni token ha il suo file in `secrets/` e va solo al suo servizio, e `check` prova
+   anche quello dei rilasci. `upgrade_check.py` controlla che nessuno dei due arrivi
+   all'altro servizio.
 8. La prova con un agente:
    - una VM QEMU sul PC, creata e buttata via da uno script;
    - Claude Code, poi Codex;
@@ -1255,8 +1264,8 @@ indirizzo del rilascio. Installa, configura un provider e una chiave dall'Admin 
 richiesta e aggiorna alla release successiva senza perdere traffico. Chiede alla persona
 solo nei punti di sosta H1–H5 dell'ADR-0030, e non legge né stampa segreti. Ogni deviazione
 diventa una correzione della guida, e la prova si ripete finché non ce ne sono. Finché il
-repository è privato, l'agente riceve anche un file con un token di sola lettura, che non
-apre.
+repository è privato, l'agente riceve anche i due file con i token di sola lettura
+([ADR-0046](adr/0046-due-token-di-sola-lettura.md)), che non apre.
 
 ### Fase 7.6: misure e prove finali
 
@@ -1268,8 +1277,8 @@ apre.
   `supports_freeform_tools`. La chiave la inserisce Michele.
 - La propagazione delle tracce verso il sidecar Bifrost ([observability.md](observability.md)).
 - La visibilità di repository, release e immagini, oggi privati: la decide Michele prima
-  del primo rilascio pubblico. Con tutto pubblico, la guida perde il passo del token di
-  sola lettura ([ADR-0045](adr/0045-rilasci-release-please-e-immagini.md)).
+  del primo rilascio pubblico. Con tutto pubblico, la guida perde il passo dei due token
+  di sola lettura ([ADR-0046](adr/0046-due-token-di-sola-lettura.md)).
 
 **Criterio di uscita:** i numeri sono pubblicati con il metodo per ripeterli. xAI risponde
 con la chiave vera e le due domande aperte su xAI si chiudono. Poi esce il primo rilascio

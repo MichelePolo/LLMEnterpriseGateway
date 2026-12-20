@@ -378,7 +378,12 @@ class Check:
                             "--profile", "slot-b", "-f", str(self.dir / "compose.yaml"),
                             "down", "--volumes", "--remove-orphans"], capture_output=True)
         subprocess.run(["docker", "rm", "-f", "-v", self.registry], capture_output=True)
-        for target in self.pushed:
+        # Also the images lgw pulled by digest from the local registry, which have no tag.
+        repos = {target.rsplit(":", 1)[0] for target in self.pushed}
+        listed = subprocess.run(["docker", "images", "--digests", "--format",
+                                 "{{.Repository}}@{{.Digest}}"],
+                                capture_output=True, text=True).stdout.split()
+        for target in self.pushed + [r for r in listed if r.split("@")[0] in repos]:
             subprocess.run(["docker", "rmi", target], capture_output=True)
         shutil.rmtree(self.tmp, ignore_errors=True)
 
