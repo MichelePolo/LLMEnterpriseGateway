@@ -27,7 +27,7 @@ Le scelte di fondo sono negli ADR [0002](adr/0002-rust-e-react.md),
 | `crates/dev-oidc` | Binario `dev-oidc`: identity provider OIDC finto per sviluppo e test, solo su loopback ([uso](#login-oidc-in-locale)) |
 | `console/` | Console React (componente 16) |
 | `deploy/dev/` | Docker compose delle dipendenze di sviluppo e parametri di esempio |
-| `deploy/images/` | Dockerfile delle immagini di `control-plane` e `gateway`, digest delle immagini di terzi e prova delle immagini ([sotto](#immagini)) |
+| `deploy/images/` | Dockerfile delle immagini di `control-plane` e `gateway` e di `lgw` statico, digest delle immagini di terzi, prove delle immagini e pubblicazione di un rilascio ([sotto](#immagini), [rilasci](#rilasci)) |
 | `spec/` | Contratti eseguibili: JSON Schema, OpenAPI, casi, script di verifica |
 
 I crate di libreria si chiamano `lgw-*`. Un nuovo plugin è un nuovo crate che implementa
@@ -317,7 +317,7 @@ python3 spec/tools/validate_documents.py          # snapshot ed eventi di consum
 cd console && npm run lint && npm run typecheck && npm test && npm run build
 cargo clippy -p lgw-control-plane --all-targets --features console -- -D warnings
 cargo test -p lgw-control-plane --features console --test console   # dopo la build della console
-python3 spec/tools/check_security.py              # test citati in security.md, azioni e immagini fissate
+python3 spec/tools/check_security.py              # test citati in security.md, azioni e immagini fissate, permessi dei workflow
 ```
 
 Dipendenze e segreti hanno un workflow loro, [sotto](#sicurezza-di-dipendenze-e-ci); le
@@ -419,9 +419,10 @@ nodo, arresto con `docker stop` e codice 0. Segreti casuali, in file temporanei,
 stampati; alla fine rimuove tutto.
 
 In CI lo fa [images.yml](../.github/workflows/images.yml): sulle pull request che toccano
-le immagini, `Cargo.lock` o il toolchain, e su `main` dopo ogni merge che cambia il codice.
-La build in release dei due binari dura parecchi minuti, per questo non gira su ogni pull
-request.
+le immagini, `lgw`, il workflow del rilascio, `Cargo.lock` o il toolchain, e su `main` dopo
+ogni merge che cambia il codice. Dopo la prova di fumo fa anche la prova generale del
+rilascio ([sotto](#rilasci)). La build in release dei due binari dura parecchi minuti, per
+questo non gira su ogni pull request.
 
 ## Il comando `lgw`
 
@@ -510,6 +511,70 @@ migrazione e torna indietro con `rollback`, che ripristina il database.
 
 Caddy non scrive nel log i controlli di salute dei nodi: con uno slot spento sarebbe una
 riga al secondo. La prontezza degli slot la mostra `lgw status`.
+
+## Rilasci
+
+Versione, changelog, tag e GitHub Release li fa release-please
+([ADR-0045](adr/0045-rilasci-release-please-e-immagini.md)), con
+[release.yml](../.github/workflows/release.yml),
+[release-please-config.json](../release-please-config.json) e
+[.release-please-manifest.json](../.release-please-manifest.json).
+
+- C'è una versione sola per tutto il repository: workspace Cargo (con i crate in
+  `Cargo.lock`), console, immagini e `lgw`. Il tag è `vX.Y.Z`.
+- In `0.x` un `feat` sposta la minore e un `fix` la patch. `docs`, `ci`, `chore`,
+  `refactor` e `test` non fanno un rilascio e non entrano nel changelog.
+- Dopo ogni merge in `main`, release-please aggiorna la pull request di rilascio,
+  `chore(main): release X.Y.Z`, con il changelog e le versioni nei file. Il merge di quella
+  pull request è il rilascio. Versioni, changelog e tag non si cambiano a mano: il
+  manifesto di release-please non li riconoscerebbe più.
+- La storia parte dal tag `fase-6-mvp` (`bootstrap-sha`). Il manifesto dice 0.1.0, quindi
+  il primo rilascio è la 0.2.0, con la fase 7 nel changelog.
+- release-please aggiorna la versione del workspace e quella dei crate in `Cargo.lock`
+  (quelli senza `source`). Senza la seconda, `cargo build --locked` fallirebbe sulla pull
+  request di rilascio.
+
+**Il job del rilascio.** Quando nasce una release, il secondo job di `release.yml` parte
+dal tag e:
+1. costruisce le immagini di `control-plane` e `gateway` e le prova con `smoke.py`;
+2. entra in GHCR con il `GITHUB_TOKEN`. È l'unico job del repository con
+   `packages: write`, e `check_security.py` rifiuta permessi di scrittura in ogni altro
+   workflow;
+3. con [publish.py](../deploy/images/publish.py):
+   - pubblica le immagini come `ghcr.io/michelepolo/llmenterprisegateway/<nome>:X.Y.Z`;
+   - chiede al registro il loro digest;
+   - compila `lgw` statico (musl) con quei riferimenti, nel target `lgw` del Dockerfile;
+   - controlla che `lgw version` dica la versione e le immagini giuste;
+4. allega alla release `lgw` e `SHA256SUMS`, nella forma che legge `lgw upgrade`.
+
+La guida (`INSTALL.md` e `docs/install/`) entra negli allegati con il passo 7 della 7.5.
+
+**Se qualcosa va storto.**
+- **Il job del rilascio fallisce.** La release esiste già, senza allegati: si rilancia
+  solo il job fallito («Re-run failed jobs»), che riparte dallo stesso tag. Le immagini
+  si ripubblicano con lo stesso tag, e il nuovo `lgw` prende i loro digest.
+- **Mancano ancora gli allegati.** Fra la nascita della release e l'arrivo degli allegati
+  passano alcuni minuti. In quel tempo `lgw upgrade` verso quella versione esce con
+  `release.not_found`; basta riprovare.
+- **La CI non gira sulla pull request di rilascio.** La apre il `GITHUB_TOKEN`, e GitHub
+  non fa partire workflow per quello che quel token crea: per farla girare si chiude e si
+  riapre la pull request. In ogni caso, dopo il merge le immagini si provano su `main` e
+  nel job del rilascio.
+- **release-please non riesce ad aprire la pull request.** Serve l'impostazione del
+  repository «Allow GitHub Actions to create and approve pull requests», in Settings →
+  Actions → General.
+
+**La prova generale.** `images.yml`, dopo la prova di fumo, esegue `publish.py` verso un
+registro locale. La build di `lgw` e i controlli sono gli stessi del rilascio; mancano solo
+il login e gli allegati. In locale, con le immagini della prova di fumo e la versione del
+workspace:
+
+```bash
+docker run -d --name lgw-registry -p 127.0.0.1:5000:5000 registry:2
+for n in control-plane gateway; do docker tag lgw/$n:smoke 127.0.0.1:5000/lgw/$n:0.1.0; done
+python3 deploy/images/publish.py --registry 127.0.0.1:5000/lgw --version 0.1.0 --out /tmp/rilascio
+docker rm -f -v lgw-registry
+```
 
 ## Console
 

@@ -1,0 +1,34 @@
+{
+  "$schema": "https://raw.githubusercontent.com/googleapis/release-please/main/schemas/config.json",
+  "bootstrap-sha": "055c9e031bfd72a9a831b565fbd6043fa6ed61ba",
+  "pull-request-header": "Questa pull request prepara il rilascio (ADR-0045). Il merge crea tag e GitHub Release; poi il workflow Rilascio pubblica le immagini e allega `lgw` e `SHA256SUMS`.",
+  "packages": {
+    ".": {
+      "release-type": "simple",
+      "changelog-path": "CHANGELOG.md",
+      "include-component-in-tag": false,
+      "bump-minor-pre-major": true,
+      "bump-patch-for-minor-pre-major": false,
+      "changelog-sections": [
+        { "type": "feat", "section": "Novità" },
+        { "type": "fix", "section": "Correzioni" },
+        { "type": "perf", "section": "Prestazioni" },
+        { "type": "revert", "section": "Annullate" },
+        { "type": "docs", "section": "Documentazione", "hidden": true },
+        { "type": "refactor", "section": "Riorganizzazione del codice", "hidden": true },
+        { "type": "test", "section": "Test", "hidden": true },
+        { "type": "build", "section": "Build", "hidden": true },
+        { "type": "ci", "section": "CI", "hidden": true },
+        { "type": "chore", "section": "Manutenzione", "hidden": true },
+        { "type": "style", "section": "Stile", "hidden": true }
+      ],
+      "extra-files": [
+        { "type": "toml", "path": "Cargo.toml", "jsonpath": "$.workspace.package.version" },
+        { "type": "toml", "path": "Cargo.lock", "jsonpath": "$.package[?(!@.source)].version" },
+        { "type": "json", "path": "console/package.json", "jsonpath": "$.version" },
+        { "type": "json", "path": "console/package-lock.json", "jsonpath": "$.version" },
+        { "type": "json", "path": "console/package-lock.json", "jsonpath": "$.packages[''].version" }
+      ]
+    }
+  }
+}
