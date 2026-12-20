@@ -71,7 +71,8 @@ contratto.
     `X-Forwarded-For` e a `Forwarded` l'indirizzo di chi si collega a lui, e di chi
     fidarsi lo decide il piano di controllo
     ([ADR-0047](../adr/0047-caddy-passa-la-catena-degli-indirizzi.md)).
-  - I token sono due, di sola lettura, finché il repository è privato
+  - Rilasci e immagini sono pubblici e non servono token. Per una copia privata del
+    repository i token sono due, di sola lettura
     ([ADR-0046](../adr/0046-due-token-di-sola-lettura.md)):
     - con `--registry-token-file` fa il login al registro delle immagini, con una
       configurazione Docker sua, in `secrets/docker`, senza toccare quella dell'utente; i
@@ -329,7 +330,7 @@ significato cambia, si crea un codice nuovo.
 | `port.in_use` | 4 | Una porta necessaria è occupata. `details.port` la nomina |
 | `disk.insufficient` | 4 | Spazio libero insufficiente nella cartella. `details.required_bytes` dice quanto serve |
 | `dir.not_writable` | 4 | La cartella dell'installazione non si può creare o scrivere |
-| `registry.token_missing` | 4 | Il registro delle immagini è privato e manca il file del token |
+| `registry.token_missing` | 4 | Il registro delle immagini chiede un token, per esempio in una copia privata, e manca il file del token |
 | `registry.unauthorized` | 4 | Il registro delle immagini rifiuta il token di `--registry-token-file` |
 | `release.unauthorized` | 4 | L'API dei rilasci rifiuta il token di `--releases-token-file`: non valido o scaduto |
 | `registry.unreachable` | 4 | Il registro non risponde |

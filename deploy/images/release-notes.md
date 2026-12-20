@@ -5,6 +5,3 @@ di coding: è `guida.tar.gz`, fra gli allegati. Scaricala con `SHA256SUMS`, cont
 `sha256sum --ignore-missing -c SHA256SUMS`, estraila e comincia da
 `guida-{version}/INSTALL.md`.
 
-Finché il repository è privato, gli allegati si scaricano dall'API dei rilasci di GitHub
-con un token di sola lettura, passato a `curl` da stdin e mai nella riga di comando.
-

@@ -6,12 +6,13 @@ Servono le immagini della prova di fumo (vedi smoke.py) e Docker con il plugin c
 La guida è di prima classe: i suoi comandi devono girare così come sono scritti. Lo script:
 
 1. prepara registro locale e immagini come install_check.py, e compila lgw con i rilasci
-   su un server finto con la forma dell'API di GitHub, che chiede il token dei rilasci e
-   rinvia i file a un altro host, come GitHub;
+   su un server finto con la forma di GitHub: i link diretti della guida e l'API di lgw,
+   che rinviano i file a un altro host, come GitHub. Rilasci e immagini sono pubblici
+   (ADR-0050): il server annota ogni richiesta, e nessuna deve portare un token;
 2. crea una HOME temporanea con i file che la persona scrive in ~/lgw-input/;
 3. esegue nell'ordine i blocchi `sh` delle pagine di PAGES, ognuno in una bash nuova,
    come un agente che non conserva la shell fra un comando e l'altro. Cambia solo
-   l'indirizzo dell'API di GitHub. Un blocco preceduto da `<!-- prova: <nome> -->`:
+   l'indirizzo di GitHub. Un blocco preceduto da `<!-- prova: <nome> -->`:
    - con un nome di REPLACED, è sostituito dai valori dello script (le risposte della
      persona ai punti di sosta);
    - con `conferma`, deve uscire con 3 e `confirmation.required`: è il piano di un
@@ -33,8 +34,6 @@ from guide_bundle import NAME as GUIDE, bundle  # noqa: E402
 from install_check import ADMIN, ROOT, Check, free_port  # noqa: E402
 
 REPO = "MichelePolo/LLMEnterpriseGateway"
-RELEASES_TOKEN = "lgw-guide-check-releases-0123456789"
-REGISTRY_TOKEN = "lgw-guide-check-registry-0123456789"
 PROVIDER_KEY = "lgw-guide-check-provider-key-0123456789"
 OIDC_SECRET = "lgw-guide-check-oidc-client-secret-0123456789"
 MODEL = "guide-model"
@@ -47,8 +46,9 @@ REPLACED = {"scelte", "provider", "prezzi", "versione", "nuove-scelte"}
 
 
 class Releases(http.server.ThreadingHTTPServer):
-    """The releases API of GitHub as the guide reads it: the release by tag as indented
-    JSON, an asset by its API URL, a redirect to another host for the file."""
+    """The releases of a public repository on GitHub: the direct link of a file, which the
+    guide uses, and the API that lgw uses (the release by tag as indented JSON, an asset
+    by its API URL). Both redirect to another host for the file. Nothing needs a token."""
 
     def __init__(self):
         super().__init__(("127.0.0.1", 0), ReleaseHandler)
@@ -74,14 +74,18 @@ class ReleaseHandler(http.server.BaseHTTPRequestHandler):
 
     def do_GET(self):
         server: Releases = self.server  # type: ignore[assignment]
-        auth = self.headers.get("Authorization", "")
-        server.seen.append((self.path, auth))
+        server.seen.append((self.path, self.headers.get("Authorization", "")))
         names = sorted(server.files)
+        other = server.base.replace("127.0.0.1", "localhost")
         if self.path.startswith("/download/"):
             name = self.path.removeprefix("/download/")
             return self.send(200, server.files[name]) if name in server.files else self.send(404)
-        if auth != f"Bearer {RELEASES_TOKEN}":
-            return self.send(404)
+        direct = f"/{REPO}/releases/download/v"
+        if self.path.startswith(direct):
+            name = self.path.removeprefix(direct).partition("/")[2]
+            if name not in server.files:
+                return self.send(404)
+            return self.send(302, headers={"Location": f"{other}/download/{name}"})
         prefix = f"/repos/{REPO}/releases/"
         if self.path.startswith(prefix + "tags/v"):
             assets = [{"url": f"{server.base}{prefix}assets/{100 + i}", "id": 100 + i,
@@ -96,7 +100,6 @@ class ReleaseHandler(http.server.BaseHTTPRequestHandler):
             if self.headers.get("Accept") != "application/octet-stream":
                 return self.send(415)
             name = names[int(self.path.removeprefix(prefix + "assets/")) - 100]
-            other = server.base.replace("127.0.0.1", "localhost")
             return self.send(302, headers={"Location": f"{other}/download/{name}"})
         self.send(404)
 
@@ -207,8 +210,8 @@ class Guide(Check):
             return ""
         if marker in REPLACED:
             script = self.replacement(marker)
-        # The only change to a block: the GitHub API is the fake one.
-        script = script.replace("https://api.github.com", self.releases.base)
+        # The only change to a block: GitHub is the fake one.
+        script = script.replace("https://github.com/", f"{self.releases.base}/")
         env = {"HOME": str(self.home), "PATH": os.environ["PATH"], "LANG": "C.UTF-8"}
         done = subprocess.run(["bash", "-euo", "pipefail", "-c", script], env=env,
                               cwd=self.home, capture_output=True, text=True, timeout=900)
@@ -292,10 +295,13 @@ class Guide(Check):
         """What the pages before the uninstallation promise, while the installation is
         there."""
         print("Quello che le pagine promettono")
-        downloads = [auth for path, auth in self.releases.seen if path.startswith("/download/")]
-        self.check(any(auth == f"Bearer {RELEASES_TOKEN}" for _, auth in self.releases.seen)
-                   and downloads and not any(downloads),
-                   "lgw scaricato con il token dei rilasci, che non segue il rinvio")
+        seen = self.releases.seen
+        direct = {path.rsplit("/", 1)[1] for path, _ in seen
+                  if path.startswith(f"/{REPO}/releases/download/")}
+        stored = {path.removeprefix("/download/") for path, _ in seen
+                  if path.startswith("/download/")}
+        self.check(direct == stored == set(self.releases.files) and not any(a for _, a in seen),
+                   "lgw e la guida dai link diretti del rilascio, con il rinvio, senza token")
         unpacked = self.home / "lgw-guida" / f"guida-{self.version}"
         self.check("guida.tar.gz: OK" in "".join(out["installazione.md"])
                    and (unpacked / "INSTALL.md").exists()
@@ -373,9 +379,7 @@ class Guide(Check):
         while self.new_port == self.port:
             self.new_port = free_port()
         (self.home / "lgw-input").mkdir(parents=True, mode=0o700)
-        for name, value in (("registry-token", REGISTRY_TOKEN),
-                            ("releases-token", RELEASES_TOKEN),
-                            ("finto-key", PROVIDER_KEY),
+        for name, value in (("finto-key", PROVIDER_KEY),
                             ("oidc-client-secret", OIDC_SECRET)):
             path = self.home / "lgw-input" / name
             path.write_text(value + "\n")
@@ -400,8 +404,7 @@ class Guide(Check):
                    "prima i dati restano, poi la conferma toglie tutto")
         self.check(self.dir.is_dir() and not any(self.dir.iterdir()),
                    "la cartella dell'installazione resta, vuota")
-        for name, value in (("dei rilasci", RELEASES_TOKEN), ("del registro", REGISTRY_TOKEN),
-                            ("del provider", PROVIDER_KEY), ("del client OIDC", OIDC_SECRET)):
+        for name, value in (("del provider", PROVIDER_KEY), ("del client OIDC", OIDC_SECRET)):
             self.check(not any(value in o for o in self.outputs),
                        f"il segreto {name} non è mai nelle uscite dei comandi della guida")
         return not self.failures
