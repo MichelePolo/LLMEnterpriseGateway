@@ -33,9 +33,26 @@ una volta sola: se il file si perde, se ne crea un'altra e si revoca questa
 
 ## La prima richiesta
 
-Attraverso Caddy e l'URL pubblico, come farà un client. La chiave passa a `curl` da
-stdin; il modello è il primo di `MODELS`. Una richiesta a un fornitore remoto ha un costo,
-minimo con una risposta di poche parole.
+Una chiave nuova è una nuova versione della configurazione, che arriva ai nodi in pochi
+secondi. Prima aspetta che un nodo l'abbia applicata:
+
+```sh
+. ~/lgw-guida/lgw.sh
+org=$(cat ~/lgw-guida/org)
+for i in $(seq 1 30); do
+  applied=$(lgw api GET "/organizations/$org/config/propagation" --field /body/nodes_applied)
+  [ "$applied" -ge 1 ] && break
+  sleep 1
+done
+echo "nodi con l'ultima configurazione: $applied"
+```
+
+**Risultato atteso:** almeno `1`. Con `0` dopo mezzo minuto, guarda i log del nodo:
+`lgw logs gateway --lines 100`.
+
+Poi la richiesta, attraverso Caddy e l'URL pubblico, come farà un client. La chiave passa
+a `curl` da stdin; il modello è il primo di `MODELS`. Una richiesta a un fornitore remoto
+ha un costo, minimo con una risposta di poche parole.
 
 ```sh
 . ~/lgw-guida/lgw.sh
@@ -54,7 +71,7 @@ dallo stato ([inference-api.md](../spec/inference-api.md)):
 
 | Stato | Cosa fare |
 | --- | --- |
-| `401` | Il file della chiave non è quello creato sopra, o la chiave è revocata |
+| `401` | La chiave non è ancora arrivata ai nodi: ripeti l'attesa sopra. Se resta, il file della chiave non è quello creato sopra, o la chiave è revocata |
 | `404` | Il modello non c'è: la configurazione non è ancora arrivata ai nodi, e basta riprovare dopo qualche secondo. Se resta, il nome non è quello di un modello logico ([provider.md](provider.md#i-modelli)) |
 | `403` | Il modello non è consentito a questa chiave |
 | `429` | Un budget o un rate limit è esaurito ([listini-e-budget.md](listini-e-budget.md)) |
