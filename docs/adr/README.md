@@ -69,3 +69,4 @@ discussione.
 | [0050](0050-repository-pubblico-da-subito.md) | Repository, release e immagini pubblici da subito | Accettato |
 | [0051](0051-licenza-apache.md) | Licenza Apache-2.0 per tutto il progetto | Accettato |
 | [0052](0052-configurazione-iniziale-in-locale.md) | Configurazione iniziale in locale, con Ollama e le CLI di coding | Accettato |
+| [0053](0053-ollama-sullo-stesso-computer-dal-loopback.md) | Ollama sullo stesso computer raggiunto dal loopback | Proposto |

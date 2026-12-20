@@ -1368,15 +1368,14 @@ accettato lo stesso giorno). Le scelte di Michele:
   più mantenuto.
 
 Il lavoro, in ordine:
-1. Contratti: `lgw client` in [lgw.md](spec/lgw.md), il nome `host.docker.internal` dei
-   nodi nel compose, il punto di sosta H6 in `INSTALL.md`.
+1. Contratti: `lgw client` in [lgw.md](spec/lgw.md), il punto di sosta H6 in `INSTALL.md`.
 
    Scritto il 2026-12-20 quello di [`lgw client`](spec/lgw.md#lgw-client), con i codici
-   in [diagnosi.md](install/diagnosi.md) e lo schema `0.1.2`; il compose e H6 vengono con
-   i passi 2 e 5.
-2. Ollama sullo stesso computer: `extra_hosts` nel compose, la pagina
-   `docs/install/in-locale.md` con il controllo di Ollama, `OLLAMA_HOST` e
-   `OLLAMA_CONTEXT_LENGTH` come azioni della persona, la voce fra gli indirizzi ammessi.
+   in [diagnosi.md](install/diagnosi.md) e lo schema `0.1.2`; H6 viene con il passo 5.
+2. Ollama sullo stesso computer: la pagina `docs/install/in-locale.md` con il controllo
+   di Ollama, `127.0.0.1:11434` fra gli indirizzi ammessi e `OLLAMA_CONTEXT_LENGTH` come
+   azione della persona. Il compose non cambia: i nodi sono sulla rete dell'host
+   ([ADR-0053](adr/0053-ollama-sullo-stesso-computer-dal-loopback.md)).
 3. I modelli dal catalogo della prova: [provider.md](install/provider.md) propone i
    modelli con `tools` e il loro contesto, e crea deployment con le capacità del catalogo.
 4. `lgw client` per Claude Code, Codex, Aider, OpenCode e Pi, con i test sui file che
