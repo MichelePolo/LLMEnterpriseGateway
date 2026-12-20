@@ -1,6 +1,6 @@
 # ADR-0045: Rilasci con release-please, immagini su GHCR e `lgw` legato alle immagini per digest
 
-- **Stato:** Accettato
+- **Stato:** Accettato; in parte superato da [ADR-0046](0046-due-token-di-sola-lettura.md) (il token unico)
 - **Data:** 2026-12-19
 - **Decisori:** Michele Polo (scelte del 2026-12-19 alle domande della fase 7.5; accettato il
   2026-12-19)

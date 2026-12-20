@@ -61,5 +61,5 @@ discussione.
 | [0042](0042-richieste-contate-nello-store-all-ammissione.md) | Richieste e richieste contemporanee contate nello store all'ammissione, con lease che scadono | Accettato |
 | [0043](0043-installazione-di-produzione-con-caddy-e-slot.md) | Installazione di produzione con Caddy davanti e il nodo nuovo accanto al vecchio | Accettato |
 | [0044](0044-comando-lgw.md) | Il comando `lgw` per installare e gestire, scritto in Rust | Accettato |
-| [0045](0045-rilasci-release-please-e-immagini.md) | Rilasci con release-please, immagini su GHCR e `lgw` legato alle immagini per digest | Accettato |
-| [0046](0046-due-token-di-sola-lettura.md) | Due token di sola lettura finché il repository è privato | Proposto |
+| [0045](0045-rilasci-release-please-e-immagini.md) | Rilasci con release-please, immagini su GHCR e `lgw` legato alle immagini per digest | Accettato, in parte superato da 0046 |
+| [0046](0046-due-token-di-sola-lettura.md) | Due token di sola lettura finché il repository è privato | Accettato |

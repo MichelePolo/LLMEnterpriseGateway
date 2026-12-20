@@ -1,8 +1,9 @@
 # ADR-0046: Due token di sola lettura finché il repository è privato
 
-- **Stato:** Proposto
+- **Stato:** Accettato
 - **Data:** 2026-12-20
-- **Decisori:** Michele Polo (indirizzo del 2026-12-20, su sua delega: la strada dei due token)
+- **Decisori:** Michele Polo (indirizzo del 2026-12-20, su sua delega: la strada dei due token;
+  accettato il 2026-12-20)
 
 Supera solo il token unico dell'[ADR-0045](0045-rilasci-release-please-e-immagini.md),
 nel paragrafo «Visibilità durante la 7.5». Rilasci, immagini e digest restano come sono.
