@@ -478,7 +478,19 @@ fn toml_str(s: &str) -> String {
     out
 }
 
-/// The models of a `/v1/models` answer that carry the gateway's own field.
+/// Whether `name` follows the Admin API's rule for model names (`LogicalModelFields.name`
+/// in spec/openapi/admin.yaml). The names go into the files of the CLIs, where some
+/// characters mean something: in OpenCode's, `{env:...}` and `{file:...}` would read the
+/// person's environment and files and send them to the gateway as a model name.
+fn valid_model_name(name: &str) -> bool {
+    let mut chars = name.chars();
+    name.len() <= 128
+        && chars.next().is_some_and(|c| c.is_ascii_alphanumeric())
+        && chars.all(|c| c.is_ascii_alphanumeric() || "._:/-".contains(c))
+}
+
+/// The models of a `/v1/models` answer that carry the gateway's own field and a name
+/// that follows the gateway's rule.
 pub fn parse_models(body: &Value) -> Vec<Model> {
     let count = |v: &Value| {
         v.as_u64()
@@ -493,7 +505,10 @@ pub fn parse_models(body: &Value) -> Vec<Model> {
             let g = m.get("gateway")?.as_object()?;
             let flag = |k: &str| g.get(k).and_then(Value::as_bool).unwrap_or(false);
             Some(Model {
-                name: m["id"].as_str()?.to_string(),
+                name: m["id"]
+                    .as_str()
+                    .filter(|n| valid_model_name(n))?
+                    .to_string(),
                 chat: flag("chat"),
                 tools: flag("tools"),
                 reasoning: flag("reasoning"),
@@ -633,7 +648,7 @@ fn fetch_models(url: &str, key: &Secret) -> Result<Vec<Model>, Failure> {
     let models = parse_models(&body);
     if models.is_empty() && body["data"].as_array().is_none_or(|d| !d.is_empty()) {
         return Err(unreachable(
-            "non risponde come LLM Enterprise Gateway: nell'elenco dei modelli manca il campo gateway"
+            "non risponde come LLM Enterprise Gateway: nessun modello dell'elenco ha il campo gateway e un nome valido"
                 .into(),
         ));
     }
@@ -1088,6 +1103,18 @@ mod tests {
         assert_eq!(
             choose(&all, &["embed".into()], None).unwrap_err().code,
             Code::ClientModelUnknown
+        );
+        // Names outside the gateway's rule never reach the files of a CLI.
+        let odd = parse_models(&json!({"data": [
+            {"id": "{file:/home/p/.ssh/id_ed25519}", "gateway": {"chat": true, "tools": true}},
+            {"id": "{env:HOME}", "gateway": {"chat": true, "tools": true}},
+            {"id": "two words", "gateway": {"chat": true, "tools": true}},
+            {"id": "-dash", "gateway": {"chat": true, "tools": true}},
+            {"id": "hf.co/org/qwen2.5-coder:7b", "gateway": {"chat": true, "tools": true}},
+        ]}));
+        assert_eq!(
+            odd.iter().map(|m| m.name.as_str()).collect::<Vec<_>>(),
+            ["hf.co/org/qwen2.5-coder:7b"]
         );
         let none = parse_models(&json!({"data": [{"id": "plain", "gateway": {"chat": true}}]}));
         assert_eq!(

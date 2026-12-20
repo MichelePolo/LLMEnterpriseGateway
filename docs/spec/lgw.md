@@ -293,6 +293,9 @@ token di amministrazione.
 - **I modelli.** `lgw` chiede `GET <url>/v1/models` con la chiave: è anche la prova che
   URL e chiave funzionano. Prende i modelli che sanno fare chat e usare strumenti
   (`gateway.chat` e `gateway.tools`), o quelli di `--model`, che devono saper fare chat.
+  Ignora i nomi fuori dalla regola dell'Admin API (`^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$`),
+  che un gateway vero non serve: nei file di alcune CLI certi caratteri hanno un
+  significato, e in quello di OpenCode `{file:...}` leggerebbe un file della persona.
   Il modello di partenza è `--default-model`, altrimenti il primo dell'elenco. Di ognuno
   scrive nei file della CLI finestra di contesto, uscita massima, ragionamento e immagini.
   Le CLI che hanno un solo valore per tutta la sessione (contesto e uscita massima di
