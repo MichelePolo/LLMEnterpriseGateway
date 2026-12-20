@@ -218,7 +218,11 @@ fn one_answer(status: u16, body: &'static str) -> (u16, std::thread::JoinHandle<
 }
 
 fn installation(root: &Path, port: u16) {
+    use std::os::unix::fs::MetadataExt;
     std::fs::create_dir_all(root.join("secrets")).unwrap();
+    // The fake control plane runs as the user of the tests, who owns what they create.
+    let me = std::fs::metadata(root).unwrap();
+    let user = format!("{}:{}", me.uid(), me.gid());
     std::fs::write(
         root.join("state.json"),
         json!({
@@ -242,7 +246,7 @@ fn installation(root: &Path, port: u16) {
             },
             "active_slot": "a",
             "setup_completed": true,
-            "container_user": "65532:65532"
+            "container_user": user
         })
         .to_string(),
     )

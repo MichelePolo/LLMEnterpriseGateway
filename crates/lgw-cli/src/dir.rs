@@ -51,6 +51,22 @@ pub struct State {
     pub container_user: String,
 }
 
+impl State {
+    /// The uid of `container_user`.
+    pub fn container_uid(&self) -> Result<u32, Failure> {
+        self.container_user
+            .split(':')
+            .next()
+            .and_then(|uid| uid.parse().ok())
+            .ok_or_else(|| {
+                Failure::internal(format!(
+                    "container_user {:?} is not uid:gid",
+                    self.container_user
+                ))
+            })
+    }
+}
+
 /// The options the installation was made with, without secrets: `install` compares them
 /// with the ones it gets again.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

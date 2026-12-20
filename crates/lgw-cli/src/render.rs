@@ -63,6 +63,21 @@ pub fn services(state: &State) -> Vec<&'static str> {
     names
 }
 
+/// The internal port of a service on 127.0.0.1, when it has one.
+pub fn port(state: &State, service: &str) -> Option<u16> {
+    let p = &state.ports;
+    match service {
+        "control-plane" => Some(p.control_plane),
+        "gateway-a" => Some(p.gateway_a),
+        "gateway-b" => Some(p.gateway_b),
+        "bifrost-a" => Some(p.bifrost_a),
+        "bifrost-b" => Some(p.bifrost_b),
+        "postgres" => p.postgres,
+        "valkey" => p.valkey,
+        _ => None,
+    }
+}
+
 pub fn gateway_service(slot: Slot) -> &'static str {
     match slot {
         Slot::A => "gateway-a",

@@ -65,7 +65,11 @@ contratto.
     `--purge-data`, e risponde `changed: true` solo se ne ha avviato qualcuno.
   - Su un'installazione a metà riprende: ogni passo che è già fatto lo salta. I controlli
     delle porte e del registro valgono solo per un'installazione nuova: su una esistente
-    le porte sono già dei suoi servizi.
+    le porte sono già dei suoi servizi. Prima di avviare un servizio fermo, però, ne
+    controlla le porte: occupate da altri, `port.in_use`.
+- `install` e `api` mandano un token al piano di controllo solo se chi ascolta sulla sua
+  porta è l'utente dei container dell'installazione; altrimenti `port.in_use`, e il
+  token non parte.
 - I dati di PostgreSQL, di Caddy (certificati) e di Valkey stanno in volumi Docker del
   progetto compose dell'installazione. Nella cartella stanno `compose.yaml`,
   `state.json`, `caddy/` (il Caddyfile), `bifrost-config.json`, `secrets/` (permessi

@@ -50,6 +50,7 @@ pub fn run(dir: &InstallDir, args: &ApiArgs) -> Result<Report, Failure> {
     let state = dir.load_state()?;
     let token = dir.read_admin_token()?;
     let port = state.ports.control_plane;
+    crate::host::control_plane_owned(port, state.container_uid()?)?;
     let mut headers = Vec::new();
     if let Some(key) = &args.idempotency_key {
         headers.push(("Idempotency-Key", key.as_str()));
@@ -398,7 +399,14 @@ mod tests {
         private_dir(&root.join("secrets")).unwrap();
         fs::write(root.join("secrets/admin-token"), "lgw_adm_test_token\n").unwrap();
         let dir = InstallDir::new(&root);
-        dir.save_state(&crate::dir::sample_state(port)).unwrap();
+        let mut state = crate::dir::sample_state(port);
+        // The fake control plane runs as the user of the tests.
+        state.container_user = format!(
+            "{}:{}",
+            rustix::process::geteuid().as_raw(),
+            rustix::process::getegid().as_raw()
+        );
+        dir.save_state(&state).unwrap();
         Fixture { dir, root }
     }
 
@@ -457,6 +465,24 @@ mod tests {
             Some("Bearer lgw_adm_test_token")
         );
         assert_eq!(req.header("idempotency-key"), Some("create-key-1"));
+    }
+
+    #[test]
+    fn the_token_never_goes_to_a_port_of_another_user() {
+        let (port, requests) = serve(vec![Reply::json(200, "{}")]);
+        let f = installation("squat", port);
+        let mut state = f.dir.load_state().unwrap();
+        // The installation runs its containers as someone else than this listener.
+        state.container_user = "4294967294:4294967294".into();
+        f.dir.save_state(&state).unwrap();
+        let failure = run(&f.dir, &args("GET", "/organizations")).unwrap_err();
+        assert_eq!(failure.code, Code::PortInUse);
+        assert!(
+            requests
+                .recv_timeout(std::time::Duration::from_millis(300))
+                .is_err(),
+            "no request reached the listener"
+        );
     }
 
     #[test]

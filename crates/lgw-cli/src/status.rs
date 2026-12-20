@@ -12,21 +12,6 @@ use crate::render;
 use crate::report::{Code, Command, Failure, Report};
 use crate::wait;
 
-/// The internal port of a service, when it has one.
-fn port(state: &State, service: &str) -> Option<u16> {
-    let p = &state.ports;
-    match service {
-        "control-plane" => Some(p.control_plane),
-        "gateway-a" => Some(p.gateway_a),
-        "gateway-b" => Some(p.gateway_b),
-        "bifrost-a" => Some(p.bifrost_a),
-        "bifrost-b" => Some(p.bifrost_b),
-        "postgres" => p.postgres,
-        "valkey" => p.valkey,
-        _ => None,
-    }
-}
-
 /// The readiness check of a service: the path on its port.
 fn readiness(service: &str) -> Option<&'static str> {
     match service {
@@ -51,11 +36,11 @@ fn service(
     entry.insert("name".into(), json!(name));
     entry.insert("state".into(), json!(status));
     if let (Some(path), Some(port), "running" | "starting") =
-        (readiness(name), port(state, name), status)
+        (readiness(name), render::port(state, name), status)
     {
         entry.insert("ready".into(), json!(ready(port, path)));
     }
-    if let Some(port) = port(state, name) {
+    if let Some(port) = render::port(state, name) {
         entry.insert("port".into(), json!(port));
     }
     Value::Object(entry)

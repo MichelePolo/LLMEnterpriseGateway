@@ -13,7 +13,8 @@ Docker con il plugin compose. Lo script:
    uscita di lgw e nessun file fuori da secrets/ contiene un segreto;
    Installa anche Valkey, che il nodo usa con la password del suo file;
 4. reinstalla (nulla cambia), prova opzioni diverse (rifiutate), disinstalla tenendo i
-   dati e reinstalla (tutto torna, senza un nuovo primo avvio), poi disinstalla con
+   dati, occupa la porta del piano di controllo (install si ferma senza mandare token),
+   reinstalla (tutto torna, senza un nuovo primo avvio), poi disinstalla con
    --purge-data, prima senza e poi con --confirm.
 
 Ogni uscita JSON di lgw è validata con lo schema, se c'è il modulo jsonschema. Alla fine
@@ -249,6 +250,17 @@ class Check:
         code, out = self.run_lgw("status")
         self.check(all(s["state"] == "missing" for s in out["result"]["services"]),
                    "dopo uninstall nessun servizio")
+        cp_port = json.loads((self.dir / "state.json").read_text())["ports"]["control_plane"]
+        with socket.socket() as squatter:
+            # Someone takes the port of the stopped control plane, to get its tokens.
+            # The connections lgw made to it may still be in TIME_WAIT.
+            squatter.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            squatter.bind(("127.0.0.1", cp_port))
+            squatter.listen()
+            code, out = self.run_lgw("install", *options, "--admin-email", ADMIN)
+            self.check(code == 4 and out["error"]["code"] == "port.in_use"
+                       and out["error"]["details"]["port"] == cp_port,
+                       "porta del piano di controllo presa da altri: install si ferma, port.in_use")
         code, out = self.run_lgw("--timeout", "180", "install", *options, "--admin-email", ADMIN)
         self.check(code == 0 and out["changed"], "install riporta tutto")
         code, out = self.run_lgw("api", "GET", "/installation/settings")
@@ -298,13 +310,15 @@ def main() -> int:
     check = Check(args.control_plane, args.gateway)
     try:
         ok = check.run()
-    except (RuntimeError, KeyError, ValueError, subprocess.SubprocessError) as e:
-        check.failures.append(str(e))
-        print(f"  NO  {e}")
+    except Exception as e:  # noqa: BLE001 - whatever breaks, the host is cleaned below
+        check.failures.append(repr(e))
+        print(f"  NO  {e!r}")
         ok = False
-    if not ok:
-        check.show_logs()
-    check.close()
+    try:
+        if not ok:
+            check.show_logs()
+    finally:
+        check.close()
     print("Tutto bene." if ok else f"Controlli falliti: {len(check.failures)}.")
     return 0 if ok else 1
 

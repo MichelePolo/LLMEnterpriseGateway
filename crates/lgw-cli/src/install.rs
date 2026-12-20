@@ -92,6 +92,7 @@ fn install(
     let _lock = dir.lock()?;
     let mut run = Run {
         dir,
+        probe,
         plan: &plan,
         images,
         timeout,
@@ -252,6 +253,7 @@ fn container_user() -> (String, bool) {
 
 struct Run<'a> {
     dir: &'a InstallDir,
+    probe: &'a dyn Probe,
     plan: &'a Plan,
     images: Images,
     timeout: Duration,
@@ -380,7 +382,7 @@ impl Run<'_> {
             .collect();
 
         self.database(state, &compose, &mut running)?;
-        if self.start(&compose, &mut running, &["control-plane"])? {
+        if self.start(state, &compose, &mut running, &["control-plane"])? {
             say("piano di controllo avviato");
         }
         let cp = state.ports.control_plane;
@@ -395,6 +397,8 @@ impl Run<'_> {
             ));
         }
 
+        // From here tokens go to the control plane: only if the port is really its own.
+        crate::host::control_plane_owned(cp, state.container_uid()?)?;
         self.setup(state)?;
         let admin = dir.read_admin_token()?;
         self.settings(state, &admin)?;
@@ -410,14 +414,14 @@ impl Run<'_> {
         }
 
         if let Some(port) = state.ports.valkey {
-            self.start(&compose, &mut running, &["valkey"])?;
+            self.start(state, &compose, &mut running, &["valkey"])?;
             if !wait::until(self.timeout, || wait::tcp_open("127.0.0.1", port)) {
                 return Err(Failure::internal("valkey does not accept connections"));
             }
         }
         let slot = state.active_slot;
         let node = [render::bifrost_service(slot), render::gateway_service(slot)];
-        if self.start(&compose, &mut running, &node)? {
+        if self.start(state, &compose, &mut running, &node)? {
             say(&format!("nodo avviato nello slot {}", slot.as_str()));
         }
         let gw = state.ports.gateway(slot);
@@ -513,8 +517,12 @@ impl Run<'_> {
     }
 
     /// Starts the services of `names` that are not up; true if it started some.
+    /// Starts the services of `names` that are not up; true if it started some. The
+    /// ports of a service that is down must be free: a process that took one would get
+    /// the traffic, and the tokens, of the service.
     fn start(
         &mut self,
+        state: &State,
         compose: &Compose,
         running: &mut BTreeSet<String>,
         names: &[&str],
@@ -526,6 +534,24 @@ impl Run<'_> {
             .collect();
         if missing.is_empty() {
             return Ok(false);
+        }
+        let listening = self
+            .probe
+            .listening_ports()
+            .map_err(|e| Failure::internal(format!("listening ports: {e}")))?;
+        for name in &missing {
+            let ports = match *name {
+                "caddy" => state.ports.public.clone(),
+                other => render::port(state, other).into_iter().collect(),
+            };
+            if let Some(port) = ports.into_iter().find(|p| listening.contains(p)) {
+                return Err(Failure::new(
+                    Code::PortInUse,
+                    format!("La porta {port} di {name} è occupata da un processo che non è dell'installazione."),
+                    format!("Guarda chi la usa (ss -ltnp 'sport = :{port}'), fermalo, poi ripeti lgw install."),
+                )
+                .with_details(json!({ "port": port })));
+            }
         }
         compose.up(&missing)?;
         running.extend(missing.iter().map(|n| n.to_string()));
@@ -560,7 +586,7 @@ impl Run<'_> {
             }
             return Ok(());
         }
-        if self.start(compose, running, &["postgres"])? {
+        if self.start(state, compose, running, &["postgres"])? {
             say("PostgreSQL avviato");
         }
         // Over TCP: while the image initializes the database, a first server listens only
@@ -740,7 +766,7 @@ impl Run<'_> {
         running: &mut BTreeSet<String>,
         probe: &dyn Probe,
     ) -> Result<(), Failure> {
-        if self.start(compose, running, &["caddy"])? {
+        if self.start(state, compose, running, &["caddy"])? {
             say("Caddy avviato");
         }
         let ports = state.ports.public.clone();
