@@ -60,8 +60,8 @@ info:
       change the destination of a provider detach its credential and disable the provider
       until a new credential is set.
   license:
-    name: Proprietary
-    identifier: LicenseRef-Proprietary
+    name: Apache-2.0
+    identifier: Apache-2.0
 externalDocs:
   description: Admin API specification (Italian)
   url: https://github.com/MichelePolo/LLMEnterpriseGateway/blob/main/docs/spec/admin-api.md

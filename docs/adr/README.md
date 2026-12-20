@@ -66,3 +66,4 @@ discussione.
 | [0047](0047-caddy-passa-la-catena-degli-indirizzi.md) | Caddy passa la catena degli indirizzi, decide il piano di controllo | Accettato |
 | [0048](0048-ricaricare-caddy-e-cambiare-l-url-pubblico.md) | Ricaricare Caddy e cambiare l'URL pubblico dopo l'installazione | Accettato |
 | [0049](0049-licenza-agpl.md) | Licenza AGPL-3.0 per il primo rilascio pubblico, Apache-2.0 per i contratti | Accettato |
+| [0050](0050-repository-pubblico-da-subito.md) | Repository, release e immagini pubblici da subito | Proposto |

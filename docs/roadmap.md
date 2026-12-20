@@ -1315,9 +1315,12 @@ repository è privato, l'agente riceve anche i due file con i token di sola lett
 - xAI con una chiave vera: Bifrost fedele, poi le capacità `supports_n` e
   `supports_freeform_tools`. La chiave la inserisce Michele.
 - La propagazione delle tracce verso il sidecar Bifrost ([observability.md](observability.md)).
-- La visibilità di repository, release e immagini, oggi privati: la decide Michele prima
-  del primo rilascio pubblico. Con tutto pubblico, la guida perde il passo dei due token
-  di sola lettura ([ADR-0046](adr/0046-due-token-di-sola-lettura.md)).
+- La visibilità di repository, release e immagini: pubblici da subito, scelta di Michele
+  del 2026-12-20, quando le run del repository privato si sono fermate per i minuti finiti
+  ([ADR-0050](adr/0050-repository-pubblico-da-subito.md), proposto). L'email resta nella
+  storia. Poi la guida perde il passo dei due token di sola lettura
+  ([ADR-0046](adr/0046-due-token-di-sola-lettura.md)), e prima della 0.3.0 arrivano le note
+  di terze parti.
 - La licenza: scelta di Michele del 2026-12-20, open source con la AGPL-3.0, e Apache-2.0
   per i contratti di `spec/` ([ADR-0049](adr/0049-licenza-agpl.md)). Prima del
   rilascio pubblico: i file di licenza, il controllo delle licenze npm, le note di terze
