@@ -14,7 +14,7 @@ lavoro esplorativo dichiarato.
 | 5. Proof of concept verticale | Una chiave, Chat Completions in streaming via Bifrost verso Ollama e Anthropic, evento di consumo, traccia OpenTelemetry | Demo ripetibile con docker compose; misure di overhead | Fatto (Anthropic via passthrough di Bifrost e Ollama con l'adattatore nativo, come da [ADR-0018](adr/0018-bifrost-rotte-passthrough.md); [prova](development.md#prova-del-poc)) |
 | 5b. CLI di coding | Claude Code via Messages con inoltro fedele, Codex CLI via Responses, una CLI Chat Completions | Sessioni reali registrate funzionanti ([clients.md](clients.md#criteri-di-accettazione)) | Fatto (Codex e Aider verificati in sessioni reali; la prova reale di Claude Code è rinviata a quando ci sarà credito API pagato, scelta di Michele del 2026-12-13) |
 | 6. MVP | Tutte le funzioni del perimetro del primo rilascio ([vision.md](vision.md#perimetro)), in sei sotto-fasi | Un criterio per sotto-fase (sotto) | Fatto il 2026-12-16 (6.3 provata con Google, 6.4 sul PC il 2026-12-14, 6.5 e 6.6 il 2026-12-16; xAI solo con un provider finto, la prova vera passa alla 7.6) |
-| 7. Primo rilascio | Aggiornamenti senza fermare il traffico, credenziali dall'Admin API, chat nella console, sicurezza, più nodi, pacchetto e guida d'installazione per agenti ([ADR-0030](adr/0030-installazione-eseguibile-da-un-agente.md)), misure finali | Un criterio per sotto-fase (sotto); il primo rilascio pubblico chiude la fase | In corso: piano scritto il 2026-12-16, 7.1 fatta il 2026-12-17, 7.2 e chat nella console il 2026-12-18, 7.3 il 2026-12-19, 7.4 lo stesso giorno |
+| 7. Primo rilascio | Aggiornamenti senza fermare il traffico, credenziali dall'Admin API, chat nella console, sicurezza, più nodi, pacchetto e guida d'installazione per agenti ([ADR-0030](adr/0030-installazione-eseguibile-da-un-agente.md)), misure finali, configurazione iniziale in locale con Ollama e le CLI di coding ([ADR-0052](adr/0052-configurazione-iniziale-in-locale.md)) | Un criterio per sotto-fase (sotto); il primo rilascio pubblico chiude la fase | In corso: piano scritto il 2026-12-16, 7.1 fatta il 2026-12-17, 7.2 e chat nella console il 2026-12-18, 7.3 il 2026-12-19, 7.4 lo stesso giorno |
 
 ## Prossimo passo consigliato
 
@@ -1352,8 +1352,44 @@ repository è pubblico, e la guida non chiede token
   console ([development.md](development.md#note-di-terze-parti)).
 
 **Criterio di uscita:** i numeri sono pubblicati con il metodo per ripeterli. xAI risponde
-con la chiave vera e le due domande aperte su xAI si chiudono. Poi esce il primo rilascio
-pubblico.
+con la chiave vera e le due domande aperte su xAI si chiudono. Dopo la 7.7 esce il primo
+rilascio pubblico.
+
+### Fase 7.7: configurazione iniziale in locale
+
+Su richiesta di Michele del 2026-12-20: un agente installa il gateway sul computer della
+persona, collega il suo Ollama e configura la CLI di coding che lei sceglie, senza toccare
+la sua configurazione ([ADR-0052](adr/0052-configurazione-iniziale-in-locale.md),
+accettato lo stesso giorno). Le scelte di Michele:
+- l'utenza è l'amministratore con l'email della persona, con il token personale e Google
+  se lo vuole;
+- la configurazione delle CLI la scrive `lgw client`;
+- ogni CLI aperta ha una sessione vera: Aider, OpenCode e Pi. Continue no, perché non è
+  più mantenuto.
+
+Il lavoro, in ordine:
+1. Contratti: `lgw client` in [lgw.md](spec/lgw.md), il nome `host.docker.internal` dei
+   nodi nel compose, il punto di sosta H6 in `INSTALL.md`.
+2. Ollama sullo stesso computer: `extra_hosts` nel compose, la pagina
+   `docs/install/in-locale.md` con il controllo di Ollama, `OLLAMA_HOST` e
+   `OLLAMA_CONTEXT_LENGTH` come azioni della persona, la voce fra gli indirizzi ammessi.
+3. I modelli dal catalogo della prova: [provider.md](install/provider.md) propone i
+   modelli con `tools` e il loro contesto, e crea deployment con le capacità del catalogo.
+4. `lgw client` per Claude Code, Codex, Aider, OpenCode e Pi, con i test sui file che
+   scrive e sul rifiuto di partire senza chiave.
+5. La pagina `docs/install/cli.md` con H6; [chiavi-e-client.md](install/chiavi-e-client.md)
+   smette di far scrivere i file della persona.
+6. Le sessioni vere, una per CLI, con un modello Ollama attraverso il gateway, scritte in
+   [clients.md](clients.md) con le versioni provate.
+7. La prova con un agente nella VM, con un Ollama «locale» per la VM.
+
+**Criterio di uscita:** su una macchina con Ollama, un agente parte dal solo indirizzo del
+rilascio. Installa in locale, fa entrare la persona nella console con la sua email,
+collega il suo Ollama con i modelli che sanno usare gli strumenti e configura la CLI che
+lei sceglie. Chiede alla persona solo nei punti di sosta, H6 compreso. Con Claude Code e
+Codex i file della persona restano identici, con lo stesso checksum prima e dopo, e il
+lanciatore apre una sessione che modifica un file con un modello Ollama. Aider, OpenCode
+e Pi fanno lo stesso, ognuno con due turni.
 
 ### Dopo il primo rilascio
 

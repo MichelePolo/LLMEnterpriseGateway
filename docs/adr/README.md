@@ -46,7 +46,7 @@ discussione.
 | [0027](0027-litellm-secondo-adattatore.md) | LiteLLM come secondo adattatore accanto a Bifrost | Proposto, rinviato |
 | [0028](0028-salute-dei-provider-dal-ledger.md) | Stato di salute dei provider calcolato dal ledger | Accettato, in parte superato da 0029 |
 | [0029](0029-metriche-del-nodo-convenzioni-genai.md) | Metriche del nodo con le convenzioni GenAI correnti | Accettato |
-| [0030](0030-installazione-eseguibile-da-un-agente.md) | Installazione e gestione eseguibili da un agente, con una guida in Markdown a strati | Accettato |
+| [0030](0030-installazione-eseguibile-da-un-agente.md) | Installazione e gestione eseguibili da un agente, con una guida in Markdown a strati | Accettato, integrato da 0052 |
 | [0031](0031-compatibilita-snapshot-ed-eta-massima.md) | Compatibilità dello snapshot tra versioni ed età massima della configurazione | Accettato |
 | [0032](0032-credenziali-dei-provider-iniettate-dal-nodo.md) | Credenziali dei provider iniettate dal nodo, cifrate per nodo nello snapshot | Accettato |
 | [0033](0033-endpoint-e-documentazione-nella-console.md) | Endpoint e documentazione d'uso nella console, con l'URL del gateway come impostazione | Accettato |
@@ -68,3 +68,4 @@ discussione.
 | [0049](0049-licenza-agpl.md) | Licenza AGPL-3.0 per il primo rilascio pubblico, Apache-2.0 per i contratti | Accettato, in parte superato da 0050 e 0051 |
 | [0050](0050-repository-pubblico-da-subito.md) | Repository, release e immagini pubblici da subito | Accettato |
 | [0051](0051-licenza-apache.md) | Licenza Apache-2.0 per tutto il progetto | Accettato |
+| [0052](0052-configurazione-iniziale-in-locale.md) | Configurazione iniziale in locale, con Ollama e le CLI di coding | Accettato |

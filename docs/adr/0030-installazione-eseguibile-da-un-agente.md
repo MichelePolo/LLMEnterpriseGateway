@@ -1,6 +1,6 @@
 # ADR-0030: Installazione e gestione eseguibili da un agente
 
-- **Stato:** Accettato
+- **Stato:** Accettato, integrato dall'ADR-0052 (punto di sosta H6)
 - **Data:** 2026-12-16 (accettato il 2026-12-17)
 - **Decisori:** Michele Polo (indicazioni del 2026-12-16, all'apertura della fase 7)
 
