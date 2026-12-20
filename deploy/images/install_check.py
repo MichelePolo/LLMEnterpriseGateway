@@ -304,6 +304,12 @@ class Check:
         # plane, which it would refuse if it kept its disk copy.
         code, out = self.run_lgw("api", "GET", "/installation/settings")
         before = out["result"]["body"]
+        # --field, as the guide uses it: only the value, without --json.
+        field = subprocess.run([self.lgw, "--dir", str(self.dir), "api", "GET",
+                                "/installation/settings", "--field", "/etag"],
+                               capture_output=True, text=True)
+        self.check(field.returncode == 0 and field.stdout == out["result"]["etag"] + "\n",
+                   "lgw api --field /etag stampa solo l'etag")
         body = self.dir.parent / "settings.json"
         limit = before.get("node_max_disconnected_seconds")
         body.write_text(json.dumps(dict(before, node_max_disconnected_seconds=(limit or 86400) + 1)))

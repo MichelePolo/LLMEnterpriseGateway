@@ -30,6 +30,14 @@ fn usage(message: impl Into<String>, remedy: impl Into<String>) -> Failure {
 pub fn run(dir: &InstallDir, args: &ApiArgs) -> Result<Report, Failure> {
     let method = method(&args.method)?;
     let path = path(&args.path)?;
+    if let Some(field) = &args.field
+        && !field.starts_with('/')
+    {
+        return Err(usage(
+            format!("--field {field} non è un puntatore JSON."),
+            "Indica il campo del risultato con un puntatore che parte da /, per esempio --field /body/id.",
+        ));
+    }
     let secret_in = pairs(&args.secret_in, "--secret-in")?;
     let secret_out: BTreeMap<String, PathBuf> = pairs(&args.secret_out, "--secret-out")?
         .into_iter()
@@ -90,12 +98,33 @@ pub fn run(dir: &InstallDir, args: &ApiArgs) -> Result<Report, Failure> {
                 ));
             }
             let changed = method != Method::GET && status < 300;
-            Ok(Report::success(
-                Command::Api,
-                changed,
-                Value::Object(result),
-                text,
-            ))
+            let result = Value::Object(result);
+            if let Some(field) = &args.field {
+                match result.pointer(field) {
+                    // Only the value, for the command after: a string without quotes.
+                    Some(value) => {
+                        text = match value {
+                            Value::String(s) => format!("{s}\n"),
+                            other => format!("{other}\n"),
+                        }
+                    }
+                    None => {
+                        let failure = Failure::new(
+                            Code::ApiFieldMissing,
+                            format!(
+                                "La risposta ({status}) non ha il campo {field}; la richiesta è stata eseguita."
+                            ),
+                            "Controlla il puntatore sul risultato: /body/... per il corpo, /etag per l'etag. Per ripetere una creazione usa la stessa --idempotency-key.",
+                        )
+                        .with_details(json!({ "field": field, "status": status }));
+                        return Ok(Report {
+                            changed,
+                            ..Report::failure(Command::Api, failure)
+                        });
+                    }
+                }
+            }
+            Ok(Report::success(Command::Api, changed, result, text))
         }
         400..=499 => {
             let mut problem = response.unwrap_or(Value::Null);
@@ -419,7 +448,53 @@ mod tests {
             secret_out: Vec::new(),
             idempotency_key: None,
             if_match: None,
+            field: None,
         }
+    }
+
+    #[test]
+    fn field_prints_only_the_value_and_never_a_secret() {
+        let (port, _) = serve(vec![
+            Reply::json(
+                200,
+                r#"{"items":[{"id":"org_01","name":"Default"}],"count":1}"#,
+            ),
+            Reply::json(
+                201,
+                r#"{"id":"key_02","secret":"lgw_sk_cd_the_real_secret"}"#,
+            ),
+        ]);
+        let f = installation("field", port);
+        let mut a = args("GET", "/organizations");
+        a.field = Some("/body/items/0/id".into());
+        assert_eq!(run(&f.dir, &a).unwrap().text, "org_01\n");
+
+        // A secret field gives the file it went to.
+        let mut a = args("POST", "/projects/prj_01/keys");
+        a.field = Some("/body/secret".into());
+        let report = run(&f.dir, &a).unwrap();
+        assert!(!report.text.contains("the_real_secret"), "{}", report.text);
+        let saved: Value = serde_json::from_str(&report.text).unwrap();
+        assert!(saved["saved_to"].as_str().unwrap().contains("issued"));
+    }
+
+    #[test]
+    fn a_missing_field_says_the_request_was_done() {
+        let (port, _) = serve(vec![Reply::json(201, r#"{"id":"prv_01"}"#)]);
+        let f = installation("nofield", port);
+        let mut a = args("POST", "/organizations/org_01/providers");
+        a.field = Some("/body/provider_id".into());
+        let report = run(&f.dir, &a).unwrap();
+        let out = report.to_json();
+        assert_eq!(out["error"]["code"], "api.field_missing");
+        assert_eq!(out["error"]["details"]["status"], 201);
+        // The provider exists now: the output says so.
+        assert_eq!(out["changed"], true);
+        assert_eq!(report.exit_code(), 2);
+
+        // Not a pointer: refused before any request.
+        a.field = Some("body.id".into());
+        assert_eq!(run(&f.dir, &a).unwrap_err().code, Code::UsageInvalid);
     }
 
     #[test]

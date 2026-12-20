@@ -1251,7 +1251,9 @@ mese precedente. Gli aggregati giornalieri restano senza scadenza.
    `install` e `upgrade` hanno `--releases-token-file` accanto a `--registry-token-file`,
    ogni token ha il suo file in `secrets/` e va solo al suo servizio, e `check` prova
    anche quello dei rilasci. `upgrade_check.py` controlla che nessuno dei due arrivi
-   all'altro servizio.
+   all'altro servizio. Poi `lgw api --field`, scelta di Michele dello stesso giorno: la
+   guida prende gli ID dalle risposte senza strumenti per il JSON sull'host, e in CI i
+   suoi comandi girano così come sono scritti.
 8. La prova con un agente:
    - una VM QEMU sul PC, creata e buttata via da uno script;
    - Claude Code, poi Codex;
