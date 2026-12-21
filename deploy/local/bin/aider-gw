@@ -2,24 +2,67 @@
 # Aider (Chat Completions) through the daily-use gateway (docs/daily-use.md). BROWSER
 # keeps it from opening the release notes on its first start.
 #
-# litellm, inside Aider, reads OPENAI_BASE_URL before OPENAI_API_BASE, and Aider loads the
-# .env of the home, of the repository and of the folder over the environment: a variable
-# there could take the gateway key somewhere else. As `lgw client aider` does, every
-# address variable goes in a file of ours passed with --env-file, which Aider loads last.
+# The gateway key must reach only the gateway. Aider merges configuration from the home,
+# the repository and the folder, and lets each of them change where requests go:
+# - the address and proxy variables go in a file of ours passed with --env-file, which
+#   Aider loads after every .env, as `lgw client aider` does; the proxies keep the values
+#   of the shell that starts the launcher;
+# - `api_base` in our model settings, under `aider/extra_params`, applies to every model
+#   and comes last: litellm takes it over any environment variable, `set-env` included;
+# - a project .aider.conf.yml or .aider.model.settings.yml, or AIDER_* variables in its
+#   .env, can still pass other parameters to litellm or run commands (lint-cmd, test-cmd)
+#   that read the key: then the launcher stops, unless LGW_AIDER_TRUST_PROJECT=1.
 set -euo pipefail
 CONF=${LGW_CONFIG_DIR:-$HOME/.config/lgw}
 base=${LGW_URL:-http://127.0.0.1:9088}/v1
+
+root=$(git rev-parse --show-toplevel 2>/dev/null || true)
+risky=()
+for dir in "$PWD" "$root"; do
+  [ -n "$dir" ] || continue
+  for f in .aider.conf.yml .aider.model.settings.yml; do
+    if [ -f "$dir/$f" ]; then risky+=("$dir/$f"); fi
+  done
+  if [ -f "$dir/.env" ] && grep -Eq '^[[:space:]]*(export[[:space:]]+)?AIDER_' "$dir/.env"; then
+    risky+=("$dir/.env")
+  fi
+done
+if [ ${#risky[@]} -gt 0 ] && [ "${LGW_AIDER_TRUST_PROJECT:-}" != 1 ]; then
+  echo "aider-gw: il progetto ha una configurazione di Aider che può eseguire comandi o cambiare le opzioni:" >&2
+  printf '  %s\n' "${risky[@]}" | sort -u >&2
+  echo "Se ti fidi del progetto: LGW_AIDER_TRUST_PROJECT=1 aider-gw ..." >&2
+  exit 1
+fi
+
+# One dotenv line, in single quotes so python-dotenv takes the value literally.
+pin() {
+  case $2 in *"'"* | *$'\n'*)
+    echo "aider-gw: $1 contiene un apice o un a capo" >&2
+    exit 1
+    ;;
+  esac
+  printf "%s='%s'\n" "$1" "$2"
+}
 env_file=$CONF/aider-gw.env
-unset ANTHROPIC_API_KEY
-export BROWSER=/bin/true
+settings=$CONF/aider-gw.model.settings.yml
 (
   umask 077
-  printf 'AIDER_OPENAI_API_BASE="%s"\nOPENAI_BASE_URL="%s"\nOPENAI_API_BASE="%s"\nUSE_LITELLM_PROXY="false"\n' \
-    "$base" "$base" "$base" > "$env_file.tmp"
+  {
+    for name in AIDER_OPENAI_API_BASE OPENAI_BASE_URL OPENAI_API_BASE; do pin "$name" "$base"; done
+    pin USE_LITELLM_PROXY false
+    for name in HTTP_PROXY http_proxy HTTPS_PROXY https_proxy ALL_PROXY all_proxy; do
+      pin "$name" "${!name:-}"
+    done
+  } > "$env_file.tmp"
   mv "$env_file.tmp" "$env_file"
+  printf -- "- name: aider/extra_params\n  extra_params:\n    api_base: '%s'\n" "$base" > "$settings.tmp"
+  mv "$settings.tmp" "$settings"
 )
+unset ANTHROPIC_API_KEY
+export BROWSER=/bin/true
 OPENAI_API_KEY=$(cat "$CONF/keys/aider")
 AIDER_OPENAI_API_KEY=$OPENAI_API_KEY
 export OPENAI_API_KEY AIDER_OPENAI_API_KEY
 export AIDER_OPENAI_API_BASE=$base OPENAI_BASE_URL=$base OPENAI_API_BASE=$base
-exec aider --env-file "$env_file" --model "openai/${LGW_AIDER_MODEL:-claude-sonnet-5-5}" --no-show-model-warnings "$@"
+exec aider --env-file "$env_file" --model-settings-file "$settings" --openai-api-base "$base" \
+  --model "openai/${LGW_AIDER_MODEL:-claude-sonnet-5-5}" --no-show-model-warnings "$@"
