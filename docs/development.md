@@ -610,9 +610,11 @@ predefinito del server. La prova controlla che `provider.md` porti le capacità 
 nel deployment e il contesto predefinito nel provider.
 
 Un blocco si cambia solo con un marcatore `<!-- prova: <nome> -->` sulla riga prima:
-- `scelte`, `provider`, `prezzi`, `versione` e `nuove-scelte` sono le risposte della
-  persona ai punti di sosta, e lo script le sostituisce con le sue. Con `nuove-scelte`,
-  `reconfigure` sposta l'installazione su un'altra porta, e le pagine dopo usano quella;
+- `scelte`, `ollama`, `provider`, `prezzi`, `cli`, `versione` e `nuove-scelte` sono le
+  risposte della persona ai punti di sosta, e lo script le sostituisce con le sue. Con
+  `ollama` l'indirizzo è quello dell'Ollama finto; con `cli` la CLI è Pi, e `lgw client`
+  ne scrive il lanciatore nella HOME della prova. Con `nuove-scelte`, `reconfigure`
+  sposta l'installazione su un'altra porta, e le pagine dopo usano quella;
 - `conferma` è il piano di un'operazione H5: il blocco deve uscire con 3 e
   `confirmation.required`;
 - `salta` è un blocco che la prova non esegue, come il `rollback`, provato da

@@ -53,6 +53,7 @@ Sono i soli momenti in cui ti fermi e chiedi alla persona.
 | **H3** | Se si vuole il login nella console | La registrazione del client OIDC presso l'identity provider; il segreto del client in un file di `~/lgw-input/`. È facoltativa: senza, si entra con un token personale |
 | **H4** | Prima di listini e budget | Prezzi e budget sono scelte di business: tu proponi, la persona conferma |
 | **H5** | Prima di un'operazione irreversibile, o che tocca chi sta fuori | Ripristino di un backup, ritorno alla versione precedente, disinstallazione con i dati, cambio di URL pubblico o TLS. Questi comandi senza `--confirm` mostrano solo il piano: mostralo alla persona e ripeti con `--confirm` solo con il suo sì |
+| **H6** | Prima di configurare una CLI di coding | Quale CLI, fra quelle installate e quelle consigliate. Installare una CLI è un'azione della persona |
 
 ## Come lavora la guida
 
@@ -74,7 +75,9 @@ Sono i soli momenti in cui ti fermi e chiedi alla persona.
 | [installazione.md](docs/install/installazione.md) | Scaricare `lgw`, controllare l'host e installare (H1) |
 | [primo-avvio.md](docs/install/primo-avvio.md) | Subito dopo: amministratore, organizzazione e progetto, accesso alla console |
 | [provider.md](docs/install/provider.md) | Collegare un provider remoto o un server in casa e offrire i suoi modelli (H2) |
-| [chiavi-e-client.md](docs/install/chiavi-e-client.md) | Una chiave per un'applicazione, la prima richiesta, Claude Code e Codex |
+| [chiavi-e-client.md](docs/install/chiavi-e-client.md) | Una chiave per un'applicazione e la prima richiesta |
+| [cli.md](docs/install/cli.md) | Una CLI di coding attraverso il gateway, senza toccare la sua configurazione (H6) |
+| [in-locale.md](docs/install/in-locale.md) | Il gateway sul computer della persona, con il suo Ollama: le risposte di H1 e H2 |
 | [accesso.md](docs/install/accesso.md) | Login OIDC nella console (H3) e token personali |
 | [listini-e-budget.md](docs/install/listini-e-budget.md) | Prezzi dei modelli e budget (H4) |
 | [url-pubblico-e-tls.md](docs/install/url-pubblico-e-tls.md) | DNS, certificati, proxy davanti a Caddy; cambiare URL pubblico o TLS (H5) |
@@ -85,7 +88,9 @@ Sono i soli momenti in cui ti fermi e chiedi alla persona.
 
 L'ordine per una installazione nuova è quello della tabella, fino a
 [chiavi-e-client.md](docs/install/chiavi-e-client.md): a quel punto il gateway risponde.
-Le altre pagine si aprono quando servono.
+Per una CLI di coding segue [cli.md](docs/install/cli.md). Le altre pagine si aprono
+quando servono. Sul computer della persona, con Ollama, comincia da
+[in-locale.md](docs/install/in-locale.md), che dice l'ordine.
 
 ## In ogni momento
 

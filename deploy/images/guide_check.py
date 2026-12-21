@@ -44,13 +44,17 @@ MODEL = "guide-model"
 CHAT_MODEL = "guide-chat"
 MODEL_CONTEXT = 65536
 DEFAULT_CONTEXT = 32768
+# What in-locale.md has the person set with OLLAMA_CONTEXT_LENGTH.
+RAISED_CONTEXT = 65536
 MAX_CONTEXT = 131072
 # The pages run in this order: a new installation, then the work of the days after.
-PAGES = ["installazione.md", "primo-avvio.md", "provider.md", "chiavi-e-client.md",
-         "accesso.md", "listini-e-budget.md", "url-pubblico-e-tls.md", "aggiornamento.md",
+# in-locale.md comes after provider.md: its check of Ollama runs whenever, its context goes
+# to the provider.
+PAGES = ["installazione.md", "primo-avvio.md", "provider.md", "in-locale.md",
+         "chiavi-e-client.md", "cli.md", "accesso.md", "listini-e-budget.md", "url-pubblico-e-tls.md", "aggiornamento.md",
          "backup-e-ripristino.md", "disinstallazione.md"]
 # The markers whose block the script replaces with its own values.
-REPLACED = {"scelte", "provider", "prezzi", "versione", "nuove-scelte"}
+REPLACED = {"scelte", "ollama", "provider", "prezzi", "versione", "nuove-scelte", "cli"}
 
 
 class Releases(http.server.ThreadingHTTPServer):
@@ -145,6 +149,8 @@ class ProviderHandler(http.server.BaseHTTPRequestHandler):
 
     def do_GET(self):
         self.server.keys.append(self.headers.get("Authorization", ""))  # type: ignore[attr-defined]
+        if self.path == "/api/version":
+            return self.answer({"version": "0.40.22"})
         if self.path == "/api/tags":
             return self.answer({"models": [
                 {"name": name, "model": name,
@@ -213,6 +219,13 @@ class Guide(Check):
                     f"LGW_VERSION={self.version}\nLGW_DIR={self.dir}\n"
                     f"LGW_URL=http://127.0.0.1:{self.port}\nLGW_TLS=off\n"
                     f"LGW_ADMIN_EMAIL={ADMIN}\nLGW_EXTRA=\nEOF\n")
+        if marker == "ollama":
+            port = self.provider.server_address[1]
+            return ("mkdir -p ~/lgw-guida\ncat > ~/lgw-guida/ollama.env <<'EOF'\n"
+                    f'OLLAMA_URL="http://127.0.0.1:{port}"\nEOF\n')
+        if marker == "cli":
+            # Pi needs nothing installed for lgw client to write its launcher.
+            return "cat > ~/lgw-guida/cli.env <<'EOF'\nCLI=\"pi\"\nEOF\n"
         if marker == "provider":
             port = self.provider.server_address[1]
             return ("cat > ~/lgw-guida/provider.env <<'EOF'\n"
@@ -357,10 +370,27 @@ class Guide(Check):
         self.check(caps.get("tools") is True and caps.get("context_window") == MODEL_CONTEXT
                    and caps.get("max_context_window") == MAX_CONTEXT,
                    f"il deployment ha le capacità del catalogo ({caps})")
+        self.check(out["provider.md"][-2].strip() == str(DEFAULT_CONTEXT),
+                   "provider.md porta nel provider il contesto predefinito che la prova ha visto")
+        local = "".join(out["in-locale.md"])
+        self.check(re.search(r'"version": *"0\.40\.22"', local) is not None
+                   and re.search(rf'"name": *"{MODEL}"', local) is not None,
+                   "in-locale.md trova Ollama e i suoi modelli all'indirizzo di ollama.env")
         _, prov = self.run_lgw("api", "GET", f"/organizations/{org}/providers/{provider}")
         default = prov.get("result", {}).get("body", {}).get("default_context_window")
-        self.check(default == DEFAULT_CONTEXT,
-                   f"il provider ha il contesto predefinito che la prova ha visto ({default})")
+        self.check(default == RAISED_CONTEXT,
+                   f"in-locale.md porta nel provider il contesto alzato dalla persona ({default})")
+        client = json.loads(self.named.get("lanciatore") or "{}")
+        result = client.get("result", {})
+        launcher = pathlib.Path(result.get("launcher", "/nonexistent"))
+        self.check(client.get("ok") is True and result.get("cli") == "pi"
+                   and [m["name"] for m in result.get("models", [])] == [MODEL]
+                   and launcher.is_relative_to(self.home) and launcher.exists()
+                   and launcher.stat().st_mode & 0o777 == 0o700,
+                   f"cli.md: il lanciatore di Pi, con il solo modello con gli strumenti ({result.get('models')})")
+        if self.validator:
+            errors = [e.message for e in self.validator.iter_errors(client)]
+            self.check(not errors, f"lgw client: l'uscita rispetta lo schema {errors[:1]}")
         answer = "".join(out["chiavi-e-client.md"])
         self.check("HTTP 200" in answer and '"content":"ok"' in answer,
                    "la prima richiesta attraverso l'URL pubblico riceve la risposta")
