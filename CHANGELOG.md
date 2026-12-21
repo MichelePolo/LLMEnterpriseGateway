@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.4.0](https://github.com/MichelePolo/LLMEnterpriseGateway/compare/v0.3.1...v0.4.0) (2026-12-21)
+
+
+### Novità
+
+* lgw client per le CLI di coding (ADR-0052) ([#120](https://github.com/MichelePolo/LLMEnterpriseGateway/issues/120)) ([f2f668a](https://github.com/MichelePolo/LLMEnterpriseGateway/commit/f2f668a026d878ff88743bb5d8f92fb69810cb3a))
+* lgw field e i modelli dal catalogo della prova (7.7) ([#121](https://github.com/MichelePolo/LLMEnterpriseGateway/issues/121)) ([509b940](https://github.com/MichelePolo/LLMEnterpriseGateway/commit/509b940ba1db7cd254d702311cc6d90ef4e69dcd))
+
+
+### Correzioni
+
+* la guida dell'aggiornamento e i log del nodo dopo la prova con un agente ([#117](https://github.com/MichelePolo/LLMEnterpriseGateway/issues/117)) ([debb757](https://github.com/MichelePolo/LLMEnterpriseGateway/commit/debb757addf02fe7895814e9f1b9eb22ad7b4712))
+* lgw client provato con le CLI vere (7.7) ([#125](https://github.com/MichelePolo/LLMEnterpriseGateway/issues/125)) ([446d956](https://github.com/MichelePolo/LLMEnterpriseGateway/commit/446d9560138ffbb75bdb20a34dad368e932034a3))
+
 ## [0.3.1](https://github.com/MichelePolo/LLMEnterpriseGateway/compare/v0.3.0...v0.3.1) (2026-12-20)
 
 
