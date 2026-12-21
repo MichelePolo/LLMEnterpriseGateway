@@ -19,18 +19,32 @@ set -euo pipefail
 CONF=${LGW_CONFIG_DIR:-$HOME/.config/lgw}
 base=${LGW_URL:-http://127.0.0.1:9088}/v1
 
-dirs=("$PWD")
-if root=$(git rev-parse --show-toplevel 2>/dev/null); then dirs+=("$root"); fi
+# The repository Aider takes for a path, as GitPython finds it: the nearest folder, from
+# the resolved path up, holding a .git. No git command, which can refuse a folder
+# (safe.directory) where GitPython still finds the repository.
+repo_root() {
+  local d
+  d=$(realpath -m -- "$1" 2>/dev/null) && [ "${d:0:1}" = / ] || return 1
+  while :; do
+    if [ -e "$d/.git" ]; then
+      printf '%s\n' "$d"
+      return 0
+    fi
+    [ "$d" != / ] || return 1
+    d=$(dirname -- "$d")
+  done
+}
+cwd=$(pwd -P)
+dirs=("$cwd")
+if root=$(repo_root "$cwd"); then dirs+=("$root"); fi
+# Any argument may be a file, even one Aider is about to create: every one is checked.
 for arg in "$@"; do
-  path=${arg#--*=}
-  [ -e "$path" ] || continue
-  [ -d "$path" ] || path=$(dirname -- "$path")
-  if root=$(git -C "$path" rev-parse --show-toplevel 2>/dev/null); then dirs+=("$root"); fi
+  if root=$(repo_root "${arg#--*=}"); then dirs+=("$root"); fi
 done
 home=$(cd "$HOME" && pwd -P)
 risky=()
 for dir in "${dirs[@]}"; do
-  [ "$(cd "$dir" 2>/dev/null && pwd -P)" != "$home" ] || continue
+  [ "$dir" != "$home" ] || continue
   for f in .env .aider.conf.yml .aider.model.settings.yml; do
     if [ -f "$dir/$f" ]; then risky+=("$dir/$f"); fi
   done
