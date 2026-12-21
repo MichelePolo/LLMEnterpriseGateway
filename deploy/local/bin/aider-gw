@@ -1,14 +1,25 @@
 #!/usr/bin/env bash
 # Aider (Chat Completions) through the daily-use gateway (docs/daily-use.md). BROWSER
-# keeps it from opening the release notes on its first start. litellm, inside Aider, reads
-# OPENAI_BASE_URL before OPENAI_API_BASE: both point at the gateway, or an OPENAI_BASE_URL
-# left in the environment would take the key somewhere else.
+# keeps it from opening the release notes on its first start.
+#
+# litellm, inside Aider, reads OPENAI_BASE_URL before OPENAI_API_BASE, and Aider loads the
+# .env of the home, of the repository and of the folder over the environment: a variable
+# there could take the gateway key somewhere else. As `lgw client aider` does, every
+# address variable goes in a file of ours passed with --env-file, which Aider loads last.
 set -euo pipefail
 CONF=${LGW_CONFIG_DIR:-$HOME/.config/lgw}
+base=${LGW_URL:-http://127.0.0.1:9088}/v1
+env_file=$CONF/aider-gw.env
 unset ANTHROPIC_API_KEY
 export BROWSER=/bin/true
-OPENAI_API_BASE=${LGW_URL:-http://127.0.0.1:9088}/v1
-export OPENAI_API_BASE OPENAI_BASE_URL=$OPENAI_API_BASE
+(
+  umask 077
+  printf 'AIDER_OPENAI_API_BASE="%s"\nOPENAI_BASE_URL="%s"\nOPENAI_API_BASE="%s"\nUSE_LITELLM_PROXY="false"\n' \
+    "$base" "$base" "$base" > "$env_file.tmp"
+  mv "$env_file.tmp" "$env_file"
+)
 OPENAI_API_KEY=$(cat "$CONF/keys/aider")
-export OPENAI_API_KEY
-exec aider --model "openai/${LGW_AIDER_MODEL:-claude-sonnet-5-5}" --no-show-model-warnings "$@"
+AIDER_OPENAI_API_KEY=$OPENAI_API_KEY
+export OPENAI_API_KEY AIDER_OPENAI_API_KEY
+export AIDER_OPENAI_API_BASE=$base OPENAI_BASE_URL=$base OPENAI_API_BASE=$base
+exec aider --env-file "$env_file" --model "openai/${LGW_AIDER_MODEL:-claude-sonnet-5-5}" --no-show-model-warnings "$@"

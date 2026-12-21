@@ -140,7 +140,10 @@ I wrapper usano una configurazione separata da quella abituale: con la propria, 
 Code manderebbe il token del login claude.ai al posto della chiave del gateway, e Codex
 il login ChatGPT. Il token di un abbonamento (Pro, Max) non deve mai passare dal gateway:
 i termini d'uso lo vietano. `claude-gw` fissa i nomi dei modelli Opus, Sonnet e Haiku
-(`ANTHROPIC_DEFAULT_*_MODEL`) sui modelli logici del gateway.
+(`ANTHROPIC_DEFAULT_*_MODEL`) sui modelli logici del gateway. `aider-gw` scrive a ogni
+avvio `~/.config/lgw/aider-gw.env` con l'indirizzo del gateway e lo passa ad Aider con
+`--env-file`, che si carica dopo i `.env` della home e del progetto: così nessuna
+variabile d'ambiente o `.env` può mandare la chiave a un altro indirizzo.
 
 Dalla fase 6.5b `claude-gw --model local-chat` lavora su gemma servito da Ollama: il
 gateway traduce Messages per le famiglie diverse da Anthropic
