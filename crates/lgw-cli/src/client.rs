@@ -176,24 +176,28 @@ pub fn render(s: &Setup) -> (Vec<Planned>, Vec<PathBuf>) {
             );
             config("metadata.json", pretty(&aider_metadata(s)));
             // Aider loads the .env of the home, of the repository and of the folder over
-            // the environment, then the one of --env-file: ours comes last, so the URL of
-            // a project's .env cannot take the key elsewhere. The URL stays in the
-            // environment too: without the file Aider would fall back on OpenAI.
+            // the environment, then the one of --env-file: ours comes last. It sets every
+            // variable litellm reads for the address, OPENAI_BASE_URL first, so neither
+            // the person's environment nor a project's .env can take the key elsewhere.
+            // Without the file Aider would not say anything: the launcher refuses.
             let env_file = s.folder.join("gateway.env");
             let base = format!("{}/v1", s.url);
-            config(
-                "gateway.env",
-                format!("{}\nAIDER_OPENAI_API_BASE=\"{base}\"\n", header(s.kind)),
-            );
+            config("gateway.env", aider_env(s.kind, &base));
             format!(
-                "AIDER_OPENAI_API_KEY=$(cat \"$key_file\")\n\
+                "env_file={}\n\
+                 if [ ! -s \"$env_file\" ]; then\n  \
+                   echo \"{}: il file con l'indirizzo del gateway manca: $env_file\" >&2\n  \
+                   exit 1\n\
+                 fi\n\
+                 AIDER_OPENAI_API_KEY=$(cat \"$key_file\")\n\
                  export AIDER_OPENAI_API_KEY\n\
                  AIDER_OPENAI_API_BASE={}\n\
                  export AIDER_OPENAI_API_BASE\n\
-                 exec aider --config {} --env-file {} --model-metadata-file {} --model {} \"$@\"\n",
+                 exec aider --config {} --env-file \"$env_file\" --model-metadata-file {} --model {} \"$@\"\n",
+                sh(&env_file.display().to_string()),
+                s.kind.launcher(),
                 sh(&base),
                 sh(&conf.display().to_string()),
-                sh(&env_file.display().to_string()),
                 sh(&metadata.display().to_string()),
                 sh(&format!("openai/{}", s.default.name)),
             )
@@ -366,6 +370,23 @@ fn codex_body(s: &Setup) -> String {
     }
     body.push_str("  \"$@\"\n");
     body
+}
+
+/// The .env Aider loads last: the address of the gateway in every variable litellm reads
+/// for it (OPENAI_BASE_URL before OPENAI_API_BASE), and its proxy switch off. No key.
+/// The URL is a parsed one: it has no `"`, `\` or `{`, so the quotes are enough.
+fn aider_env(kind: ClientKind, base: &str) -> String {
+    let mut text = header(kind);
+    text.push('\n');
+    for var in [
+        "AIDER_OPENAI_API_BASE",
+        "OPENAI_BASE_URL",
+        "OPENAI_API_BASE",
+    ] {
+        text.push_str(&format!("{var}=\"{base}\"\n"));
+    }
+    text.push_str("USE_LITELLM_PROXY=\"false\"\n");
+    text
 }
 
 fn aider_metadata(s: &Setup) -> Value {
@@ -1156,16 +1177,29 @@ mod tests {
         let conf = file(&files, "conf.yml");
         assert!(conf.contains("\nanalytics: false\n"), "{conf}");
         assert!(!conf.contains("analytics-disable"), "{conf}");
-        // The URL again in a .env loaded after the project's, without the key.
+        // The address in a .env loaded after every other one, in each variable litellm
+        // reads for it (OPENAI_BASE_URL comes first), without the key.
         let env = file(&files, "gateway.env");
         assert!(env.starts_with(MARKER), "{env}");
-        assert!(
-            env.ends_with("\nAIDER_OPENAI_API_BASE=\"http://127.0.0.1:18080/v1\"\n"),
-            "{env}"
-        );
+        for var in [
+            "AIDER_OPENAI_API_BASE",
+            "OPENAI_BASE_URL",
+            "OPENAI_API_BASE",
+        ] {
+            assert!(
+                env.contains(&format!("\n{var}=\"http://127.0.0.1:18080/v1\"\n")),
+                "{var}: {env}"
+            );
+        }
+        assert!(env.contains("\nUSE_LITELLM_PROXY=\"false\"\n"), "{env}");
         assert!(!env.contains("KEY"), "{env}");
         assert!(
-            launcher.contains(" --env-file '/home/p/.config/lgw/clients/x/gateway.env' "),
+            launcher.contains("env_file='/home/p/.config/lgw/clients/x/gateway.env'\n"),
+            "{launcher}"
+        );
+        assert!(launcher.contains("if [ ! -s \"$env_file\" ]"), "{launcher}");
+        assert!(
+            launcher.contains(" --env-file \"$env_file\" "),
             "{launcher}"
         );
     }

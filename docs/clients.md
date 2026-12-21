@@ -253,12 +253,18 @@ la persona li vede:
   altro provider fallisce (`ProviderModelNotFoundError`) invece di uscire dal gateway. I
   plugin e i server MCP della persona e del progetto restano, come per Codex.
 - Aider carica i `.env` della home, del repository e della cartella sopra l'ambiente, e poi
-  rilegge le opzioni: provato, un `.env` del progetto con `AIDER_OPENAI_API_BASE` portava
-  le richieste, con la chiave del gateway, al suo indirizzo. Ora il lanciatore ripete l'URL
-  in un `gateway.env` suo, senza la chiave, passato con `--env-file`, che Aider carica per
-  ultimo; con quello neppure un `.aider.conf.yml` del progetto con `openai-api-base` o
-  `set-env` sposta le richieste. Restano le altre variabili che un `.env` può impostare,
-  per esempio un proxy: Aider si fida del progetto, anche per i comandi che esegue.
+  rilegge le opzioni; litellm, sotto Aider, legge `OPENAI_BASE_URL` prima di
+  `OPENAI_API_BASE`, quella che Aider imposta. Provato: un `.env` del progetto con
+  `AIDER_OPENAI_API_BASE` o `OPENAI_BASE_URL`, e anche `OPENAI_BASE_URL` nell'ambiente
+  della persona, portavano le richieste, con la chiave del gateway, a un altro indirizzo.
+  Ora il lanciatore scrive un `gateway.env` suo, senza la chiave, passato con
+  `--env-file`, che Aider carica per ultimo: l'indirizzo del gateway in
+  `AIDER_OPENAI_API_BASE`, `OPENAI_BASE_URL` e `OPENAI_API_BASE`, e `USE_LITELLM_PROXY`
+  spento, che altrimenti manderebbe tutto al proxy di litellm. Senza quel file il
+  lanciatore non parte. Provato di nuovo su tutte queste strade, e con un
+  `.aider.conf.yml` del progetto con `openai-api-base` e `set-env`: le richieste vanno al
+  gateway. Restano le altre variabili che un `.env` può impostare, per esempio un proxy
+  HTTP: Aider si fida del progetto, anche per i comandi che esegue.
 - `analytics-disable` di Aider scrive il rifiuto per sempre in `~/.aider/analytics.json`,
   e cambia anche l'`aider` di tutti i giorni della persona. Ora il file di Aider dice
   `analytics: false`, che vale per la sola sessione.
