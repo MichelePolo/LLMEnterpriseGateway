@@ -12,7 +12,7 @@ campionamento, retention, redazione, blocchi) e la sua ereditarietà a tetto, ma
 dove si cattura un payload, in che forma, come arriva al payload store e chi tiene le
 chiavi. Il nodo non ha database (invariante 4); le rotte Messages e Responses inoltrano il
 corpo del client senza passare dal modello canonico
-([ADR-0008](0008-modalita-fedele.md)); la scelta 6A della fase 6.4 vuole i payload in
+([ADR-0008](0008-client-cli-coding-e-responses.md)); la scelta 6A della fase 6.4 vuole i payload in
 PostgreSQL cifrati per organizzazione con redazione a espressioni regolari.
 
 ## Decisione
