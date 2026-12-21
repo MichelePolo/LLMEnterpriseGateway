@@ -40,6 +40,7 @@ contratto.
 | `logs` | | `<servizio>`, `--lines <n>` (predefinito `200`), `--since <durata>` |
 | `api` | | `<metodo> <percorso>`, `--body-file`, `--secret-in`, `--secret-out`, `--idempotency-key`, `--if-match`, `--field`, `--set` |
 | `uninstall` | con `--purge-data` | `--purge-data`: toglie anche database, backup e segreti |
+| `field` | | `<puntatore>`: legge un documento JSON da stdin e ne stampa un valore ([sotto](#lgw-field)) |
 | `client` | | `<cli>` (`claude-code`, `codex`, `aider`, `opencode`, `pi`), `--key-file`, obbligatoria; `--url`, `--model` (ripetibile), `--default-model`, `--bin-dir`, `--config-dir` ([sotto](#lgw-client)) |
 | `version` | | |
 
@@ -272,6 +273,29 @@ un segreto, e questo vale anche per i corpi delle risposte:
   - non è per i segreti, che nella riga di comando `ps` mostrerebbe: quelli arrivano da
     file con `--secret-in`.
 
+## `lgw field`
+
+`lgw field <puntatore>` fa su un documento JSON letto da stdin quello che `--field` fa sul
+risultato di `lgw api`. Serve a leggere più valori da una risposta salvata, senza
+ripeterla e senza strumenti per il JSON sull'host. Per esempio la prova di un provider,
+che interroga il server ogni volta:
+
+```sh
+lgw api POST /organizations/$org/providers/$provider/test --field /body > prova.json
+lgw field /catalog/0/id < prova.json
+```
+
+- Il puntatore JSON vale sul documento intero.
+- Senza `--json`, su stdout c'è solo il valore e un a capo, con le regole di `--field`:
+  una stringa senza virgolette, ogni altro valore come JSON compatto. Con `--json` il
+  valore è in `result.value`.
+- Un campo che manca è `field.missing`, con il puntatore in `details.field`; su stdout non
+  c'è niente. Un ciclo che legge un array elemento per elemento finisce così.
+- Un documento che non è JSON, o più grande di 16 MiB, è `usage.invalid`. Lo è anche uno
+  stdin che è un terminale: il documento manca.
+- Non nasconde niente: è fatto per i file di `~/lgw-guida/`, scritti da `lgw api`, che
+  non contengono segreti.
+
 ## `lgw client`
 
 `lgw client <cli>` configura una CLI di coding perché usi il gateway, senza toccare la
@@ -397,6 +421,7 @@ significato cambia, si crea un codice nuovo.
 | `client.model_unknown` | 2 | Un modello di `--model` o `--default-model` non è fra quelli che la chiave vede, o non sa fare chat. `details.model` lo nomina |
 | `api.request_refused` | 2 | L'Admin API ha risposto con un `4xx`. `details.status` e `details.problem` riportano la risposta |
 | `api.field_missing` | 2 | Il risultato di `lgw api` non ha il campo di `--field`. La richiesta è stata eseguita: `details.status` ne dà lo stato, `details.field` il puntatore |
+| `field.missing` | 2 | Il documento letto da `lgw field` non ha il campo del puntatore. `details.field` lo nomina |
 | `confirmation.required` | 3 | Operazione H5 senza `--confirm`. `details.plan` elenca cosa farebbe |
 | `os.unsupported` | 4 | Il sistema non è Linux su amd64 |
 | `docker.missing` | 4 | Docker non è installato |

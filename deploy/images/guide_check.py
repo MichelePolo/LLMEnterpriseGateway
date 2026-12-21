@@ -22,8 +22,11 @@ La guida è di prima classe: i suoi comandi devono girare così come sono scritt
 4. controlla i risultati che ogni pagina promette. La disinstallazione, per ultima,
    toglie tutto: i controlli sull'installazione vengono prima.
 
-Il provider è un server finto con l'API di OpenAI sull'host, che passa dalle regole di
-rete come un vLLM in rete locale. Le cartelle sono temporanee: lo script non tocca mai
+Il provider è un Ollama finto sull'host, con la sua API e quella di OpenAI, che passa
+dalle regole di rete come l'Ollama della persona (in-locale.md, ADR-0053). Il suo catalogo
+ha un modello con gli strumenti e il contesto fissato dal file del modello, e uno senza,
+caricato con il contesto predefinito del server: provider.md deve portare le capacità del
+primo nel deployment, e il contesto predefinito nel provider. Le cartelle sono temporanee: lo script non tocca mai
 /opt/lgw. Alla fine toglie container, volumi, registro e cartelle, anche se un controllo
 fallisce. Esce con 0 se tutti i controlli passano, 1 altrimenti.
 """
@@ -37,6 +40,11 @@ REPO = "MichelePolo/LLMEnterpriseGateway"
 PROVIDER_KEY = "lgw-guide-check-provider-key-0123456789"
 OIDC_SECRET = "lgw-guide-check-oidc-client-secret-0123456789"
 MODEL = "guide-model"
+# A model without tools and without its own context, loaded with the server default.
+CHAT_MODEL = "guide-chat"
+MODEL_CONTEXT = 65536
+DEFAULT_CONTEXT = 32768
+MAX_CONTEXT = 131072
 # The pages run in this order: a new installation, then the work of the days after.
 PAGES = ["installazione.md", "primo-avvio.md", "provider.md", "chiavi-e-client.md",
          "accesso.md", "listini-e-budget.md", "url-pubblico-e-tls.md", "aggiornamento.md",
@@ -105,7 +113,8 @@ class ReleaseHandler(http.server.BaseHTTPRequestHandler):
 
 
 class Provider(http.server.ThreadingHTTPServer):
-    """An OpenAI-compatible server: the list of models and a chat that answers "ok"."""
+    """An Ollama server: its own API, which the provider test reads, and the OpenAI one,
+    which the nodes use for chat, answering "ok"."""
 
     def __init__(self):
         super().__init__(("127.0.0.1", 0), ProviderHandler)
@@ -113,13 +122,22 @@ class Provider(http.server.ThreadingHTTPServer):
         self.keys: list[str] = []
 
 
+# What `/api/show` says of each model: capabilities, the model file, the trained maximum.
+SHOW = {
+    MODEL: {"capabilities": ["completion", "tools"], "parameters": f"num_ctx {MODEL_CONTEXT}",
+            "model_info": {"llama.context_length": MAX_CONTEXT}},
+    CHAT_MODEL: {"capabilities": ["completion"], "parameters": "",
+                 "model_info": {"llama.context_length": MAX_CONTEXT}},
+}
+
+
 class ProviderHandler(http.server.BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
 
-    def answer(self, body: dict):
+    def answer(self, body: dict, status: int = 200):
         data = json.dumps(body).encode()
-        self.send_response(200)
+        self.send_response(status)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(data)))
         self.end_headers()
@@ -127,14 +145,25 @@ class ProviderHandler(http.server.BaseHTTPRequestHandler):
 
     def do_GET(self):
         self.server.keys.append(self.headers.get("Authorization", ""))  # type: ignore[attr-defined]
+        if self.path == "/api/tags":
+            return self.answer({"models": [
+                {"name": name, "model": name,
+                 "details": {"parameter_size": "7B", "quantization_level": "Q4_K_M"}}
+                for name in SHOW]})
+        if self.path == "/api/ps":
+            return self.answer({"models": [{"name": CHAT_MODEL, "model": CHAT_MODEL,
+                                            "context_length": DEFAULT_CONTEXT}]})
         if self.path == "/v1/models":
-            return self.answer({"object": "list", "data": [{"id": MODEL, "object": "model"}]})
-        self.send_response(404)
-        self.end_headers()
+            return self.answer({"object": "list",
+                                "data": [{"id": name, "object": "model"} for name in SHOW]})
+        self.answer({"error": "not found"}, 404)
 
     def do_POST(self):
         self.server.keys.append(self.headers.get("Authorization", ""))  # type: ignore[attr-defined]
-        self.rfile.read(int(self.headers.get("Content-Length", 0)))
+        body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
+        if self.path == "/api/show":
+            name = json.loads(body or b"{}").get("model")
+            return self.answer(SHOW[name]) if name in SHOW else self.answer({"error": "not found"}, 404)
         self.answer({"id": "chatcmpl-guide", "object": "chat.completion", "created": 0,
                      "model": MODEL, "choices": [{"index": 0, "finish_reason": "stop",
                      "message": {"role": "assistant", "content": "ok"}}],
@@ -187,8 +216,8 @@ class Guide(Check):
         if marker == "provider":
             port = self.provider.server_address[1]
             return ("cat > ~/lgw-guida/provider.env <<'EOF'\n"
-                    'PROVIDER="finto"\nFAMILY="openai_compatible"\nNAME="Server finto"\n'
-                    f'BASE_URL="http://127.0.0.1:{port}"\nON_PREMISES="true"\n'
+                    'PROVIDER="finto"\nFAMILY="ollama"\nNAME="Ollama finto"\n'
+                    f'BASE_URL="http://127.0.0.1:{port}"\nON_PREMISES=""\n'
                     f'ALLOW_HOST="127.0.0.1"\nALLOW_PORT="{port}"\nMODELS="{MODEL}"\nEOF\n')
         if marker == "prezzi":
             return f"cat > ~/lgw-guida/prezzi.txt <<'EOF'\n{MODEL}  1.5  6\nEOF\n"
@@ -316,6 +345,22 @@ class Guide(Check):
         self.check(f"Bearer {PROVIDER_KEY}" in self.provider.keys,
                    "la chiave del provider arriva al provider dal file della persona")
         self.check('"ok":true' in "".join(out["provider.md"]), "la prova di connessione riesce")
+        catalog = "".join(out["provider.md"])
+        self.check(f"{MODEL}  strumenti=true immagini=false ragionamento=false contesto={MODEL_CONTEXT} massimo={MAX_CONTEXT} dimensione=7B fuori=-" in catalog
+                   and f"{CHAT_MODEL}  strumenti=false" in catalog
+                   and f"contesto predefinito del server: {DEFAULT_CONTEXT}" in catalog,
+                   "il catalogo della prova, un modello per riga, con il contesto predefinito")
+        org, provider = self.read("org"), self.read("provider-finto")
+        _, dep = self.run_lgw("api", "GET", f"/organizations/{org}/providers/{provider}"
+                              f"/deployments/{self.read(f'deployment-{MODEL}')}")
+        caps = dep.get("result", {}).get("body", {}).get("capabilities", {})
+        self.check(caps.get("tools") is True and caps.get("context_window") == MODEL_CONTEXT
+                   and caps.get("max_context_window") == MAX_CONTEXT,
+                   f"il deployment ha le capacità del catalogo ({caps})")
+        _, prov = self.run_lgw("api", "GET", f"/organizations/{org}/providers/{provider}")
+        default = prov.get("result", {}).get("body", {}).get("default_context_window")
+        self.check(default == DEFAULT_CONTEXT,
+                   f"il provider ha il contesto predefinito che la prova ha visto ({default})")
         answer = "".join(out["chiavi-e-client.md"])
         self.check("HTTP 200" in answer and '"content":"ok"' in answer,
                    "la prima richiesta attraverso l'URL pubblico riceve la risposta")

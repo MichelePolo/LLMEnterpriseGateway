@@ -9,7 +9,7 @@
     "schema_version": {"type": "string", "pattern": "^0\\.1\\.[0-9]+$"},
     "ok": {"type": "boolean"},
     "command": {
-      "enum": ["check", "install", "status", "reload", "reconfigure", "upgrade", "rollback", "backup", "restore", "logs", "api", "uninstall", "client", "version"]
+      "enum": ["check", "install", "status", "reload", "reconfigure", "upgrade", "rollback", "backup", "restore", "logs", "api", "uninstall", "field", "client", "version"]
     },
     "lgw_version": {"$ref": "#/$defs/version"},
     "changed": {
@@ -77,6 +77,10 @@
     {
       "if": {"properties": {"command": {"const": "reload"}}, "required": ["result"]},
       "then": {"properties": {"result": {"$ref": "#/$defs/reload"}}}
+    },
+    {
+      "if": {"properties": {"command": {"const": "field"}}, "required": ["result"]},
+      "then": {"properties": {"result": {"$ref": "#/$defs/field"}}}
     },
     {
       "if": {"properties": {"command": {"const": "client"}}, "required": ["result"]},
@@ -222,6 +226,13 @@
           "description": "The response body. Every string field the Admin API marks `x-secret` is replaced by {\"saved_to\": <file>}."
         }
       },
+      "additionalProperties": false
+    },
+    "field": {
+      "type": "object",
+      "description": "lgw field: the value at the pointer of the JSON document read from stdin.",
+      "required": ["value"],
+      "properties": {"value": {}},
       "additionalProperties": false
     },
     "client": {

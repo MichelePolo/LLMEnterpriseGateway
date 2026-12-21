@@ -12,7 +12,8 @@
     con l'API di OpenAI);
   - per un server in casa, il suo indirizzo, per esempio `http://192.168.1.20:8000`, senza
     `/v1`;
-  - i modelli da offrire, con il nome che usa il provider;
+  - i modelli da offrire, con il nome che usa il provider. Se la persona non li conosce
+    ancora, si scelgono dopo, dal [catalogo](#il-catalogo) della prova;
   - la chiave del provider, scritta dalla persona in `~/lgw-input/<nome breve>-key`, per
     esempio `~/lgw-input/anthropic-key`. Un server in casa senza chiave non ha il file.
 
@@ -50,7 +51,7 @@ spazio senza virgolette diventerebbe un comando.
 | `BASE_URL` | Vuoto per un fornitore remoto; l'indirizzo per un server in casa |
 | `ON_PREMISES` | Solo con `openai_compatible`: `true` se il server gira in casa, `false` se lo gestisce un terzo |
 | `ALLOW_HOST`, `ALLOW_PORT` | Solo se il server è in una rete privata o sull'host stesso: host e porta di `BASE_URL` ([sotto](#un-server-in-una-rete-privata)) |
-| `MODELS` | I modelli da offrire, separati da spazi, come li chiama il provider |
+| `MODELS` | I modelli da offrire, separati da spazi, come li chiama il provider. Vuoto finché la persona non li sceglie dal [catalogo](#il-catalogo) |
 
 ## Un server in una rete privata
 
@@ -104,22 +105,22 @@ dal file, ed è salvata cifrata: nessuna risposta la mostra.
 ## La prova di connessione
 
 La prova parte da un nodo del gateway, con le regole di rete dell'installazione, e
-legge i modelli che il provider offre.
+legge i modelli che il provider offre. Il risultato resta in
+`~/lgw-guida/prova-<provider>.json`, senza segreti: i blocchi dopo lo rileggono con
+`lgw field`, senza ripetere la prova.
 
 ```sh
 . ~/lgw-guida/lgw.sh
 . ~/lgw-guida/provider.env
 org=$(cat ~/lgw-guida/org)
 lgw api POST "/organizations/$org/providers/$(cat ~/lgw-guida/provider-"$PROVIDER")/test" \
-  --field /body
+  --field /body | tee ~/lgw-guida/prova-"$PROVIDER".json
 ```
 
-**Risultato atteso:** `"ok":true`, con i nomi dei modelli in `models`. Controlla che ci
-siano tutti quelli di `MODELS`: un nome che manca è scritto in modo diverso dal provider,
-e va corretto in `provider.env` prima di andare avanti. La prova legge l'elenco dei
-modelli e non ne fa girare nessuno: un modello lento a caricarsi la passa, e la prima
-richiesta può scadere lo stesso ([diagnosi.md](diagnosi.md#richieste-lente)). Con
-`"ok":false`, `error.code` dice perché:
+**Risultato atteso:** `"ok":true`, con i nomi dei modelli in `models`. La prova legge
+l'elenco dei modelli e non ne fa girare nessuno: un modello lento a caricarsi la passa, e
+la prima richiesta può scadere lo stesso ([diagnosi.md](diagnosi.md#richieste-lente)).
+Con `"ok":false`, `error.code` dice perché:
 
 | `error.code` | Cosa fare |
 | --- | --- |
@@ -128,20 +129,66 @@ richiesta può scadere lo stesso ([diagnosi.md](diagnosi.md#richieste-lente)). C
 | `unreachable`, `dns_error`, `timeout` | L'indirizzo è sbagliato, o il server non è raggiungibile dall'host: verifica `BASE_URL` con la persona |
 | `tls_error` | Il server ha un certificato che l'host non riconosce: riportalo alla persona |
 
+## Il catalogo
+
+Quello che il server dice di ogni modello, uno per riga. Ollama dice quasi tutto; gli
+altri server OpenAI-compatibili solo il nome, e un `-` vuol dire che il server non lo dice.
+
+```sh
+. ~/lgw-guida/lgw.sh
+. ~/lgw-guida/provider.env
+prova=~/lgw-guida/prova-"$PROVIDER".json
+value() { lgw field "/catalog/$i/$1" < "$prova" 2>/dev/null || echo -; }
+i=0
+while id=$(lgw field "/catalog/$i/id" < "$prova" 2>/dev/null); do
+  printf '%s  strumenti=%s immagini=%s ragionamento=%s contesto=%s massimo=%s dimensione=%s fuori=%s\n' \
+    "$id" "$(value capabilities/tools)" "$(value capabilities/vision)" \
+    "$(value capabilities/reasoning)" "$(value capabilities/context_window)" \
+    "$(value capabilities/max_context_window)" "$(value parameter_size)" "$(value remote_host)"
+  i=$((i+1))
+done
+echo "contesto predefinito del server: $(lgw field /default_context_window/value < "$prova" 2>/dev/null || echo -)"
+```
+
+**Risultato atteso:** una riga per modello. Se `MODELS` è vuoto, mostra le righe alla
+persona: è ancora il punto di sosta **H2**. Per aiutarla a scegliere:
+- una CLI di coding vuole `strumenti=true` e un contesto di almeno 65536 token. Gli altri
+  modelli vanno bene per la chat;
+- `contesto` è quello con cui il server serve il modello. Con `-` decide il server: vale il
+  suo contesto predefinito, se la prova lo vede, mai oltre `massimo`;
+- con `fuori` diverso da `-`, il server inoltra il modello a un altro servizio, come i
+  modelli cloud di Ollama: le richieste lasciano la sua rete anche se il provider è in
+  casa.
+
+Poi riscrivi `provider.env` con lo [stesso blocco](#le-scelte-del-provider), con i nomi
+scelti in `MODELS`, esattamente come nella prima colonna.
+
 ## I modelli
 
-Per ogni modello di `MODELS`: un deployment con le capacità della famiglia, e un modello
-logico con lo stesso nome, che i client useranno.
+Per ogni modello di `MODELS`: un deployment con le capacità del catalogo, e un modello
+logico con lo stesso nome, che i client useranno. Quello che il catalogo non dice prende
+i valori della famiglia ([inference-api.md](../spec/inference-api.md#valori-di-partenza-delle-capacità)):
+per un server in casa, niente strumenti, immagini né ragionamento.
 
 ```sh
 . ~/lgw-guida/lgw.sh
 . ~/lgw-guida/provider.env
 org=$(cat ~/lgw-guida/org)
 provider=$(cat ~/lgw-guida/provider-"$PROVIDER")
+prova=~/lgw-guida/prova-"$PROVIDER".json
+if [ -z "$MODELS" ]; then echo "MODELS è vuoto: scegli i modelli dal catalogo" >&2; exit 1; fi
 for model in $MODELS; do
+  set -- --set "/name=\"$model\"" --set "/upstream_model=\"$model\""
+  i=0
+  while id=$(lgw field "/catalog/$i/id" < "$prova" 2>/dev/null); do
+    if [ "$id" = "$model" ]; then
+      set -- "$@" --set "/capabilities=$(lgw field "/catalog/$i/capabilities" < "$prova")"
+      break
+    fi
+    i=$((i+1))
+  done
   file=~/lgw-guida/deployment-$(printf %s "$model" | tr '/:' '__')
-  lgw api POST "/organizations/$org/providers/$provider/deployments" \
-    --set "/name=\"$model\"" --set "/upstream_model=\"$model\"" \
+  lgw api POST "/organizations/$org/providers/$provider/deployments" "$@" \
     --idempotency-key "deployment-$PROVIDER-$model" --field /body/id > "$file"
   cat > ~/lgw-guida/model.json <<EOF
 {"name": "$model", "route": {"strategy": "priority",
@@ -152,12 +199,28 @@ EOF
 done
 ```
 
-**Risultato atteso:** il nome di ogni modello, uno per riga.
+**Risultato atteso:** il nome di ogni modello, uno per riga. Un modello che non è nel
+catalogo è scritto in modo diverso dal provider: correggi `MODELS` e ripeti il blocco.
 
-Le capacità del deployment (strumenti, immagini, ragionamento, finestra di contesto)
-vengono dai valori della famiglia. Per un server in casa che serve un contesto più corto
-del modello, come Ollama, la finestra si corregge nella console o con un `PATCH` del
-deployment ([admin-api.md](../spec/admin-api.md)).
+Se la prova ha visto il contesto predefinito del server, va nel provider: i deployment
+senza un contesto loro prendono quello. Ollama lo mostra solo con un modello caricato.
+
+```sh
+. ~/lgw-guida/lgw.sh
+. ~/lgw-guida/provider.env
+org=$(cat ~/lgw-guida/org)
+path="/organizations/$org/providers/$(cat ~/lgw-guida/provider-"$PROVIDER")"
+if n=$(lgw field /default_context_window/value < ~/lgw-guida/prova-"$PROVIDER".json 2>/dev/null); then
+  lgw api PATCH "$path" --set "/default_context_window=$n" \
+    --if-match "$(lgw api GET "$path" --field /etag)" --field /body/default_context_window
+else
+  echo "la prova non vede il contesto predefinito del server"
+fi
+```
+
+**Risultato atteso:** il contesto, o la riga che dice che la prova non lo vede. In
+quel caso i modelli con `contesto=-` restano senza un contesto noto, finché non lo dice la
+console o un `PATCH` del provider con `default_context_window`.
 
 ## Verifica
 

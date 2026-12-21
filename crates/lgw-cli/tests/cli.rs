@@ -898,3 +898,49 @@ fn client_checks_key_url_and_models_before_writing_anything() {
     assert!(!home.join(".local").exists() && !home.join(".config").exists());
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+/// `lgw` with a document on stdin.
+fn lgw_with_stdin(args: &[&str], input: &str) -> Output {
+    use std::process::Stdio;
+    let mut child = Command::new(env!("CARGO_BIN_EXE_lgw"))
+        .args(args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("lgw runs");
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(input.as_bytes())
+        .unwrap();
+    child.wait_with_output().unwrap()
+}
+
+#[test]
+fn field_reads_a_saved_response_one_value_at_a_time() {
+    let test = r#"{"ok":true,"catalog":[{"id":"qwen4:64k","capabilities":{"tools":true}},{"id":"embed","capabilities":{"embeddings":true}}]}"#;
+    // As the guide reads it: the ids until the end of the array.
+    let mut ids = Vec::new();
+    for i in 0.. {
+        let out = lgw_with_stdin(&["field", &format!("/catalog/{i}/id")], test);
+        if !out.status.success() {
+            assert_eq!(out.status.code(), Some(2));
+            assert!(out.stdout.is_empty());
+            assert!(String::from_utf8_lossy(&out.stderr).contains("field.missing"));
+            break;
+        }
+        ids.push(String::from_utf8(out.stdout).unwrap());
+    }
+    assert_eq!(ids, ["qwen4:64k\n", "embed\n"]);
+    let v = object(&lgw_with_stdin(
+        &["field", "/catalog/0/capabilities", "--json"],
+        test,
+    ));
+    assert_eq!(v["result"]["value"], json!({"tools": true}));
+    let v = object(&lgw_with_stdin(&["field", "/nope", "--json"], test));
+    assert_eq!(v["error"]["code"], "field.missing");
+    let v = object(&lgw_with_stdin(&["field", "/ok", "--json"], "<html>"));
+    assert_eq!(v["error"]["code"], "usage.invalid");
+}

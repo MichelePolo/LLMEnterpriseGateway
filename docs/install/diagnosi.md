@@ -26,6 +26,7 @@ controlla che i due elenchi coincidano.
 | `client.model_unknown` | 2 | Il modello di `error.details.model` non è fra quelli che la chiave vede: togli quel `--model`, o controlla il nome in `GET /v1/models` |
 | `api.request_refused` | 2 | L'Admin API ha rifiutato la richiesta: `error.details.status` e `error.details.problem` dicono perché. Con `412` le risorse sono cambiate: rileggi l'etag e ripeti |
 | `api.field_missing` | 2 | Il risultato non ha il campo di `--field`, ma la richiesta è stata eseguita: controlla il puntatore e ripeti con la stessa `--idempotency-key` |
+| `field.missing` | 2 | Il documento letto da `lgw field` non ha quel campo. Dentro un ciclo della guida è la fine dell'elenco; altrimenti controlla il puntatore e il file, che deve venire da `lgw api ... --field /body` |
 | `confirmation.required` | 3 | Operazione H5 senza `--confirm`: mostra alla persona `error.details.plan` e ripeti con `--confirm` solo con il suo sì |
 | `os.unsupported` | 4 | L'host non è Linux su amd64: nessuna installazione possibile, riportalo alla persona |
 | `docker.missing` | 4 | Docker non è installato: [prerequisiti.md](prerequisiti.md#se-fallisce) |

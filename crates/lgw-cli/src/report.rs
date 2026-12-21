@@ -5,7 +5,7 @@
 use serde_json::{Map, Value, json};
 
 /// Version of the output schema, spec/schemas/lgw/0.1.
-pub const SCHEMA_VERSION: &str = "0.1.2";
+pub const SCHEMA_VERSION: &str = "0.1.3";
 /// Version of this `lgw`: the one of the workspace, which release-please moves. The test
 /// of `upgrade` builds two versions from the same sources with `LGW_BUILD_VERSION`.
 pub const LGW_VERSION: &str = match option_env!("LGW_BUILD_VERSION") {
@@ -47,6 +47,7 @@ codes! {
     ClientModelUnknown = "client.model_unknown" => 2,
     ApiRequestRefused = "api.request_refused" => 2,
     ApiFieldMissing = "api.field_missing" => 2,
+    FieldMissing = "field.missing" => 2,
     ConfirmationRequired = "confirmation.required" => 3,
     OsUnsupported = "os.unsupported" => 4,
     DockerMissing = "docker.missing" => 4,
@@ -133,6 +134,7 @@ pub enum Command {
     Logs,
     Api,
     Uninstall,
+    Field,
     Client,
     Version,
 }
@@ -151,6 +153,7 @@ impl Command {
         Command::Logs,
         Command::Api,
         Command::Uninstall,
+        Command::Field,
         Command::Client,
         Command::Version,
     ];
@@ -169,6 +172,7 @@ impl Command {
             Command::Logs => "logs",
             Command::Api => "api",
             Command::Uninstall => "uninstall",
+            Command::Field => "field",
             Command::Client => "client",
             Command::Version => "version",
         }
