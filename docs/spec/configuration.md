@@ -20,7 +20,7 @@ schema dell'export della configurazione.
 | Parametro | Esempio di nome | Note |
 | --- | --- | --- |
 | Indirizzo del database | `GATEWAY_DATABASE_URL` | |
-| Chiave di cifratura master | `GATEWAY_MASTER_KEY` | Oppure riferimento a un KMS |
+| Chiave di cifratura master | `GATEWAY_MASTER_KEY` | Un riferimento a un KMS arriverà dopo |
 | URL pubblico | `GATEWAY_PUBLIC_URL` | Serve per i redirect OIDC e i link |
 
 Nomi confermati dallo scheletro ([`crates/config`](../../crates/config/src/lib.rs)). Il
@@ -105,18 +105,22 @@ di `lgw`, con margine.
 ## Stato desiderato e versioni
 
 - Ogni modifica dall'Admin API crea una versione immutabile con autore, data e motivo.
-- Rollback = applicare una versione precedente come nuova versione.
-- Export in YAML o JSON validato da JSON Schema; import con anteprima del diff.
-- I segreti non compaiono mai nell'export: solo riferimenti al vault.
+- Rollback = applicare una versione precedente come nuova versione (non ancora
+  implementato).
+- Export e import, non ancora implementati: YAML o JSON validato da JSON Schema, import con
+  anteprima del diff. I segreti non compaiono mai nell'export: solo riferimenti al vault.
 
 ## Snapshot
 
 Il Config Distributor compila lo stato desiderato in uno snapshot per il piano dati:
 
 - Immutabile e identificato da versione e hash.
-- Contiene solo ciò che serve al percorso caldo: hash delle chiavi, rotte risolte,
-  limiti effettivi per chiave, politica di logging effettiva, policy compilate, listini.
-- I limiti e le politiche ereditate sono già risolti: il piano dati non risale la catena.
+- Contiene solo ciò che serve al percorso caldo: hash delle chiavi, rotte risolte, limiti
+  di ogni livello, politica di logging effettiva, testo delle policy, listini, credenziali
+  cifrate per i nodi.
+- La politica di logging arriva già risolta. I limiti no: ogni livello porta i suoi e il
+  nodo applica quelli della catena della chiave, perché il budget di un'organizzazione è
+  condiviso. Le policy il nodo le compila una volta per snapshot.
 - I nodi lo sostituiscono in modo atomico; un nodo senza snapshot valido non si dichiara
   pronto.
 - La configurazione di Bifrost non la genera il piano di controllo: è un file fisso
@@ -130,7 +134,7 @@ sidecar Bifrost, provider (famiglia, adattatore `bifrost` o `openai_compatible`,
 timeout), deployment (modello del provider e capacità con i nomi dell'Admin API), modelli
 logici (rotta con strategia, bersagli, `fallback_on`, `max_attempts`), chiavi (hash
 `sha256:<hex>`, tenant, stato, scadenza, modelli ammessi). Limiti, politica di logging,
-policy e listini si aggiungeranno come campi nuovi in versioni minori successive.
+policy e listini sono arrivati come campi nuovi nelle versioni minori successive.
 
 La versione 0.2 aggiunge `organization_id` a provider, deployment e modelli logici
 (invariante 6). Il nome di un modello logico è unico solo dentro la sua organizzazione: il
@@ -159,7 +163,7 @@ solo metadati e nessuna policy. Dalla 6.4d il piano di controllo compila tutti i
 deployment sconosciuto o di un'altra organizzazione viene rifiutato.
 
 La versione 0.4 aggiunge `organizations`, facoltativo: per ogni organizzazione attiva le
-sole impostazioni che il percorso caldo applica, oggi `disclose_deployment_header` (il nodo
+sole impostazioni che il percorso caldo applica, nella 0.4 `disclose_deployment_header` (il nodo
 aggiunge `x-gateway-deployment` alle risposte delle sue chiavi). Valuta e interruttori
 dell'Admin API restano nel piano di controllo. Un'organizzazione assente vale come quella
 con i valori predefiniti; due voci con lo stesso id fanno rifiutare lo snapshot. Salvare
@@ -170,7 +174,7 @@ deployment che la dichiara serve `/v1/embeddings`. Come le altre capacità, asse
 falso.
 
 La versione 0.6 aggiunge `installation`, facoltativo, con le impostazioni
-dell'installazione che i nodi applicano: oggi `node_max_disconnected_seconds`, il tempo
+dell'installazione che i nodi applicano: nella 0.6 `node_max_disconnected_seconds`, il tempo
 massimo senza contatto con il piano di controllo (minimo 300 secondi,
 [ADR-0031](../adr/0031-compatibilita-snapshot-ed-eta-massima.md)). Assente vale nessun
 limite, cioè il comportamento della 0.5. Si imposta in `PUT /installation/settings`, e
@@ -403,7 +407,10 @@ Prima della pubblicazione lo snapshot intero passa gli stessi controlli del nodo
      il percorso;
    - a setup completo non scrive nulla. Il file lo cancella chi l'ha letto: `lgw install`
      lo fa appena ha completato il setup.
-3. La dashboard mostra la procedura guidata, accessibile solo con quel token.
-4. La procedura crea il primo amministratore, l'organizzazione e il progetto `default`, e
-   configura il login Google (client id, secret, domini ammessi).
-5. Il token viene invalidato. Da qui tutto passa dalla dashboard.
+3. La console mostra la procedura guidata, accessibile solo con quel token; `lgw install`
+   fa lo stesso passo con l'Admin API.
+4. Il setup crea l'amministratore dell'installazione, l'organizzazione e il progetto
+   `default`, e gli dà un primo token d'accesso personale. L'identity provider (Google o
+   un altro OIDC) è facoltativo e si aggiunge dopo.
+5. Il token di setup viene invalidato. Da qui tutto passa dall'Admin API: dalla console o
+   con `lgw api`.

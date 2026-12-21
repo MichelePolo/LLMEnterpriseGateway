@@ -6,8 +6,9 @@ funzione aggiunta.
 
 ## Identità degli umani
 
-- Login solo tramite IdP OIDC; Google per primo, poi Microsoft Entra, Keycloak o altri
-  senza modifiche al codice.
+- Login solo tramite IdP OIDC: Google, oppure qualunque altro provider OIDC (Microsoft
+  Entra, Keycloak...) con il tipo generico `oidc`, senza modifiche al codice. In più, il
+  token d'accesso personale ([ADR-0021](adr/0021-accesso-console-con-token-personale.md)).
 - Il piano di controllo fa da client OIDC (codice di autorizzazione con PKCE, `state` e
   `nonce`), verifica firma, emittente, destinatario e scadenza dell'ID token, mappa claim e
   gruppi in ruoli e apre una **sessione della console**: cookie opaco `HttpOnly`, `Secure`,
@@ -44,8 +45,11 @@ funzione aggiunta.
 | Lettore | Organizzazione | Solo lettura di modelli, propagazione e progetti visibili; il ruolo minimo di un membro |
 | Lettore di payload | Permesso aggiuntivo | Leggere i payload registrati; ogni lettura è auditata. Non viene con nessun ruolo: lo assegna un admin di organizzazione, anche a se stesso perché spesso è l'unico, e assegnazione e revoca finiscono nell'audit come `member.payload_reader_granted` e `member.payload_reader_revoked` |
 
-Sopra i ruoli, il PDP valuta regole ABAC (team, ambiente, costo, orario) scritte come
-policy as code in Cedar, validate contro lo schema del gateway prima del salvataggio
+Sopra i ruoli, il PDP valuta regole ABAC scritte come policy as code in Cedar, sulle sole
+richieste di inferenza: chiave, progetto e organizzazione; modello, provider, modello del
+provider e «in casa» della destinazione; dialetto, streaming, strumenti, immagini, ora,
+giorno e limite di token della richiesta ([schema](../spec/cedar/gateway.cedarschema)).
+Sono validate contro lo schema del gateway prima del salvataggio
 ([ADR-0015](adr/0015-cedar-motore-di-policy.md)). Le policy possono solo restringere: il
 permesso di base è implicito, si scrivono solo regole `forbid`, valutate sul nodo per ogni
 destinazione della rotta; un rifiuto dà `403` e una voce di audit `inference.denied`
@@ -113,8 +117,10 @@ In sviluppo, con Vite, queste intestazioni non ci sono.
 
 ## Segreti dei vendor
 
-- Custoditi dietro il Secret Vault Port: implementazione iniziale cifrata nel DB con la
-  chiave master (envelope encryption), poi Vault, KMS cloud, secret Kubernetes.
+- Custoditi dietro il Secret Vault Port: implementazione iniziale cifrata nel DB con
+  AES-256-GCM e una chiave derivata dalla chiave master (la envelope encryption, con una
+  chiave per organizzazione, la usano solo i payload); poi Vault, KMS cloud, secret
+  Kubernetes.
 - I nodi li ricevono nello snapshot dentro `secrets`, un JWE con un destinatario per ogni
   nodo attivo e la chiave di ciascun nodo derivata dal suo token
   ([ADR-0032](adr/0032-credenziali-dei-provider-iniettate-dal-nodo.md)). Su disco restano

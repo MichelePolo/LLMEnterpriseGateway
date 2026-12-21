@@ -33,6 +33,12 @@ env -u ANTHROPIC_API_KEY \
 `env -u ANTHROPIC_API_KEY` keeps an Anthropic key in the environment from being sent along
 with the gateway's.
 
+> [!TIP]
+> With the `lgw` command of a release,
+> `lgw client claude-code --url {{gateway_url}} --key-file <file with the key>` prepares the
+> `claude-lgw` command, with a configuration folder of its own and no login: yours stays as
+> it is.
+
 ## The model name
 
 Claude Code picks the request parameters from the model name. With a name it does not know

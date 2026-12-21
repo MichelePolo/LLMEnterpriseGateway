@@ -5,22 +5,45 @@ remoti (Anthropic, OpenAI, xAI, Google) e modelli ospitati in casa (vLLM, Ollama
 LM Studio), con identità, quote, policy, audit e osservabilità centralizzati e
 configurabili da una dashboard web.
 
-**Stato:** in corso la fase 7, verso il primo rilascio pubblico. Ci sono già rilasci 0.x
-di prova: immagini container, il comando `lgw` che installa, aggiorna senza fermare il
-traffico e fa backup, e una [guida d'installazione](INSTALL.md) scritta anche per un
-agente di coding. Il nodo `gateway` serve Chat Completions, Messages, Responses ed
-embeddings verso Anthropic, OpenAI, Google, xAI e modelli locali, con fallback, costi,
-budget, rate limit anche fra più nodi, logging dei payload e policy Cedar. Il
-`control-plane` ha l'Admin API su PostgreSQL con login OIDC, ruoli e audit, e la console
-React gestisce tutto dal primo avvio. Dettagli nella [roadmap](docs/roadmap.md).
+**Stato:** la 0.5.0 è il primo rilascio pubblico, e chiude la fase 7 della
+[roadmap](docs/roadmap.md). Le versioni sono ancora 0.x: API e formati possono cambiare
+da una versione minore all'altra, e il [changelog](CHANGELOG.md) lo dice. Ogni versione è
+fra i [rilasci](https://github.com/MichelePolo/LLMEnterpriseGateway/releases), con le
+immagini container, il comando `lgw` e la guida d'installazione.
+
+## Cosa fa
+
+- **Un'API, tanti provider.** Chat Completions, Anthropic Messages, OpenAI Responses ed
+  embeddings verso Anthropic, OpenAI, Google, xAI e i modelli locali, con fallback fra
+  deployment e un catalogo che dice cosa sa fare ogni modello.
+- **CLI di coding di prima classe.** Claude Code e Codex passano in inoltro fedele.
+  `lgw client` prepara un comando dedicato, per esempio `aider-lgw`, per Claude Code,
+  Codex, Aider, OpenCode e Pi, senza toccare la loro configurazione
+  ([clients.md](docs/clients.md)).
+- **Governo dei consumi.** Organizzazioni, progetti e chiavi; login OIDC, ruoli e audit;
+  listini e costi; budget e rate limit a cascata, anche fra più nodi; policy Cedar.
+- **Osservabilità.** Tracce e metriche OpenTelemetry, consumi in un ledger, payload
+  registrati solo se lo si chiede: di default solo i metadati.
+- **Console web** in italiano e in inglese, dalla procedura guidata del primo avvio alla
+  chat con i modelli configurati.
+- **Installazione per persone e agenti.** Il comando `lgw` installa, aggiorna senza
+  fermare il traffico, fa backup e ripristino. La guida è scritta anche per un agente di
+  coding, e i suoi comandi girano in CI.
+
+## Provarlo
+
+- **Su un server Linux con Docker:** [INSTALL.md](INSTALL.md). A un agente di coding basta
+  l'indirizzo di un rilascio: le note dicono dove trovare la guida, e l'agente si ferma
+  solo quando serve una scelta della persona.
+- **Sul proprio computer, con Ollama e una CLI di coding:**
+  [docs/install/in-locale.md](docs/install/in-locale.md).
 
 ## Da dove partire
 
 - [Visione e principi](docs/vision.md): cosa costruiamo e cosa no.
 - [Mappa della documentazione](docs/README.md): tutti i documenti, una riga ciascuno.
-- [Installazione](INSTALL.md): installare e gestire il gateway su un host Linux.
 - [Decisioni architetturali (ADR)](docs/adr/README.md): le scelte prese e perché.
-- [Sviluppo](docs/development.md): struttura del codice e avvio in locale.
+- [Sviluppo](docs/development.md): struttura del codice, avvio in locale e verifiche.
 - [AGENTS.md](AGENTS.md): regole per gli agenti di sviluppo (Claude Code, Codex, Antigravity).
 
 ## Licenza

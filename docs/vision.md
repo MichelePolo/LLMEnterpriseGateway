@@ -57,9 +57,11 @@ cambia una riga di configurazione.
 - Provider: Anthropic, OpenAI, xAI, Google, endpoint OpenAI-compatibili (vLLM, Ollama,
   LM Studio).
 - Tenancy Organizzazione → Progetto → Chiave con budget a cascata.
-- Login umani via OIDC (Google per primo) con RBAC e ruolo auditor.
+- Login umani via OIDC (Google o qualunque altro provider OIDC) con RBAC e ruolo auditor.
 - Logging dei payload configurabile, metering, quote, audit, OpenTelemetry.
-- Dashboard web completa e procedura guidata al primo avvio.
+- Dashboard web e procedura guidata al primo avvio.
+- Installazione, aggiornamento e backup con il comando `lgw`, e una guida in Markdown che
+  anche un agente può eseguire ([ADR-0030](adr/0030-installazione-eseguibile-da-un-agente.md)).
 - Una chat nella console per usare i modelli configurati, con le regole di qualunque client
   ([ADR-0036](adr/0036-chat-nella-console.md)).
 
@@ -70,6 +72,7 @@ cambia una riga di configurazione.
 - Cache semantica, guardrail avanzati, routing per qualità misurata.
 - Gateway di tool tramite MCP.
 - SCIM per il provisioning automatico.
+- Esportazione dell'audit; diff, rollback, export e import della configurazione.
 
 **Fuori:**
 

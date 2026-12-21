@@ -1,11 +1,12 @@
 # Specifica: modello canonico (v0.2)
 
-**Stato: v0.2 in revisione** (la v0.1 è approvata; la 0.2 aggiunge gli
-[embedding](#embedding)), con [JSON Schema](../../spec/schemas/canonical/0.2/) e
-[casi di andata e ritorno](../../spec/fixtures/canonical/0.2/README.md). Questo documento definisce entità, campi e regole del formato
-interno del gateway. Le tabelle campo per campo verso i tre dialetti esterni sono in
-[canonical-mappings.md](canonical-mappings.md). Il JSON Schema e i tipi Rust verranno
-generati da questa specifica una volta approvata.
+**Stato: v0.2 (`0.2.0`) in uso** (la 0.2 aggiunge gli [embedding](#embedding)), con
+[JSON Schema](../../spec/schemas/canonical/0.2/) e
+[casi di andata e ritorno](../../spec/fixtures/canonical/0.2/README.md). Questo documento
+definisce entità, campi e regole del formato interno del gateway. Le tabelle campo per
+campo verso i dialetti esterni sono in [canonical-mappings.md](canonical-mappings.md). I
+tipi Rust stanno nel crate `lgw-canonical`, scritti a mano: i test li confrontano con lo
+schema su ogni caso.
 
 Il modello canonico è il contratto da cui dipendono Inference API, adattatori, metering e
 suite di conformità, ed è ciò che rende Bifrost sostituibile
@@ -43,7 +44,7 @@ Tutte confermate con Michele tra l'11 e il 12 dicembre 2026.
 | Argomenti degli strumenti | Conservati come **testo grezzo** più valore JSON letto quando valido | Responses e Chat li trasmettono come stringa; riserializzare cambierebbe i byte e romperebbe le cache dei prompt |
 | Più risposte (`n > 1`) | Supportato **solo in modo nativo**, sui deployment che dichiarano la capacità `supports_n` e sui modelli logici dove l'admin lo abilita; mai simulato con più chiamate. Altrove errore `unsupported_feature` | Lo offrono solo alcuni backend (OpenAI, vLLM); simularlo moltiplicherebbe chiamate, costi e complessità degli stream. Vedi [Più risposte](#più-risposte-n--1) |
 | Parametri non supportati da un deployment | Parametri di campionamento (temperatura, top-p, seed...) **scartati con avviso**; funzioni che cambiano il significato (strumenti, output strutturato, immagini) **errore** | Un'approssimazione silenziosa su una funzione è peggio di un errore chiaro |
-| Versione | Versione semantica dello schema (`0.1.0`) scritta **solo dove il dato esce dalla memoria**: vedi [Versionamento](#versionamento) | In memoria il binario conosce già il proprio formato; servono versioni solo sulle copie che sopravvivono alla richiesta |
+| Versione | Versione semantica dello schema (`0.2.0`) scritta **solo dove il dato esce dalla memoria**: vedi [Versionamento](#versionamento) | In memoria il binario conosce già il proprio formato; servono versioni solo sulle copie che sopravvivono alla richiesta |
 | Strumenti a testo libero verso provider che non li supportano | Evitati a monte con la capacità `supports_freeform_tools`; altrimenti "traduci" (default) o "rifiuta" per modello logico: vedi [Strumenti a testo libero](#strumenti-a-testo-libero-verso-provider-che-non-li-supportano) | I casi buoni restano nativi, un fallback non rompe la sessione |
 | Fallback degli embedding (2026-12-16) | Solo tra deployment con **lo stesso modello del provider** del primo bersaglio di embedding nella rotta; gli altri non si usano: vedi [Embedding](#embedding) | Vettori di modelli diversi stanno in spazi diversi: un cambio silenzioso rovinerebbe il database vettoriale del client |
 | Payload degli embedding (2026-12-16) | Con la registrazione attiva si salvano i testi in ingresso e, della risposta, quanti vettori e di quante dimensioni; mai i vettori | Sono grandi e, poiché da un vettore si ricostruisce in parte il testo, sensibili quanto l'ingresso |
@@ -396,9 +397,9 @@ memoria, sempre attraverso un'unica funzione di serializzazione verificata dai t
 | Punto di uscita | Dove sta la versione |
 | --- | --- |
 | Payload store | Intestazione di ogni record |
-| Eventi di consumo e audit | Attributo `dataschema` di CloudEvents |
+| Eventi di consumo | Attributo `dataschema` di CloudEvents |
 | Sessioni registrate e casi di test | Intestazione del file |
-| Plugin SPI | Versione del modello che il plugin dichiara di supportare, verificata al caricamento |
+| Plugin SPI | Versione del modello che il plugin dichiara di supportare; oggi i plugin sono compilati nel binario, quindi la verifica la fa il compilatore |
 
 Regole:
 
@@ -451,10 +452,11 @@ canonica:
 
 1. ~~Revisione della bozza e chiusura delle domande aperte.~~ Fatto.
 2. ~~JSON Schema~~ in [spec/schemas/canonical/0.2/](../../spec/schemas/canonical/0.2/). Fatto.
-   Tipi Rust nel crate `canonical`: con lo scheletro del repository (fase 4).
+   ~~Tipi Rust~~ nel crate `lgw-canonical`. Fatto.
 3. ~~Casi di andata e ritorno per ciascun dialetto~~ in
    [spec/fixtures/canonical/0.2/](../../spec/fixtures/canonical/0.2/README.md). Fatto.
-   Sessioni registrate di Claude Code e Codex: fase 5b.
+   Sessioni registrate di Claude Code e Codex: non ancora catturate; la 5b si è chiusa con
+   prove manuali ([clients.md](../clients.md#criteri-di-accettazione)).
 4. ~~Mappatura verso il formato di Bifrost.~~ Non serve un formato Bifrost: per Anthropic e
    OpenAI l'adattatore usa le rotte passthrough con le mappature verso i formati nativi
    ([spec/bifrost.md](bifrost.md)).

@@ -162,7 +162,7 @@ completo.
 | --- | --- |
 | Endpoint | `POST /v1/responses` in streaming; Chat Completions non è utilizzabile da Codex |
 | Ragionamento | Gli elementi `reasoning` con `encrypted_content` vanno restituiti intatti al provider che li ha generati; verso un provider diverso vanno scartati (Codex stesso conosce il caso "model_mismatch") |
-| Strumenti a testo libero | Instradati di preferenza ai deployment con `supports_freeform_tools`; altrimenti tradotti in funzione con un parametro stringa (default) o rifiutati, secondo il modello logico ([dettagli](spec/canonical-model.md#strumenti-a-testo-libero-verso-provider-che-non-li-supportano)). Codex invia `apply_patch` solo a modelli che riconosce come OpenAI |
+| Strumenti a testo libero | Instradati di preferenza ai deployment con `supports_freeform_tools`; altrimenti tradotti in funzione con un parametro stringa (default) o rifiutati, secondo il modello logico ([dettagli](spec/canonical-model.md#strumenti-a-testo-libero-verso-provider-che-non-li-supportano)). Codex invia `apply_patch` come strumento a testo libero solo a modelli che riconosce come OpenAI; con gli altri modifica i file dalla shell |
 | Strumenti ospitati | `web_search`, `tool_search`: solo verso provider che li offrono; altrimenti vanno rimossi dalla richiesta |
 | Elementi completi | Ogni elemento di output deve chiudersi con `response.output_item.done` contenente l'elemento intero |
 | Timeout | Codex attende fino a 300 secondi di inattività sullo stream per default (`stream_idle_timeout_ms`) |
@@ -215,7 +215,7 @@ Ripetute lo stesso giorno con la 0.4.0, nella prova con un agente: l'agente ha i
 il gateway e scritto i cinque lanciatori, e le stesse sessioni sono passate nell'account
 della persona, con `OPENAI_BASE_URL` di OpenAI nel suo `~/.profile`. I file della persona
 avevano lo stesso checksum prima e dopo, e ogni CLI ha usato solo la sua chiave, senza
-errori ([roadmap](roadmap.md#fase-77-configurazione-iniziale-in-locale)).
+errori ([roadmap](roadmap.md#fase-77-configurazione-iniziale-in-locale-fatta)).
 
 | CLI | Versione | Come si continua | Esito |
 | --- | --- | --- | --- |
@@ -329,11 +329,11 @@ attraverso il gateway: modifica di un file con strumenti, conversazione di più 
 del ragionamento, interruzione a metà stream da parte dell'utente. Le sessioni registrate
 entrano nella suite di conformità ([spec/spi.md](spec/spi.md#suite-di-conformità)).
 
-| Client | Esito (2026-12-12) |
+| Client | Esito |
 | --- | --- |
-| Codex CLI 0.171 | Superato con `gpt-5.4-nano`: modifica di un file con `apply_patch` e comandi, quattro turni con ragionamento cifrato rimandato e cache del prompt, interruzione a metà stream registrata come `client_aborted` |
-| Claude Code | Il gateway inoltra correttamente (verificato chiamando Bifrost direttamente), ma l'account Anthropic di sviluppo rifiuta le richieste con il beta `claude-code-20250219` ("credit balance too low") mentre accetta le altre: ha solo crediti promozionali. Prova da ripetere con credito API pagato; un abbonamento Claude Max non si usa attraverso il gateway |
-| Aider 0.86 | Superato con `claude-fast` (Claude Haiku via Chat Completions): modifica di un file, secondo turno con la cronologia ripresa, interruzione registrata come `client_aborted`. Da chiarire: con `--reasoning-effort low` non compaiono token di ragionamento |
+| Codex CLI 0.171 | Superato il 2026-12-12 con `gpt-5.4-nano`: modifica di un file con `apply_patch` e comandi, quattro turni con ragionamento cifrato rimandato e cache del prompt, interruzione a metà stream registrata come `client_aborted` |
+| Claude Code | Superato il 2026-12-15, nella fase 6.5, su Claude Haiku 5.5 in inoltro fedele attraverso il nodo quotidiano: lettura e correzione di un file con `Read` e `Edit` in tre turni, stesso costo nel ledger e per Claude Code; poi anche su gpt-5.4-nano, tradotto ([roadmap](roadmap.md#fase-65-traduzione-nuove-famiglie-embeddings-fatta)). Il 2026-12-12 la prova si era fermata sull'account di sviluppo, che aveva solo crediti promozionali. Un abbonamento Claude Max non si usa attraverso il gateway |
+| Aider 0.86 | Superato il 2026-12-12 con `claude-fast` (Claude Haiku via Chat Completions): modifica di un file, secondo turno con la cronologia ripresa, interruzione registrata come `client_aborted`. Da chiarire: con `--reasoning-effort low` non compaiono token di ragionamento |
 
 Con un modello Ollama, attraverso i lanciatori di `lgw client`, le cinque CLI hanno
 superato la modifica di un file in due turni il 2026-12-21

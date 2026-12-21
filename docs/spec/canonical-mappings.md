@@ -30,7 +30,7 @@ I nomi dei campi vanno ricontrollati sui riferimenti al momento di scrivere il J
 | `generation.verbosity` | `verbosity` = | ✗ | `text.verbosity` = |
 | `reasoning` | `reasoning_effort` ~ | `thinking` (`enabled` + `budget_tokens`, `adaptive`) e `output_config.effort` ~ | `reasoning.effort`, `reasoning.summary` = |
 | `reasoning.include_opaque` | ✗ | implicito (firme sempre presenti) | `include: ["reasoning.encrypted_content"]` = |
-| `output_format` | `response_format` = | `output_config` (output strutturato) ~ | `text.format` = |
+| `output_format` | `response_format` = | `output_config.format` ✗ in traduzione (l'uscita verso Anthropic risponde `unsupported_feature`); passa solo in inoltro fedele | `text.format` = |
 | `cache` | `prompt_cache_key` ~ | marcatori `cache_control` sui blocchi = | `prompt_cache_key` = |
 | `stream` | `stream` + `stream_options.include_usage` = | `stream` = | `stream` = |
 | `client.metadata` | `metadata` = | `metadata.user_id` ~ | `metadata`, `client_metadata` (Codex) ~ |
@@ -347,12 +347,12 @@ Comportamento di Ollama 0.40.22, verificato il 2026-12-16 con `nomic-embed-text`
 
 OpenAI tramite Bifrost, verificato il 2026-12-16 con `text-embedding-3-small` sulla rotta
 `/openai_passthrough/v1/embeddings`: accetta token, `base64` e `dimensions`, e restituisce
-`usage.prompt_tokens`. vLLM si verificherà con l'adattatore; dalla sua documentazione accetta
+`usage.prompt_tokens`. vLLM non è ancora provato con un server vero; dalla sua documentazione accetta
 token, `base64` e, solo per i modelli che lo prevedono, `dimensions`.
 
 Gli errori seguono la tabella di Chat Completions ([Errori](#errori)).
 
-## Casi di round-trip da scrivere
+## Casi di round-trip
 
 | Caso | Dialetti |
 | --- | --- |

@@ -5,7 +5,8 @@ con la versione del modello per cui è scritto: i casi della 0.1 restano validi 
 perché una versione minore aggiunge soltanto.
 I file `canonical.*` sono validati contro lo [schema](../../../schemas/canonical/0.2/); gli
 altri sono nel formato dei dialetti esterni, scritti a partire dai riferimenti ufficiali e
-dal sorgente di Codex, e vanno riverificati quando si scrivono gli adattatori.
+dal sorgente di Codex; li riverificano i test dei crate dei dialetti
+(`crates/dialect-*/tests/fixtures.rs`).
 
 ## Convenzioni dei nomi
 
@@ -44,7 +45,7 @@ gateway: il confronto li ignora.
 
 ## Cosa manca
 
-- **Sessioni registrate reali** di Claude Code e Codex: si catturano nella fase 5b, quando il
-  gateway esiste, e si aggiungono qui come casi `2x-session-*`.
-- **Output strutturato verso Anthropic**: da aggiungere al caso 08 con la forma presa dal
-  riferimento ufficiale al momento dell'adattatore.
+- **Sessioni registrate reali** di Claude Code e Codex: non ancora catturate (la 5b si è
+  chiusa con prove manuali); si aggiungeranno qui come casi `2x-session-*`.
+- **Output strutturato verso Anthropic**: la traduzione non c'è ancora; il caso 08 si
+  estende quando arriva.

@@ -33,7 +33,7 @@ riga prima dell'update e avvisa se qualcun altro l'ha cambiata nel frattempo.
 | Utente corrente | `/me` | (sola lettura) |
 | Token di accesso personali | `/me/access-tokens` ([ADR-0019](../adr/0019-token-di-accesso-admin-api.md)) | L'utente stesso |
 | Setup iniziale | `/setup` | Token monouso, solo prima del primo admin |
-| Impostazioni di installazione | `/installation/settings` (lista delle destinazioni interne consentite, limite senza contatto dei nodi, URL del gateway per i client, mesi di conservazione del ledger) | Admin di installazione |
+| Impostazioni di installazione | `/installation/settings` (lista delle destinazioni interne consentite, limite senza contatto dei nodi, URL del gateway per i client, mesi di conservazione del ledger, proxy fidati e intestazione con l'indirizzo del client) | Admin di installazione |
 | Accesso dei client | `/installation/client-access`: l'URL a cui i client chiamano il gateway, per configurare CLI e applicazioni ([ADR-0033](../adr/0033-endpoint-e-documentazione-nella-console.md)) | Ogni utente collegato |
 | Nodi del piano dati e chiave di firma degli snapshot | `/installation/nodes`, `/installation/snapshot-signing-key` ([ADR-0020](../adr/0020-firma-snapshot-e-credenziale-dei-nodi.md)) | Admin di installazione |
 | Domini email dell'organizzazione | `/organizations/{org}/email-domains`; un dominio appartiene a una sola organizzazione | Admin di installazione |
@@ -51,9 +51,9 @@ riga prima dell'update e avvisa se qualcun altro l'ha cambiata nel frattempo.
 | Impostazioni effettive | `.../keys/{key}/effective-settings` | (sola lettura) Budget e rate limit di chiave, progetto e organizzazione, ognuno con il livello di origine; per ogni budget la spesa del periodo dal ledger; la politica di logging risolta, con il livello che decide ogni parametro |
 | Anteprima | `/organizations/{org}/settings-previews` | Admin di progetto |
 | Policy di accesso | `/organizations/{org}/policies`, con `/validate` (diagnosi mentre si scrive) e `/evaluate` (prova di una richiesta, anche con una bozza) | Admin di organizzazione; solo regole `forbid` sullo schema `spec/cedar/gateway.cedarschema` ([ADR-0026](../adr/0026-policy-cedar-sulle-destinazioni.md)) |
-| Versioni, diff, rollback | `/organizations/{org}/config/versions` | Admin di organizzazione |
+| Versioni, diff, rollback | `/organizations/{org}/config/versions`; diff e rollback non ancora implementati | Admin di organizzazione |
 | Propagazione | `/organizations/{org}/config/propagation` | (sola lettura) |
-| Export e import | `/organizations/{org}/config/export`, `/import` (anteprima di default) | Admin di organizzazione |
+| Export e import | `/organizations/{org}/config/export`, `/import` (anteprima di default); non ancora implementati | Admin di organizzazione |
 | Audit | `/audit-events` (JSON o NDJSON per l'export) | Sola lettura: admin, auditor |
 | Consumi | `/usage` (JSON o CSV) | Sola lettura, sul proprio perimetro (organizzazione intera per admin e auditor, altrimenti i progetti del proprio ruolo); periodi in UTC con `from` arrotondato all'unità, al massimo 31 giorni a granularità oraria e 1100 giorni nelle altre (`422 range_too_large`) |
 | Payload | `/organizations/{org}/payloads` (solo metadati), `/payloads/{request_id}` | Lettore di payload; ogni lettura di un contenuto è auditata, anche se rifiutata |
@@ -66,18 +66,12 @@ I **provider appartengono a un'organizzazione** e nel primo rilascio non si cond
 (scelta di Michele, 2026-12-12): la condivisione si potrà aggiungere a livello di
 installazione senza rompere l'API.
 
-## Implementazione (fasi 6.1 e 6.3)
+## Implementazione
 
-Il piano di controllo implementa per ora: setup (anche con identity provider), login OIDC
-(`/auth/identity-providers` pubblico per i pulsanti della pagina di accesso, `/auth/login`,
-`/auth/callback`, `/auth/logout`), `/me` e token di accesso, impostazioni
-di installazione, nodi e chiave di firma, organizzazioni e loro domini email, membri,
-inviti, identity provider, progetti, chiavi (con rotazione e revoca), provider,
-deployment, modelli logici, versioni (elenco e dettaglio), propagazione e audit, la prova
-di connessione dei provider (6.5a; dalla 7.2 anche quella prima del salvataggio,
-`provider-tests`) e il token della chat della console. Le altre
-operazioni del contratto rispondono `404` finché non arrivano nelle sotto-fasi successive
-([roadmap](../roadmap.md)).
+Il piano di controllo implementa tutto il contratto tranne quattro operazioni: diff e
+rollback delle versioni (`config/versions/{version}/diff`, `.../rollback`), export e
+import (`config/export`, `config/import`). Rispondono `404` e non hanno ancora una fase
+nella [roadmap](../roadmap.md).
 
 Note sull'implementazione:
 
@@ -130,9 +124,9 @@ Note sull'implementazione:
   mostra le impostazioni effettive prima e dopo sul livello e su quelli sotto che hanno
   limiti o una politica di logging propri (al massimo 200), più gli errori che il
   salvataggio darebbe.
-- **Diff** tra due versioni e **rollback**, che crea una nuova versione senza riscrivere la
-  storia. I segreti non fanno parte delle versioni, quindi il rollback non riporta indietro
-  le credenziali.
+- **Diff** tra due versioni e **rollback** (non ancora implementati), che crea una nuova
+  versione senza riscrivere la storia. I segreti non fanno parte delle versioni, quindi il
+  rollback non riporta indietro le credenziali.
 - **Propagazione**: dopo ogni salvataggio la console mostra quanti nodi hanno applicato la
   versione.
 

@@ -212,9 +212,10 @@ Anthropic), con codici HTTP coerenti:
 | Provider sovraccarico (dialetto Anthropic) | 529 | Come Anthropic |
 | `store: true` o `previous_response_id` su `/v1/responses` | 400 | `unsupported_feature`, solo senza stato nel primo rilascio |
 
-Il codice del gateway (`unsupported_feature`, `model_not_found`...) sta in `error.code`: nel
-dialetto OpenAI è il campo standard; nel dialetto Anthropic è un campo in più, aggiunto solo
-agli errori generati dal gateway, mai a quelli inoltrati dal provider. `Retry-After` è sempre
+Il codice del gateway (`unsupported_feature`, `model_not_found`...) sta in `error.code` nei
+dialetti OpenAI, dove è il campo standard. Il contratto lo prevede anche nel dialetto
+Anthropic, come campo in più negli errori generati dal gateway, ma il nodo non lo manda
+ancora: oggi il corpo porta solo `error.type`, `error.message` e `request_id`. `Retry-After` è sempre
 un numero intero di secondi, mai una data, come richiesto da Claude Code.
 
 ## Header di risposta
@@ -224,18 +225,20 @@ un numero intero di secondi, mai una data, come richiesto da Claude Code.
 | `x-gateway-request-id` | Sempre | Id della richiesta, lo stesso di tracce, audit ed eventi di consumo |
 | `x-gateway-deployment` | Se l'organizzazione lo abilita (`disclose_deployment_header`, spento di default); Chat Completions, Messages, Responses ed Embeddings | Id del deployment che ha servito la richiesta, dopo un eventuale fallback |
 | `x-gateway-translated` | Messages e Responses serviti da un deployment che non parla il dialetto del client ([regole](canonical-mappings.md#messages-servito-da-unaltra-famiglia)) | `true`: la risposta è una traduzione, quindi un'approssimazione del dialetto. Il valore non dice quale famiglia ha risposto, per chi tiene nascosto il deployment |
-| `request-id` | Dialetto Anthropic | Quello del provider in inoltro fedele, altrimenti uguale a `x-gateway-request-id` |
-| `retry-after`, `x-should-retry` | Errori ritentabili | Secondi interi; `x-should-retry` del provider inoltrato invariato |
-| `x-ratelimit-*` | Dialetto OpenAI, 429 | Dalla quota della chiave nel gateway |
-| `anthropic-ratelimit-*` | Dialetto Anthropic in inoltro fedele | Inoltrati invariati dal provider |
+| `retry-after` | Errori con un tempo d'attesa noto | Secondi interi |
+| `x-should-retry` | Ogni errore del dialetto Anthropic | `true` o `false`, deciso dal gateway dalla ritentabilità dell'errore |
+| `request-id` | Dialetto Anthropic | Previsto dal contratto, **non ancora mandato**: l'id della richiesta sta nel corpo degli errori, in `request_id` |
+| `x-ratelimit-*` | Dialetto OpenAI, 429 | Previsto dal contratto, **non ancora mandato** |
+| `anthropic-ratelimit-*` | Dialetto Anthropic in inoltro fedele | Previsto dal contratto, **non arriva**: gli header del provider non tornano mai al client, nemmeno in inoltro fedele |
 
 ## Matrice di compatibilità
 
 Stato: v0.1, dicembre 2026. È il punto di partenza delle **capacità per famiglia di
 provider** che l'Admin API assegna ai nuovi deployment (`Capabilities` in
 [admin.yaml](../../spec/openapi/admin.yaml)); l'admin le può sovrascrivere per singolo
-deployment. Le celle "?" vanno verificate con la suite di conformità (fase 4) prima di
-dichiararle; fino ad allora valgono come "non supportato".
+deployment. Le celle "?" si verificano con le prove di
+[bifrost.md](bifrost.md#ripetere-la-verifica) prima di dichiararle (xAI con la chiave vera
+è una prova di Michele dopo la 0.5.0); fino ad allora valgono come "non supportato".
 
 Legenda: **N** nativo · **T** tradotto o approssimato dal gateway · **✗** non supportato
 (parametro scartato con avviso o errore `unsupported_feature`, secondo le regole del

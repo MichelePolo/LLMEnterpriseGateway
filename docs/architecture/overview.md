@@ -18,8 +18,9 @@ flowchart LR
     end
 
     adapter --> bifrost[[Bifrost sidecar]]
-    bifrost --> providers([Anthropic, OpenAI, xAI, Google, vLLM, Ollama, LM Studio])
-    adapter -.alternativa nativa.-> providers
+    bifrost --> remote([Anthropic, OpenAI, xAI, Google])
+    adapter -- adattatore nativo --> local([vLLM, Ollama, LM Studio])
+    metering -. con più nodi .-> counters[(Store dei contatori)]
 
     subgraph ID[Piano identità]
         pdp[9 PDP]
@@ -36,7 +37,7 @@ flowchart LR
     end
 
     subgraph OBS[Piano osservabilità]
-        bus[(Event bus)]
+        spool[(Buffer su disco)]
         otel[(Telemetry pipeline)]
         ledger[(Usage ledger)]
         payload[(Payload store)]
@@ -46,27 +47,33 @@ flowchart LR
     console --> admin
     admin --> dist
     catalog --> dist
-    dist -- snapshot --> DP
-    pep -. decisioni in cache .-> pdp
-    adapter -. credenziali a tempo .-> vault
-    metering -- eventi --> bus
-    bus --> ledger
-    bus --> audit
-    DP -. tracce .-> otel
+    pdp -. policy Cedar .-> dist
+    vault -. credenziali cifrate per nodo .-> dist
+    dist -- snapshot firmato --> DP
+    metering -- eventi --> spool
+    spool -- HTTP a lotti --> ledger
+    spool --> payload
+    admin --> audit
+    DP -. tracce e metriche .-> otel
 ```
+
+I componenti 4 e 8 sono punti previsti, non ancora nel nodo:
+[components.md](components.md) dice cosa c'è nel primo rilascio.
 
 ## Come si parlano i piani
 
 | Da → A | Cosa passa | Sincrono? |
 | --- | --- | --- |
-| Controllo → Dati | Snapshot di configurazione immutabili | No: push o pull, ricarica a caldo |
-| Identità → Dati | Hash delle chiavi nello snapshot, decisioni di policy in cache, credenziali dei vendor a tempo | Solo al cache miss |
-| Dati → Osservabilità | Eventi di consumo, audit, tracce OpenTelemetry | No: bus asincrono con buffer locale |
+| Controllo → Dati | Snapshot di configurazione immutabili e firmati | No: i nodi lo scaricano in pull con attesa lunga e lo sostituiscono a caldo ([ADR-0014](../adr/0014-distribuzione-snapshot-pull.md)) |
+| Identità → Dati | Hash delle chiavi, policy Cedar e credenziali dei provider cifrate per ogni nodo, tutto nello snapshot | No: arrivano con lo snapshot ([ADR-0026](../adr/0026-policy-cedar-sulle-destinazioni.md), [ADR-0032](../adr/0032-credenziali-dei-provider-iniettate-dal-nodo.md)) |
+| Dati → Osservabilità | Eventi di consumo e payload verso il piano di controllo; tracce e metriche OpenTelemetry verso il collector | No: buffer su disco e invio a lotti in HTTP, senza broker ([ADR-0013](../adr/0013-eventi-senza-broker.md)) |
+| Dati → Store dei contatori | Con più nodi, il conto delle richieste all'ammissione | Sì, con 100 ms al massimo; se lo store non risponde, il nodo usa i propri conteggi ([ADR-0042](../adr/0042-richieste-contate-nello-store-all-ammissione.md)) |
 | Console → Controllo | Chiamate all'Admin API | Sì, ma fuori dal percorso delle richieste |
 
 La colonna del piano dati è l'unica che una richiesta attraversa. Per questo nessun altro
 piano può rallentare il traffico: se il piano di controllo cade, i nodi continuano con
-l'ultimo snapshot; se cade il bus, gli eventi vanno su disco e ripartono dopo.
+l'ultimo snapshot e tengono gli eventi su disco finché non torna. L'unica attesa ammessa è
+lo store dei contatori, con più nodi, e ha un tempo massimo.
 
 ## Dove leggere i dettagli
 

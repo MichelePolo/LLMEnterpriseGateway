@@ -13,22 +13,20 @@ osservabilità centralizzati. Tutto si configura da una dashboard web. Tra i cli
 classe ci sono le CLI di coding: Claude Code, Codex CLI e le CLI OpenAI-compatibili
 ([docs/clients.md](docs/clients.md)).
 
-**Fase attuale: fase 7 (primo rilascio) in corso; la 7.1 (aggiornamenti senza fermare il
-traffico), la 7.2 (credenziali dei provider), la chat nella console
-([ADR-0036](docs/adr/0036-chat-nella-console.md)), la 7.3 (sicurezza e console in
-produzione) e la 7.4 (più nodi) sono fatte; prossima la 7.5 (pacchetto e guida per
-agenti). La fase 6 (MVP) è chiusa.** Chi installa sarà con ogni probabilità un agente:
-installazione e gestione seguono una guida in Markdown a strati, di prima classe
-([ADR-0030](docs/adr/0030-installazione-eseguibile-da-un-agente.md)). Il nodo `gateway`
-serve Chat Completions, Messages, Responses (inoltro fedele per Claude Code e Codex) ed
-embeddings con fallback, metering con costi, tracce e metriche OpenTelemetry, prende la configurazione dal `control-plane` come snapshot
-firmato e gli rimanda gli eventi di consumo. Il piano di controllo ha l'Admin API su
-PostgreSQL con login OIDC, ruoli, token personali, listini e ledger dei consumi, budget e
-rate limit a cascata applicati dai nodi; la console la usa per tutto, dalla procedura
-guidata a utenti, chiavi, limiti e consumi. Il lavoro procede dai contratti verso il
-codice (vedi [roadmap](docs/roadmap.md)). Non scrivere codice applicativo se il task non
-lo chiede esplicitamente. Struttura e regole del codice:
-[docs/development.md](docs/development.md).
+**Fase attuale: la fase 7 (primo rilascio) è chiusa con la 0.5.0, il primo rilascio
+pubblico; restano due prove di Michele, Codex nella prova con un agente e xAI con la chiave
+vera ([roadmap](docs/roadmap.md)).** Chi installa è con ogni probabilità un agente:
+installazione e gestione seguono una guida in Markdown a strati, di prima classe,
+pubblicata con ogni rilascio ([ADR-0030](docs/adr/0030-installazione-eseguibile-da-un-agente.md)).
+Il nodo `gateway` serve Chat Completions, Messages, Responses (inoltro fedele per Claude
+Code e Codex) ed embeddings con fallback, metering con costi, tracce e metriche
+OpenTelemetry, prende la configurazione dal `control-plane` come snapshot firmato e gli
+rimanda gli eventi di consumo. Il piano di controllo ha l'Admin API su PostgreSQL con
+login OIDC, ruoli, token personali, listini, ledger dei consumi, budget e rate limit a
+cascata applicati dai nodi; la console la usa per tutto. Il comando `lgw` installa,
+aggiorna, fa backup e prepara le CLI di coding. Il lavoro procede dai contratti verso il
+codice. Non scrivere codice applicativo se il task non lo chiede esplicitamente. Struttura
+e regole del codice: [docs/development.md](docs/development.md).
 
 ## Come usare la documentazione (progressive disclosure)
 

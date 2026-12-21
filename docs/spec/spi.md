@@ -1,7 +1,13 @@
 # Specifica: SPI di estensione
 
-**Stato: trait v0.1 in bozza** in [`crates/spi`](../../crates/spi/src/lib.rs). Manca la
-suite di conformità per ciascuna interfaccia.
+**Stato: SPI 0.4.0** in [`crates/spi`](../../crates/spi/src/lib.rs).
+
+- `ProviderAdapter`: due implementazioni, `bifrost` e `openai-compatible`.
+- `RoutingStrategy`: solo `priority`.
+- `EventSink`: `spool` e `stdout`.
+- `Filter`: definita, ma il nucleo non la chiama ancora.
+
+Manca la suite di conformità per ciascuna interfaccia.
 
 Quattro interfacce permettono di estendere il nucleo senza modificarlo. Il meccanismo è
 quello dei driver JDBC: il nucleo parla con l'interfaccia, il driver concreto si sceglie
@@ -18,8 +24,7 @@ Traduce dal [modello canonico](canonical-model.md) a un provider (o a un proxy) 
 | Streaming | Restituisce un flusso di eventi di stream canonici, con cancellazione se il client chiude |
 | Embedding | Opzionale: `embed` riceve una `EmbeddingRequest` canonica e restituisce una `EmbeddingResponse` ([modello canonico](canonical-model.md#embedding)). Default: errore `unsupported_feature` |
 | Errori | Restituisce sempre un errore canonico con flag di ritentabilità |
-| Salute | Sonda leggera usata dall'health checker |
-
+| Salute | Sonda leggera per l'health checker; oggi nessuno la chiama, perché il router non usa lo stato di salute ([ADR-0028](../adr/0028-salute-dei-provider-dal-ledger.md)) |
 | Inoltro fedele | Opzionale ([ADR-0008](../adr/0008-client-cli-coding-e-responses.md)): `can_forward(deployment, dialetto)` dice se il deployment accetta il corpo del client senza traduzione; `forward` lo inoltra e restituisce il corpo del provider, intero o come flusso di byte. Default: non supportato |
 
 Versione dell'SPI: 0.4.0 (la 0.2 aggiunge l'inoltro fedele, con default che non rompono gli
@@ -32,54 +37,65 @@ del provider (`credential`, mai serializzata e mai stampata) e i suoi header sta
 ([ADR-0032](../adr/0032-credenziali-dei-provider-iniettate-dal-nodo.md)): ogni adattatore
 la manda nella forma che il suo provider vuole, e un plugin compilato contro la 0.3 va
 ricompilato.
-Gli adattatori che la implementano: `bifrost` per OpenAI e `openai-compatible` per Ollama,
-vLLM e LM Studio.
+Implementano `embed`: `bifrost` per OpenAI e `openai-compatible` per Ollama, vLLM e LM
+Studio.
 
-Implementate: `bifrost`, solo sulle rotte passthrough
-([ADR-0018](../adr/0018-bifrost-rotte-passthrough.md)): Anthropic per completamento e inoltro
-fedele di Messages, OpenAI per l'inoltro fedele di Responses; `openai-compatible` nativo per
-Ollama, vLLM e LM Studio. Previste: completamento canonico verso OpenAI, `anthropic`
-nativo, `litellm` (eventuale, condizioni nell'[ADR-0027](../adr/0027-litellm-secondo-adattatore.md)). Il nucleo passa all'adattatore un `Deployment` già risolto dallo
-snapshot (famiglia, modello del provider, URL, timeout, capacità utili alla traduzione,
+Implementate:
+
+- `bifrost` per Anthropic: completamento e inoltro fedele di Messages, sulla rotta
+  passthrough ([ADR-0018](../adr/0018-bifrost-rotte-passthrough.md));
+- `bifrost` per OpenAI: completamento su Chat Completions o Responses, inoltro fedele di
+  Responses ed embedding, sulle rotte passthrough;
+- `bifrost` per xAI e Google: completamento sulla rotta unificata di Bifrost
+  ([regole](bifrost.md#regole-per-ladattatore-bifrost));
+- `openai-compatible` nativo per Ollama, vLLM e LM Studio, embedding compresi.
+
+Previste: `anthropic` nativo, `litellm` (eventuale, condizioni
+nell'[ADR-0027](../adr/0027-litellm-secondo-adattatore.md)). Il nucleo passa all'adattatore
+un `Deployment` già risolto dallo snapshot (famiglia, modello del provider, URL, timeout, capacità utili alla traduzione,
 credenziale e header statici).
 
 ## `Filter`
 
-Interceptor della pipeline, ordinati per priorità e configurabili per tenant.
+Interceptor della pipeline, ordinati per priorità e configurabili per tenant. Il trait
+esiste, ma il nucleo non lo chiama ancora e il primo rilascio non ha filtri.
 
 | Fase | Quando | Può |
 | --- | --- | --- |
 | `on_request` | Prima del routing | Modificare la richiesta, rifiutarla, rispondere direttamente (cache) |
 | `on_response` | Dopo una risposta non in streaming | Modificare o bloccare la risposta |
-| `on_stream_chunk` | Per ogni evento di stream | Modificare, trattenere o interrompere lo stream |
+| `open_stream`, poi `StreamInterceptor::on_event` | All'apertura dello stream, poi per ogni evento | Modificare, trattenere o interrompere lo stream |
 
 Esempi: redazione PII, guardrail, template di prompt, cache esatta, cache semantica.
 
 ## `RoutingStrategy`
 
-Dato un modello logico, la richiesta e lo stato di salute, restituisce una lista ordinata di
-deployment candidati. Per gli embedding il nucleo filtra i candidati prima della strategia:
+Dato un modello logico, la richiesta e lo stato di salute (oggi sempre «sano»), restituisce
+una lista ordinata di deployment candidati. Per gli embedding il nucleo filtra i candidati prima della strategia:
 solo i deployment con la capacità `embeddings` e lo stesso modello del provider del primo
 ([regola 2](canonical-model.md#embedding)), così nessuna strategia può cambiare lo spazio
 vettoriale.
 
-Strategie del primo rilascio: priorità con fallback (implementata nella fase 5: priorità
-crescente, poi peso decrescente; i bersagli non sani vanno in fondo invece di sparire),
-pesata. Dopo: costo, latenza
-misurata, A/B test, qualità misurata.
+Strategie del primo rilascio: solo priorità con fallback (implementata nella fase 5:
+priorità crescente, poi peso decrescente; i bersagli non sani vanno in fondo invece di
+sparire). Il peso ordina i bersagli che hanno la stessa priorità. Dopo: pesata, costo,
+latenza misurata, A/B test, qualità misurata.
 
 ## `EventSink`
 
-Riceve eventi CloudEvents (consumo, audit) dal bus e li consegna a un sistema esterno.
+Riceve gli eventi CloudEvents del metering del nodo e li consegna a un sistema esterno.
 Requisiti: consegna almeno una volta, idempotenza tramite id dell'evento, backpressure.
 
-Esempi: ledger colonnare, SIEM, fatturazione, data lake. Il nodo della fase 5 ha un sink
-`stdout` (una riga JSON per evento).
+Esempi: ledger colonnare, SIEM, fatturazione, data lake. Il nodo ne ha due: `spool`, il
+buffer su disco da cui consumi e payload partono a lotti verso il piano di controllo
+([ADR-0013](../adr/0013-eventi-senza-broker.md)), e `stdout` (una riga JSON per evento),
+usato solo senza piano di controllo. L'audit non passa da qui: lo scrive il piano di
+controllo nel database.
 
 ## Caricamento dei plugin
 
-Nel primo rilascio i plugin sono crate Rust compilati nel binario, scelti con le feature di
-Cargo e attivati dallo snapshot; WebAssembly è la strada dichiarata per i plugin di terze
+Nel primo rilascio i plugin sono crate Rust compilati nel binario, sempre presenti e
+attivati dallo snapshot; WebAssembly è la strada dichiarata per i plugin di terze
 parti ([ADR-0016](../adr/0016-plugin-compilati-nel-binario.md)).
 
 ## Suite di conformità
