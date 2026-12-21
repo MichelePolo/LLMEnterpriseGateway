@@ -175,24 +175,37 @@ pub fn render(s: &Setup) -> (Vec<Planned>, Vec<PathBuf>) {
                 ),
             );
             config("metadata.json", pretty(&aider_metadata(s)));
+            // Aider loads the .env of the home, of the repository and of the folder over
+            // the environment, then the one of --env-file: ours comes last, so the URL of
+            // a project's .env cannot take the key elsewhere. The URL stays in the
+            // environment too: without the file Aider would fall back on OpenAI.
+            let env_file = s.folder.join("gateway.env");
+            let base = format!("{}/v1", s.url);
+            config(
+                "gateway.env",
+                format!("{}\nAIDER_OPENAI_API_BASE=\"{base}\"\n", header(s.kind)),
+            );
             format!(
                 "AIDER_OPENAI_API_KEY=$(cat \"$key_file\")\n\
                  export AIDER_OPENAI_API_KEY\n\
                  AIDER_OPENAI_API_BASE={}\n\
                  export AIDER_OPENAI_API_BASE\n\
-                 exec aider --config {} --model-metadata-file {} --model {} \"$@\"\n",
-                sh(&format!("{}/v1", s.url)),
+                 exec aider --config {} --env-file {} --model-metadata-file {} --model {} \"$@\"\n",
+                sh(&base),
                 sh(&conf.display().to_string()),
+                sh(&env_file.display().to_string()),
                 sh(&metadata.display().to_string()),
                 sh(&format!("openai/{}", s.default.name)),
             )
         }
         ClientKind::Opencode => {
+            // OPENCODE_CONFIG would come before the configuration of the project, which
+            // could pick another provider: the inline one comes after it.
             let file = s.folder.join("opencode.json");
             config("opencode.json", pretty(&opencode_config(s)));
             format!(
-                "OPENCODE_CONFIG={}\n\
-                 export OPENCODE_CONFIG\n\
+                "OPENCODE_CONFIG_CONTENT=$(cat {})\n\
+                 export OPENCODE_CONFIG_CONTENT\n\
                  exec opencode \"$@\"\n",
                 sh(&file.display().to_string()),
             )
@@ -402,6 +415,10 @@ fn opencode_config(s: &Setup) -> Value {
         "model": default,
         // Titles and summaries too: otherwise another provider of the person would get them.
         "small_model": default,
+        // A model of another provider, chosen by an agent of the person or of the
+        // project, fails instead of leaving the gateway; and no session is published.
+        "enabled_providers": ["lgw"],
+        "share": "disabled",
         "autoupdate": false,
         "provider": {
             "lgw": {
@@ -1067,13 +1084,24 @@ mod tests {
         assert_eq!(p["options"]["baseURL"], "http://127.0.0.1:18080/v1");
         assert_eq!(oc["small_model"], "lgw/qwen4:64k");
         assert_eq!(oc["autoupdate"], false);
+        assert_eq!(oc["enabled_providers"], json!(["lgw"]));
+        assert_eq!(oc["share"], "disabled");
         let mm = &p["models"]["qwen4:64k"];
         assert_eq!(mm["limit"], json!({"context": 65536, "output": 8192}));
         assert_eq!(mm["modalities"]["input"], json!(["text", "image"]));
         assert_eq!(mm["tool_call"], true);
         assert_eq!(mm["attachment"], true);
-        // OpenCode 1.x has no --standalone: with it, it prints its help and stops.
+        // The inline configuration, which comes after the project's; and OpenCode 1.x
+        // has no --standalone: with it, it prints its help and stops.
         let launcher = &files.last().unwrap().text;
+        assert!(
+            launcher.contains(
+                "OPENCODE_CONFIG_CONTENT=$(cat '/home/p/.config/lgw/clients/x/opencode.json')\n\
+                 export OPENCODE_CONFIG_CONTENT\n"
+            ),
+            "{launcher}"
+        );
+        assert!(!launcher.contains("OPENCODE_CONFIG="), "{launcher}");
         assert!(launcher.ends_with("exec opencode \"$@\"\n"), "{launcher}");
 
         let (files, _) = rendered(ClientKind::Pi, &models);
@@ -1128,6 +1156,18 @@ mod tests {
         let conf = file(&files, "conf.yml");
         assert!(conf.contains("\nanalytics: false\n"), "{conf}");
         assert!(!conf.contains("analytics-disable"), "{conf}");
+        // The URL again in a .env loaded after the project's, without the key.
+        let env = file(&files, "gateway.env");
+        assert!(env.starts_with(MARKER), "{env}");
+        assert!(
+            env.ends_with("\nAIDER_OPENAI_API_BASE=\"http://127.0.0.1:18080/v1\"\n"),
+            "{env}"
+        );
+        assert!(!env.contains("KEY"), "{env}");
+        assert!(
+            launcher.contains(" --env-file '/home/p/.config/lgw/clients/x/gateway.env' "),
+            "{launcher}"
+        );
     }
 
     #[test]

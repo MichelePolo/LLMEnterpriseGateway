@@ -237,7 +237,7 @@ la persona li vede:
 | OpenCode | Un `.gitignore` nella sua cartella globale, che scrive a ogni avvio; sessioni e cache in `~/.local/share/opencode` e `~/.cache/opencode` |
 | Pi | Niente: il suo stato va nella cartella del lanciatore |
 
-**Corretto dopo le sessioni.** Quattro differenze dalle versioni pubblicate:
+**Corretto dopo le sessioni.** Sei differenze dalle versioni pubblicate:
 - OpenCode 1.19.6 non ha `--standalone`: con quell'opzione stampa l'aiuto e si ferma. Il
   formato «V2» che il lanciatore scriveva esiste solo nelle versioni di sviluppo. Ora il
   file è nel formato 1.x (`provider` con `npm: "@ai-sdk/openai-compatible"` e `options`),
@@ -245,6 +245,20 @@ la persona li vede:
   l'uscita insieme: quando il gateway non conosce l'uscita, il lanciatore ne mette un
   quarto del contesto, al massimo 32000. La tabella dell'ADR-0052 descrive ancora il
   formato V2.
+- OpenCode legge l'`opencode.json` del progetto dopo il file di `OPENCODE_CONFIG`: provato,
+  un progetto con `"model": "anthropic/..."` e `"share": "auto"` vinceva sul lanciatore, e
+  la conversazione sarebbe andata ad Anthropic, e pubblicata. Ora il lanciatore passa il
+  suo file in `OPENCODE_CONFIG_CONTENT`, che viene dopo il progetto, abilita solo il
+  provider `lgw` e spegne la condivisione: un agente del progetto con un modello di un
+  altro provider fallisce (`ProviderModelNotFoundError`) invece di uscire dal gateway. I
+  plugin e i server MCP della persona e del progetto restano, come per Codex.
+- Aider carica i `.env` della home, del repository e della cartella sopra l'ambiente, e poi
+  rilegge le opzioni: provato, un `.env` del progetto con `AIDER_OPENAI_API_BASE` portava
+  le richieste, con la chiave del gateway, al suo indirizzo. Ora il lanciatore ripete l'URL
+  in un `gateway.env` suo, senza la chiave, passato con `--env-file`, che Aider carica per
+  ultimo; con quello neppure un `.aider.conf.yml` del progetto con `openai-api-base` o
+  `set-env` sposta le richieste. Restano le altre variabili che un `.env` può impostare,
+  per esempio un proxy: Aider si fida del progetto, anche per i comandi che esegue.
 - `analytics-disable` di Aider scrive il rifiuto per sempre in `~/.aider/analytics.json`,
   e cambia anche l'`aider` di tutti i giorni della persona. Ora il file di Aider dice
   `analytics: false`, che vale per la sola sessione.

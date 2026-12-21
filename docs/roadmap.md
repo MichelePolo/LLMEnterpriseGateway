@@ -1410,7 +1410,10 @@ Il lavoro, in ordine:
    del passo 4 ci sono tutte, salvo `--standalone`: OpenCode 1.19.6 non lo conosce, e il
    formato che `lgw client` scriveva per OpenCode era quello delle versioni di sviluppo.
    Corretti nella stessa PR anche Aider, che con `analytics-disable` cambiava
-   un'impostazione della persona, e Pi, che ha tolto la telemetria. Trovato anche che
+   un'impostazione della persona, e Pi, che ha tolto la telemetria. Una revisione di
+   sicurezza ha fatto provare cosa succede con la configurazione di un progetto: per
+   OpenCode e Aider vinceva su quella del lanciatore, e poteva portare la conversazione
+   o la chiave fuori dal gateway; ora il lanciatore viene per ultimo. Trovato anche che
    Codex installato con npm, su Ubuntu, ha bisogno di un profilo AppArmor per la sua
    sandbox.
 7. La prova con un agente nella VM, con un Ollama «locale» per la VM.
