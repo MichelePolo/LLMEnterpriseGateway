@@ -151,10 +151,13 @@ scrive in `~/.config/lgw/` due file suoi:
   `--model-settings-file`: Aider lo legge per ultimo e litellm lo preferisce a qualunque
   variabile, anche a quelle impostate con `set-env`.
 
-Restano le configurazioni di Aider nel progetto, cioè `.aider.conf.yml`,
-`.aider.model.settings.yml` o variabili `AIDER_*` nel `.env`. Possono eseguire comandi
-(`lint-cmd`, `test-cmd`) o passare altri parametri a litellm, quindi con una di queste il
-wrapper non parte. Se il progetto è fidato, si avvia con `LGW_AIDER_TRUST_PROJECT=1 aider-gw`.
+Restano i file del progetto che Aider carica: `.env`, `.aider.conf.yml` e
+`.aider.model.settings.yml`, nella cartella e nella radice del repository. Se si passano
+file o cartelle, Aider li cerca anche nella radice del loro repository. Questi file
+possono eseguire comandi con la chiave nell'ambiente (`lint-cmd`, `test-cmd`, le
+variabili lette da git e dai programmi che Aider avvia) o passare altri parametri a
+litellm. Se ne trova uno, il wrapper non parte. Se il progetto è fidato, si avvia con
+`LGW_AIDER_TRUST_PROJECT=1 aider-gw`. I file della home sono dell'utente e non lo fermano.
 
 Dalla fase 6.5b `claude-gw --model local-chat` lavora su gemma servito da Ollama: il
 gateway traduce Messages per le famiglie diverse da Anthropic
