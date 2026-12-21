@@ -2,8 +2,9 @@
 
 Il prodotto si configura al 100% dalla dashboard web
 ([ADR-0006](adr/0006-admin-api-fonte-di-verita.md)). La console è un'app React +
-TypeScript, client puro dell'[Admin API](spec/admin-api.md): non ha logica di dominio
-propria e non parla mai con il database o con Bifrost. Componenti, palette semantica, temi e
+TypeScript, client puro dell'[Admin API](spec/admin-api.md) e, per la chat,
+dell'Inference API dei nodi: non ha logica di dominio propria e non parla mai con il
+database o con Bifrost. Componenti, palette semantica, temi e
 traduzioni seguono l'[ADR-0017](adr/0017-console-shadcn-palette-semantica.md); le regole
 pratiche sono in [development.md](development.md#console).
 
@@ -37,15 +38,19 @@ pratiche sono in [development.md](development.md#console).
 
 ## Bifrost è invisibile
 
-Quando un admin aggiunge o modifica un provider, il Config Distributor genera la
-configurazione di Bifrost dal catalogo e la applica al sidecar di ogni nodo. Le credenziali
-vanno nel vault cifrate e raggiungono il sidecar solo alla sincronizzazione. Se Bifrost
-viene sostituito, la dashboard non cambia.
+Quando un admin aggiunge o modifica un provider, Bifrost non riceve nulla: gira senza
+stato, con un file di configurazione fisso e senza chiavi
+([ADR-0034](adr/0034-bifrost-configurato-da-file-senza-chiavi-e-senza-registro.md)). Le
+credenziali stanno nel database cifrate e arrivano ai nodi nello snapshot, cifrate per
+ogni nodo; il nodo le aggiunge a ogni chiamata
+([ADR-0032](adr/0032-credenziali-dei-provider-iniettate-dal-nodo.md)). Se Bifrost viene
+sostituito, la dashboard non cambia.
 
 ## Primo avvio
 
-Procedura guidata protetta da token monouso stampato nei log: crea il primo
-amministratore e configura il login Google. Dettagli in
+Procedura guidata protetta da un token monouso, stampato nei log del piano di controllo o
+scritto nel file indicato da `GATEWAY_SETUP_TOKEN_FILE`: crea il primo amministratore.
+`lgw install` fa lo stesso passo con l'Admin API (`POST /admin/v1/setup`). Dettagli in
 [spec/configuration.md](spec/configuration.md#primo-avvio).
 
 La procedura ha tre passi: token di setup, amministratore e nome dell'organizzazione,
@@ -66,7 +71,7 @@ fallito.
 Il menu mostra solo le pagine del ruolo: un auditor vede audit, modelli, chiavi e consumi in
 sola lettura, non provider, utenti e installazione.
 
-## Stato nella fase 6.4
+## Stato nel primo rilascio
 
 | Area | Stato |
 | --- | --- |
@@ -77,6 +82,7 @@ sola lettura, non provider, utenti e installazione.
 | Utenti e accessi | Identity provider (Google o OIDC generico) con URL di reindirizzamento da copiare, mappature di gruppo, membri con ruoli di organizzazione e di progetto e permesso di lettore di payload (segnalato nella tabella), inviti; domini email per organizzazione (admin di installazione); pagina Account con metodo di accesso e token personali |
 | Consumi | Periodo, progetto, modello, raggruppamento e misura (costo, token, richieste); totali, grafico a barre impilate dei cinque gruppi maggiori, tabella per gruppo, esportazione CSV; giorni in UTC |
 | Policy e logging | Politica di logging nel riquadro dell'organizzazione e nei menu di progetti e chiavi, con anteprima; «Richieste registrate» nella pagina Consumi per i lettori di payload; una risposta di embedding si mostra senza vettori, con la nota «vettori omessi», e quella di uno stream come JSON con la nota «ricomposta dallo stream». Pagina Policy: elenco, editor CodeMirror con evidenziazione di Cedar, modelli pronti e validazione mentre si scrive, pannello «Prova» che simula una richiesta destinazione per destinazione |
+| Chat | Fatto (2026-12-18): conversazioni con i modelli logici consentiti, chiamando i nodi con un token di breve durata ([ADR-0036](adr/0036-chat-nella-console.md)) |
 | Audit | Ricerca con filtri, dal più recente; esportazione più avanti |
 | Versioni | Elenco nella panoramica; diff, rollback ed export/import più avanti |
 | Installazione | URL del gateway per i client, proxy fidati davanti al piano di controllo e intestazione con l'indirizzo del client ([ADR-0040](adr/0040-ip-del-client-e-limiti-sul-login.md), [ADR-0041](adr/0041-intestazione-dell-indirizzo-del-client.md)), destinazioni interne consentite, nodi, limite senza contatto dei nodi, mesi di conservazione del ledger (con conferma se si riducono), chiave pubblica degli snapshot (solo admin di installazione) |
@@ -93,5 +99,5 @@ stessa versione. Ogni percorso che non è un'API riceve il suo file o, per le pa
 `/chat`, `index.html`; un percorso sconosciuto sotto `/admin` o `/distribution` riceve il
 `404` delle API. I file con l'hash nel nome restano nella cache del browser, `index.html`
 no. Le risposte portano la Content-Security-Policy e le altre intestazioni descritte in
-[security.md](security.md#console-nel-browser). La compressione e il TLS li fa il reverse
-proxy davanti al piano di controllo.
+[security.md](security.md#console-nel-browser). Il TLS lo fa il reverse proxy davanti al
+piano di controllo; il Caddy dell'installazione non comprime le risposte.

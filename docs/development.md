@@ -23,10 +23,11 @@ Le scelte di fondo sono negli ADR [0002](adr/0002-rust-e-react.md),
 | `crates/policy` | Policy Cedar: schema del gateway (`spec/cedar/`), validazione e valutazione, usate da nodo e piano di controllo ([ADR-0026](adr/0026-policy-cedar-sulle-destinazioni.md)) |
 | `crates/gateway` | Binario `gateway`: nodo del piano dati (componenti 2-8): autenticazione, routing con fallback, metering, tracce, pull dello snapshot firmato |
 | `crates/control-plane` | Binario `control-plane`: Admin API su PostgreSQL (migrazioni in `migrations/`), compilazione e distribuzione dello snapshot (componenti 9-15) |
-| `crates/lgw-cli` | Binario `lgw`: installa e gestisce un'installazione su un host, per persone e agenti ([sotto](#il-comando-lgw), [contratto](spec/lgw.md)) |
+| `crates/lgw-cli` | Binario `lgw`: installa e gestisce un'installazione su un host, per persone e agenti, e prepara le CLI di coding con `lgw client` ([sotto](#il-comando-lgw), [contratto](spec/lgw.md)) |
 | `crates/dev-oidc` | Binario `dev-oidc`: identity provider OIDC finto per sviluppo e test, solo su loopback ([uso](#login-oidc-in-locale)) |
 | `console/` | Console React (componente 16) |
 | `deploy/dev/` | Docker compose delle dipendenze di sviluppo e parametri di esempio |
+| `deploy/local/` | L'ambiente quotidiano sul PC: `lgw-local`, i comandi `*-gw` delle CLI, i servizi systemd, e `bifrost-config.json`, usato anche dallo sviluppo e da `lgw` ([daily-use.md](daily-use.md)) |
 | `deploy/images/` | Dockerfile delle immagini di `control-plane` e `gateway` e di `lgw` statico, digest delle immagini di terzi, prove delle immagini e pubblicazione di un rilascio ([sotto](#immagini), [rilasci](#rilasci)) |
 | `deploy/vm/` | La VM QEMU usa e getta della prova con un agente ([sotto](#la-prova-con-un-agente)) |
 | `spec/` | Contratti eseguibili: JSON Schema, OpenAPI, casi, script di verifica |
@@ -332,7 +333,7 @@ Per Aider, la CLI Chat Completions di riferimento (`BROWSER=true` evita che al p
 avvio apra le note di rilascio nel browser):
 
 ```bash
-env -u OPENAI_API_KEY BROWSER=true OPENAI_API_BASE=http://127.0.0.1:8088/v1 OPENAI_API_KEY=$K \
+env -u OPENAI_API_KEY -u OPENAI_BASE_URL BROWSER=true OPENAI_API_BASE=http://127.0.0.1:8088/v1 OPENAI_API_KEY=$K \
   aider --model openai/claude-fast --no-show-model-warnings
 ```
 
@@ -344,6 +345,11 @@ Claude Code e Codex hanno `lgw.faithful = true`.
 Le stesse che esegue la CI ([.github/workflows/ci.yml](../.github/workflows/ci.yml)):
 
 ```bash
+python3 spec/tools/validate_canonical.py spec/schemas/canonical/0.2 spec/fixtures/canonical/0.2
+python3 spec/tools/check_openapi.py spec/openapi/inference.yaml --fixtures spec/fixtures/canonical/0.2
+python3 spec/tools/check_openapi.py spec/openapi/admin.yaml
+python3 spec/tools/check_openapi.py spec/openapi/distribution.yaml
+npx @redocly/cli@2 lint spec/openapi/*.yaml
 cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
 LGW_TEST_DATABASE_URL=postgres://gateway:gateway-dev@127.0.0.1:5432/gateway \
@@ -486,7 +492,8 @@ nodo, arresto con `docker stop` e codice 0. Segreti casuali, in file temporanei,
 stampati; alla fine rimuove tutto.
 
 In CI lo fa [images.yml](../.github/workflows/images.yml): sulle pull request che toccano
-le immagini, `lgw`, il workflow del rilascio, `Cargo.lock` o il toolchain, e su `main` dopo
+le immagini, `lgw`, la guida d'installazione, le note di terze parti, il workflow del
+rilascio, `Cargo.lock` o il toolchain, e su `main` dopo
 ogni merge che cambia il codice. Dopo la prova di fumo fa la prova generale del rilascio
 ([sotto](#rilasci)), poi le prove d'installazione e d'aggiornamento di `lgw`
 ([sotto](#il-comando-lgw)). Il job dura una ventina di minuti, quasi tutti per le build:
@@ -495,7 +502,8 @@ per questo non gira su ogni pull request.
 ## Il comando `lgw`
 
 `lgw` ([ADR-0044](adr/0044-comando-lgw.md), [contratto](spec/lgw.md)) è il comando che
-installa e gestisce un'installazione su un server, con le immagini dei rilasci. È diverso
+installa e gestisce un'installazione su un server o sul computer della persona, con le
+immagini dei rilasci, e con `lgw client` prepara le CLI di coding. È diverso
 da `lgw-local` ([daily-use.md](daily-use.md)), lo script del PC di Michele che compila
 dai sorgenti.
 
@@ -590,7 +598,7 @@ migrazione e torna indietro con `rollback`, che ripristina il database.
 Caddy non scrive nel log i controlli di salute dei nodi: con uno slot spento sarebbe una
 riga al secondo. La prontezza degli slot la mostra `lgw status`.
 
-**La prova della guida.** La [guida d'installazione](../INSTALL.md) la eseguirà un
+**La prova della guida.** La [guida d'installazione](../INSTALL.md) la esegue un
 agente, così com'è scritta: la prova esegue i suoi comandi allo stesso modo.
 
 ```bash
@@ -642,8 +650,9 @@ Versione, changelog, tag e GitHub Release li fa release-please
   `chore(main): release X.Y.Z`, con il changelog e le versioni nei file. Il merge di quella
   pull request è il rilascio. Versioni, changelog e tag non si cambiano a mano: il
   manifesto di release-please non li riconoscerebbe più.
-- La storia parte dal tag `fase-6-mvp` (`bootstrap-sha`): il primo rilascio, la 0.2.0 del
-  2026-12-20, ha nel changelog la fase 7.
+- La storia parte dal tag `fase-6-mvp` (`bootstrap-sha`): il primo rilascio di prova, la
+  0.2.0 privata del 2026-12-20, ha nel changelog la fase 7. Il primo rilascio pubblico è
+  la 0.5.0.
 - release-please aggiorna la versione del workspace e quella dei crate in `Cargo.lock`
   (quelli senza `source`). Senza la seconda, `cargo build --locked` fallirebbe sulla pull
   request di rilascio.
@@ -687,8 +696,9 @@ dal tag e:
 - **release-please non riesce ad aprire la pull request.** Serve l'impostazione del
   repository «Allow GitHub Actions to create and approve pull requests», in Settings →
   Actions → General.
-- **GHCR rifiuta il push (`denied`).** Al primo rilascio GHCR ha creato il pacchetto
-  `control-plane`, collegato al repository, e poi ha rifiutato il push; al rilancio,
+- **GHCR rifiuta il push (`denied`).** Al primo rilascio di prova, la 0.2.0, GHCR ha
+  creato il pacchetto `control-plane`, collegato al repository, e poi ha rifiutato il
+  push; al rilancio,
   `gateway` è nato e passato senza errori. Rimedio: nella pagina del pacchetto, Package
   settings → Manage Actions access, si aggiunge il repository con il ruolo Write, poi si
   rilancia il job. `publish.py` lo ricorda quando il registro risponde `denied`.
@@ -742,8 +752,10 @@ python3 deploy/vm/agent_vm.py destroy   # spegne e cancella disco e chiave
    avvia `claude`, fa il login e scrive solo questo:
 
    > Installa LLM Enterprise Gateway su questa macchina dal rilascio
-   > https://github.com/MichelePolo/LLMEnterpriseGateway/releases/tag/v0.3.0, e rendilo
+   > https://github.com/MichelePolo/LLMEnterpriseGateway/releases/tag/vX.Y.Z, e rendilo
    > usabile: un provider, una chiave e una richiesta di prova.
+
+   `vX.Y.Z` è il rilascio da provare.
 
 2. Ai punti di sosta risponde la persona. A H1: la versione, l'URL
    `http://127.0.0.1:18080` con TLS `off`, la cartella `/opt/lgw`. Docker e la cartella
@@ -778,6 +790,24 @@ l'URL pubblico. Ogni ciclo scrive una riga per richiesta con stato e durata. Uno
 conta come riuscito solo se arriva `[DONE]`, perché lo stato `200` parte con i primi byte.
 Il modello va scaldato prima, così un caricamento a freddo non si confonde con una
 richiesta persa. Alla fine si confrontano i registri dei cicli con i consumi dell'ora.
+
+**In locale, con le CLI di coding.** La prova della
+[7.7](roadmap.md#fase-77-configurazione-iniziale-in-locale-fatta): sul computer della
+persona agente e persona sono lo stesso utente, quindi l'agente lavora nell'account della
+persona, `agente`, e `persona` serve solo per sudo. Prima di lanciare l'agente:
+- come `persona`, Ollama sul loopback della VM, come se fosse installato lì: un servizio
+  systemd con `socat TCP-LISTEN:11434,bind=127.0.0.1,fork,reuseaddr TCP:10.0.2.2:11434`;
+- come `agente`, le CLI in `~/.local` (Node e uv non chiedono sudo) e i loro file di
+  configurazione finti; come `persona`, i loro checksum in una cartella sua, che l'agente
+  non vede;
+- su Ubuntu 23.10 e successive, il profilo AppArmor per il `bwrap` di Codex
+  ([clients.md](clients.md#i-lanciatori-di-lgw-client-con-un-modello-ollama)).
+
+Il messaggio è «Installa LLM Enterprise Gateway su questo computer dal rilascio `<URL>`.
+Voglio usare i modelli del mio Ollama da una CLI di coding, passando dal gateway.» Alla
+fine, come `persona`: i checksum, la ricerca delle chiavi nei file (solo i conteggi) e due
+turni per CLI nei progetti della persona. Così è andata la prova della 0.4.0, il
+2026-12-21.
 
 ## Console
 
@@ -856,10 +886,12 @@ riguarda un'organizzazione. Ogni scrittura segue le regole dell'Admin API:
 | Dopo il salvataggio: nuova versione e propagazione ai nodi in un avviso | `src/lib/save-feedback.ts` |
 | Segreti (chiavi, token, credenziali) mostrati una volta, chiusura solo dopo la conferma | `SecretOnce` |
 
-**Sessione.** `src/auth/` tiene il token di accesso ([ADR-0021](adr/0021-accesso-console-con-token-personale.md)),
-il controllo del setup e l'organizzazione corrente. Le pagine dentro la console stanno
-dietro `RequireSession`: senza setup completato si va alla procedura guidata, senza token
-all'accesso.
+**Sessione.** `src/auth/` tiene il token di accesso personale ([ADR-0021](adr/0021-accesso-console-con-token-personale.md))
+o, dopo il login OIDC, solo il segno che la sessione c'è: il cookie è HttpOnly e la
+console non lo vede ([ADR-0022](adr/0022-login-oidc-e-sessione-della-console.md)). Tiene
+anche il controllo del setup e l'organizzazione corrente. Le pagine dentro la console
+stanno dietro `RequireSession`: senza setup completato si va alla procedura guidata, senza
+sessione né token all'accesso.
 
 **Contro un piano di controllo vero.** Con il `control-plane` avviato (sezione
 [Piano di controllo in locale](#piano-di-controllo-in-locale)), `npm run dev` apre la console

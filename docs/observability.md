@@ -20,11 +20,13 @@ a qualunque backend. Niente di tutto questo sta nel percorso sincrono della rich
 - `gen_ai.provider.name` usa i valori noti delle convenzioni (`anthropic`, `openai`,
   `x_ai`, `gcp.gemini`, `ollama`); le altre famiglie il proprio nome (`vllm`, `lmstudio`,
   `openai_compatible`) ([ADR-0029](adr/0029-metriche-del-nodo-convenzioni-genai.md)).
-- L'export è attivo solo se è impostata la variabile standard `OTEL_EXPORTER_OTLP_ENDPOINT`
-  (OTLP su HTTP). In sviluppo il profilo `observability` del compose avvia un collector
+- L'export è attivo solo se è impostata la variabile standard `OTEL_EXPORTER_OTLP_ENDPOINT`,
+  o quella di un solo segnale (`OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`,
+  `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT`), con OTLP su HTTP. In sviluppo il profilo `observability` del compose avvia un collector
   OpenTelemetry, che manda le tracce a Jaeger e mostra le metriche in formato Prometheus.
-- Uno span per richiesta con figli per filtri, routing e chiamata al provider; la
-  propagazione verso il sidecar Bifrost è da verificare.
+- Oggi c'è uno span per ogni tentativo verso un provider. Uno span per l'intera richiesta,
+  con figli per filtri, routing e tentativi, verrà dopo. La propagazione della traccia
+  verso il sidecar Bifrost è ancora da verificare (fase 7.6).
 - Export via OTLP verso un collector; il backend è scelta di chi installa.
 - Le metriche servono al monitoraggio di chi installa: la console e il piano di controllo
   non le leggono. Lo stato di salute dei provider in console si calcola dal ledger
@@ -175,5 +177,7 @@ del dialetto. Senza redazione, uno stream che non si ricompone si salva come tes
 
 ## Audit log
 
-Descritto in [security.md](security.md#audit). Viaggia sullo stesso bus degli eventi di
-consumo ma su un tipo di evento distinto e con retention propria.
+Descritto in [security.md](security.md#audit). Non passa dal buffer degli eventi: lo
+scrive il piano di controllo in PostgreSQL, nella stessa transazione della modifica. Fa
+eccezione `inference.denied`, il rifiuto di una policy sul nodo, che il piano di controllo
+ricava dagli eventi di consumo quando arrivano. Non ha ancora una retention: le voci restano.

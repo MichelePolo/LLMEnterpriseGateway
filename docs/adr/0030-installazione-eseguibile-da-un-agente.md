@@ -110,7 +110,7 @@ stesse istruzioni.
 
 - La fase 7 consegna `INSTALL.md`, `docs/install/`, i comandi con `--json` e codici
   d'errore, l'esecuzione in CI dei comandi della guida e la prova con un agente vero
-  ([roadmap](../roadmap.md#fase-7-primo-rilascio-in-corso)).
+  ([roadmap](../roadmap.md#fase-7-primo-rilascio-fatta)).
 - Le credenziali dei provider devono arrivare ai nodi e a Bifrost dall'Admin API (fase
   7.2). Senza, l'agente dovrebbe aprire l'interfaccia web di Bifrost.
 - Una pull request che cambia installazione, comandi o codici d'errore aggiorna la guida

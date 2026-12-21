@@ -1,6 +1,6 @@
 # OpenAI-compatible CLIs and SDKs
 
-Aider, OpenCode, Continue and many other CLIs, like the OpenAI SDKs, accept a base address
+Aider, OpenCode, Pi and many other CLIs, like the OpenAI SDKs, accept a base address
 and an OpenAI-style key. Configure them with the gateway URL **with** `/v1`:
 
 ```text
@@ -9,14 +9,31 @@ and an OpenAI-style key. Configure them with the gateway URL **with** `/v1`:
 
 ## Aider
 
-Aider reads address and key from `OPENAI_API_BASE` and `OPENAI_API_KEY`; the model takes the
-`openai/` prefix:
+Aider reads the key from `OPENAI_API_KEY` and the address from `OPENAI_API_BASE`; the model
+takes the `openai/` prefix. Under Aider, litellm looks at `OPENAI_BASE_URL` first: set it
+too, so an `OPENAI_BASE_URL` already in your environment does not send the gateway key
+elsewhere.
 
 ```bash
 export LGW_API_KEY='<gateway key>'
 
-OPENAI_API_BASE={{gateway_url}}/v1 OPENAI_API_KEY="$LGW_API_KEY" \
+OPENAI_API_BASE={{gateway_url}}/v1 OPENAI_BASE_URL={{gateway_url}}/v1 \
+  OPENAI_API_KEY="$LGW_API_KEY" \
   aider --model 'openai/<model>' --no-show-model-warnings
+```
+
+> [!WARNING]
+> Aider also loads the `.env` files of your home and of the project, and they win over the
+> variables above. In a project you don't know, use the command from `lgw client`, below.
+
+## With the `lgw` command
+
+The `lgw` command of a release prepares a dedicated command for Aider, OpenCode and Pi, for
+example `aider-lgw`, with a configuration of its own: the CLI's own stays as it is. For
+Aider, the gateway address comes last, after the `.env` files.
+
+```bash
+lgw client aider --url {{gateway_url}} --key-file <file with the key>
 ```
 
 ## OpenAI SDK for Python

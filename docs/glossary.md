@@ -5,7 +5,7 @@ identificatori. Se un concetto non è qui, aggiungilo prima di usarlo.
 
 | Termine | Identificatore | Definizione |
 | --- | --- | --- |
-| Adattatore di ingresso | `IngressAdapter` | Traduce un dialetto esterno (Chat Completions, Messages) nel modello canonico e ritorno |
+| Adattatore di ingresso | `IngressAdapter` | Traduce un dialetto esterno (Chat Completions, Messages, Responses, Embeddings) nel modello canonico e ritorno |
 | Adattatore provider | `ProviderAdapter` | Implementazione della SPI che traduce dal modello canonico verso un provider o un proxy (es. Bifrost) |
 | Admin API | `admin-api` | API REST di amministrazione: unica porta per cambiare lo stato del sistema |
 | Auditor | `auditor` | Ruolo che legge audit log ed esportazioni senza poter modificare la configurazione |
@@ -14,13 +14,13 @@ identificatori. Se un concetto non è qui, aggiungilo prima di usarlo.
 | Capacità | `Capability` | Funzione che un deployment supporta: tool, vision, thinking, prompt caching, lunghezza di contesto, più risposte (`supports_n`), strumenti a testo libero (`supports_freeform_tools`) |
 | Catalogo | `Catalog` | Registro di provider, deployment, modelli logici, capacità, listini e stato di salute |
 | Chiave (API key) | `ApiKey` | Credenziale di un software esterno; appartiene sempre a un progetto, mai a una persona |
-| Circuit breaker | `CircuitBreaker` | Interruttore che esclude temporaneamente un deployment dopo errori ripetuti |
+| Circuit breaker | `CircuitBreaker` | Interruttore che esclude temporaneamente un deployment dopo errori ripetuti. Non ancora nel nodo ([ADR-0028](adr/0028-salute-dei-provider-dal-ledger.md)) |
 | Config Distributor | `config-distributor` | Compila lo stato desiderato in snapshot e li distribuisce ai nodi del piano dati |
 | Crypto-shredding | - | Cancellazione dei payload di un'organizzazione distruggendone la chiave di cifratura |
 | Deployment | `Deployment` | Modello fisico su un provider specifico (es. `claude-sonnet-x` su Anthropic, `llama3` su un Ollama) |
 | Esecuzione remota | `remote_execution` | Flag di un deployment: il modello gira fuori anche se il provider è ospitato in casa, come i modelli `:cloud` di Ollama; il deployment non conta come locale per le policy ([ADR-0039](adr/0039-modelli-ospitati-in-casa.md)) |
 | Evento di consumo | `UsageEvent` | Evento CloudEvents emesso a fine chiamata con token, costo, latenza, esito |
-| Filtro | `Filter` | Interceptor della pipeline con fasi `on_request`, `on_response`, `on_stream_chunk` |
+| Filtro | `Filter` | Interceptor della pipeline con fasi `on_request`, `on_response` e, per gli stream, `open_stream` con `StreamInterceptor::on_event`. Il trait esiste, il primo rilascio non ha filtri |
 | Impostazione effettiva | `EffectivePolicy` | Il valore più restrittivo lungo la catena organizzazione → progetto → chiave |
 | Lease | `Lease` | Posto di una richiesta in corso nello store dei contatori, per i limiti di richieste contemporanee contati sulla somma dei nodi. Il nodo lo rinnova mentre la richiesta è in corso e lo toglie alla fine; senza rinnovo scade da solo, così i posti di un nodo caduto tornano liberi ([ADR-0042](adr/0042-richieste-contate-nello-store-all-ammissione.md)) |
 | Ledger dei consumi | `UsageLedger` | Registro append-only degli eventi di consumo, base per cruscotti e chargeback |

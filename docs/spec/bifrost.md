@@ -77,8 +77,8 @@ rotta unificata e quelle di integrazione con il nome `ollama/<modello>`.
 
 Per i modelli locali Bifrost non porta valore (non ci sono chiavi da custodire) e cambia
 quello che passa. I tre server locali previsti (Ollama, vLLM, LM Studio) parlano tutti Chat
-Completions, quindi l'adattatore nativo `openai-compatible` già previsto dall'[SPI](spi.md)
-li copre direttamente. Che `n` venga ignorato è un limite di Ollama, non di Bifrost: le
+Completions, quindi l'adattatore nativo `openai-compatible` dell'[SPI](spi.md) li copre
+direttamente. Che `n` venga ignorato è un limite di Ollama, non di Bifrost: le
 capacità del deployment devono dichiararlo (`n > 1` solo nativo).
 
 **Rete in sviluppo.** Se Ollama ascolta solo su `127.0.0.1` dell'host, il container di
@@ -227,9 +227,8 @@ compreso, è un tmpfs, e Bifrost non ha volumi.
 4. **Mai le rotte di integrazione `/anthropic` e `/openai`**, per via del ripiego
    silenzioso.
 5. **Header di risposta in lista bianca.** Verso il client passano solo gli header che il
-   gateway decide (`content-type`, i nostri `x-request-id` e `retry-after`); tutto il resto
-   si scarta. I limiti di frequenza del provider si leggono nell'adattatore per l'health
-   checker, non si inoltrano.
+   gateway decide (`content-type`, `x-gateway-request-id` e `retry-after`); tutto il resto
+   si scarta, compresi i limiti di frequenza del provider.
 6. **Header di richiesta.** L'adattatore inoltra solo gli header del provider ammessi
    dalla politica di inoltro (per esempio `anthropic-beta` per Claude Code) e non manda
    mai credenziali del client. La credenziale del provider la manda il nodo come chiave

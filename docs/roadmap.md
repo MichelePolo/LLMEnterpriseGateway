@@ -12,33 +12,27 @@ lavoro esplorativo dichiarato.
 | 3. Decisioni infrastrutturali | ADR su database, store dei contatori, bus, motore di policy, caricamento plugin | ADR accettati | Fatto (ADR 0010-0016) |
 | 4. Scheletro del repository | Workspace Cargo con un crate per componente, app React, docker compose con Bifrost sidecar, CI; verifica di Bifrost e sua mappatura | Build e test verdi in CI | Fatto (verifica di Bifrost in [spec/bifrost.md](spec/bifrost.md)) |
 | 5. Proof of concept verticale | Una chiave, Chat Completions in streaming via Bifrost verso Ollama e Anthropic, evento di consumo, traccia OpenTelemetry | Demo ripetibile con docker compose; misure di overhead | Fatto (Anthropic via passthrough di Bifrost e Ollama con l'adattatore nativo, come da [ADR-0018](adr/0018-bifrost-rotte-passthrough.md); [prova](development.md#prova-del-poc)) |
-| 5b. CLI di coding | Claude Code via Messages con inoltro fedele, Codex CLI via Responses, una CLI Chat Completions | Sessioni reali registrate funzionanti ([clients.md](clients.md#criteri-di-accettazione)) | Fatto (Codex e Aider verificati in sessioni reali; la prova reale di Claude Code è rinviata a quando ci sarà credito API pagato, scelta di Michele del 2026-12-13) |
+| 5b. CLI di coding | Claude Code via Messages con inoltro fedele, Codex CLI via Responses, una CLI Chat Completions | Sessioni reali registrate funzionanti ([clients.md](clients.md#criteri-di-accettazione)) | Fatto (Codex e Aider verificati in sessioni reali; la prova reale di Claude Code, rinviata per mancanza di credito API, è riuscita nella 6.5 il 2026-12-15) |
 | 6. MVP | Tutte le funzioni del perimetro del primo rilascio ([vision.md](vision.md#perimetro)), in sei sotto-fasi | Un criterio per sotto-fase (sotto) | Fatto il 2026-12-16 (6.3 provata con Google, 6.4 sul PC il 2026-12-14, 6.5 e 6.6 il 2026-12-16; xAI solo con un provider finto, la prova vera passa alla 7.6) |
-| 7. Primo rilascio | Aggiornamenti senza fermare il traffico, credenziali dall'Admin API, chat nella console, sicurezza, più nodi, pacchetto e guida d'installazione per agenti ([ADR-0030](adr/0030-installazione-eseguibile-da-un-agente.md)), misure finali, configurazione iniziale in locale con Ollama e le CLI di coding ([ADR-0052](adr/0052-configurazione-iniziale-in-locale.md)) | Un criterio per sotto-fase (sotto); il primo rilascio pubblico chiude la fase | In corso: piano scritto il 2026-12-16, 7.1 fatta il 2026-12-17, 7.2 e chat nella console il 2026-12-18, 7.3 il 2026-12-19, 7.4 lo stesso giorno |
+| 7. Primo rilascio | Aggiornamenti senza fermare il traffico, credenziali dall'Admin API, chat nella console, sicurezza, più nodi, pacchetto e guida d'installazione per agenti ([ADR-0030](adr/0030-installazione-eseguibile-da-un-agente.md)), misure finali, configurazione iniziale in locale con Ollama e le CLI di coding ([ADR-0052](adr/0052-configurazione-iniziale-in-locale.md)) | Un criterio per sotto-fase (sotto); il primo rilascio pubblico chiude la fase | Fatto il 2026-12-21 con la 0.5.0, il primo rilascio pubblico. Restano due prove di Michele: Codex nella prova con un agente (7.5), xAI con la chiave vera e le tracce verso Bifrost (7.6) |
 
 ## Prossimo passo consigliato
 
-**Fase 7.5** (pacchetto, rilascio e guida per agenti): piano e ADR 0043-0045 accettati il
-2026-12-19, dopo le scelte di Michele; contratti (passo 2) e codice di piano di controllo e
-nodo (passo 3) e immagini (passo 4) lo stesso giorno; il comando `lgw` (passo 5) il
-2026-12-20: `version`, `check` e `api`, poi `install`, `status`, `logs` e `uninstall`, poi
-`backup` e `restore`, poi `upgrade` e `rollback`, provati in CI con un'installazione e un
-aggiornamento veri. release-please e il job del rilascio (passo 6) lo stesso giorno, con
-il primo rilascio di prova, la 0.2.0, privato. Passo 7 in corso: prima i due token di sola
-lettura ([ADR-0046](adr/0046-due-token-di-sola-lettura.md)), poi la guida.
-La 7.4 (più nodi) è fatta il
-2026-12-19: richieste e richieste contemporanee contate nello store all'ammissione, con
-lease che scadono
-([ADR-0042](adr/0042-richieste-contate-nello-store-all-ammissione.md)), provate sul PC con
-due nodi e Valkey. La 7.3 (sicurezza e console in produzione) si è chiusa lo stesso
-giorno. La 7.1 è fatta e provata sul PC il
-2026-12-17, la 7.2 il 2026-12-18 (credenziali dei provider dal nodo, Bifrost senza chiavi
-anche in sviluppo, prova di connessione dalla rete dei nodi). Lo stesso giorno è finita la
-[chat nella console](#chat-nella-console-fatta) ([ADR-0036](adr/0036-chat-nella-console.md)),
-chiesta da Michele: si è fatta prima della 7.3, così la revisione di sicurezza la copre. Il piano della fase 7 è [sotto](#fase-7-primo-rilascio-in-corso). Scelta di Michele del
-2026-12-16, alla chiusura della fase 6: la fase 7 completa, con chi installa che con ogni
-probabilità è un agente, e istruzioni d'installazione precise, in Markdown, di prima classe
-e a strati ([ADR-0030](adr/0030-installazione-eseguibile-da-un-agente.md)).
+**Le due prove che restano della fase 7**, che fa Michele: Codex nella prova con un
+agente ([7.5](#fase-75-pacchetto-rilascio-e-guida-per-agenti)), con il suo login di
+OpenAI, e xAI con una chiave vera, insieme alle tracce verso il sidecar Bifrost
+([7.6](#fase-76-misure-e-prove-finali)). Le correzioni che ne escono vanno in rilasci
+0.5.x.
+
+Poi la prossima fase, da scegliere con Michele fra le voci di [Dopo il primo
+rilascio](#dopo-il-primo-rilascio).
+
+La fase 7 si è chiusa il 2026-12-21 con la 0.5.0, il primo rilascio pubblico, scelta di
+Michele dello stesso giorno. Versione 0.x: API e formati possono ancora cambiare da una
+versione minore all'altra, e il changelog lo dice. Il gateway si installa e si aggiorna
+senza fermare il traffico, da una persona o da un agente, con il comando `lgw` e la guida
+pubblicata con ogni rilascio. In locale configura anche Ollama e le CLI di coding. Il
+piano della fase 7 e le prove di ogni sotto-fase sono [sotto](#fase-7-primo-rilascio-fatta).
 
 ## Fase 6: MVP (fatta)
 
@@ -552,7 +546,14 @@ Soddisfatto il 2026-12-16: lo stato di salute con la prova di Ollama spento e ri
 (passo 2), le metriche al collector con un nodo del branch (passo 3). La 6.6 chiude la
 fase 6.
 
-## Fase 7: primo rilascio (in corso)
+## Fase 7: primo rilascio (fatta)
+
+Chiusa il 2026-12-21 con la 0.5.0, il primo rilascio pubblico, scelta di Michele dello
+stesso giorno. Prima ci sono stati rilasci di prova: la 0.2.0 privata, poi la 0.3.0, la
+0.3.1, la 0.4.0 e la 0.4.1, pubbliche con il repository. Tutte le sotto-fasi hanno
+soddisfatto il loro criterio di uscita, salvo due prove che Michele fa dopo il rilascio:
+Codex nella prova con un agente della 7.5, e xAI con la chiave vera e le tracce verso
+Bifrost della 7.6. Il piano, com'era:
 
 Scelta di Michele del 2026-12-16: la fase 7 completa. Rende il gateway installabile e
 aggiornabile da altri, e chiude le domande aperte che bloccavano il primo rilascio. Chi
@@ -867,7 +868,7 @@ Soddisfatto il 2026-12-18, con la build di `main` promossa sul PC (PR 70 e 71):
 - Un'origine diversa da `http://localhost:9173` non riceve intestazioni CORS (prova sul PC
   della PR 70).
 
-### Fase 7.3: sicurezza e console in produzione
+### Fase 7.3: sicurezza e console in produzione (fatta)
 
 **Dentro:**
 
@@ -1060,7 +1061,7 @@ la prova.
 `lgw-local promote`. Resta da rifare a mano il login completo con Google dalla console
 servita dal binario.
 
-### Fase 7.4: più nodi
+### Fase 7.4: più nodi (fatta)
 
 **Dentro:**
 
@@ -1316,7 +1317,9 @@ mese precedente. Gli aggregati giornalieri restano senza scadenza.
    - `2 su 2` nella propagazione subito dopo, normale ma non scritto;
    - righe `ERROR` per i `503` voluti di `/readyz` del nodo che si ritira.
 
-   Resta Codex.
+   Resta Codex: la prova la fa Michele dopo il rilascio, con il suo login di OpenAI.
+   Intanto la stessa prova, con Claude Code, si è ripetuta con la 0.4.0 per la
+   [7.7](#fase-77-configurazione-iniziale-in-locale-fatta).
 
 **Criterio di uscita:** un agente di coding in una macchina pulita parte con il solo
 indirizzo del rilascio. Installa, configura un provider e una chiave dall'Admin API, fa una
@@ -1342,8 +1345,8 @@ repository è pubblico, e la guida non chiede token
   ([ADR-0050](adr/0050-repository-pubblico-da-subito.md)). L'email resta nella
   storia. La guida ha perso il passo dei due token di sola lettura
   ([ADR-0046](adr/0046-due-token-di-sola-lettura.md)): scarica dai link diretti del
-  rilascio, senza token. Restano i pacchetti delle immagini da rendere pubblici, dalle
-  impostazioni di GHCR.
+  rilascio, senza token. I pacchetti delle immagini li ha resi pubblici Michele lo stesso
+  giorno: si scaricano senza login.
 - La licenza: Apache-2.0 per tutto il progetto, scelta di Michele del 2026-12-20
   ([ADR-0051](adr/0051-licenza-apache.md), che supera la AGPL dell'ADR-0049). Fatti il file
   di licenza, `SECURITY.md`, `CONTRIBUTING.md` e la protezione di `main` (pull request e
@@ -1355,7 +1358,10 @@ repository è pubblico, e la guida non chiede token
 con la chiave vera e le due domande aperte su xAI si chiudono. Dopo la 7.7 esce il primo
 rilascio pubblico.
 
-### Fase 7.7: configurazione iniziale in locale
+**Stato (2026-12-21):** fatti misure, visibilità e licenza. xAI con la chiave vera e le
+tracce verso Bifrost restano a Michele, dopo il primo rilascio pubblico, la 0.5.0.
+
+### Fase 7.7: configurazione iniziale in locale (fatta)
 
 Su richiesta di Michele del 2026-12-20: un agente installa il gateway sul computer della
 persona, collega il suo Ollama e configura la CLI di coding che lei sceglie, senza toccare
@@ -1448,8 +1454,8 @@ Codex i file della persona restano identici, con lo stesso checksum prima e dopo
 lanciatore apre una sessione che modifica un file con un modello Ollama. Aider, OpenCode
 e Pi fanno lo stesso, ognuno con due turni.
 
-Soddisfatto il 2026-12-21 con la 0.4.0 (passo 7). Le correzioni della guida escono con
-la 0.4.1.
+Soddisfatto il 2026-12-21 con la 0.4.0 (passo 7). Le correzioni della guida sono uscite
+lo stesso giorno con la 0.4.1.
 
 ### Dopo il primo rilascio
 

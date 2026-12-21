@@ -33,7 +33,7 @@ In the examples of these guides the key is in the `LGW_API_KEY` environment vari
 | --- | --- | --- | --- |
 | Claude Code | Anthropic Messages | `{{gateway_url}}` | [Claude Code](/docs/claude-code) |
 | Codex CLI | OpenAI Responses | `{{gateway_url}}/v1` | [Codex](/docs/codex) |
-| Aider, OpenCode, Continue, OpenAI SDK | OpenAI Chat Completions | `{{gateway_url}}/v1` | [OpenAI-compatible CLIs and SDKs](/docs/openai-compatible) |
+| Aider, OpenCode, Pi, OpenAI SDK | OpenAI Chat Completions | `{{gateway_url}}/v1` | [OpenAI-compatible CLIs and SDKs](/docs/openai-compatible) |
 | Anthropic SDK | Anthropic Messages | `{{gateway_url}}` | [Anthropic SDK](/docs/anthropic-sdk) |
 
 Claude Code and the Anthropic SDK want the URL without `/v1`, because they add it

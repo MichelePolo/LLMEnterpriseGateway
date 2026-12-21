@@ -37,9 +37,12 @@ poi questi file, nello stesso commit.
 | `stream-event.schema.json` | Un singolo `StreamEvent` |
 | `stream.schema.json` | Una sequenza di eventi |
 | `error.schema.json` | `CanonicalError` |
+| `embedding-request.schema.json` | `EmbeddingRequest` |
+| `embedding-response.schema.json` | `EmbeddingResponse` |
 
-La versione dello schema è nel percorso (`0.1`). Una nuova versione minore aggiunge una
-cartella e lascia intatta la precedente, così i dati salvati restano verificabili
+La versione dello schema è nel percorso (`0.2`). Una nuova versione minore sposta la
+cartella: una minore aggiunge soltanto, quindi i dati della precedente restano validi (i
+casi della 0.1 lo sono nella 0.2)
 ([versionamento](../docs/spec/canonical-model.md#versionamento)).
 
 Le invarianti d'ordine degli stream (primo e ultimo evento, coppie di inizio e fine blocco,
@@ -61,7 +64,7 @@ python3 spec/tools/validate_documents.py
 versione, riferimenti interni, validità di ogni schema come JSON Schema 2020-12, unicità degli
 `operationId`, parametri di percorso, chiavi YAML duplicate, presenza di `x-required-role`,
 `x-secret` su ogni campo stringa chiamato `secret` o `token` e solo su quelli, e valida i file dei dialetti dei casi contro gli schemi
-dell'API. Un linter standard (ad esempio Redocly o Spectral) lo sostituirà in CI.
+dell'API. In CI gira insieme a Redocly, che non fa questi controlli.
 
 Linter standard (configurazione in [redocly.yaml](../redocly.yaml)):
 
@@ -71,15 +74,17 @@ npx @redocly/cli@2 lint spec/openapi/inference.yaml spec/openapi/admin.yaml spec
 
 ## Client TypeScript
 
-Il client della console si genera dall'Admin API. Il codice generato non sta nel repository
-finché non esiste l'app React (fase 4).
+Il client della console si genera dall'Admin API e dall'Inference API con
+`npm run gen:api` in `console/`, che scrive `src/api/admin.d.ts` e `src/api/inference.d.ts`;
+lo lanciano anche `npm run build` e `npm run typecheck`. I file generati non sono nel
+repository.
 
 ```bash
-npx openapi-typescript@7 spec/openapi/admin.yaml -o admin.d.ts --default-non-nullable=false
+cd console && npm run gen:api
 ```
 
 `--default-non-nullable=false` è necessario: senza, i campi con un valore di default
 diventano obbligatori anche nei corpi delle richieste. I tipi si usano con `openapi-fetch`.
 
-Gli script sono strumenti temporanei della fase di specifica. Con lo scheletro del
-repository la stessa verifica passerà ai test Rust del crate `canonical` e alla CI.
+Gli script girano in CI e sono i comandi di verifica di [AGENTS.md](../AGENTS.md); gli
+stessi casi li ricontrollano i test di `lgw-canonical` e dei crate dei dialetti.

@@ -33,7 +33,7 @@ Negli esempi di queste guide la chiave sta nella variabile d'ambiente `LGW_API_K
 | --- | --- | --- | --- |
 | Claude Code | Anthropic Messages | `{{gateway_url}}` | [Claude Code](/docs/claude-code) |
 | Codex CLI | OpenAI Responses | `{{gateway_url}}/v1` | [Codex](/docs/codex) |
-| Aider, OpenCode, Continue, SDK OpenAI | OpenAI Chat Completions | `{{gateway_url}}/v1` | [CLI e SDK OpenAI-compatibili](/docs/openai-compatible) |
+| Aider, OpenCode, Pi, SDK OpenAI | OpenAI Chat Completions | `{{gateway_url}}/v1` | [CLI e SDK OpenAI-compatibili](/docs/openai-compatible) |
 | SDK Anthropic | Anthropic Messages | `{{gateway_url}}` | [SDK Anthropic](/docs/anthropic-sdk) |
 
 Claude Code e l'SDK Anthropic vogliono l'URL senza `/v1`, perché lo aggiungono loro; i

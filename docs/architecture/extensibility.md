@@ -5,18 +5,18 @@ pubblico, chi lo implementa è sostituibile.
 
 | Confine | Standard aperto | Cosa ci protegge |
 | --- | --- | --- |
-| Client → gateway | API OpenAI (de facto) e Anthropic Messages, descritte in OpenAPI | I client usano gli SDK esistenti; si può sostituire l'intero gateway |
+| Client → gateway | API OpenAI (de facto: Chat Completions, Responses, embeddings) e Anthropic Messages, descritte in OpenAPI | I client usano gli SDK esistenti; si può sostituire l'intero gateway |
 | Gateway → provider | SPI `ProviderAdapter` e modello canonico nostro | Un nuovo vendor costa un adattatore, non una modifica al nucleo |
-| Login umani | OpenID Connect, OAuth 2.1 | Google oggi, qualunque IdP domani |
+| Login umani | OpenID Connect, OAuth 2.1 | Google o qualunque altro IdP OIDC, già oggi |
 | Provisioning utenti | SCIM 2.0 (futuro) | Utenti e gruppi sincronizzati da qualunque directory |
-| Autorizzazione | Policy as code in linguaggio dichiarativo | Le regole sopravvivono al cambio di motore |
+| Autorizzazione | Policy as code in Cedar, linguaggio dichiarativo aperto ([ADR-0015](../adr/0015-cedar-motore-di-policy.md)) | Le regole sopravvivono al cambio di motore |
 | Telemetria | OpenTelemetry, convenzioni semantiche GenAI | Qualunque backend di osservabilità |
-| Eventi | CloudEvents su bus astratto | Broker sostituibile, nuovi consumatori senza toccare il gateway |
-| Configurazione | JSON Schema, export/import YAML/JSON | Diff, rollback, copia tra ambienti |
-| Storage | SQL standard, API S3-compatibile | Database e object storage intercambiabili |
-| Segreti | Interfaccia astratta verso secret manager | Vault, KMS cloud o secret Kubernetes |
+| Eventi | CloudEvents in HTTP, dietro la SPI `EventSink` | Oggi senza broker ([ADR-0013](../adr/0013-eventi-senza-broker.md)); un broker si aggiunge come nuova implementazione, senza toccare il gateway |
+| Configurazione | JSON Schema; export/import YAML/JSON previsti nell'Admin API, non ancora nel codice | Diff, rollback, copia tra ambienti |
+| Storage | SQL standard (PostgreSQL) dietro le interfacce del ledger e dei payload | Database intercambiabile; l'object storage S3-compatibile verrà se servirà |
+| Segreti | Interfaccia astratta verso secret manager | Oggi cifrati nel database con una chiave derivata dalla chiave master; Vault, KMS cloud o secret Kubernetes dopo |
 | Strumenti per agent | MCP (futuro) | Il gateway può diventare anche gateway di tool |
-| Deploy | Immagini OCI, manifest dichiarativi | Compose, Kubernetes, cloud |
+| Deploy | Immagini OCI, manifest dichiarativi | Compose oggi, scritto da `lgw`; le stesse immagini girano su Kubernetes o in cloud |
 
 ## I quattro punti di estensione
 
@@ -31,9 +31,13 @@ Interfacce del nucleo, specificate in [spec/spi.md](../spec/spi.md):
 
 Bifrost è un'implementazione di `ProviderAdapter`, non una dipendenza del nucleo. Le
 regole che lo mantengono sostituibile sono in
-[ADR-0001](../adr/0001-piano-dati-ibrido-bifrost.md). La garanzia pratica è la **suite di
-conformità della SPI**: qualunque adattatore la superi (un adattatore Rust nativo,
-LiteLLM) può prendere il posto di Bifrost, anche un provider alla volta (strangler fig).
+[ADR-0001](../adr/0001-piano-dati-ibrido-bifrost.md). La garanzia pratica sarà la **suite
+di conformità della SPI**, non ancora scritta: qualunque adattatore la superi (un
+adattatore Rust nativo, LiteLLM) potrà prendere il posto di Bifrost, anche un provider alla
+volta (strangler fig). Oggi la sostituibilità la proteggono le traduzioni del modello
+canonico, provate sui casi di round-trip, e le prove di Bifrost con
+`probe_bifrost.py` ([spec/bifrost.md](../spec/bifrost.md#ripetere-la-verifica)). Il
+secondo adattatore esiste già: `openai-compatible`, nativo, per i modelli ospitati in casa.
 Le condizioni per aggiungere LiteLLM come secondo adattatore sono
 nell'[ADR-0027](../adr/0027-litellm-secondo-adattatore.md), rinviato finché non serve un
 provider che manca.
