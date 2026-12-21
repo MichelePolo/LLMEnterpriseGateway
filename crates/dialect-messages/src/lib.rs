@@ -422,11 +422,19 @@ pub fn build_request(
             }
         }
     }
+    // Structured output (docs/spec/canonical-mappings.md#output-strutturato): Anthropic has
+    // a schema and nothing else, and always enforces it, so name and strict have no place.
     match &req.output_format {
         None | Some(OutputFormat::Text) => {}
-        Some(_) => {
+        Some(OutputFormat::JsonSchema { schema, .. }) => {
+            body.insert(
+                "output_config".into(),
+                json!({"format": {"type": "json_schema", "schema": schema}}),
+            );
+        }
+        Some(OutputFormat::JsonObject) => {
             return Err(unsupported(
-                "structured output towards Anthropic is not implemented yet",
+                "Anthropic has no JSON output without a schema",
                 "output_format",
             ));
         }

@@ -80,8 +80,10 @@ Differenze ancora aperte rispetto ai requisiti sopra:
   stato HTTP e `error.type` di Anthropic (per esempio 529 `overloaded_error`), aggiunge
   `retry-after` e `x-should-retry`, ma scrive un proprio messaggio; un 401/403 di Anthropic
   diventa 502, perché riguarda le credenziali del gateway e non la chiave del client;
-- gli header `anthropic-ratelimit-*` non arrivano al client
-  ([ADR-0018](adr/0018-bifrost-rotte-passthrough.md)).
+- gli header `anthropic-ratelimit-*` non arrivano al client, per scelta: gli header del
+  provider non escono mai dal nodo ([ADR-0018](adr/0018-bifrost-rotte-passthrough.md)), e
+  il segnale per riprovare è `retry-after`. Il nodo manda invece `request-id`, uguale a
+  `x-gateway-request-id` ([header di risposta](spec/inference-api.md#header-di-risposta)).
 
 **Stato del provider e tenant.** In inoltro fedele il corpo del client parte con le
 credenziali del gateway, condivise da tutti i tenant del deployment. Per questo il gateway

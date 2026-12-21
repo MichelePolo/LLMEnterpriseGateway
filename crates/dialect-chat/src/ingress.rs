@@ -628,23 +628,43 @@ impl StreamRenderer {
 /// HTTP status and body of an error in the OpenAI shape.
 pub fn render_error(err: &CanonicalError) -> (u16, Value) {
     use ErrorCategory as C;
-    let (status, kind, code) = match err.category {
-        C::Authentication => (401, "invalid_request_error", "invalid_api_key"),
-        C::Permission => (403, "permission_error", "permission_denied"),
-        C::NotFound => (404, "invalid_request_error", "model_not_found"),
-        C::InvalidRequest => (400, "invalid_request_error", "invalid_request"),
-        C::UnsupportedFeature => (400, "invalid_request_error", "unsupported_feature"),
-        C::ContextExceeded => (400, "invalid_request_error", "context_length_exceeded"),
-        C::ContentFilter => (400, "invalid_request_error", "content_filter"),
-        C::RateLimited => (429, "rate_limit_error", "rate_limit_exceeded"),
-        C::QuotaExceeded => (429, "rate_limit_error", "insufficient_quota"),
-        C::ProviderOverloaded => (503, "server_error", "provider_overloaded"),
-        C::ProviderError => (502, "server_error", "provider_error"),
-        C::Timeout => (504, "server_error", "timeout"),
-        C::Internal => (500, "server_error", "internal_error"),
+    let (status, kind) = match err.category {
+        C::Authentication => (401, "invalid_request_error"),
+        C::Permission => (403, "permission_error"),
+        C::NotFound => (404, "invalid_request_error"),
+        C::InvalidRequest | C::UnsupportedFeature | C::ContextExceeded | C::ContentFilter => {
+            (400, "invalid_request_error")
+        }
+        C::RateLimited | C::QuotaExceeded => (429, "rate_limit_error"),
+        C::ProviderOverloaded => (503, "server_error"),
+        C::ProviderError => (502, "server_error"),
+        C::Timeout => (504, "server_error"),
+        C::Internal => (500, "server_error"),
     };
     (
         status,
-        json!({"error": {"message": err.message, "type": kind, "param": err.field, "code": code}}),
+        json!({"error": {"message": err.message, "type": kind, "param": err.field, "code": error_code(err.category)}}),
     )
+}
+
+/// The gateway's `error.code` for a canonical category, the same in every dialect
+/// (`GatewayErrorCode` in inference.yaml, docs/spec/canonical-mappings.md#errori). Some
+/// are OpenAI's own codes, so OpenAI clients recognize them.
+pub fn error_code(category: ErrorCategory) -> &'static str {
+    use ErrorCategory as C;
+    match category {
+        C::Authentication => "invalid_api_key",
+        C::Permission => "permission_denied",
+        C::NotFound => "model_not_found",
+        C::InvalidRequest => "invalid_request",
+        C::UnsupportedFeature => "unsupported_feature",
+        C::ContextExceeded => "context_length_exceeded",
+        C::ContentFilter => "content_filter",
+        C::RateLimited => "rate_limit_exceeded",
+        C::QuotaExceeded => "insufficient_quota",
+        C::ProviderOverloaded => "provider_overloaded",
+        C::ProviderError => "provider_error",
+        C::Timeout => "timeout",
+        C::Internal => "internal_error",
+    }
 }

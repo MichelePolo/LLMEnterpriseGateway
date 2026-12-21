@@ -212,10 +212,11 @@ Anthropic), con codici HTTP coerenti:
 | Provider sovraccarico (dialetto Anthropic) | 529 | Come Anthropic |
 | `store: true` o `previous_response_id` su `/v1/responses` | 400 | `unsupported_feature`, solo senza stato nel primo rilascio |
 
-Il codice del gateway (`unsupported_feature`, `model_not_found`...) sta in `error.code` nei
-dialetti OpenAI, dove è il campo standard. Il contratto lo prevede anche nel dialetto
-Anthropic, come campo in più negli errori generati dal gateway, ma il nodo non lo manda
-ancora: oggi il corpo porta solo `error.type`, `error.message` e `request_id`. `Retry-After` è sempre
+Il codice del gateway (`unsupported_feature`, `model_not_found`...) sta in `error.code` in
+ogni dialetto: nei dialetti OpenAI è il campo standard, nel dialetto Anthropic un campo in
+più accanto a `error.type`. Il corpo di un errore lo scrive sempre il gateway, anche quando
+riporta un errore del provider, quindi il codice c'è sempre. Un codice per ogni categoria
+canonica ([tabella](canonical-mappings.md#errori)). `Retry-After` è sempre
 un numero intero di secondi, mai una data, come richiesto da Claude Code.
 
 ## Header di risposta
@@ -225,11 +226,14 @@ un numero intero di secondi, mai una data, come richiesto da Claude Code.
 | `x-gateway-request-id` | Sempre | Id della richiesta, lo stesso di tracce, audit ed eventi di consumo |
 | `x-gateway-deployment` | Se l'organizzazione lo abilita (`disclose_deployment_header`, spento di default); Chat Completions, Messages, Responses ed Embeddings | Id del deployment che ha servito la richiesta, dopo un eventuale fallback |
 | `x-gateway-translated` | Messages e Responses serviti da un deployment che non parla il dialetto del client ([regole](canonical-mappings.md#messages-servito-da-unaltra-famiglia)) | `true`: la risposta è una traduzione, quindi un'approssimazione del dialetto. Il valore non dice quale famiglia ha risposto, per chi tiene nascosto il deployment |
+| `request-id` | Dialetto Anthropic (`/v1/messages` e `/v1/messages/count_tokens`) | Uguale a `x-gateway-request-id`; gli SDK Anthropic lo leggono come id della richiesta |
 | `retry-after` | Errori con un tempo d'attesa noto | Secondi interi |
 | `x-should-retry` | Ogni errore del dialetto Anthropic | `true` o `false`, deciso dal gateway dalla ritentabilità dell'errore |
-| `request-id` | Dialetto Anthropic | Previsto dal contratto, **non ancora mandato**: l'id della richiesta sta nel corpo degli errori, in `request_id` |
-| `x-ratelimit-*` | Dialetto OpenAI, 429 | Previsto dal contratto, **non ancora mandato** |
-| `anthropic-ratelimit-*` | Dialetto Anthropic in inoltro fedele | Previsto dal contratto, **non arriva**: gli header del provider non tornano mai al client, nemmeno in inoltro fedele |
+
+Gli header del provider non arrivano mai al client, nemmeno in inoltro fedele: niente
+`anthropic-ratelimit-*` né `x-ratelimit-*`. Il segnale per riprovare è `retry-after`. Un
+limite del gateway può stare su tre livelli e su metriche diverse (richieste, token,
+richieste contemporanee), che gli header in stile OpenAI non sanno descrivere.
 
 ## Matrice di compatibilità
 

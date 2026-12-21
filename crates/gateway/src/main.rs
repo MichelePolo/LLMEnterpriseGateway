@@ -206,6 +206,8 @@ fn app(state: Arc<AppState>) -> Router {
         .fallback(not_implemented)
         .layer(DefaultBodyLimit::max(browser::MAX_BODY_BYTES))
         .layer(axum::middleware::from_fn(browser::too_large))
+        // Outside the 413 rewrite, so its answer gets the header too.
+        .layer(axum::middleware::from_fn(browser::anthropic_request_id))
         .layer(TraceLayer::new_for_http())
         // Added after the layers, so the probes stay out of the request trace: the edge
         // asks every second, and a node without a snapshot or retiring answers 503 on

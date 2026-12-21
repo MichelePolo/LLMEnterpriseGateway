@@ -130,6 +130,14 @@ data: {\"choices\":[],\"usage\":{\"prompt_tokens\":40,\"completion_tokens\":9,\"
                     "tool_calls": [{"id": "call_1", "type": "function", "function": {"name": "Read", "arguments": "{\"file_path\": \"a.rs\"}"}}]},
                     "finish_reason": "stop"}], "usage": {"prompt_tokens": 40, "completion_tokens": 9, "total_tokens": 49}})).into_response();
             }
+            // Structured output from a Messages client (canonical-mappings.md#output-strutturato).
+            if let Some(f) = body.get("response_format") {
+                assert_eq!(f["type"], "json_schema", "{body}");
+                assert_eq!(f["json_schema"]["name"], "output", "{body}");
+                assert_eq!(f["json_schema"]["strict"], true, "{body}");
+                assert_eq!(f["json_schema"]["schema"]["required"][0], "city", "{body}");
+                return Json(json!({"id": "x", "choices": [{"index": 0, "message": {"role": "assistant", "content": "{\"city\":\"Roma\",\"temp_c\":21}"}, "finish_reason": "stop"}], "usage": {"prompt_tokens": 7, "completion_tokens": 8, "total_tokens": 15}})).into_response();
+            }
             if body["stream"] == true {
                 let sse = "data: {\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning\":\"hm\"}}]}\n\n\
 data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"Ciao\"},\"finish_reason\":\"stop\"}]}\n\n\
@@ -974,6 +982,49 @@ async fn messages_fall_back_from_a_translated_deployment_to_a_faithful_one() {
 }
 
 #[tokio::test]
+async fn messages_structured_output_reaches_another_family() {
+    // `output_config.format` used to vanish in translation, without a word: now it becomes
+    // the provider's structured output (canonical-mappings.md#output-strutturato).
+    let (state, _) = node(&fake_ollama().await).await;
+    let schema = json!({"type": "object", "properties": {"city": {"type": "string"}, "temp_c": {"type": "number"}},
+        "required": ["city", "temp_c"], "additionalProperties": false});
+    let (status, headers, body) = call_at(
+        &state,
+        "/v1/messages",
+        json!({"model": "local-chat", "max_tokens": 100,
+            "messages": [{"role": "user", "content": "Meteo a Roma in JSON"}],
+            "output_config": {"format": {"type": "json_schema", "schema": schema}}})
+        .to_string(),
+        Some(KEY),
+        &[],
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let v: Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(v["content"][0]["text"], "{\"city\":\"Roma\",\"temp_c\":21}");
+    assert_eq!(headers["x-gateway-translated"], "true");
+    assert_eq!(headers["request-id"], headers[REQUEST_ID_HEADER]);
+
+    // A format Anthropic does not define is refused, with the gateway's code.
+    let (status, headers, body) = call_at(
+        &state,
+        "/v1/messages",
+        json!({"model": "local-chat", "max_tokens": 100,
+            "messages": [{"role": "user", "content": "Ciao"}],
+            "output_config": {"format": {"type": "regex", "pattern": "a+"}}})
+        .to_string(),
+        Some(KEY),
+        &[],
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    let v: Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(v["error"]["type"], "invalid_request_error");
+    assert_eq!(v["error"]["code"], "unsupported_feature");
+    assert_eq!(headers["request-id"], headers[REQUEST_ID_HEADER]);
+}
+
+#[tokio::test]
 async fn messages_errors_keep_anthropic_semantics() {
     let (state, _) = node(&fake_ollama().await).await;
     let (status, headers, body) = call_at(
@@ -988,6 +1039,13 @@ async fn messages_errors_keep_anthropic_semantics() {
     let v: Value = serde_json::from_str(&body).unwrap();
     assert_eq!(v["type"], "error");
     assert_eq!(v["error"]["type"], "overloaded_error");
+    // The gateway's code, as in the OpenAI dialects, and the Anthropic-style request id.
+    assert_eq!(v["error"]["code"], "provider_overloaded");
+    assert_eq!(headers["request-id"], headers[REQUEST_ID_HEADER]);
+    assert_eq!(
+        v["request_id"],
+        headers[REQUEST_ID_HEADER].to_str().unwrap()
+    );
     assert_eq!(headers["retry-after"], "3");
     assert_eq!(headers["x-should-retry"], "true");
 
@@ -1301,6 +1359,7 @@ async fn limits_refuse_with_429() {
     assert_eq!(status, StatusCode::TOO_MANY_REQUESTS, "{body}");
     let v: Value = serde_json::from_str(&body).unwrap();
     assert_eq!(v["error"]["type"], "rate_limit_error", "{body}");
+    assert_eq!(v["error"]["code"], "insufficient_quota", "{body}");
     assert!(
         v["error"]["message"]
             .as_str()
@@ -2068,12 +2127,16 @@ async fn bodies_over_32_mib_get_413_in_the_dialect() {
         call_at(&state, "/v1/messages", huge.clone(), Some(KEY), &[]).await;
     assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE);
     assert!(headers.contains_key(REQUEST_ID_HEADER));
+    assert_eq!(headers["request-id"], headers[REQUEST_ID_HEADER]);
     let v: Value = serde_json::from_str(&body).unwrap();
     assert_eq!(v["type"], "error");
     assert_eq!(v["error"]["type"], "request_too_large");
 
-    let (status, _, body) = call_at(&state, "/v1/chat/completions", huge, Some(KEY), &[]).await;
+    let (status, headers, body) =
+        call_at(&state, "/v1/chat/completions", huge, Some(KEY), &[]).await;
     assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE);
+    // `request-id` belongs to the Anthropic dialect only.
+    assert!(!headers.contains_key("request-id"));
     let v: Value = serde_json::from_str(&body).unwrap();
     assert_eq!(v["error"]["code"], "request_too_large");
     assert_eq!(v["error"]["type"], "invalid_request_error");

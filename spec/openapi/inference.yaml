@@ -224,8 +224,10 @@ paths:
         Towards Anthropic deployments the gateway works in **faithful forwarding** mode:
         authentication, policy, quotas and metering use the canonical translation, but the
         original body and the `anthropic-version` / `anthropic-beta` headers are sent to
-        the provider unchanged, and the provider response (stream, errors,
-        `anthropic-ratelimit-*`, `retry-after`, `x-should-retry`) comes back unchanged.
+        the provider unchanged, and the provider body (JSON or stream) comes back
+        unchanged. Provider errors keep Anthropic's status and `error.type` in a body
+        written by the gateway. Provider response headers never reach the client, in any
+        mode: the gateway sends its own (`request-id`, `retry-after`, `x-should-retry`).
         Towards other providers the body is translated through the canonical model.
 
         Query parameters such as `?beta=true` (sent by Claude Code and the Anthropic SDK
@@ -533,7 +535,7 @@ components:
       schema:
         type: string
     AnthropicRequestId:
-      description: Anthropic-style request id. The provider value in faithful forwarding mode, otherwise equal to `x-gateway-request-id`.
+      description: Anthropic-style request id, equal to `x-gateway-request-id`. Provider headers are never forwarded, so it is never the provider's own id.
       schema:
         type: string
     RetryAfter:
@@ -542,22 +544,10 @@ components:
         type: integer
         minimum: 0
     ShouldRetry:
-      description: '`true` or `false`. Provider value forwarded unchanged when present; set by the gateway for its own errors.'
+      description: '`true` or `false`, set by the gateway from whether the error is worth retrying. Sent on every Anthropic-dialect error.'
       schema:
         type: string
         enum: ['true', 'false']
-    RateLimitLimitRequests:
-      description: OpenAI-style rate limit header, from the gateway quota of the key.
-      schema:
-        type: integer
-    RateLimitRemainingRequests:
-      description: OpenAI-style rate limit header, from the gateway quota of the key.
-      schema:
-        type: integer
-    RateLimitResetRequests:
-      description: OpenAI-style rate limit header (duration such as `6s`).
-      schema:
-        type: string
 
   responses:
     OpenAIBadRequest:
@@ -600,9 +590,6 @@ components:
       headers:
         x-gateway-request-id: {$ref: '#/components/headers/GatewayRequestId'}
         retry-after: {$ref: '#/components/headers/RetryAfter'}
-        x-ratelimit-limit-requests: {$ref: '#/components/headers/RateLimitLimitRequests'}
-        x-ratelimit-remaining-requests: {$ref: '#/components/headers/RateLimitRemainingRequests'}
-        x-ratelimit-reset-requests: {$ref: '#/components/headers/RateLimitResetRequests'}
       content:
         application/json:
           schema: {$ref: '#/components/schemas/OpenAIErrorResponse'}
@@ -649,7 +636,7 @@ components:
         application/json:
           schema: {$ref: '#/components/schemas/AnthropicErrorResponse'}
     AnthropicTooManyRequests:
-      description: Rate limit or quota exhausted (`rate_limit_error`). In faithful forwarding mode `anthropic-ratelimit-*` headers are forwarded unchanged.
+      description: Rate limit or quota exhausted (`rate_limit_error`). `retry-after` says when to try again; provider rate limit headers are not forwarded.
       headers:
         x-gateway-request-id: {$ref: '#/components/headers/GatewayRequestId'}
         request-id: {$ref: '#/components/headers/AnthropicRequestId'}
@@ -684,20 +671,24 @@ components:
     GatewayErrorCode:
       type: string
       description: |
-        Gateway error codes, from the canonical error categories. Providers may return
-        other codes, which are forwarded as they are.
+        Gateway error codes, one for each canonical error category (table in
+        docs/spec/canonical-mappings.md#errori), plus `request_too_large` for a body over
+        the size limit. Some follow OpenAI's own codes (`rate_limit_exceeded`,
+        `context_length_exceeded`), so OpenAI clients recognize them.
       enum:
         - invalid_api_key
         - permission_denied
         - model_not_found
         - invalid_request
         - unsupported_feature
-        - rate_limited
+        - context_length_exceeded
+        - content_filter
+        - rate_limit_exceeded
         - insufficient_quota
         - provider_overloaded
         - provider_error
         - timeout
-        - internal
+        - internal_error
         - request_too_large
     OpenAIErrorResponse:
       type: object
@@ -737,7 +728,7 @@ components:
             message:
               type: string
             code:
-              description: Added by the gateway to its own errors only. Absent in provider bodies forwarded unchanged.
+              description: Gateway error code, the same as `error.code` in the OpenAI dialects. Every Anthropic-dialect error body is written by the gateway, provider errors included, so it is always present.
               $ref: '#/components/schemas/GatewayErrorCode'
           additionalProperties: true
         request_id:
@@ -1098,6 +1089,26 @@ components:
             user_id:
               type: string
               description: Recorded as end-user id in audit and usage events.
+          additionalProperties: true
+        output_config:
+          type: object
+          description: |
+            `effort` sets the reasoning effort. `format` asks for structured output: only
+            `type: json_schema` with a `schema`, as Anthropic defines it. Towards other
+            families the schema becomes their structured output, enforced (`strict`).
+          properties:
+            effort:
+              type: string
+            format:
+              type: object
+              required: [type, schema]
+              properties:
+                type:
+                  type: string
+                  enum: [json_schema]
+                schema:
+                  type: object
+              additionalProperties: true
           additionalProperties: true
       additionalProperties: true
     Message:

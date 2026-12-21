@@ -37,7 +37,7 @@ gateway: il confronto li ignora.
 | [05-freeform-apply-patch](05-freeform-apply-patch/case.json) | `apply_patch` di Codex nativo e tradotto (`freeform_fallback = translate`) | Responses → Messages, Chat |
 | [06-reasoning-opaque-roundtrip](06-reasoning-opaque-roundtrip/case.json) | Firma e ragionamento cifrato restituiti allo stesso modello | Messages, Responses |
 | [07-provider-switch-drops-opaque](07-provider-switch-drops-opaque/case.json) | Cambio di provider: la parte opaca si scarta con avviso | Responses → Messages |
-| [08-structured-output](08-structured-output/case.json) | Output strutturato con schema | Chat, Responses |
+| [08-structured-output](08-structured-output/case.json) | Output strutturato con schema, anche tradotto verso Anthropic | tutti |
 | [09-client-abort](09-client-abort/case.json) | Interruzione del client: stream troncato e consumo stimato | tutti |
 | [10-pause-turn](10-pause-turn/case.json) | `pause_turn` e strumento ospitato | Messages |
 | [11-multiple-choices](11-multiple-choices/case.json) | `n = 2` in streaming ed errore quando non consentito | Chat |
@@ -47,5 +47,3 @@ gateway: il confronto li ignora.
 
 - **Sessioni registrate reali** di Claude Code e Codex: non ancora catturate (la 5b si è
   chiusa con prove manuali); si aggiungeranno qui come casi `2x-session-*`.
-- **Output strutturato verso Anthropic**: la traduzione non c'è ancora; il caso 08 si
-  estende quando arriva.

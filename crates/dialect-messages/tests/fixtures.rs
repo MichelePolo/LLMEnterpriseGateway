@@ -42,6 +42,11 @@ fn requests_match_the_provider_form() {
             "canonical.request.routed-to-anthropic.json",
             "messages.provider-request.json",
         ),
+        (
+            "08-structured-output",
+            "canonical.request.chat_completions.json",
+            "messages.provider-request.json",
+        ),
     ] {
         let req: CanonicalRequest = serde_json::from_value(json(name, input)).unwrap();
         let out = build_request(&req, "claude-x", "dep_anthropic_main", TARGET).unwrap();
@@ -138,6 +143,7 @@ fn client_requests_become_canonical() {
             "06-reasoning-opaque-roundtrip",
             "canonical.request.messages.json",
         ),
+        ("08-structured-output", "canonical.request.messages.json"),
     ] {
         let want: CanonicalRequest = serde_json::from_str(&case(name, expected)).unwrap();
         let got = lgw_dialect_messages::ingress::parse_request(
@@ -188,4 +194,62 @@ fn hosted_tools_of_another_family_are_removed() {
     let out = build_request(&req, "claude-x", "dep_anthropic_main", TARGET).unwrap();
     assert!(out.body.get("tools").is_none());
     assert!(out.body.get("tool_choice").is_none());
+}
+
+#[test]
+fn structured_output_without_a_counterpart_is_refused() {
+    // JSON without a schema has no Messages form (docs/spec/canonical-mappings.md#output-strutturato).
+    let mut req: CanonicalRequest = serde_json::from_value(json(
+        "08-structured-output",
+        "canonical.request.chat_completions.json",
+    ))
+    .unwrap();
+    req.output_format = Some(lgw_canonical::OutputFormat::JsonObject);
+    let err = build_request(&req, "claude-x", "dep_anthropic_main", TARGET).unwrap_err();
+    assert_eq!(
+        err.category,
+        lgw_canonical::ErrorCategory::UnsupportedFeature
+    );
+    assert_eq!(err.field.as_deref(), Some("output_format"));
+
+    let origin = lgw_canonical::ProviderOrigin {
+        family: lgw_canonical::ProviderFamily::Anthropic,
+        deployment: "dep_anthropic_main".into(),
+        model: Some("claude-x".into()),
+    };
+    let want: CanonicalRequest = serde_json::from_value(json(
+        "08-structured-output",
+        "canonical.request.messages.json",
+    ))
+    .unwrap();
+    for (format, category) in [
+        (
+            serde_json::json!({"type": "regex", "pattern": "a+"}),
+            lgw_canonical::ErrorCategory::UnsupportedFeature,
+        ),
+        (
+            serde_json::json!({"type": "json_schema"}),
+            lgw_canonical::ErrorCategory::InvalidRequest,
+        ),
+        (
+            serde_json::json!({"schema": {"type": "object"}}),
+            lgw_canonical::ErrorCategory::InvalidRequest,
+        ),
+    ] {
+        let mut body = json("08-structured-output", "messages.request.json");
+        body["output_config"]["format"] = format.clone();
+        let err = lgw_dialect_messages::ingress::parse_request(
+            &body,
+            want.id.clone(),
+            client(&want),
+            &origin,
+        )
+        .unwrap_err();
+        assert_eq!(err.category, category, "{format}");
+        assert_eq!(
+            err.field.as_deref(),
+            Some("output_config.format"),
+            "{format}"
+        );
+    }
 }

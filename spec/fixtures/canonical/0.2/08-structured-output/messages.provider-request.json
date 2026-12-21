@@ -1,0 +1,36 @@
+{
+  "model": "claude-x",
+  "max_tokens": 8192,
+  "messages": [
+    {
+      "role": "user",
+      "content": [
+        {
+          "type": "text",
+          "text": "Meteo a Roma in JSON"
+        }
+      ]
+    }
+  ],
+  "output_config": {
+    "format": {
+      "type": "json_schema",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "city": {
+            "type": "string"
+          },
+          "temp_c": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "city",
+          "temp_c"
+        ],
+        "additionalProperties": false
+      }
+    }
+  }
+}
