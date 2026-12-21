@@ -13,8 +13,14 @@ questo caso, e le pagine della [mappa](../../INSTALL.md#la-mappa) fanno il resto
 3. [primo-avvio.md](primo-avvio.md): la persona entra nella console con il token;
 4. [provider.md](provider.md), con le [risposte di H2](#le-risposte-di-h2), poi qui sotto
    [Il contesto](#il-contesto);
-5. [chiavi-e-client.md](chiavi-e-client.md), fino alla prima richiesta;
+5. [chiavi-e-client.md](chiavi-e-client.md), fino alla prima richiesta. La chiave di
+   quella pagina resta, per un altro programma della persona: alla fine dille che c'è, e
+   che se non le serve la revoca dalla console;
 6. [cli.md](cli.md): la CLI di coding, con il punto di sosta H6.
+
+Le CLI installate si vedono subito, con il blocco di
+[cli.md](cli.md#le-cli-installate): la domanda di H6 può andare nella stessa sosta di H2,
+così la persona sceglie modelli e CLI insieme.
 
 Il login con Google è facoltativo, ed è il punto di sosta H3 di
 [accesso.md](accesso.md): se la persona lo vuole, fallo dopo il primo avvio.
@@ -86,7 +92,8 @@ Il catalogo di [provider.md](provider.md#il-catalogo) dice con quale contesto Ol
 serve ogni modello. Una CLI di coding manda prompt lunghi, e Ollama ne consiglia almeno
 64k token ([docs.ollama.com](https://docs.ollama.com/context-length)). Se un modello
 scelto ha meno di 65536 token, o `contesto=-` con un contesto predefinito più basso o non
-visto, proponi alla persona di alzarlo. È un'azione sua, con sudo:
+visto, proponi alla persona di alzarlo. È un'azione sua, con sudo. Con il servizio che
+installa [ollama.com](https://ollama.com/download) su Linux:
 
 ```text
 sudo systemctl edit ollama.service
@@ -94,6 +101,10 @@ sudo systemctl edit ollama.service
     Environment="OLLAMA_CONTEXT_LENGTH=65536"
 sudo systemctl restart ollama
 ```
+
+Se `systemctl status ollama.service` non trova il servizio, o lo dà inattivo mentre Ollama
+risponde, Ollama parte in un altro modo: in un container, a mano con `ollama serve`, da
+un'altra macchina. La variabile va dove parte: dillo alla persona, senza cercarlo tu.
 
 Più contesto vuol dire più memoria: se il modello non ci sta più nella GPU, Ollama lo
 carica in parte sulla CPU, e risponde più piano. Il valore cambia solo i modelli con
