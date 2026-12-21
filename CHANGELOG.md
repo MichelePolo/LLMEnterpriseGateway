@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.1](https://github.com/MichelePolo/LLMEnterpriseGateway/compare/v0.4.0...v0.4.1) (2026-12-21)
+
+
+### Correzioni
+
+* la guida in locale dopo la prova con un agente (7.7 passo 7) ([#126](https://github.com/MichelePolo/LLMEnterpriseGateway/issues/126)) ([f6e9415](https://github.com/MichelePolo/LLMEnterpriseGateway/commit/f6e9415ccb1cf34f2a0843859a555b0dd4faaf1e))
+
 ## [0.4.0](https://github.com/MichelePolo/LLMEnterpriseGateway/compare/v0.3.1...v0.4.0) (2026-12-21)
 
 
