@@ -167,31 +167,50 @@ pub fn render(s: &Setup) -> (Vec<Planned>, Vec<PathBuf>) {
             let metadata = s.folder.join("metadata.json");
             config(
                 "conf.yml",
+                // `analytics: false` is for this session only: `analytics-disable` would
+                // write the refusal in the person's ~/.aider/analytics.json, for good.
                 format!(
-                    "{}\nanalytics-disable: true\ncheck-update: false\nshow-release-notes: false\n",
+                    "{}\nanalytics: false\ncheck-update: false\nshow-release-notes: false\n",
                     header(s.kind)
                 ),
             );
             config("metadata.json", pretty(&aider_metadata(s)));
+            // Aider loads the .env of the home, of the repository and of the folder over
+            // the environment, then the one of --env-file: ours comes last. It sets every
+            // variable litellm reads for the address, OPENAI_BASE_URL first, so neither
+            // the person's environment nor a project's .env can take the key elsewhere.
+            // Without the file Aider would not say anything: the launcher refuses.
+            let env_file = s.folder.join("gateway.env");
+            let base = format!("{}/v1", s.url);
+            config("gateway.env", aider_env(s.kind, &base));
             format!(
-                "AIDER_OPENAI_API_KEY=$(cat \"$key_file\")\n\
+                "env_file={}\n\
+                 if [ ! -s \"$env_file\" ]; then\n  \
+                   echo \"{}: il file con l'indirizzo del gateway manca: $env_file\" >&2\n  \
+                   exit 1\n\
+                 fi\n\
+                 AIDER_OPENAI_API_KEY=$(cat \"$key_file\")\n\
                  export AIDER_OPENAI_API_KEY\n\
                  AIDER_OPENAI_API_BASE={}\n\
                  export AIDER_OPENAI_API_BASE\n\
-                 exec aider --config {} --model-metadata-file {} --model {} \"$@\"\n",
-                sh(&format!("{}/v1", s.url)),
+                 exec aider --config {} --env-file \"$env_file\" --model-metadata-file {} --model {} \"$@\"\n",
+                sh(&env_file.display().to_string()),
+                s.kind.launcher(),
+                sh(&base),
                 sh(&conf.display().to_string()),
                 sh(&metadata.display().to_string()),
                 sh(&format!("openai/{}", s.default.name)),
             )
         }
         ClientKind::Opencode => {
+            // OPENCODE_CONFIG would come before the configuration of the project, which
+            // could pick another provider: the inline one comes after it.
             let file = s.folder.join("opencode.json");
             config("opencode.json", pretty(&opencode_config(s)));
             format!(
-                "OPENCODE_CONFIG={}\n\
-                 export OPENCODE_CONFIG\n\
-                 exec opencode --standalone \"$@\"\n",
+                "OPENCODE_CONFIG_CONTENT=$(cat {})\n\
+                 export OPENCODE_CONFIG_CONTENT\n\
+                 exec opencode \"$@\"\n",
                 sh(&file.display().to_string()),
             )
         }
@@ -202,14 +221,15 @@ pub fn render(s: &Setup) -> (Vec<Planned>, Vec<PathBuf>) {
                 pretty(&json!({
                     "defaultProvider": "lgw",
                     "defaultModel": s.default.name,
-                    "enableInstallTelemetry": false,
                 })),
             );
+            // PI_OFFLINE: no request to pi.dev at the start, neither the version check nor
+            // the refresh of its catalog of models.
             format!(
                 "PI_CODING_AGENT_DIR={}\n\
                  export PI_CODING_AGENT_DIR\n\
-                 PI_SKIP_VERSION_CHECK=1\n\
-                 export PI_SKIP_VERSION_CHECK\n\
+                 PI_OFFLINE=1\n\
+                 export PI_OFFLINE\n\
                  exec pi \"$@\"\n",
                 sh(&s.folder.display().to_string()),
             )
@@ -341,6 +361,8 @@ fn codex_body(s: &Setup) -> String {
     overrides.push("cli_auth_credentials_store=\"ephemeral\"".into());
     overrides.push("check_for_update_on_startup=false".into());
     overrides.push("analytics.enabled=false".into());
+    // A search the gateway cannot serve, and that would leave through OpenAI.
+    overrides.push("web_search=\"disabled\"".into());
     let mut body =
         String::from("LGW_CLIENT_KEY=$(cat \"$key_file\")\nexport LGW_CLIENT_KEY\nexec codex \\\n");
     for o in overrides {
@@ -348,6 +370,23 @@ fn codex_body(s: &Setup) -> String {
     }
     body.push_str("  \"$@\"\n");
     body
+}
+
+/// The .env Aider loads last: the address of the gateway in every variable litellm reads
+/// for it (OPENAI_BASE_URL before OPENAI_API_BASE), and its proxy switch off. No key.
+/// The URL is a parsed one: it has no `"`, `\` or `{`, so the quotes are enough.
+fn aider_env(kind: ClientKind, base: &str) -> String {
+    let mut text = header(kind);
+    text.push('\n');
+    for var in [
+        "AIDER_OPENAI_API_BASE",
+        "OPENAI_BASE_URL",
+        "OPENAI_API_BASE",
+    ] {
+        text.push_str(&format!("{var}=\"{base}\"\n"));
+    }
+    text.push_str("USE_LITELLM_PROXY=\"false\"\n");
+    text
 }
 
 fn aider_metadata(s: &Setup) -> Value {
@@ -374,27 +413,20 @@ fn aider_metadata(s: &Setup) -> Value {
     Value::Object(all)
 }
 
+/// The format of OpenCode 1.x, the one `npm install opencode-ai` gives (1.19.6 when
+/// tried, see docs/clients.md).
 fn opencode_config(s: &Setup) -> Value {
     let mut models = Map::new();
     for m in s.models {
         let mut v = json!({
             "name": m.name,
-            "capabilities": {
-                "tools": m.tools,
-                "input": m.input(),
-                "output": ["text"],
-                "reasoning": {"supported": m.reasoning},
-            },
+            "tool_call": m.tools,
+            "reasoning": m.reasoning,
+            "attachment": m.vision,
+            "modalities": {"input": m.input(), "output": ["text"]},
         });
-        let mut limit = Map::new();
-        if let Some(n) = m.context_window {
-            limit.insert("context".into(), json!(n));
-        }
-        if let Some(n) = m.max_output_tokens {
-            limit.insert("output".into(), json!(n));
-        }
-        if !limit.is_empty() {
-            v["limit"] = Value::Object(limit);
+        if let Some(limit) = opencode_limit(m) {
+            v["limit"] = limit;
         }
         models.insert(m.name.clone(), v);
     }
@@ -404,11 +436,16 @@ fn opencode_config(s: &Setup) -> Value {
         "model": default,
         // Titles and summaries too: otherwise another provider of the person would get them.
         "small_model": default,
-        "providers": {
+        // A model of another provider, chosen by an agent of the person or of the
+        // project, fails instead of leaving the gateway; and no session is published.
+        "enabled_providers": ["lgw"],
+        "share": "disabled",
+        "autoupdate": false,
+        "provider": {
             "lgw": {
                 "name": PROVIDER_NAME,
-                "package": "@opencode/ai/providers/openai-compatible",
-                "settings": {
+                "npm": "@ai-sdk/openai-compatible",
+                "options": {
                     "baseURL": format!("{}/v1", s.url),
                     "apiKey": format!("{{file:{}}}", s.key_file.display()),
                 },
@@ -416,6 +453,16 @@ fn opencode_config(s: &Setup) -> Value {
             },
         },
     })
+}
+
+/// OpenCode wants the context and the output together, or neither: without a context it
+/// never compacts, and Ollama drops the start of a prompt that does not fit. The output
+/// is the room OpenCode keeps free and the cap of an answer; when the gateway does not
+/// know it, a quarter of the context, at most the 32000 OpenCode caps it to anyway.
+fn opencode_limit(m: &Model) -> Option<Value> {
+    let context = m.context_window?;
+    let output = m.max_output_tokens.unwrap_or((context / 4).min(32_000));
+    Some(json!({"context": context, "output": output}))
 }
 
 fn pi_models(s: &Setup) -> Value {
@@ -1041,6 +1088,7 @@ mod tests {
         assert!(launcher.contains("-c 'model_context_window=65536'"));
         assert!(launcher.contains("-c 'model_auto_compact_token_limit=58982'"));
         assert!(launcher.contains(r#"-c 'cli_auth_credentials_store="ephemeral"'"#));
+        assert!(launcher.contains(r#"-c 'web_search="disabled"'"#));
     }
 
     #[test]
@@ -1051,13 +1099,31 @@ mod tests {
         let models = [m];
         let (files, _) = rendered(ClientKind::Opencode, &models);
         let oc: Value = serde_json::from_str(file(&files, "opencode.json")).unwrap();
-        let p = &oc["providers"]["lgw"];
-        assert_eq!(p["settings"]["apiKey"], "{file:/home/p/lgw-input/key it's}");
-        assert_eq!(p["settings"]["baseURL"], "http://127.0.0.1:18080/v1");
+        let p = &oc["provider"]["lgw"];
+        assert_eq!(p["npm"], "@ai-sdk/openai-compatible");
+        assert_eq!(p["options"]["apiKey"], "{file:/home/p/lgw-input/key it's}");
+        assert_eq!(p["options"]["baseURL"], "http://127.0.0.1:18080/v1");
         assert_eq!(oc["small_model"], "lgw/qwen4:64k");
+        assert_eq!(oc["autoupdate"], false);
+        assert_eq!(oc["enabled_providers"], json!(["lgw"]));
+        assert_eq!(oc["share"], "disabled");
         let mm = &p["models"]["qwen4:64k"];
         assert_eq!(mm["limit"], json!({"context": 65536, "output": 8192}));
-        assert_eq!(mm["capabilities"]["input"], json!(["text", "image"]));
+        assert_eq!(mm["modalities"]["input"], json!(["text", "image"]));
+        assert_eq!(mm["tool_call"], true);
+        assert_eq!(mm["attachment"], true);
+        // The inline configuration, which comes after the project's; and OpenCode 1.x
+        // has no --standalone: with it, it prints its help and stops.
+        let launcher = &files.last().unwrap().text;
+        assert!(
+            launcher.contains(
+                "OPENCODE_CONFIG_CONTENT=$(cat '/home/p/.config/lgw/clients/x/opencode.json')\n\
+                 export OPENCODE_CONFIG_CONTENT\n"
+            ),
+            "{launcher}"
+        );
+        assert!(!launcher.contains("OPENCODE_CONFIG="), "{launcher}");
+        assert!(launcher.ends_with("exec opencode \"$@\"\n"), "{launcher}");
 
         let (files, _) = rendered(ClientKind::Pi, &models);
         let pi: Value = serde_json::from_str(file(&files, "models.json")).unwrap();
@@ -1067,6 +1133,34 @@ mod tests {
         assert_eq!(p["models"][0]["maxTokens"], 8192);
         let settings: Value = serde_json::from_str(file(&files, "settings.json")).unwrap();
         assert_eq!(settings["defaultModel"], "qwen4:64k");
+        let launcher = &files.last().unwrap().text;
+        assert!(
+            launcher.contains("PI_OFFLINE=1\nexport PI_OFFLINE\n"),
+            "{launcher}"
+        );
+    }
+
+    #[test]
+    fn opencode_gets_an_output_only_with_a_context() {
+        let limit = |ctx, out| {
+            let mut m = model("m", ctx, true);
+            m.max_output_tokens = out;
+            opencode_limit(&m)
+        };
+        // The gateway's value first; then a quarter of the context, at most 32000.
+        assert_eq!(
+            limit(Some(65_536), Some(4096)),
+            Some(json!({"context": 65536, "output": 4096}))
+        );
+        assert_eq!(
+            limit(Some(65_536), None),
+            Some(json!({"context": 65536, "output": 16384}))
+        );
+        assert_eq!(
+            limit(Some(262_144), None),
+            Some(json!({"context": 262144, "output": 32000}))
+        );
+        assert_eq!(limit(None, Some(4096)), None);
     }
 
     #[test]
@@ -1079,6 +1173,35 @@ mod tests {
         let launcher = &files.last().unwrap().text;
         assert!(launcher.contains("AIDER_OPENAI_API_BASE='http://127.0.0.1:18080/v1'"));
         assert!(launcher.contains("--model 'openai/a'"));
+        // For this session only: `analytics-disable` writes in the person's ~/.aider.
+        let conf = file(&files, "conf.yml");
+        assert!(conf.contains("\nanalytics: false\n"), "{conf}");
+        assert!(!conf.contains("analytics-disable"), "{conf}");
+        // The address in a .env loaded after every other one, in each variable litellm
+        // reads for it (OPENAI_BASE_URL comes first), without the key.
+        let env = file(&files, "gateway.env");
+        assert!(env.starts_with(MARKER), "{env}");
+        for var in [
+            "AIDER_OPENAI_API_BASE",
+            "OPENAI_BASE_URL",
+            "OPENAI_API_BASE",
+        ] {
+            assert!(
+                env.contains(&format!("\n{var}=\"http://127.0.0.1:18080/v1\"\n")),
+                "{var}: {env}"
+            );
+        }
+        assert!(env.contains("\nUSE_LITELLM_PROXY=\"false\"\n"), "{env}");
+        assert!(!env.contains("KEY"), "{env}");
+        assert!(
+            launcher.contains("env_file='/home/p/.config/lgw/clients/x/gateway.env'\n"),
+            "{launcher}"
+        );
+        assert!(launcher.contains("if [ ! -s \"$env_file\" ]"), "{launcher}");
+        assert!(
+            launcher.contains(" --env-file \"$env_file\" "),
+            "{launcher}"
+        );
     }
 
     #[test]

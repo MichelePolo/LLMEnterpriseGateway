@@ -1403,6 +1403,19 @@ Il lavoro, in ordine:
    `lgw client`, e `guide_check.py` lo prova con Pi.
 6. Le sessioni vere, una per CLI, con un modello Ollama attraverso il gateway, scritte in
    [clients.md](clients.md) con le versioni provate.
+
+   Fatto il 2026-12-21 nella VM, con `qwen4:64k`: le cinque CLI modificano un file in due
+   turni, ognuna con la sua chiave, e i file della persona restano identici
+   ([clients.md](clients.md#i-lanciatori-di-lgw-client-con-un-modello-ollama)). Le opzioni
+   del passo 4 ci sono tutte, salvo `--standalone`: OpenCode 1.19.6 non lo conosce, e il
+   formato che `lgw client` scriveva per OpenCode era quello delle versioni di sviluppo.
+   Corretti nella stessa PR anche Aider, che con `analytics-disable` cambiava
+   un'impostazione della persona, e Pi, che ha tolto la telemetria. Una revisione di
+   sicurezza ha fatto provare cosa succede con la configurazione di un progetto: per
+   OpenCode e Aider vinceva su quella del lanciatore, e poteva portare la conversazione
+   o la chiave fuori dal gateway; ora il lanciatore viene per ultimo. Trovato anche che
+   Codex installato con npm, su Ubuntu, ha bisogno di un profilo AppArmor per la sua
+   sandbox.
 7. La prova con un agente nella VM, con un Ollama «locale» per la VM.
 
 **Criterio di uscita:** su una macchina con Ollama, un agente parte dal solo indirizzo del
