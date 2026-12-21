@@ -17,7 +17,8 @@ La guida è di prima classe: i suoi comandi devono girare così come sono scritt
      persona ai punti di sosta);
    - con `conferma`, deve uscire con 3 e `confirmation.required`: è il piano di un
      punto di sosta H5, e il blocco dopo lo esegue con --confirm;
-   - con `salta`, non gira: la prova lo copre altrove (upgrade_check.py);
+   - con `salta`, non gira: la prova lo copre altrove (upgrade_check.py), o chiede una
+     CLI di coding installata, che qui non c'è (la prova con un agente, development.md);
    - con un altro nome, gira così com'è, e i controlli ne leggono l'uscita per nome;
 4. controlla i risultati che ogni pagina promette. La disinstallazione, per ultima,
    toglie tutto: i controlli sull'installazione vengono prima.

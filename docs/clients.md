@@ -211,6 +211,12 @@ installata con `lgw` in una VM Ubuntu 24.04, i lanciatori sono scritti dal `lgw`
 `main`. In ogni sessione la CLI aggiunge una funzione a un file, poi, nello stesso
 contesto, aggiunge i docstring a quello che ha appena scritto.
 
+Ripetute lo stesso giorno con la 0.4.0, nella prova con un agente: l'agente ha installato
+il gateway e scritto i cinque lanciatori, e le stesse sessioni sono passate nell'account
+della persona, con `OPENAI_BASE_URL` di OpenAI nel suo `~/.profile`. I file della persona
+avevano lo stesso checksum prima e dopo, e ogni CLI ha usato solo la sua chiave, senza
+errori ([roadmap](roadmap.md#fase-77-configurazione-iniziale-in-locale)).
+
 | CLI | Versione | Come si continua | Esito |
 | --- | --- | --- | --- |
 | Claude Code | 2.1.353 | `claude-lgw -c -p`, e interattiva | Superata, anche interattiva: due turni, file modificato |
@@ -234,7 +240,7 @@ la persona li vede:
 | Claude Code | Niente: tutto il suo stato va in `CLAUDE_CONFIG_DIR` |
 | Codex | Il suo stato in `~/.codex`: sessioni, basi SQLite, skill, il catalogo dei plugin. Le sessioni del gateway compaiono in `codex resume` accanto a quelle della persona |
 | Aider | `~/.aider/analytics.json` (un identificativo, nessuna scelta) e `~/.aider/installs.json` |
-| OpenCode | Un `.gitignore` nella sua cartella globale, che scrive a ogni avvio; sessioni e cache in `~/.local/share/opencode` e `~/.cache/opencode` |
+| OpenCode | Nella sua cartella globale, `~/.config/opencode`, un `.gitignore` che scrive a ogni avvio e, alla prima partenza, il pacchetto `@opencode-ai/plugin` con `package.json`, `package-lock.json` e `node_modules` (circa 3600 file), lo stesso che scriverebbe il suo `opencode`; sessioni e cache in `~/.local/share/opencode` e `~/.cache/opencode` |
 | Pi | Niente: il suo stato va nella cartella del lanciatore |
 
 **Corretto dopo le sessioni.** Sei differenze dalle versioni pubblicate:
@@ -294,6 +300,14 @@ profile codex-bwrap /percorso/di/codex-resources/bwrap flags=(unconfined) {
 in `/etc/apparmor.d/codex-bwrap`, poi `sudo apparmor_parser -r /etc/apparmor.d/codex-bwrap`.
 Il percorso è quello di `codex-resources/bwrap` dentro il pacchetto npm di Codex, e cambia
 se Codex si reinstalla altrove. `codex sandbox -- true` dice se funziona.
+
+Codex avvisa a ogni partenza che non trova `bubblewrap` nel `PATH`, e consiglia di
+installarlo. Su Ubuntu non aiuta. Provato il 2026-12-21 su Ubuntu 24.04, con il pacchetto
+`bubblewrap` 0.9.0: senza profilo, il `bwrap` di sistema fallisce con lo stesso errore. E
+Codex preferisce il `bwrap` del `PATH` al suo: con il profilo sul `bwrap` di Codex, un
+Codex che funzionava smette di funzionare appena si installa il pacchetto. Con il pacchetto
+installato, il profilo deve nominare `/usr/bin/bwrap`, che dà gli user namespace a ogni
+programma che lo usa.
 
 **Altro da sapere.**
 - Claude Code, alla prima partenza di un lanciatore, chiede il tema, mostra le note di

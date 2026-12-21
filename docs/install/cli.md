@@ -110,10 +110,47 @@ scritto `lgw`: non toccarlo, e riporta il percorso alla persona.
 
 ## Verifica
 
-Di' alla persona di aprire `result.run` in un suo progetto e di chiedere una piccola
+Prima la provi tu, senza interazione, in una cartella temporanea: la CLI crea un file
+attraverso il gateway. Le CLI leggono stdin, per questo `< /dev/null`. Con un `--bin-dir`
+diverso, cambia `bin`.
+
+<!-- prova: salta -->
+```sh
+. ~/lgw-guida/cli.env
+bin=~/.local/bin
+dir=$(mktemp -d) && cd "$dir" || exit 1
+p='Crea il file ciao.txt con dentro solo la parola ciao. Poi rispondi solo FATTO.'
+case "$CLI" in
+  aider) "$bin/aider-lgw" --yes-always --no-git --no-pretty --message "$p" ciao.txt ;;
+  opencode) "$bin/opencode-lgw" run "$p" ;;
+  pi) "$bin/pi-lgw" -p "$p" ;;
+  claude-code) "$bin/claude-lgw" -p --permission-mode acceptEdits "$p" ;;
+  codex) "$bin/codex-lgw" exec --skip-git-repo-check -s workspace-write "$p" ;;
+esac < /dev/null > risposta.txt 2> avvisi.txt
+echo "uscita $?; ciao.txt: $(cat ciao.txt 2>/dev/null || echo manca)"
+grep -v '^[[:space:]]*$' avvisi.txt | cut -c1-160 | head -n 5
+cd && rm -r "$dir"
+```
+
+**Risultato atteso:** `uscita 0; ciao.txt: ciao`. Fra gli avvisi, questi non sono errori:
+
+| CLI | Avviso | Perché |
+| --- | --- | --- |
+| Aider | `Input is not a terminal` | Lo stdin è `/dev/null` |
+| OpenCode | I passi che fa, come `Read` ed `Edit` | Li scrive su stderr |
+| Claude Code | `[claude-code:unrecognized_model]` | Non conosce il nome del modello |
+| Codex | `Model metadata for ... not found` | Non conosce il modello e ne usa i valori generici |
+| Codex | `could not find bubblewrap on PATH` | Usa la sua copia di `bwrap` |
+| Codex | `configured to ask a human for approval` | Con `exec`, che non chiede conferme |
+
+Non consigliare di installare `bubblewrap` per togliere l'avviso di Codex: su Ubuntu,
+Codex userebbe quello del sistema al posto del suo, e la sandbox può smettere di
+funzionare ([clients.md](../clients.md#i-lanciatori-di-lgw-client-con-un-modello-ollama)).
+
+Poi di' alla persona di aprire `result.run` in un suo progetto e di chiedere una piccola
 modifica. Con Claude Code, la prima volta, il lanciatore chiede il tema e se fidarsi della
 cartella: la sua configurazione è nuova, separata da quella della persona. Non chiede il
-login. Dopo qualche secondo la richiesta compare fra i consumi di oggi:
+login. Dopo qualche secondo le richieste compaiono fra i consumi di oggi:
 
 ```sh
 . ~/lgw-guida/lgw.sh

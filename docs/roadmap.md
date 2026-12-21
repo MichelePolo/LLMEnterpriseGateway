@@ -1418,6 +1418,28 @@ Il lavoro, in ordine:
    sandbox.
 7. La prova con un agente nella VM, con un Ollama «locale» per la VM.
 
+   Fatta il 2026-12-21 con la 0.4.0, in una VM nuova. Ollama rispondeva sul loopback
+   della VM. Le cinque CLI e i file finti della persona stavano nel suo account, lo stesso
+   in cui lavorava l'agente, senza sudo. Un agente nuovo, con il solo messaggio della
+   persona, ha installato il gateway, collegato `qwen4:64k` e scritto i cinque lanciatori.
+   Si è fermato due volte: a H1, con Docker e `/opt/lgw` da preparare, e a H2 insieme a
+   H6. I file della persona hanno lo stesso checksum prima e dopo, e nessuna chiave è
+   finita in un file. Ogni CLI ha fatto due turni con la sua chiave, senza errori, anche
+   con `OPENAI_BASE_URL` di OpenAI nel `~/.profile` della persona.
+
+   Dal diario dell'agente, corretti nella guida:
+   - [cli.md](install/cli.md) ha il blocco della prova senza interazione per ogni CLI e
+     gli avvisi attesi. L'agente aveva inventato le opzioni, e una di Codex era sbagliata;
+   - H6 si può chiedere nella sosta di H2;
+   - il contesto di Ollama quando non gira come servizio systemd;
+   - il contesto predefinito, che Ollama mostra solo con un modello senza un contesto suo;
+   - il comando del gruppo `docker`;
+   - la chiave di prova, che resta.
+
+   Trovato anche che OpenCode installa un suo pacchetto nella cartella globale della
+   persona. E che su Ubuntu il consiglio di Codex, installare `bubblewrap`, rompe la sua
+   sandbox ([clients.md](clients.md#i-lanciatori-di-lgw-client-con-un-modello-ollama)).
+
 **Criterio di uscita:** su una macchina con Ollama, un agente parte dal solo indirizzo del
 rilascio. Installa in locale, fa entrare la persona nella console con la sua email,
 collega il suo Ollama con i modelli che sanno usare gli strumenti e configura la CLI che
@@ -1425,6 +1447,9 @@ lei sceglie. Chiede alla persona solo nei punti di sosta, H6 compreso. Con Claud
 Codex i file della persona restano identici, con lo stesso checksum prima e dopo, e il
 lanciatore apre una sessione che modifica un file con un modello Ollama. Aider, OpenCode
 e Pi fanno lo stesso, ognuno con due turni.
+
+Soddisfatto il 2026-12-21 con la 0.4.0 (passo 7). Le correzioni della guida escono con
+la 0.4.1.
 
 ### Dopo il primo rilascio
 

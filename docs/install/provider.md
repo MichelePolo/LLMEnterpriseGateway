@@ -203,7 +203,9 @@ done
 catalogo è scritto in modo diverso dal provider: correggi `MODELS` e ripeti il blocco.
 
 Se la prova ha visto il contesto predefinito del server, va nel provider: i deployment
-senza un contesto loro prendono quello. Ollama lo mostra solo con un modello caricato.
+senza un contesto loro prendono quello. Ollama lo mostra solo mentre è caricato un modello
+che non ne fissa uno suo: un modello con `PARAMETER num_ctx` nel suo file non lo mostra,
+anche se è caricato.
 
 ```sh
 . ~/lgw-guida/lgw.sh
