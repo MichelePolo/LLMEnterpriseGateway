@@ -156,7 +156,10 @@ Restano i file del progetto che Aider carica: `.env`, `.aider.conf.yml` e
 file o cartelle, Aider li cerca anche nella radice del loro repository. Questi file
 possono eseguire comandi con la chiave nell'ambiente (`lint-cmd`, `test-cmd`, le
 variabili lette da git e dai programmi che Aider avvia) o passare altri parametri a
-litellm. Se ne trova uno, il wrapper non parte. Se il progetto è fidato, si avvia con
+litellm. Il wrapper non prova a capire quale repository sceglierà Aider: cerca i tre file
+in tutte le cartelle, dalla cartella corrente e da ogni argomento fino a `/`. Se ne trova
+uno, o se un percorso passa per una cartella git (il suo `core.worktree` può indicare
+un'altra cartella), non parte. Se il progetto è fidato, si avvia con
 `LGW_AIDER_TRUST_PROJECT=1 aider-gw`. I file della home sono dell'utente e non lo fermano.
 
 Dalla fase 6.5b `claude-gw --model local-chat` lavora su gemma servito da Ollama: il
