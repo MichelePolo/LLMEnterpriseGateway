@@ -1,11 +1,14 @@
 #!/usr/bin/env bash
 # Aider (Chat Completions) through the daily-use gateway (docs/daily-use.md). BROWSER
-# keeps it from opening the release notes on its first start.
+# keeps it from opening the release notes on its first start. litellm, inside Aider, reads
+# OPENAI_BASE_URL before OPENAI_API_BASE: both point at the gateway, or an OPENAI_BASE_URL
+# left in the environment would take the key somewhere else.
 set -euo pipefail
 CONF=${LGW_CONFIG_DIR:-$HOME/.config/lgw}
 unset ANTHROPIC_API_KEY
 export BROWSER=/bin/true
-export OPENAI_API_BASE=${LGW_URL:-http://127.0.0.1:9088}/v1
+OPENAI_API_BASE=${LGW_URL:-http://127.0.0.1:9088}/v1
+export OPENAI_API_BASE OPENAI_BASE_URL=$OPENAI_API_BASE
 OPENAI_API_KEY=$(cat "$CONF/keys/aider")
 export OPENAI_API_KEY
 exec aider --model "openai/${LGW_AIDER_MODEL:-claude-sonnet-5-5}" --no-show-model-warnings "$@"
