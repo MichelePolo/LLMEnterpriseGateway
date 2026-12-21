@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.5.0](https://github.com/MichelePolo/LLMEnterpriseGateway/compare/v0.4.1...v0.5.0) (2026-12-21)
+
+
+### Documentazione
+
+* la documentazione allineata al primo rilascio pubblico (0.5.0) ([#128](https://github.com/MichelePolo/LLMEnterpriseGateway/issues/128)) ([a24836e](https://github.com/MichelePolo/LLMEnterpriseGateway/commit/a24836ea8061129283e47718c1c13cf90a077fc3))
+
 ## [0.4.1](https://github.com/MichelePolo/LLMEnterpriseGateway/compare/v0.4.0...v0.4.1) (2026-12-21)
 
 
