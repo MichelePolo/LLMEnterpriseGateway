@@ -357,10 +357,10 @@ Cosa scrive per ogni CLI ([clients.md](../clients.md) dice con quale versione è
 | `<cli>` | Lanciatore | File in `<config-dir>/<cli>/` | Come resta fuori la configurazione della persona | La chiave |
 | --- | --- | --- | --- | --- |
 | `claude-code` | `claude-lgw` | `settings.json`, `home/` | `CLAUDE_CONFIG_DIR` su `home/`, senza login; le impostazioni in `--settings`, che vincono anche su quelle del progetto | `apiKeyHelper`, che legge il file; il lanciatore toglie `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN` e `CLAUDE_CODE_OAUTH_TOKEN`, che la precederebbero |
-| `codex` | `codex-lgw` | nessuno | Provider, modello, contesto e soglia di compattazione con `-c`, sopra il `config.toml` della persona; credenziali effimere (`cli_auth_credentials_store`) | Nell'ambiente, `LGW_CLIENT_KEY` per `env_key`: Codex toglie le variabili `*KEY*` ai comandi che esegue |
-| `aider` | `aider-lgw` | `conf.yml`, `metadata.json` | `--config` legge solo il suo file; l'URL in `AIDER_OPENAI_API_BASE`, che vince sui `.env` | Nell'ambiente, `AIDER_OPENAI_API_KEY`: Aider non sa leggerla altrimenti, ed esegue comandi solo con il consenso della persona |
-| `opencode` | `opencode-lgw` | `opencode.json` | `OPENCODE_CONFIG` con il suo file, sopra quelli della persona, e il server privato (`--standalone`) | `{file:...}` nel suo file |
-| `pi` | `pi-lgw` | `models.json`, `settings.json` | `PI_CODING_AGENT_DIR` sulla sua cartella | `!cat` del file in `models.json` |
+| `codex` | `codex-lgw` | nessuno | Provider, modello, contesto e soglia di compattazione con `-c`, sopra il `config.toml` della persona; credenziali effimere (`cli_auth_credentials_store`); statistiche, controllo degli aggiornamenti e ricerca web spenti | Nell'ambiente, `LGW_CLIENT_KEY` per `env_key`: Codex toglie le variabili `*KEY*` ai comandi che esegue |
+| `aider` | `aider-lgw` | `conf.yml`, `metadata.json` | `--config` legge solo il suo file; l'URL in `AIDER_OPENAI_API_BASE`, che vince sui `.env`; statistiche spente per la sola sessione (`analytics: false`) | Nell'ambiente, `AIDER_OPENAI_API_KEY`: Aider non sa leggerla altrimenti, ed esegue comandi solo con il consenso della persona |
+| `opencode` | `opencode-lgw` | `opencode.json` | `OPENCODE_CONFIG` con il suo file nel formato 1.x, sopra quelli della persona; il modello anche per i compiti minori (`small_model`), aggiornamenti spenti. Per ogni modello contesto e uscita insieme, o nessuno dei due: senza l'uscita, un quarto del contesto, al massimo 32000 | `{file:...}` nel suo file |
+| `pi` | `pi-lgw` | `models.json`, `settings.json` | `PI_CODING_AGENT_DIR` sulla sua cartella; `PI_OFFLINE`, niente richieste a `pi.dev` all'avvio | `!cat` del file in `models.json` |
 
 Il risultato porta `cli`, `url`, il percorso del `launcher`, la `config_dir` (per Codex,
 che non ha file, `lgw` non la crea), i `models`

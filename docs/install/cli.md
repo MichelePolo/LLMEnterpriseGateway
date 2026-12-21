@@ -111,7 +111,9 @@ scritto `lgw`: non toccarlo, e riporta il percorso alla persona.
 ## Verifica
 
 Di' alla persona di aprire `result.run` in un suo progetto e di chiedere una piccola
-modifica. Dopo qualche secondo la richiesta compare fra i consumi di oggi:
+modifica. Con Claude Code, la prima volta, il lanciatore chiede il tema e se fidarsi della
+cartella: la sua configurazione è nuova, separata da quella della persona. Non chiede il
+login. Dopo qualche secondo la richiesta compare fra i consumi di oggi:
 
 ```sh
 . ~/lgw-guida/lgw.sh
@@ -127,6 +129,11 @@ caricarlo: se scade, [diagnosi.md](diagnosi.md#richieste-lente).
 - `lgw client` esce con un `error.code`: la sua riga è in [diagnosi.md](diagnosi.md).
 - La CLI dice che la chiave del gateway manca o è vuota: il file di `--key-file` non c'è
   più. Crea un'altra chiave con il blocco sopra e un nome nuovo, poi ripeti il lanciatore.
+- Codex risponde ma non legge né scrive file, e cita `bwrap: loopback: Failed
+  RTM_NEWADDR: Operation not permitted`: su Ubuntu 23.10 e successive la sua sandbox ha
+  bisogno di un profilo AppArmor, che la persona carica con `sudo`
+  ([clients.md](../clients.md#i-lanciatori-di-lgw-client-con-un-modello-ollama)). Non
+  dipende dal gateway: riportalo alla persona.
 - Per un'altra CLI, riscrivi `cli.env` e ripeti la pagina da
   [Una chiave per la CLI](#una-chiave-per-la-cli). Ogni CLI ha il suo lanciatore, e
   stanno bene insieme.

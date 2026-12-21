@@ -14,7 +14,7 @@ Stato delle informazioni: dicembre 2026, da ricontrollare a ogni rilascio delle 
 | --- | --- | --- | --- | --- |
 | Claude Code | Anthropic Messages | `/v1/messages`, `/v1/messages/count_tokens`, `/v1/models` (opzionale) | `ANTHROPIC_BASE_URL` + `ANTHROPIC_AUTH_TOKEN` | Primo rilascio |
 | OpenAI Codex CLI | OpenAI Responses | `/v1/responses` | `model_providers.<id>` in `config.toml` con `wire_api = "responses"` | Primo rilascio |
-| CLI OpenAI-compatibili (Aider, OpenCode, Continue...) | OpenAI Chat Completions | `/v1/chat/completions`, `/v1/models` | `base_url` e chiave del provider "OpenAI-compatible" | Primo rilascio (almeno una verificata) |
+| CLI OpenAI-compatibili (Aider, OpenCode, Pi...) | OpenAI Chat Completions | `/v1/chat/completions`, `/v1/models` | `base_url` e chiave del provider "OpenAI-compatible" | Primo rilascio (almeno una verificata) |
 | Applicazioni con SDK OpenAI | Chat Completions o Responses | come sopra, più `/v1/embeddings` | `base_url` dell'SDK | Primo rilascio |
 | Applicazioni con SDK Anthropic | Anthropic Messages | `/v1/messages` | `base_url` dell'SDK | Primo rilascio |
 | Google Antigravity, Gemini CLI | Da verificare | Da verificare | Da verificare | Da valutare |
@@ -191,13 +191,102 @@ segnata nell'evento di consumo (fase 6.5c, il nome dell'header si fissa nel cont
 
 ## CLI OpenAI-compatibili
 
-Aider, OpenCode, Continue e molte altre accettano un `base_url` e una chiave in stile
-OpenAI e usano Chat Completions in streaming con tool call. Requisiti: streaming SSE con
-chunk compatibili, `tool_calls` incrementali, `usage` nel chunk finale quando richiesto con
+Aider, OpenCode, Pi e molte altre accettano un `base_url` e una chiave in stile OpenAI e
+usano Chat Completions in streaming con tool call. Requisiti: streaming SSE con chunk
+compatibili, `tool_calls` incrementali, `usage` nel chunk finale quando richiesto con
 `stream_options.include_usage`, `/v1/models` che elenca i modelli logici. La CLI di
 riferimento è **Aider** (scelta di Michele, 2026-12-13): si configura con `OPENAI_API_BASE`
 e `OPENAI_API_KEY` e il modello `openai/<modello logico>`
-([comando](development.md#claude-code-e-codex-verso-il-gateway)).
+([comando](development.md#claude-code-e-codex-verso-il-gateway)). Per Aider, OpenCode e Pi,
+come per Claude Code e Codex, la configurazione la scrive
+[`lgw client`](spec/lgw.md#lgw-client), senza toccare quella della persona
+([sotto](#i-lanciatori-di-lgw-client-con-un-modello-ollama)).
+
+## I lanciatori di `lgw client` con un modello Ollama
+
+Le sessioni vere della sotto-fase 7.7 ([ADR-0052](adr/0052-configurazione-iniziale-in-locale.md)),
+del 2026-12-21: ogni CLI parte dal suo lanciatore, con una chiave sua, e passa dal
+gateway a `qwen4:64k` (Ollama 0.40.22, contesto 65536, strumenti). Il gateway è la 0.3.1
+installata con `lgw` in una VM Ubuntu 24.04, i lanciatori sono scritti dal `lgw` di
+`main`. In ogni sessione la CLI aggiunge una funzione a un file, poi, nello stesso
+contesto, aggiunge i docstring a quello che ha appena scritto.
+
+| CLI | Versione | Come si continua | Esito |
+| --- | --- | --- | --- |
+| Claude Code | 2.1.353 | `claude-lgw -c -p`, e interattiva | Superata, anche interattiva: due turni, file modificato |
+| Codex | 0.179.0 | `codex-lgw exec resume --last` | Superata, con il profilo AppArmor descritto sotto |
+| Aider | 0.86.2 | `aider-lgw --restore-chat-history` | Superata |
+| OpenCode | 1.19.6 | `opencode-lgw run --continue` | Superata, dopo la correzione del formato |
+| Pi | 1.10.0 | `pi-lgw -c -p` | Superata |
+
+Nei consumi del gateway ogni sessione ha la sua chiave, senza errori. I sei file di
+configurazione della persona (`~/.claude/settings.json`, `~/.claude.json`,
+`~/.codex/config.toml`, `~/.config/opencode/opencode.json`, `~/.pi/agent/settings.json`,
+`~/.aider.conf.yml`) hanno lo stesso checksum prima e dopo. La chiave non compare in
+nessun file scritto dalle CLI, nemmeno con un a capo in fondo al suo file: `{file:...}` di
+OpenCode e `!cat` di Pi lo tolgono.
+
+**Cosa ogni CLI scrive fuori dalla cartella del lanciatore.** Non sono configurazione, ma
+la persona li vede:
+
+| CLI | Cosa |
+| --- | --- |
+| Claude Code | Niente: tutto il suo stato va in `CLAUDE_CONFIG_DIR` |
+| Codex | Il suo stato in `~/.codex`: sessioni, basi SQLite, skill, il catalogo dei plugin. Le sessioni del gateway compaiono in `codex resume` accanto a quelle della persona |
+| Aider | `~/.aider/analytics.json` (un identificativo, nessuna scelta) e `~/.aider/installs.json` |
+| OpenCode | Un `.gitignore` nella sua cartella globale, che scrive a ogni avvio; sessioni e cache in `~/.local/share/opencode` e `~/.cache/opencode` |
+| Pi | Niente: il suo stato va nella cartella del lanciatore |
+
+**Corretto dopo le sessioni.** Quattro differenze dalle versioni pubblicate:
+- OpenCode 1.19.6 non ha `--standalone`: con quell'opzione stampa l'aiuto e si ferma. Il
+  formato «V2» che il lanciatore scriveva esiste solo nelle versioni di sviluppo. Ora il
+  file è nel formato 1.x (`provider` con `npm: "@ai-sdk/openai-compatible"` e `options`),
+  sopra la configurazione della persona come per Codex. OpenCode vuole il contesto e
+  l'uscita insieme: quando il gateway non conosce l'uscita, il lanciatore ne mette un
+  quarto del contesto, al massimo 32000. La tabella dell'ADR-0052 descrive ancora il
+  formato V2.
+- `analytics-disable` di Aider scrive il rifiuto per sempre in `~/.aider/analytics.json`,
+  e cambia anche l'`aider` di tutti i giorni della persona. Ora il file di Aider dice
+  `analytics: false`, che vale per la sola sessione.
+- Pi 1.10.0 ha tolto la telemetria e l'impostazione `enableInstallTelemetry`. Il lanciatore
+  usa `PI_OFFLINE=1`, documentato, che spegne all'avvio sia il controllo della versione sia
+  il catalogo dei modelli di `pi.dev`.
+- Codex: il lanciatore spegne anche la ricerca web (`web_search="disabled"`), come dice
+  l'ADR-0052. Con `--strict-config` Codex 0.179.0 rifiuta le chiavi che non conosce, anche
+  quelle di `-c`: tutte quelle del lanciatore passano.
+
+**Codex su Ubuntu 23.10 e successive.** Codex installato con npm usa un suo `bwrap`, senza
+profilo AppArmor; con `kernel.apparmor_restrict_unprivileged_userns=1`, il valore di
+Ubuntu, ogni comando del modello fallisce con `bwrap: loopback: Failed RTM_NEWADDR:
+Operation not permitted`, e Codex non legge né scrive file. Non dipende dal gateway. Il
+rimedio più stretto è un profilo che dà gli user namespace solo a quel `bwrap`, senza
+spegnere la protezione per tutto il sistema; lo carica la persona, con `sudo`:
+
+```text
+abi <abi/4.0>,
+include <tunables/global>
+
+profile codex-bwrap /percorso/di/codex-resources/bwrap flags=(unconfined) {
+  userns,
+}
+```
+
+in `/etc/apparmor.d/codex-bwrap`, poi `sudo apparmor_parser -r /etc/apparmor.d/codex-bwrap`.
+Il percorso è quello di `codex-resources/bwrap` dentro il pacchetto npm di Codex, e cambia
+se Codex si reinstalla altrove. `codex sandbox -- true` dice se funziona.
+
+**Altro da sapere.**
+- Claude Code, alla prima partenza di un lanciatore, chiede il tema, mostra le note di
+  sicurezza e chiede se fidarsi della cartella: la sua cartella di configurazione è nuova.
+  Non chiede il login né l'approvazione di `apiKeyHelper`. In modalità `-p` scrive su
+  stderr `[claude-code:unrecognized_model]`: non conosce il nome del modello, e non è un
+  errore.
+- Con 65536 token di contesto, le istruzioni di Claude Code ne occupano una buona parte:
+  dopo due turni brevi mancava il 30% alla compattazione. Un contesto più grande aiuta.
+- `codex exec resume` non accetta `-s`: riprende la sessione in sola lettura, se non si
+  passa `-c 'sandbox_mode="workspace-write"'`.
+- Le CLI in modalità non interattiva leggono stdin: in uno script vanno lanciate con
+  `< /dev/null`, altrimenti il resto dello script finisce nel prompt.
 
 ## Criteri di accettazione
 
@@ -211,3 +300,8 @@ entrano nella suite di conformità ([spec/spi.md](spec/spi.md#suite-di-conformit
 | Codex CLI 0.171 | Superato con `gpt-5.4-nano`: modifica di un file con `apply_patch` e comandi, quattro turni con ragionamento cifrato rimandato e cache del prompt, interruzione a metà stream registrata come `client_aborted` |
 | Claude Code | Il gateway inoltra correttamente (verificato chiamando Bifrost direttamente), ma l'account Anthropic di sviluppo rifiuta le richieste con il beta `claude-code-20250219` ("credit balance too low") mentre accetta le altre: ha solo crediti promozionali. Prova da ripetere con credito API pagato; un abbonamento Claude Max non si usa attraverso il gateway |
 | Aider 0.86 | Superato con `claude-fast` (Claude Haiku via Chat Completions): modifica di un file, secondo turno con la cronologia ripresa, interruzione registrata come `client_aborted`. Da chiarire: con `--reasoning-effort low` non compaiono token di ragionamento |
+
+Con un modello Ollama, attraverso i lanciatori di `lgw client`, le cinque CLI hanno
+superato la modifica di un file in due turni il 2026-12-21
+([sopra](#i-lanciatori-di-lgw-client-con-un-modello-ollama)); interruzione a metà stream e
+ragionamento restano da registrare per quel caso.
