@@ -19,27 +19,24 @@ set -euo pipefail
 CONF=${LGW_CONFIG_DIR:-$HOME/.config/lgw}
 base=${LGW_URL:-http://127.0.0.1:9088}/v1
 
-# The repository Aider takes for a path, as GitPython finds it: the nearest folder, from
-# the resolved path up, holding a .git. No git command, which can refuse a folder
-# (safe.directory) where GitPython still finds the repository.
-repo_root() {
+# The repository Aider takes for a path is the nearest folder, from the resolved path up,
+# whose .git GitPython accepts; one it does not accept (an empty .git) is passed over.
+# Every folder holding a .git is checked, so validity need not be judged here, and no git
+# command is run: git can refuse a folder (safe.directory) GitPython still opens.
+repo_roots() {
   local d
-  d=$(realpath -m -- "$1" 2>/dev/null) && [ "${d:0:1}" = / ] || return 1
+  d=$(realpath -m -- "$1" 2>/dev/null) && [ "${d:0:1}" = / ] || return 0
   while :; do
-    if [ -e "$d/.git" ]; then
-      printf '%s\n' "$d"
-      return 0
-    fi
-    [ "$d" != / ] || return 1
+    if [ -e "$d/.git" ]; then printf '%s\0' "$d"; fi
+    [ "$d" != / ] || return 0
     d=$(dirname -- "$d")
   done
 }
 cwd=$(pwd -P)
 dirs=("$cwd")
-if root=$(repo_root "$cwd"); then dirs+=("$root"); fi
 # Any argument may be a file, even one Aider is about to create: every one is checked.
-for arg in "$@"; do
-  if root=$(repo_root "${arg#--*=}"); then dirs+=("$root"); fi
+for p in "$cwd" "$@"; do
+  while IFS= read -r -d '' root; do dirs+=("$root"); done < <(repo_roots "${p#--*=}")
 done
 home=$(cd "$HOME" && pwd -P)
 risky=()
