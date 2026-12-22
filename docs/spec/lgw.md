@@ -385,7 +385,11 @@ ferma, con l'elenco su stderr e uscita `1`, in due casi:
   qualunque cartella.
 
 Con `LGW_AIDER_TRUST_PROJECT=1` la persona dice che si fida del progetto, e il lanciatore
-parte. I `.env` non lo fermano: sono comuni, e l'indirizzo è già fissato in `gateway.env`.
+parte. I `.env` non lo fermano, per scelta: sono comuni, e un blocco su di loro
+diventerebbe l'abitudine di scavalcarlo. Resta quindi un rischio. L'indirizzo è fissato in
+`gateway.env`, ma un `.env` del progetto può ancora impostare variabili `AIDER_*` (come
+`AIDER_LINT_CMD`), un proxy o variabili lette dai programmi che Aider avvia (`GIT_*`,
+`LD_PRELOAD`). Su un progetto che non conosce, la persona guarda anche il suo `.env`.
 Senza un `realpath` che conosca `-m` (coreutils) il lanciatore non parte, salvo con la
 stessa variabile.
 
