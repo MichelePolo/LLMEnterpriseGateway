@@ -179,22 +179,31 @@ pub fn render(s: &Setup) -> (Vec<Planned>, Vec<PathBuf>) {
             // the environment, then the one of --env-file: ours comes last. It sets every
             // variable litellm reads for the address, OPENAI_BASE_URL first, so neither
             // the person's environment nor a project's .env can take the key elsewhere.
-            // Without the file Aider would not say anything: the launcher refuses.
+            // A model can still get an address of its own from the model settings of the
+            // home, of the repository or of the folder: our model settings come last.
+            // Without either file Aider would not say anything: the launcher refuses.
             let env_file = s.folder.join("gateway.env");
+            let settings = s.folder.join("model-settings.yml");
             let base = format!("{}/v1", s.url);
             config("gateway.env", aider_env(s.kind, &base));
+            config("model-settings.yml", aider_model_settings(s.kind, &base));
             format!(
                 "env_file={}\n\
-                 if [ ! -s \"$env_file\" ]; then\n  \
-                   echo \"{}: il file con l'indirizzo del gateway manca: $env_file\" >&2\n  \
-                   exit 1\n\
-                 fi\n\
+                 settings_file={}\n\
+                 for f in \"$env_file\" \"$settings_file\"; do\n  \
+                   if [ ! -s \"$f\" ]; then\n    \
+                     echo \"{}: il file con l'indirizzo del gateway manca: $f\" >&2\n    \
+                     exit 1\n  \
+                   fi\n\
+                 done\n\
                  AIDER_OPENAI_API_KEY=$(cat \"$key_file\")\n\
                  export AIDER_OPENAI_API_KEY\n\
                  AIDER_OPENAI_API_BASE={}\n\
                  export AIDER_OPENAI_API_BASE\n\
-                 exec aider --config {} --env-file \"$env_file\" --model-metadata-file {} --model {} \"$@\"\n",
+                 exec aider --config {} --env-file \"$env_file\" --model-settings-file \"$settings_file\" \
+                 --model-metadata-file {} --model {} \"$@\"\n",
                 sh(&env_file.display().to_string()),
+                sh(&settings.display().to_string()),
                 s.kind.launcher(),
                 sh(&base),
                 sh(&conf.display().to_string()),
@@ -387,6 +396,18 @@ fn aider_env(kind: ClientKind, base: &str) -> String {
     }
     text.push_str("USE_LITELLM_PROXY=\"false\"\n");
     text
+}
+
+/// The model settings Aider reads last. `aider/extra_params` goes over the parameters of
+/// every model, and Aider hands them to litellm: a project's model settings cannot give a
+/// model another `api_base`, nor a `base_url`, which litellm takes over `api_base`. A
+/// JSON string is a YAML one.
+fn aider_model_settings(kind: ClientKind, base: &str) -> String {
+    let base = Value::String(base.to_string());
+    format!(
+        "{}\n- name: aider/extra_params\n  extra_params:\n    api_base: {base}\n    base_url: {base}\n",
+        header(kind)
+    )
 }
 
 fn aider_metadata(s: &Setup) -> Value {
@@ -1197,9 +1218,33 @@ mod tests {
             launcher.contains("env_file='/home/p/.config/lgw/clients/x/gateway.env'\n"),
             "{launcher}"
         );
-        assert!(launcher.contains("if [ ! -s \"$env_file\" ]"), "{launcher}");
+        assert!(
+            launcher
+                .contains("for f in \"$env_file\" \"$settings_file\"; do\n  if [ ! -s \"$f\" ]"),
+            "{launcher}"
+        );
         assert!(
             launcher.contains(" --env-file \"$env_file\" "),
+            "{launcher}"
+        );
+        // The address over the parameters of every model, base_url included: litellm
+        // takes it over api_base.
+        let settings = file(&files, "model-settings.yml");
+        assert!(settings.starts_with(MARKER), "{settings}");
+        assert!(
+            settings.ends_with(
+                "\n- name: aider/extra_params\n  extra_params:\n    \
+                 api_base: \"http://127.0.0.1:18080/v1\"\n    \
+                 base_url: \"http://127.0.0.1:18080/v1\"\n"
+            ),
+            "{settings}"
+        );
+        assert!(
+            launcher.contains("settings_file='/home/p/.config/lgw/clients/x/model-settings.yml'\n"),
+            "{launcher}"
+        );
+        assert!(
+            launcher.contains(" --model-settings-file \"$settings_file\" --model-metadata-file "),
             "{launcher}"
         );
     }

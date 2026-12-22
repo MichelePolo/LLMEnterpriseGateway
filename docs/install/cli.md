@@ -37,7 +37,7 @@ installate e questa tabella, e chiedi quale vuole:
 
 | CLI | `lgw client` | Nota |
 | --- | --- | --- |
-| [Aider](https://aider.chat) | `aider` | Aperta, con qualunque provider. Chiede conferma prima di eseguire un comando |
+| [Aider](https://aider.chat) | `aider` | Aperta, con qualunque provider. Chiede conferma prima di eseguire un comando del modello, ma esegue senza chiedere quelli della configurazione di Aider del progetto: usala sui progetti fidati |
 | [OpenCode](https://opencode.ai) | `opencode` | Aperta, con qualunque provider |
 | [Pi](https://github.com/earendil-works/pi) | `pi` | Aperta, con qualunque provider, piccola ed estendibile |
 | Claude Code | `claude-code` | Di Anthropic, pensata per i modelli Claude. Funziona con altri modelli, con meno garanzie |

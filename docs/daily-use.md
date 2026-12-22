@@ -147,9 +147,9 @@ scrive in `~/.config/lgw/` due file suoi:
 
 - `aider-gw.env`, con l'indirizzo del gateway e i proxy della shell da cui parte. Lo passa
   con `--env-file`: Aider lo carica dopo i `.env` della home e del progetto;
-- `aider-gw.model.settings.yml`, che fissa `api_base` per tutti i modelli. Lo passa con
-  `--model-settings-file`: Aider lo legge per ultimo e litellm lo preferisce a qualunque
-  variabile, anche a quelle impostate con `set-env`.
+- `aider-gw.model.settings.yml`, che fissa `api_base` e `base_url` per tutti i modelli.
+  Lo passa con `--model-settings-file`: Aider lo legge per ultimo, e litellm lo preferisce
+  a qualunque variabile, anche a quelle impostate con `set-env`.
 
 Restano i file del progetto che Aider carica: `.env`, `.aider.conf.yml` e
 `.aider.model.settings.yml`, nella cartella e nella radice del repository. Se si passano
