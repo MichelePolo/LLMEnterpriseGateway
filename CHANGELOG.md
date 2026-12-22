@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.5.1](https://github.com/MichelePolo/LLMEnterpriseGateway/compare/v0.5.0...v0.5.1) (2026-12-22)
+
+
+### Correzioni
+
+* aider-lgw fissa l'indirizzo del gateway anche nelle model settings ([#133](https://github.com/MichelePolo/LLMEnterpriseGateway/issues/133)) ([16bc897](https://github.com/MichelePolo/LLMEnterpriseGateway/commit/16bc897f07e557be8813a1427162615d6164319a))
+* il dialetto Messages allineato al contratto (request-id, error.code, output strutturato) ([#130](https://github.com/MichelePolo/LLMEnterpriseGateway/issues/130)) ([0fe0923](https://github.com/MichelePolo/LLMEnterpriseGateway/commit/0fe092391d31c3f2632ccfb6cc606091f13087eb))
+
 ## [0.5.0](https://github.com/MichelePolo/LLMEnterpriseGateway/compare/v0.4.1...v0.5.0) (2026-12-21)
 
 
