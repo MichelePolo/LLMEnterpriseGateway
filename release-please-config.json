@@ -27,7 +27,9 @@
         { "type": "toml", "path": "Cargo.lock", "jsonpath": "$.package[?(!@.source)].version" },
         { "type": "json", "path": "console/package.json", "jsonpath": "$.version" },
         { "type": "json", "path": "console/package-lock.json", "jsonpath": "$.version" },
-        { "type": "json", "path": "console/package-lock.json", "jsonpath": "$.packages[''].version" }
+        { "type": "json", "path": "console/package-lock.json", "jsonpath": "$.packages[''].version" },
+        { "type": "generic", "path": "docs/install/installazione.md" },
+        { "type": "generic", "path": "docs/install/aggiornamento.md" }
       ]
     }
   }

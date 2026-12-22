@@ -656,6 +656,10 @@ Versione, changelog, tag e GitHub Release li fa release-please
 - release-please aggiorna la versione del workspace e quella dei crate in `Cargo.lock`
   (quelli senza `source`). Senza la seconda, `cargo build --locked` fallirebbe sulla pull
   request di rilascio.
+- Aggiorna anche le versioni d'esempio della guida, in `installazione.md` e
+  `aggiornamento.md`, dentro i blocchi `<!-- x-release-please-start-version -->` ...
+  `<!-- x-release-please-end -->`. Un blocco cambia ogni X.Y.Z che contiene: niente
+  indirizzi IP né altre versioni.
 
 **Il job del rilascio.** Quando nasce una release, il secondo job di `release.yml` parte
 dal tag e:
@@ -673,7 +677,9 @@ dal tag e:
    `SHA256SUMS`. I rimandi fra le pagine restano relativi, quelli verso il resto del
    repository diventano indirizzi GitHub del tag
    ([ADR-0030](adr/0030-installazione-eseguibile-da-un-agente.md)). Un rimando che non
-   porta a un file o a un titolo che esiste ferma il rilascio. L'archivio è riproducibile:
+   porta a un file o a un titolo che esiste ferma il rilascio, come una versione d'esempio
+   diversa da quella del rilascio o scritta fuori dai blocchi di release-please. Lo stesso
+   controllo gira nella CI della pull request di rilascio. L'archivio è riproducibile:
    stessi file, stessi byte;
 5. allega alla release `lgw`, `guida.tar.gz` e `SHA256SUMS`, nella forma che leggono
    `lgw upgrade` e la guida, e `THIRD-PARTY-NOTICES.txt`, le note di terze parti delle
