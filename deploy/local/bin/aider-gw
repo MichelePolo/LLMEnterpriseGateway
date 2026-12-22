@@ -1,11 +1,89 @@
 #!/usr/bin/env bash
 # Aider (Chat Completions) through the daily-use gateway (docs/daily-use.md). BROWSER
 # keeps it from opening the release notes on its first start.
+#
+# The gateway key must reach only the gateway. Aider merges configuration from the home,
+# the repository and the folder, and lets each of them change where requests go:
+# - the address and proxy variables go in a file of ours passed with --env-file, which
+#   Aider loads after every .env, as `lgw client aider` does; the proxies keep the values
+#   of the shell that starts the launcher;
+# - `api_base` in our model settings, under `aider/extra_params`, applies to every model
+#   and comes last: litellm takes it over any environment variable, `set-env` included.
+# A project .env, .aider.conf.yml or .aider.model.settings.yml can still run commands
+# with the key in the environment (lint-cmd, test-cmd, variables read by git and the
+# other programs Aider starts) or pass other parameters to litellm. Aider reads them in
+# the folder and in the repository root, and when files or a folder are passed it starts
+# again from the root of their repository, as GitPython finds it. Rather than repeat
+# GitPython, the launcher looks in every folder from the current one and from each
+# argument up to /, and stops at any of those files, or at a folder that is itself a git
+# directory (its core.worktree can name any other folder), unless the project is trusted
+# with LGW_AIDER_TRUST_PROJECT=1. The home holds the user's own files.
 set -euo pipefail
 CONF=${LGW_CONFIG_DIR:-$HOME/.config/lgw}
+base=${LGW_URL:-http://127.0.0.1:9088}/v1
+
+# A path and every folder above it, up to /, separated by NUL.
+ancestors() {
+  local d
+  d=$(realpath -m -- "$1" 2>/dev/null) && [ "${d:0:1}" = / ] || return 0
+  while :; do
+    printf '%s\0' "$d"
+    [ "$d" != / ] || return 0
+    d=$(dirname -- "$d")
+  done
+}
+home=$(cd "$HOME" && pwd -P)
+risky=()
+# Any argument may be a file, even one Aider is about to create: every one is checked.
+for p in "$(pwd -P)" "$@"; do
+  while IFS= read -r -d '' dir; do
+    [ "$dir" != "$home" ] || continue
+    for f in .env .aider.conf.yml .aider.model.settings.yml; do
+      if [ -f "$dir/$f" ]; then risky+=("$dir/$f"); fi
+    done
+    # A git directory as GitPython recognizes one, without asking for objects/: GitPython
+    # does not either when GIT_OBJECT_DIRECTORY is set.
+    if [ -d "$dir/refs" ] && { [ -f "$dir/HEAD" ] || [ -L "$dir/HEAD" ]; }; then
+      risky+=("$dir (cartella git)")
+    fi
+  done < <(ancestors "${p#--*=}")
+done
+if [ ${#risky[@]} -gt 0 ] && [ "${LGW_AIDER_TRUST_PROJECT:-}" != 1 ]; then
+  echo "aider-gw: Aider caricherebbe la configurazione del progetto, che può eseguire comandi o cambiare le richieste:" >&2
+  printf '  %s\n' "${risky[@]}" | sort -u >&2
+  echo "Se ti fidi del progetto: LGW_AIDER_TRUST_PROJECT=1 aider-gw ..." >&2
+  exit 1
+fi
+
+# One dotenv line, in single quotes so python-dotenv takes the value literally.
+pin() {
+  case $2 in *"'"* | *$'\n'*)
+    echo "aider-gw: $1 contiene un apice o un a capo" >&2
+    exit 1
+    ;;
+  esac
+  printf "%s='%s'\n" "$1" "$2"
+}
+env_file=$CONF/aider-gw.env
+settings=$CONF/aider-gw.model.settings.yml
+(
+  umask 077
+  {
+    for name in AIDER_OPENAI_API_BASE OPENAI_BASE_URL OPENAI_API_BASE; do pin "$name" "$base"; done
+    pin USE_LITELLM_PROXY false
+    for name in HTTP_PROXY http_proxy HTTPS_PROXY https_proxy ALL_PROXY all_proxy; do
+      pin "$name" "${!name:-}"
+    done
+  } > "$env_file.tmp"
+  mv "$env_file.tmp" "$env_file"
+  printf -- "- name: aider/extra_params\n  extra_params:\n    api_base: '%s'\n" "$base" > "$settings.tmp"
+  mv "$settings.tmp" "$settings"
+)
 unset ANTHROPIC_API_KEY
 export BROWSER=/bin/true
-export OPENAI_API_BASE=${LGW_URL:-http://127.0.0.1:9088}/v1
 OPENAI_API_KEY=$(cat "$CONF/keys/aider")
-export OPENAI_API_KEY
-exec aider --model "openai/${LGW_AIDER_MODEL:-claude-sonnet-5-5}" --no-show-model-warnings "$@"
+AIDER_OPENAI_API_KEY=$OPENAI_API_KEY
+export OPENAI_API_KEY AIDER_OPENAI_API_KEY
+export AIDER_OPENAI_API_BASE=$base OPENAI_BASE_URL=$base OPENAI_API_BASE=$base
+exec aider --env-file "$env_file" --model-settings-file "$settings" --openai-api-base "$base" \
+  --model "openai/${LGW_AIDER_MODEL:-claude-sonnet-5-5}" --no-show-model-warnings "$@"

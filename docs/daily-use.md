@@ -142,6 +142,26 @@ il login ChatGPT. Il token di un abbonamento (Pro, Max) non deve mai passare dal
 i termini d'uso lo vietano. `claude-gw` fissa i nomi dei modelli Opus, Sonnet e Haiku
 (`ANTHROPIC_DEFAULT_*_MODEL`) sui modelli logici del gateway.
 
+`aider-gw` impedisce al progetto di mandare la chiave a un altro indirizzo. A ogni avvio
+scrive in `~/.config/lgw/` due file suoi:
+
+- `aider-gw.env`, con l'indirizzo del gateway e i proxy della shell da cui parte. Lo passa
+  con `--env-file`: Aider lo carica dopo i `.env` della home e del progetto;
+- `aider-gw.model.settings.yml`, che fissa `api_base` per tutti i modelli. Lo passa con
+  `--model-settings-file`: Aider lo legge per ultimo e litellm lo preferisce a qualunque
+  variabile, anche a quelle impostate con `set-env`.
+
+Restano i file del progetto che Aider carica: `.env`, `.aider.conf.yml` e
+`.aider.model.settings.yml`, nella cartella e nella radice del repository. Se si passano
+file o cartelle, Aider li cerca anche nella radice del loro repository. Questi file
+possono eseguire comandi con la chiave nell'ambiente (`lint-cmd`, `test-cmd`, le
+variabili lette da git e dai programmi che Aider avvia) o passare altri parametri a
+litellm. Il wrapper non prova a capire quale repository sceglierà Aider: cerca i tre file
+in tutte le cartelle, dalla cartella corrente e da ogni argomento fino a `/`. Se ne trova
+uno, o se un percorso passa per una cartella git (il suo `core.worktree` può indicare
+un'altra cartella), non parte. Se il progetto è fidato, si avvia con
+`LGW_AIDER_TRUST_PROJECT=1 aider-gw`. I file della home sono dell'utente e non lo fermano.
+
 Dalla fase 6.5b `claude-gw --model local-chat` lavora su gemma servito da Ollama: il
 gateway traduce Messages per le famiglie diverse da Anthropic
 ([regole](spec/canonical-mappings.md#messages-servito-da-unaltra-famiglia)). Le richieste
