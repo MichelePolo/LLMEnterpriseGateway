@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.5.2](https://github.com/MichelePolo/LLMEnterpriseGateway/compare/v0.5.1...v0.5.2) (2026-12-22)
+
+
+### Correzioni
+
+* aider-lgw si ferma davanti a un progetto con una sua configurazione di Aider ([#134](https://github.com/MichelePolo/LLMEnterpriseGateway/issues/134)) ([e0b2e8a](https://github.com/MichelePolo/LLMEnterpriseGateway/commit/e0b2e8ab25da56a40dad7719149baa1f442a619b))
+* la guida porta negli esempi la versione del suo rilascio ([#136](https://github.com/MichelePolo/LLMEnterpriseGateway/issues/136)) ([548e000](https://github.com/MichelePolo/LLMEnterpriseGateway/commit/548e00092005f6fe711271e9289d1540353db61c))
+
 ## [0.5.1](https://github.com/MichelePolo/LLMEnterpriseGateway/compare/v0.5.0...v0.5.1) (2026-12-22)
 
 

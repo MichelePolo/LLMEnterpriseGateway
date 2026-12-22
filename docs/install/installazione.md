@@ -7,8 +7,8 @@
 <!-- x-release-please-start-version -->
 - L'host ha i [prerequisiti](prerequisiti.md).
 - Hai le risposte della persona al punto di sosta **H1** ([INSTALL.md](../../INSTALL.md)):
-  - la versione da installare, per esempio `0.5.1` dall'indirizzo del rilascio
-    `.../releases/tag/v0.5.1`;
+  - la versione da installare, per esempio `0.5.2` dall'indirizzo del rilascio
+    `.../releases/tag/v0.5.2`;
   - l'URL pubblico, con il DNS che già punta all'host se il TLS è `acme`;
   - il TLS: `acme` (Caddy chiede il certificato a Let's Encrypt), `files` (certificato e
     chiave in due file sull'host) o `off` (solo HTTP: dietro un altro proxy che fa il TLS,
@@ -29,7 +29,7 @@ Il file non contiene segreti.
 mkdir -p ~/lgw-guida ~/lgw-input
 chmod 700 ~/lgw-input
 cat > ~/lgw-guida/scelte.env <<'EOF'
-LGW_VERSION=0.5.1
+LGW_VERSION=0.5.2
 LGW_DIR=/opt/lgw
 LGW_URL=https://gateway.example.com
 LGW_TLS=acme
