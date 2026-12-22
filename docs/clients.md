@@ -280,7 +280,10 @@ la persona li vede:
   ogni modello sopra i suoi parametri (dal sorgente di Aider 0.86.2: `register_models`
   e `send_completion`). Restano le altre variabili che un `.env` può impostare, per
   esempio un proxy HTTP, e i comandi della configurazione del progetto (`lint-cmd`), che
-  Aider esegue senza chiedere: Aider si fida del progetto.
+  Aider esegue senza chiedere: Aider si fida del progetto. Per questo il lanciatore si
+  ferma davanti a un `.aider.conf.yml` o un `.aider.model.settings.yml` del progetto,
+  salvo `LGW_AIDER_TRUST_PROJECT=1` ([lgw.md](spec/lgw.md#aider-e-i-progetti)). Non si
+  ferma davanti ai `.env`, per scelta: restano il rischio che la specifica descrive.
 - `analytics-disable` di Aider scrive il rifiuto per sempre in `~/.aider/analytics.json`,
   e cambia anche l'`aider` di tutti i giorni della persona. Ora il file di Aider dice
   `analytics: false`, che vale per la sola sessione.
