@@ -271,8 +271,16 @@ la persona li vede:
   spento, che altrimenti manderebbe tutto al proxy di litellm. Senza quel file il
   lanciatore non parte. Provato di nuovo su tutte queste strade, e con un
   `.aider.conf.yml` del progetto con `openai-api-base` e `set-env`: le richieste vanno al
-  gateway. Restano le altre variabili che un `.env` può impostare, per esempio un proxy
-  HTTP: Aider si fida del progetto, anche per i comandi che esegue.
+  gateway. Restavano le model settings: un `.aider.model.settings.yml` della home o del
+  progetto può dare a un modello un `api_base`, o un `base_url`, che litellm 1.81
+  preferisce ad `api_base` (`completion()` in `main.py`). Aider passa i parametri dei
+  modelli a litellm sopra ogni variabile. Ora il lanciatore scrive anche un
+  `model-settings.yml` suo, passato con `--model-settings-file`, che Aider legge per
+  ultimo. Contiene `api_base` e `base_url` in `aider/extra_params`, che Aider applica a
+  ogni modello sopra i suoi parametri (dal sorgente di Aider 0.86.2: `register_models`
+  e `send_completion`). Restano le altre variabili che un `.env` può impostare, per
+  esempio un proxy HTTP, e i comandi della configurazione del progetto (`lint-cmd`), che
+  Aider esegue senza chiedere: Aider si fida del progetto.
 - `analytics-disable` di Aider scrive il rifiuto per sempre in `~/.aider/analytics.json`,
   e cambia anche l'`aider` di tutti i giorni della persona. Ora il file di Aider dice
   `analytics: false`, che vale per la sola sessione.
