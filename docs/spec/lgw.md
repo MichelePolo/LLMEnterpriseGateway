@@ -358,7 +358,7 @@ Cosa scrive per ogni CLI ([clients.md](../clients.md) dice con quale versione è
 | --- | --- | --- | --- | --- |
 | `claude-code` | `claude-lgw` | `settings.json`, `home/` | `CLAUDE_CONFIG_DIR` su `home/`, senza login; le impostazioni in `--settings`, che vincono anche su quelle del progetto | `apiKeyHelper`, che legge il file; il lanciatore toglie `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN` e `CLAUDE_CODE_OAUTH_TOKEN`, che la precederebbero |
 | `codex` | `codex-lgw` | nessuno | Provider, modello, contesto e soglia di compattazione con `-c`, sopra il `config.toml` della persona; credenziali effimere (`cli_auth_credentials_store`); statistiche, controllo degli aggiornamenti e ricerca web spenti | Nell'ambiente, `LGW_CLIENT_KEY` per `env_key`: Codex toglie le variabili `*KEY*` ai comandi che esegue |
-| `aider` | `aider-lgw` | `conf.yml`, `gateway.env`, `model-settings.yml`, `metadata.json` | `--config` con il suo file, che Aider legge insieme a quelli della persona e del progetto; l'indirizzo in `gateway.env` (`--env-file`), che Aider carica dopo i `.env` della persona e del progetto e sopra l'ambiente: in ogni variabile che litellm legge per l'indirizzo (`OPENAI_BASE_URL` prima di `OPENAI_API_BASE`, e `AIDER_OPENAI_API_BASE`), con `USE_LITELLM_PROXY` spento; l'indirizzo anche in `model-settings.yml` (`--model-settings-file`), che Aider legge dopo le model settings della persona e del progetto: `api_base` e `base_url` (che litellm preferisce ad `api_base`) in `aider/extra_params`, che vale per ogni modello sopra i suoi parametri e sopra le variabili d'ambiente; senza uno dei due file il lanciatore non parte; statistiche spente per la sola sessione (`analytics: false`) | Nell'ambiente, `AIDER_OPENAI_API_KEY`: Aider non sa leggerla altrimenti. I comandi proposti dal modello li esegue solo con il consenso della persona; quelli della configurazione di Aider del progetto (`lint-cmd`) e i programmi che avvia (git) ricevono l'ambiente senza chiedere: il lanciatore è per i progetti di cui la persona si fida |
+| `aider` | `aider-lgw` | `conf.yml`, `gateway.env`, `model-settings.yml`, `metadata.json` | `--config` con il suo file, che Aider legge insieme a quelli della persona e del progetto; l'indirizzo in `gateway.env` (`--env-file`), che Aider carica dopo i `.env` della persona e del progetto e sopra l'ambiente: in ogni variabile che litellm legge per l'indirizzo (`OPENAI_BASE_URL` prima di `OPENAI_API_BASE`, e `AIDER_OPENAI_API_BASE`), con `USE_LITELLM_PROXY` spento; l'indirizzo anche in `model-settings.yml` (`--model-settings-file`), che Aider legge dopo le model settings della persona e del progetto: `api_base` e `base_url` (che litellm preferisce ad `api_base`) in `aider/extra_params`, che vale per ogni modello sopra i suoi parametri e sopra le variabili d'ambiente; senza uno dei due file il lanciatore non parte; statistiche spente per la sola sessione (`analytics: false`) | Nell'ambiente, `AIDER_OPENAI_API_KEY`: Aider non sa leggerla altrimenti. I comandi proposti dal modello li esegue solo con il consenso della persona; quelli della configurazione di Aider del progetto (`lint-cmd`) e i programmi che avvia (git) ricevono l'ambiente senza chiedere: per questo il lanciatore si ferma davanti alla configurazione di Aider di un progetto ([sotto](#aider-e-i-progetti)) |
 | `opencode` | `opencode-lgw` | `opencode.json` | Il suo file nel formato 1.x in `OPENCODE_CONFIG_CONTENT`, che viene dopo la configurazione della persona e quella del progetto; solo il provider `lgw` abilitato, così un modello scelto altrove fallisce invece di uscire dal gateway; condivisione delle sessioni e aggiornamenti spenti; il modello anche per i compiti minori (`small_model`). Per ogni modello contesto e uscita insieme, o nessuno dei due: senza l'uscita, un quarto del contesto, al massimo 32000 | `{file:...}` nel suo file |
 | `pi` | `pi-lgw` | `models.json`, `settings.json` | `PI_CODING_AGENT_DIR` sulla sua cartella; `PI_OFFLINE`, niente richieste a `pi.dev` all'avvio | `!cat` del file in `models.json` |
 
@@ -366,6 +366,28 @@ Il risultato porta `cli`, `url`, il percorso del `launcher`, la `config_dir` (pe
 che non ha file, `lgw` non la crea), i `models`
 con i loro dati, il `default_model`, i `files` scritti con `changed` per ognuno, `run`
 (il comando da lanciare) e `cli_found`.
+
+### Aider e i progetti
+
+Un `.aider.conf.yml` o un `.aider.model.settings.yml` del progetto possono eseguire
+comandi con la chiave nell'ambiente (`lint-cmd`), senza chiedere. Possono anche mandare
+le richieste altrove con parametri che il lanciatore non può fissare: un proxy con
+`set-env`, un `model_list` per litellm. Aider li cerca nella cartella e nella radice del
+repository. Se riceve file o una cartella, riparte dalla radice del loro repository, come
+la trova GitPython.
+
+Prima di leggere la chiave, `aider-lgw` guarda ogni cartella dalla cartella corrente e da
+ogni argomento fino a `/`, risolti con `realpath -m`: anche un file da creare o un link
+simbolico. La home resta fuori, perché i suoi file sono della persona. Il lanciatore si
+ferma, con l'elenco su stderr e uscita `1`, in due casi:
+- trova uno dei due file;
+- incontra una cartella git (`refs/` e `HEAD`), il cui `core.worktree` può indicare
+  qualunque cartella.
+
+Con `LGW_AIDER_TRUST_PROJECT=1` la persona dice che si fida del progetto, e il lanciatore
+parte. I `.env` non lo fermano: sono comuni, e l'indirizzo è già fissato in `gateway.env`.
+Senza un `realpath` che conosca `-m` (coreutils) il lanciatore non parte, salvo con la
+stessa variabile.
 
 ## Uscita JSON
 

@@ -196,6 +196,7 @@ pub fn render(s: &Setup) -> (Vec<Planned>, Vec<PathBuf>) {
                      exit 1\n  \
                    fi\n\
                  done\n\
+                 {}\
                  AIDER_OPENAI_API_KEY=$(cat \"$key_file\")\n\
                  export AIDER_OPENAI_API_KEY\n\
                  AIDER_OPENAI_API_BASE={}\n\
@@ -205,6 +206,7 @@ pub fn render(s: &Setup) -> (Vec<Planned>, Vec<PathBuf>) {
                 sh(&env_file.display().to_string()),
                 sh(&settings.display().to_string()),
                 s.kind.launcher(),
+                AIDER_PROJECT_CHECK.replace("{launcher}", &s.kind.launcher()),
                 sh(&base),
                 sh(&conf.display().to_string()),
                 sh(&metadata.display().to_string()),
@@ -397,6 +399,50 @@ fn aider_env(kind: ClientKind, base: &str) -> String {
     text.push_str("USE_LITELLM_PROXY=\"false\"\n");
     text
 }
+
+/// The part of the Aider launcher that stops before a project with an Aider configuration
+/// of its own, before the key is read. `{launcher}` is the name of the launcher.
+const AIDER_PROJECT_CHECK: &str = r#"# Aider reads .aider.conf.yml and .aider.model.settings.yml in the folder and in the root
+# of the repository, also of the files passed, and they can run commands with the key in
+# the environment (lint-cmd) or send the requests elsewhere (set-env, model_list). Every
+# folder from here and from each argument up to / is looked at, the home excepted, and a
+# git directory on the way stops too: its core.worktree can name any other folder.
+# LGW_AIDER_TRUST_PROJECT=1 says that the person trusts the project (docs/spec/lgw.md).
+if [ "${LGW_AIDER_TRUST_PROJECT:-}" != 1 ]; then
+  if ! realpath -m / >/dev/null 2>&1; then
+    echo "{launcher}: per controllare il progetto serve realpath con -m (coreutils)" >&2
+    exit 1
+  fi
+  home=$(cd "${HOME:-/nonexistent}" 2>/dev/null && pwd -P) || home=
+  found=
+  for arg in "$(pwd -P)" "$@"; do
+    d=$(realpath -m -- "${arg#--*=}" 2>/dev/null) || continue
+    case $d in /*) ;; *) continue ;; esac
+    while :; do
+      if [ "$d" != "$home" ]; then
+        for f in .aider.conf.yml .aider.model.settings.yml; do
+          if [ -f "$d/$f" ]; then
+            found="$found  $d/$f
+"
+          fi
+        done
+        if [ -d "$d/refs" ] && { [ -f "$d/HEAD" ] || [ -L "$d/HEAD" ]; }; then
+          found="$found  $d (cartella git)
+"
+        fi
+      fi
+      [ "$d" != / ] || break
+      d=$(dirname -- "$d")
+    done
+  done
+  if [ -n "$found" ]; then
+    echo "{launcher}: il progetto ha una configurazione di Aider, che può eseguire comandi o mandare altrove le richieste:" >&2
+    printf '%s' "$found" | sort -u >&2
+    echo "Se ti fidi del progetto: LGW_AIDER_TRUST_PROJECT=1 {launcher} ..." >&2
+    exit 1
+  fi
+fi
+"#;
 
 /// The model settings Aider reads last. `aider/extra_params` goes over the parameters of
 /// every model, and Aider hands them to litellm: a project's model settings cannot give a
@@ -1247,6 +1293,87 @@ mod tests {
             launcher.contains(" --model-settings-file \"$settings_file\" --model-metadata-file "),
             "{launcher}"
         );
+    }
+
+    #[test]
+    fn aider_stops_before_a_project_with_its_own_configuration() {
+        use std::os::unix::fs::PermissionsExt;
+        let root = std::env::temp_dir().join(format!("lgw-aider-check-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let home = root.join("home");
+        let bin = root.join("bin");
+        let folder = home.join("conf");
+        let project = root.join("project");
+        for d in [&bin, &folder, &project.join("sub"), &root.join("other")] {
+            std::fs::create_dir_all(d).unwrap();
+        }
+        let key = root.join("key");
+        std::fs::write(&key, "not-a-key").unwrap();
+        let launcher = bin.join("aider-lgw");
+        let models = [model("m", Some(65_536), true)];
+        let setup = Setup {
+            kind: ClientKind::Aider,
+            url: "http://127.0.0.1:18080",
+            key_file: &key,
+            models: &models,
+            default: &models[0],
+            folder: &folder,
+            launcher: &launcher,
+        };
+        for f in render(&setup).0 {
+            std::fs::write(&f.path, &f.text).unwrap();
+        }
+        let fake = bin.join("aider");
+        std::fs::write(&fake, "#!/bin/sh\necho started\n").unwrap();
+        std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap());
+        let run = |dir: &Path, args: &[&str], trust: bool| {
+            let mut c = std::process::Command::new("sh");
+            c.arg(&launcher)
+                .args(args)
+                .current_dir(dir)
+                .env("PATH", &path)
+                .env("HOME", &home)
+                .env_remove("LGW_AIDER_TRUST_PROJECT");
+            if trust {
+                c.env("LGW_AIDER_TRUST_PROJECT", "1");
+            }
+            let out = c.output().unwrap();
+            let text = String::from_utf8_lossy(&out.stdout).into_owned()
+                + &String::from_utf8_lossy(&out.stderr);
+            (out.status.success(), text)
+        };
+        // The person's own configuration, in the home, is not the project's.
+        std::fs::write(home.join(".aider.conf.yml"), "lint-cmd: x\n").unwrap();
+        let (ok, text) = run(&project.join("sub"), &["--yes", "--message=fix it"], false);
+        assert!(ok && text.contains("started"), "{text}");
+        // In the repository root, seen from a folder below it.
+        let settings = project.join(".aider.model.settings.yml");
+        std::fs::write(&settings, "- name: x\n").unwrap();
+        let (ok, text) = run(&project.join("sub"), &[], false);
+        assert!(!ok, "{text}");
+        assert!(text.contains(&settings.display().to_string()), "{text}");
+        assert!(
+            text.contains("LGW_AIDER_TRUST_PROJECT=1 aider-lgw"),
+            "{text}"
+        );
+        assert!(!text.contains("started"), "{text}");
+        let (ok, text) = run(&project.join("sub"), &[], true);
+        assert!(ok && text.contains("started"), "{text}");
+        std::fs::remove_file(&settings).unwrap();
+        // In the repository of a file passed, even one still to be written.
+        let other = root.join("other").join(".aider.conf.yml");
+        std::fs::write(&other, "lint-cmd: x\n").unwrap();
+        let (ok, text) = run(&project, &["--file=../other/new.py"], false);
+        assert!(!ok && text.contains(&other.display().to_string()), "{text}");
+        std::fs::remove_file(&other).unwrap();
+        // A git directory on the way: its core.worktree can name any folder.
+        let git_dir = root.join("bare");
+        std::fs::create_dir_all(git_dir.join("refs")).unwrap();
+        std::fs::write(git_dir.join("HEAD"), "ref: refs/heads/main\n").unwrap();
+        let (ok, text) = run(&project, &["../bare/x.py"], false);
+        assert!(!ok && text.contains("(cartella git)"), "{text}");
+        std::fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]
