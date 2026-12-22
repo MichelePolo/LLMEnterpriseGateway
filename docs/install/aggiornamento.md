@@ -5,6 +5,7 @@ serve.
 
 ## Prima di cominciare
 
+<!-- x-release-please-start-version -->
 - La persona ti ha indicato la versione nuova, nella forma `X.Y.Z`, per esempio `0.5.1`.
   Si aggiorna solo in avanti.
 - Hai letto le note del rilascio nuovo, sulla sua pagina GitHub: dicono se cambia
@@ -12,6 +13,8 @@ serve.
   prima di aggiornare.
 - L'installazione è in salute: in `lgw status --json` ogni servizio dello slot acceso,
   e quelli fuori dagli slot, sono `running`.
+
+<!-- x-release-please-end -->
 
 ## Cosa fa `upgrade`
 
@@ -26,10 +29,12 @@ serve.
 
 Prima scrivi la versione nuova fra le scelte, al posto di quella installata:
 
+<!-- x-release-please-start-version -->
 <!-- prova: versione -->
 ```sh
 sed -i 's/^LGW_VERSION=.*/LGW_VERSION=0.5.1/' ~/lgw-guida/scelte.env
 ```
+<!-- x-release-please-end -->
 
 Poi scarica la guida e `lgw` della versione nuova: ripeti il blocco di
 [Scaricare `lgw`](installazione.md#scaricare-lgw). Se li hai già scaricati con il blocco

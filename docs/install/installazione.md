@@ -4,10 +4,11 @@
 
 ## Prima di cominciare
 
+<!-- x-release-please-start-version -->
 - L'host ha i [prerequisiti](prerequisiti.md).
 - Hai le risposte della persona al punto di sosta **H1** ([INSTALL.md](../../INSTALL.md)):
-  - la versione da installare, per esempio `0.5.0` dall'indirizzo del rilascio
-    `.../releases/tag/v0.5.0`;
+  - la versione da installare, per esempio `0.5.1` dall'indirizzo del rilascio
+    `.../releases/tag/v0.5.1`;
   - l'URL pubblico, con il DNS che già punta all'host se il TLS è `acme`;
   - il TLS: `acme` (Caddy chiede il certificato a Let's Encrypt), `files` (certificato e
     chiave in due file sull'host) o `off` (solo HTTP: dietro un altro proxy che fa il TLS,
@@ -15,17 +16,20 @@
   - l'email dell'amministratore, con cui entrerà nella console;
   - la cartella dell'installazione: `/opt/lgw`, salvo scelta diversa.
 
+<!-- x-release-please-end -->
+
 ## Le scelte
 
 Scrivi le risposte di H1 in `~/lgw-guida/scelte.env`, sostituendo i valori di esempio.
 Il file non contiene segreti.
 
+<!-- x-release-please-start-version -->
 <!-- prova: scelte -->
 ```sh
 mkdir -p ~/lgw-guida ~/lgw-input
 chmod 700 ~/lgw-input
 cat > ~/lgw-guida/scelte.env <<'EOF'
-LGW_VERSION=0.5.0
+LGW_VERSION=0.5.1
 LGW_DIR=/opt/lgw
 LGW_URL=https://gateway.example.com
 LGW_TLS=acme
@@ -33,6 +37,7 @@ LGW_ADMIN_EMAIL=admin@example.com
 LGW_EXTRA=""
 EOF
 ```
+<!-- x-release-please-end -->
 
 `LGW_EXTRA` porta le opzioni facoltative di `install`, separate da spazi e tra virgolette
 doppie, con percorsi senza spazi: per esempio `LGW_EXTRA="--valkey"`.

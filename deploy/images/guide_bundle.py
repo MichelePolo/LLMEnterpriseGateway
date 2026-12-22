@@ -10,6 +10,11 @@ diventano indirizzi GitHub fissati al tag vX.Y.Z: la guida della X rimanda ai do
 della X. Prima di scrivere controlla che ogni rimando relativo arrivi a un file che esiste,
 e a un titolo che esiste quando ha un'ancora; se no esce con 1 e non scrive nulla.
 
+Controlla anche le versioni d'esempio, che release-please aggiorna nei blocchi
+`x-release-please-start-version` ... `x-release-please-end`: dentro un blocco ogni X.Y.Z
+deve essere la versione della guida, e fuori non deve esserci un `LGW_VERSION=` o un
+indirizzo di rilascio con una versione scritta.
+
 L'archivio è riproducibile: stessi file allo stesso commit, stessi byte. Data dei file:
 quella del commit, o SOURCE_DATE_EPOCH se c'è.
 """
@@ -18,6 +23,8 @@ import argparse, gzip, hashlib, io, os, pathlib, re, subprocess, sys, tarfile
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 NAME = "guida.tar.gz"
 LINK = re.compile(r"(\]\()([^)\s]+)(\))")
+VERSION = re.compile(r"\d+\.\d+\.\d+")
+PINNED = re.compile(r"LGW_VERSION=\d|releases/(tag|download)/v\d")
 
 
 def guide_files() -> list[pathlib.Path]:
@@ -58,6 +65,25 @@ def rewrite(path: pathlib.Path, text: str, inside: set[pathlib.Path], repo: str,
     return LINK.sub(one, text)
 
 
+def stale_versions(path: pathlib.Path, text: str, version: str) -> list[str]:
+    """The version examples release-please would not keep up to date."""
+    errors, inside = [], False
+    for n, line in enumerate(text.splitlines(), 1):
+        where = f"{path.relative_to(ROOT)}:{n}"
+        if "x-release-please-start-version" in line:
+            inside = True
+        elif "x-release-please-end" in line:
+            inside = False
+        elif inside:
+            errors += [f"{where}: {v} invece di {version}"
+                       for v in VERSION.findall(line) if v != version]
+        elif PINNED.search(line):
+            errors.append(f"{where}: una versione scritta fuori dai blocchi di release-please")
+    if inside:
+        errors.append(f"{path.relative_to(ROOT)}: un blocco di release-please senza la fine")
+    return errors
+
+
 def commit_time() -> int:
     if "SOURCE_DATE_EPOCH" in os.environ:
         return int(os.environ["SOURCE_DATE_EPOCH"])
@@ -67,7 +93,7 @@ def commit_time() -> int:
 
 
 def bundle(version: str, repo: str) -> tuple[bytes, list[str]]:
-    """The archive and the errors in the links of the guide."""
+    """The archive and the errors in the links and in the versions of the guide."""
     files = guide_files()
     top, mtime, errors = f"guida-{version}", commit_time(), []
     raw = io.BytesIO()
@@ -81,6 +107,7 @@ def bundle(version: str, repo: str) -> tuple[bytes, list[str]]:
         for folder in (top, f"{top}/docs", f"{top}/docs/install"):
             tar.addfile(entry(folder, 0o755, tarfile.DIRTYPE))
         for path in files:
+            errors += stale_versions(path, path.read_text(), version)
             data = rewrite(path, path.read_text(), set(files), repo, f"v{version}",
                            errors).encode()
             info = entry(f"{top}/{path.relative_to(ROOT).as_posix()}", 0o644)
@@ -99,7 +126,7 @@ def main() -> int:
         parser.error(f"--version {args.version}: serve X.Y.Z")
     data, errors = bundle(args.version, args.repo)
     if errors:
-        print("Rimandi della guida che non portano da nessuna parte:", file=sys.stderr)
+        print("Errori nella guida (rimandi o versioni d'esempio):", file=sys.stderr)
         for e in errors:
             print(f"  {e}", file=sys.stderr)
         return 1
