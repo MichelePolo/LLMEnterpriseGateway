@@ -12,8 +12,8 @@ use std::collections::{HashMap, HashSet};
 use lgw_canonical::{
     BlockKind, CacheMarker, CanonicalError, CanonicalRequest, CanonicalResponse, ClientContext,
     ContentBlock, ErrorCategory, GenerationParams, HostedTool, InputKind, MediaSource, Message,
-    ProviderFamily, ProviderOrigin, ReasoningEffort, ReasoningMode, ReasoningParams, Role,
-    StopReason, StreamEvent, TextBlock, TextType, ToolChoice, ToolChoiceMode, ToolDefinition,
+    OutputFormat, ProviderFamily, ProviderOrigin, ReasoningEffort, ReasoningMode, ReasoningParams,
+    Role, StopReason, StreamEvent, TextBlock, TextType, ToolChoice, ToolChoiceMode, ToolDefinition,
     ToolDefinitionKind, ToolInput, ToolKind, Usage,
 };
 use serde_json::{Value, json};
@@ -354,6 +354,35 @@ fn reasoning(body: &Value) -> Option<ReasoningParams> {
     })
 }
 
+/// `output_config.format`: Anthropic's structured output, only `json_schema` with a schema
+/// (docs/spec/canonical-mappings.md#output-strutturato). Messages has no name and always
+/// enforces the schema, hence the fixed name and `strict`.
+fn output_format(body: &Value) -> Result<Option<OutputFormat>, CanonicalError> {
+    let Some(format) = body.pointer("/output_config/format") else {
+        return Ok(None);
+    };
+    const FIELD: &str = "output_config.format";
+    match format.get("type").and_then(Value::as_str) {
+        Some("json_schema") => {}
+        Some(other) => {
+            return Err(crate::unsupported(
+                format!("structured output of type {other} is not supported"),
+                FIELD,
+            ));
+        }
+        None => return Err(invalid("output_config.format needs a type", FIELD)),
+    }
+    let schema = format
+        .get("schema")
+        .filter(|s| s.is_object())
+        .ok_or_else(|| invalid("a json_schema format needs a schema object", FIELD))?;
+    Ok(Some(OutputFormat::JsonSchema {
+        name: "output".into(),
+        schema: schema.clone(),
+        strict: Some(true),
+    }))
+}
+
 /// A parsed request and the top-level fields the canonical model does not carry.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ParsedRequest {
@@ -438,7 +467,7 @@ pub fn parse_request(
         parallel_tool_calls,
         generation: (generation != empty).then_some(generation),
         reasoning: reasoning(body),
-        output_format: None,
+        output_format: output_format(body)?,
         stream: body.get("stream").and_then(Value::as_bool).unwrap_or(false),
         cache: None,
         client,

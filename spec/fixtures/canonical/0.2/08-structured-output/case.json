@@ -4,15 +4,17 @@
   "description": "Output strutturato con schema JSON.",
   "dialects": [
     "chat_completions",
-    "responses"
+    "responses",
+    "messages"
   ],
   "files": {
     "<dialetto>.request.json": "richiesta del client",
-    "canonical.request.<dialetto>.json": "forma canonica attesa"
+    "canonical.request.<dialetto>.json": "forma canonica attesa",
+    "messages.provider-request.json": "richiesta verso Anthropic tradotta da canonical.request.chat_completions.json"
   },
   "expectations": [
-    "response_format (Chat) e text.format (Responses) convergono su output_format.",
-    "Verso Anthropic si usa l'output strutturato nativo se il deployment lo dichiara; altrimenti errore unsupported_feature (funzione che cambia il significato).",
-    "La forma esatta dell'output strutturato di Anthropic va presa dal riferimento ufficiale al momento dell'adattatore: per questo il caso non include ancora un file Messages."
+    "response_format (Chat), text.format (Responses) e output_config.format (Messages) convergono su output_format.",
+    "Da Messages lo schema prende il nome output e strict vero, perché Anthropic rispetta sempre lo schema.",
+    "Verso Anthropic json_schema diventa output_config.format con il solo schema: nome e strict non esistono in Messages. json_object non ha un equivalente: errore unsupported_feature."
   ]
 }

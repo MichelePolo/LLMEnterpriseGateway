@@ -76,6 +76,18 @@ pub async fn cors(State(state): State<Arc<AppState>>, req: Request, next: Next) 
     resp
 }
 
+/// `request-id` on every answer of the Messages dialect, equal to `x-gateway-request-id`:
+/// the Anthropic SDKs read it as the request id. Provider headers never reach the client,
+/// so it is never Anthropic's own (docs/spec/inference-api.md#header-di-risposta).
+pub async fn anthropic_request_id(req: Request, next: Next) -> Response {
+    let anthropic = req.uri().path().starts_with("/v1/messages");
+    let mut resp = next.run(req).await;
+    if anthropic && let Some(id) = resp.headers().get(REQUEST_ID_HEADER).cloned() {
+        resp.headers_mut().insert("request-id", id);
+    }
+    resp
+}
+
 /// Turns the `413` of a body over [`MAX_BODY_BYTES`] into the error of the called dialect
 /// (`request_too_large`). A `413` that already has a JSON body, such as one forwarded from
 /// Anthropic, is left as it is.

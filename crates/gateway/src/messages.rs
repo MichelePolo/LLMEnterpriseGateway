@@ -61,7 +61,10 @@ pub fn error_response(request_id: &str, err: &CanonicalError) -> Response {
         provider_kind = code.to_string();
         kind = &provider_kind;
     }
-    let body = serde_json::json!({"type": "error", "error": {"type": kind, "message": err.message}, "request_id": request_id});
+    // `code` is the gateway's, as in the OpenAI dialects: this body is always the gateway's,
+    // even when it reports Anthropic's error (inference.yaml, AnthropicErrorResponse).
+    let code = lgw_dialect_chat::ingress::error_code(err.category);
+    let body = serde_json::json!({"type": "error", "error": {"type": kind, "message": err.message, "code": code}, "request_id": request_id});
     let mut resp = (
         StatusCode::from_u16(status).unwrap_or(StatusCode::BAD_GATEWAY),
         axum::Json(body),

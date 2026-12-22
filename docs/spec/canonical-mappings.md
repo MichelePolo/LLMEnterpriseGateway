@@ -30,7 +30,7 @@ I nomi dei campi vanno ricontrollati sui riferimenti al momento di scrivere il J
 | `generation.verbosity` | `verbosity` = | ✗ | `text.verbosity` = |
 | `reasoning` | `reasoning_effort` ~ | `thinking` (`enabled` + `budget_tokens`, `adaptive`) e `output_config.effort` ~ | `reasoning.effort`, `reasoning.summary` = |
 | `reasoning.include_opaque` | ✗ | implicito (firme sempre presenti) | `include: ["reasoning.encrypted_content"]` = |
-| `output_format` | `response_format` = | `output_config.format` ✗ in traduzione (l'uscita verso Anthropic risponde `unsupported_feature`); passa solo in inoltro fedele | `text.format` = |
+| `output_format` | `response_format` = | `output_config.format` ~ ([regole](#output-strutturato)) | `text.format` = |
 | `cache` | `prompt_cache_key` ~ | marcatori `cache_control` sui blocchi = | `prompt_cache_key` = |
 | `stream` | `stream` + `stream_options.include_usage` = | `stream` = | `stream` = |
 | `client.metadata` | `metadata` = | `metadata.user_id` ~ | `metadata`, `client_metadata` (Codex) ~ |
@@ -118,6 +118,27 @@ della risposta.
 
 Con `n > 1` (solo Chat Completions) ogni chunk porta `choices[i].index`, che corrisponde al
 campo `choice` degli eventi canonici.
+
+## Output strutturato
+
+Il formato JSON con schema esiste in tutti e tre i dialetti, con forme diverse: Chat
+Completions `response_format`, Responses `text.format`, Messages `output_config.format`
+(caso [08](../../spec/fixtures/canonical/0.2/08-structured-output/)).
+
+- **Da Messages.** `output_config.format` con `type: json_schema` diventa `output_format`
+  di tipo `json_schema`, con `name` = `output` (Messages non ha un nome, Chat e Responses
+  lo vogliono) e `strict` vero, perché Anthropic rispetta sempre lo schema. Un altro `type`
+  risponde `unsupported_feature` su `output_config.format`; un `json_schema` senza
+  `schema` risponde `invalid_request`. Verso OpenAI uno schema che non segue le regole di
+  `strict` (ogni proprietà in `required`, `additionalProperties: false`) torna come errore
+  del provider: meglio di un JSON che non rispetta lo schema.
+- **Verso Anthropic.** `json_schema` diventa `output_config.format` con il solo `schema`:
+  `name` e `strict` in Messages non esistono, e Anthropic applica comunque lo schema. Anche
+  Anthropic ha le sue regole sugli schemi (per esempio `additionalProperties: false` su
+  ogni oggetto, niente schemi ricorsivi): uno schema fuori regola torna come errore del
+  provider. `json_object`, JSON senza schema, in Messages non ha un equivalente e risponde
+  `unsupported_feature`.
+- **In inoltro fedele** il campo arriva ad Anthropic intatto.
 
 ## Messages servito da un'altra famiglia
 
@@ -293,16 +314,25 @@ canonici.
 
 ## Errori
 
-| Categoria canonica | HTTP | Chat Completions `error.type` | Anthropic `error.type` | Responses |
-| --- | --- | --- | --- | --- |
-| `authentication` | 401 | `invalid_request_error` / codice `invalid_api_key` | `authentication_error` | come Chat |
-| `permission` | 403 | `permission_error` | `permission_error` | come Chat |
-| `not_found` | 404 | `invalid_request_error` / `model_not_found` | `not_found_error` | come Chat |
-| `invalid_request`, `unsupported_feature` | 400 | `invalid_request_error` | `invalid_request_error` | come Chat |
-| `rate_limited`, `quota_exceeded` | 429 | `rate_limit_error` / `insufficient_quota` | `rate_limit_error` | come Chat |
-| `provider_overloaded` | 529 (Anthropic) o 503 | `server_error` | `overloaded_error` | come Chat |
-| `provider_error`, `internal` | 500 / 502 | `server_error` | `api_error` | come Chat |
-| `timeout` | 504 | `server_error` | `api_error` | come Chat |
+| Categoria canonica | HTTP | Chat Completions `error.type` | Anthropic `error.type` | Responses | `error.code`, in ogni dialetto |
+| --- | --- | --- | --- | --- | --- |
+| `authentication` | 401 | `invalid_request_error` | `authentication_error` | come Chat | `invalid_api_key` |
+| `permission` | 403 | `permission_error` | `permission_error` | come Chat | `permission_denied` |
+| `not_found` | 404 | `invalid_request_error` | `not_found_error` | come Chat | `model_not_found` |
+| `invalid_request` | 400 | `invalid_request_error` | `invalid_request_error` | come Chat | `invalid_request` |
+| `unsupported_feature` | 400 | `invalid_request_error` | `invalid_request_error` | come Chat | `unsupported_feature` |
+| `context_exceeded` | 400 | `invalid_request_error` | `invalid_request_error` | come Chat | `context_length_exceeded` |
+| `content_filter` | 400 | `invalid_request_error` | `invalid_request_error` | come Chat | `content_filter` |
+| `rate_limited` | 429 | `rate_limit_error` | `rate_limit_error` | come Chat | `rate_limit_exceeded` |
+| `quota_exceeded` | 429 | `rate_limit_error` | `rate_limit_error` | come Chat | `insufficient_quota` |
+| `provider_overloaded` | 529 (Anthropic) o 503 | `server_error` | `overloaded_error` | come Chat | `provider_overloaded` |
+| `provider_error` | 502 | `server_error` | `api_error` | come Chat | `provider_error` |
+| `timeout` | 504 | `server_error` | `api_error` | come Chat | `timeout` |
+| `internal` | 500 | `server_error` | `api_error` | come Chat | `internal_error` |
+
+Un corpo oltre il limite di dimensione riceve `413` con il codice `request_too_large`.
+Alcuni codici seguono quelli di OpenAI (`rate_limit_exceeded`, `context_length_exceeded`),
+così i client OpenAI li riconoscono.
 
 In modalità di inoltro fedele il corpo dell'errore del provider dovrebbe arrivare al client
 senza modifiche, come richiesto da Claude Code. Oggi il gateway conserva stato HTTP e tipo
