@@ -11,6 +11,10 @@ da una versione minore all'altra, e il [changelog](CHANGELOG.md) lo dice. Ogni v
 fra i [rilasci](https://github.com/MichelePolo/LLMEnterpriseGateway/releases), con le
 immagini container, il comando `lgw` e la guida d'installazione.
 
+La prossima fase, la 8, punta sulla verificabilità: un'applicazione dichiara dove possono
+andare i suoi dati e riceve la prova di dove sono andati
+([roadmap](docs/roadmap.md#fase-8-verificabilità)). È in progetto, non ancora nel codice.
+
 ## Cosa fa
 
 - **Un'API, tanti provider.** Chat Completions, Anthropic Messages, OpenAI Responses ed

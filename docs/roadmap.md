@@ -15,17 +15,22 @@ lavoro esplorativo dichiarato.
 | 5b. CLI di coding | Claude Code via Messages con inoltro fedele, Codex CLI via Responses, una CLI Chat Completions | Sessioni reali registrate funzionanti ([clients.md](clients.md#criteri-di-accettazione)) | Fatto (Codex e Aider verificati in sessioni reali; la prova reale di Claude Code, rinviata per mancanza di credito API, è riuscita nella 6.5 il 2026-12-15) |
 | 6. MVP | Tutte le funzioni del perimetro del primo rilascio ([vision.md](vision.md#perimetro)), in sei sotto-fasi | Un criterio per sotto-fase (sotto) | Fatto il 2026-12-16 (6.3 provata con Google, 6.4 sul PC il 2026-12-14, 6.5 e 6.6 il 2026-12-16; xAI solo con un provider finto, la prova vera passa alla 7.6) |
 | 7. Primo rilascio | Aggiornamenti senza fermare il traffico, credenziali dall'Admin API, chat nella console, sicurezza, più nodi, pacchetto e guida d'installazione per agenti ([ADR-0030](adr/0030-installazione-eseguibile-da-un-agente.md)), misure finali, configurazione iniziale in locale con Ollama e le CLI di coding ([ADR-0052](adr/0052-configurazione-iniziale-in-locale.md)) | Un criterio per sotto-fase (sotto); il primo rilascio pubblico chiude la fase | Fatto il 2026-12-21 con la 0.5.0, il primo rilascio pubblico. Restano due prove di Michele: Codex nella prova con un agente (7.5), xAI con la chiave vera e le tracce verso Bifrost (7.6) |
+| 8. Verificabilità | Vincoli dichiarati dall'applicazione e ricevuta di ogni richiesta ([ADR-0054](adr/0054-vincoli-della-richiesta-e-ricevuta.md)), prova di confinamento con `lgw confine` ([ADR-0055](adr/0055-prova-di-confinamento.md)), prove di capacità, operazioni da agente | Un criterio per sotto-fase (sotto); un'applicazione reale usa vincoli e ricevute e passa la prova di confinamento nella sua CI | Da avviare: ADR 0054 e 0055 proposti il 2026-12-23 |
 
 ## Prossimo passo consigliato
 
-**Le due prove che restano della fase 7**, che fa Michele: Codex nella prova con un
+**Le due prove che restano della fase 7**, che Michele fa nella settimana del
+2026-12-28: Codex nella prova con un
 agente ([7.5](#fase-75-pacchetto-rilascio-e-guida-per-agenti)), con il suo login di
 OpenAI, e xAI con una chiave vera, insieme alle tracce verso il sidecar Bifrost
 ([7.6](#fase-76-misure-e-prove-finali)). Le correzioni che ne escono vanno in rilasci
 0.5.x.
 
-Poi la prossima fase, da scegliere con Michele fra le voci di [Dopo il primo
-rilascio](#dopo-il-primo-rilascio).
+**Poi la [fase 8](#fase-8-verificabilità)**, scelta di Michele del 2026-12-23. Si
+comincia dagli ADR proposti: Michele accetta o corregge
+l'[ADR-0054](adr/0054-vincoli-della-richiesta-e-ricevuta.md) (vincoli e ricevuta) e
+l'[ADR-0055](adr/0055-prova-di-confinamento.md) (prova di confinamento). Poi vengono i
+contratti della [8.1](#fase-81-contratto-verificabile-della-richiesta), prima del codice.
 
 La fase 7 si è chiusa il 2026-12-21 con la 0.5.0, il primo rilascio pubblico, scelta di
 Michele dello stesso giorno. Versione 0.x: API e formati possono ancora cambiare da una
@@ -1467,3 +1472,128 @@ Domande aperte che bloccavano la fase 6 ma non servono al primo rilascio (dettag
 - la scala unificata di `effort`.
 
 Si aggiungono le voci del «Dopo» di [vision.md](vision.md#perimetro).
+
+La fase 8 non prende nessuna di queste voci: restano qui.
+
+## Fase 8: verificabilità
+
+Scelta di Michele del 2026-12-23, dopo un'analisi della strategia open source del
+progetto. Prima di promuovere il gateway serve una differenza tecnica che si possa
+mostrare. Instradare, contare e limitare lo fanno molti gateway. La fase 8 aggiunge tre
+cose per un'applicazione:
+
+- **dichiarare** dove possono andare i suoi dati;
+- **ricevere la prova** di dove sono andati e di che cosa il gateway ha adattato;
+- **dimostrare** di non avere altre strade verso i provider.
+
+Le applicazioni di Michele sono il primo banco di prova. In inglese, per chi arriva al
+repository: «Build AI features with cloud and local models. Prove where your data goes and
+what your models can do.»
+
+Le sotto-fasi vanno in quest'ordine, ognuna con le sue pull request, e ognuna parte dai
+contratti. Le funzioni nuove escono in rilasci minori 0.x.
+
+Fuori dalla fase:
+
+- **La valutazione della qualità delle risposte.** Il routing per qualità misurata resta
+  nel «Dopo» di [vision.md](vision.md#perimetro): è un mercato affollato, e la parte che si
+  può verificare la coprono le prove di capacità della 8.3.
+- **Promozione e sito.** Arrivano quando la fase ha un'applicazione reale e una
+  dimostrazione ripetibile. Fino ad allora bastano il README e la dimostrazione.
+
+### Fase 8.1: contratto verificabile della richiesta
+
+**Dentro** ([ADR-0054](adr/0054-vincoli-della-richiesta-e-ricevuta.md)):
+
+- i vincoli in `x-gateway-constraints` (`local`, `families`, `fallback`, `mode`): possono
+  solo restringere, e un errore li chiude invece di aprirli;
+- le modalità `compatible`, `strict` e `native`;
+- la ricevuta in `x-gateway-receipt`, nell'evento di consumo e nelle tracce, e le ricevute
+  del ledger nell'Admin API;
+- l'anteprima con `x-gateway-dry-run`.
+
+Il lavoro, in ordine:
+
+1. I contratti:
+   - [inference-api.md](spec/inference-api.md) e `inference.yaml`;
+   - `ClientContext.constraints` nel [modello canonico](spec/canonical-model.md);
+   - lo schema dell'evento di consumo;
+   - le ricevute in [admin-api.md](spec/admin-api.md);
+   - lo schema dell'anteprima.
+
+   Ogni contratto con i suoi casi validati.
+2. Nel nodo: vincoli e modalità nel router, poi la ricevuta.
+3. L'evento con i campi nuovi, il ledger e l'Admin API.
+4. L'anteprima.
+5. La documentazione d'uso, con un esempio per SDK.
+
+**Criterio di uscita:** una prova automatica in CI, con una rotta mista e due provider
+finti, uno locale e uno remoto:
+
+- con `local`, il provider remoto non riceve nessuna richiesta, nemmeno quando quello
+  locale fallisce, e la ricevuta lo dice;
+- con `mode=strict`, un parametro che il primo deployment scarterebbe fa scegliere il
+  secondo, oppure dà `constraints_unsatisfiable` con il nome del campo;
+- l'anteprima non chiama nessun provider.
+
+In più, una sessione reale da un'applicazione di Michele.
+
+### Fase 8.2: prova di confinamento
+
+**Dentro** ([ADR-0055](adr/0055-prova-di-confinamento.md)):
+
+- `lgw confine`, con la sentinella, `--allow`, `--gateway-unavailable`, le ricevute lette
+  dal ledger e l'uscita JSON;
+- una pagina per chi sviluppa applicazioni, con l'esempio in CI.
+
+La parte di rete può cominciare prima della fine della 8.1. La lettura delle ricevute
+arriva dopo.
+
+**Criterio di uscita:** in CI, un'applicazione d'esempio che ripiega direttamente su un
+provider (finto) fa fallire la prova, e il rapporto nomina il nome e la porta cercati. La
+stessa applicazione senza il ripiego passa la prova, con le ricevute lette dal ledger. Poi
+la prova gira nella CI di un'applicazione di Michele.
+
+### Fase 8.3: prove di capacità
+
+Le modalità `strict` e `native`, e la [matrice di
+compatibilità](spec/inference-api.md#matrice-di-compatibilità), si fidano delle capacità
+dichiarate. Oggi le capacità sono scritte a mano per famiglia, con celle «?». La 8.3 le
+misura:
+
+- **Le prove.** Prove brevi e ripetibili, una per capacità: strumenti, strumenti in
+  streaming, output JSON con schema, immagini, ragionamento. Le esegue un nodo, come la
+  prova di connessione ([ADR-0035](adr/0035-prova-di-connessione-eseguita-da-un-nodo.md)).
+- **Quando partono.** Solo su richiesta dell'admin, con un costo stimato prima. Mai da sole
+  verso un provider a pagamento.
+- **I risultati.** Diventano capacità **osservate**, con data e versione, accanto a quelle
+  dichiarate, nell'Admin API e nella console. La matrice pubblicata nasce da qui.
+
+Prima del codice serve un ADR: quali prove, chi le lancia, come le capacità osservate
+cambiano il piano.
+
+**Criterio di uscita:** la matrice dei modelli Ollama di un'installazione nasce dalle
+prove, e una capacità dichiarata che la prova smentisce si vede nella console.
+
+### Fase 8.4: operazioni da agente
+
+L'installazione da agente c'è già
+([ADR-0030](adr/0030-installazione-eseguibile-da-un-agente.md)). La 8.4 la estende, un
+pezzo alla volta, a quello che succede dopo:
+
+- **una diagnosi:** un comando raccoglie lo stato (nodi, snapshot, provider, ultimi errori)
+  in un documento senza segreti, che un agente sa leggere;
+- **una verifica dopo un aggiornamento:** un'anteprima e una richiesta piccola per ogni
+  modello logico, con le ricevute confrontate prima e dopo.
+
+Ogni pezzo arriva con la sua specifica, e con un ADR se cambia una scelta.
+
+**Criterio di uscita:** dopo `lgw upgrade`, un agente segue la guida e verifica
+l'installazione con questi comandi, nella prova della guida in CI.
+
+### Criterio di uscita della fase
+
+- Un'applicazione reale di Michele usa vincoli e ricevute, e passa la prova di
+  confinamento nella sua CI.
+- Una dimostrazione ripetibile parte dal README e mostra una rotta mista, il vincolo
+  `local`, la ricevuta e la prova di confinamento che scopre un ripiego.
