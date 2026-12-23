@@ -74,3 +74,19 @@ come. Restano tre domande per dopo il primo rilascio:
 
 Nessuna domanda aperta. L'indirizzo email negli autori dei commit resta nella storia,
 scelta di Michele del 2026-12-20 ([ADR-0050](adr/0050-repository-pubblico-da-subito.md)).
+
+## Verificabilità
+
+Domande della [fase 8](roadmap.md#fase-8-verificabilità). Le scelte di fondo stanno negli
+ADR proposti 0054 e 0055; queste si decidono nei contratti delle sotto-fasi:
+
+| Domanda | Blocca | Note |
+| --- | --- | --- |
+| Ricevuta firmata dal nodo, verificabile fuori dal gateway e dopo | No | Rinviata nell'[ADR-0054](adr/0054-vincoli-della-richiesta-e-ricevuta.md): servono una chiave per nodo e la sua rotazione. La firma degli snapshot ([ADR-0020](adr/0020-firma-snapshot-e-credenziale-dei-nodi.md)) è un modello da cui partire |
+| I vincoli della richiesta vanno anche nel contesto di Cedar, così che una policy possa *esigerli* (per esempio: le chiavi di un progetto devono mandare `local`)? | No: dopo la 8.1 | Cambia lo schema Cedar, che è un contratto ([ADR-0026](adr/0026-policy-cedar-sulle-destinazioni.md)) |
+| `families` basta, o servono anche i provider dell'organizzazione (due provider della stessa famiglia con contratti diversi)? | 8.1 | Gli id dei provider sono configurazione dell'organizzazione, le famiglie un elenco del contratto |
+| Quali famiglie contano come «stesso dialetto» per `native` su Chat Completions ed Embeddings | 8.1 | Per Messages e Responses è l'inoltro fedele; per Chat le famiglie con l'API di OpenAI, da confermare caso per caso |
+| L'immagine che ospita la sentinella di `lgw confine` | 8.2 | Le immagini rilasciate sono quelle dei servizi; un'immagine in più va legata per digest ([ADR-0045](adr/0045-rilasci-release-please-e-immagini.md)) |
+| Come la sentinella diventa il DNS del container dell'applicazione | 8.2 | Da verificare con Docker: sulle reti interne il suo DNS potrebbe non inoltrare a un server indicato con `--dns`; un `resolv.conf` montato nel container lo scavalca |
+| `lgw confine` con un compose dell'applicazione, oltre a `--image` | No | Molte applicazioni hanno già un compose con database e servizi; il primo passo è un'immagine sola con `--allow` |
+| I tentativi verso indirizzi IP scritti nel codice: la prova li blocca ma non li nomina | No | Per nominarli la sentinella dovrebbe fare da instradatore della rete interna |

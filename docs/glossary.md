@@ -8,6 +8,7 @@ identificatori. Se un concetto non è qui, aggiungilo prima di usarlo.
 | Adattatore di ingresso | `IngressAdapter` | Traduce un dialetto esterno (Chat Completions, Messages, Responses, Embeddings) nel modello canonico e ritorno |
 | Adattatore provider | `ProviderAdapter` | Implementazione della SPI che traduce dal modello canonico verso un provider o un proxy (es. Bifrost) |
 | Admin API | `admin-api` | API REST di amministrazione: unica porta per cambiare lo stato del sistema |
+| Anteprima | `x-gateway-dry-run` | Richiesta che si ferma al piano: mostra le destinazioni ammesse e quelle tolte, con il motivo, senza chiamare provider (proposta, [ADR-0054](adr/0054-vincoli-della-richiesta-e-ricevuta.md)) |
 | Auditor | `auditor` | Ruolo che legge audit log ed esportazioni senza poter modificare la configurazione |
 | Bifrost | - | Proxy LLM open source (Go, Apache 2.0) usato come sidecar dietro un `ProviderAdapter` |
 | Budget | `Budget` | Limite di spesa su un periodo, impostabile su organizzazione, progetto o chiave, valido a cascata |
@@ -36,9 +37,11 @@ identificatori. Se un concetto non è qui, aggiungilo prima di usarlo.
 | PEP | `PolicyEnforcementPoint` | Punto del piano dati che autentica e applica la decisione del PDP |
 | Piano | - | Uno dei quattro gruppi di componenti: dati, identità, controllo, osservabilità |
 | Progetto | `Project` | Tenant di secondo livello dentro un'organizzazione; possiede le chiavi |
+| Prova di confinamento | `lgw confine` | Esecuzione dei test di un'applicazione su una rete dove l'unica strada è il gateway, per scoprire le chiamate dirette ai provider (proposta, [ADR-0055](adr/0055-prova-di-confinamento.md)) |
 | Provider | `Provider` | Fornitore o endpoint di modelli: Anthropic, OpenAI, xAI, Google, vLLM, Ollama, LM Studio |
 | Proxy fidato | `trusted_proxies` | Rete di un reverse proxy davanti al piano di controllo, da cui si accetta l'indirizzo del client scritto nell'intestazione scelta dall'installazione, `X-Forwarded-For` o `Forwarded` ([ADR-0040](adr/0040-ip-del-client-e-limiti-sul-login.md), [ADR-0041](adr/0041-intestazione-dell-indirizzo-del-client.md)) |
 | Regole di uscita | `egress` | Destinazioni che i provider ospitati in casa e gli identity provider possono raggiungere: indirizzi pubblici sì, privati solo dalla lista dell'installazione, metadati del cloud mai; si controllano a ogni connessione ([ADR-0038](adr/0038-controlli-di-rete-a-ogni-connessione.md)) |
+| Ricevuta | `x-gateway-receipt` | Quello che il gateway ha fatto con una richiesta: destinazioni tentate, località, traduzione, avvisi, versione della configurazione (proposta, [ADR-0054](adr/0054-vincoli-della-richiesta-e-ricevuta.md)) |
 | Rotta | `Route` | Regola che associa un modello logico a una lista ordinata o pesata di deployment, con fallback |
 | Slot | `slot` | Uno dei due posti, `a` e `b`, in cui gira il nodo di un host, ciascuno con il suo Bifrost e le sue porte. All'aggiornamento il nodo nuovo parte nello slot libero e il vecchio si ritira quando il nuovo è pronto ([ADR-0043](adr/0043-installazione-di-produzione-con-caddy-e-slot.md)) |
 | Snapshot | `ConfigSnapshot` | Configurazione compilata, immutabile e versionata, caricata in memoria da ogni nodo |
@@ -46,3 +49,4 @@ identificatori. Se un concetto non è qui, aggiungilo prima di usarlo.
 | Store dei contatori | `CounterStore` | Archivio chiave-valore condiviso dai nodi per rate limit, lease e spesa recente dei budget. Parla il protocollo Redis (Valkey di riferimento) ed è facoltativo: serve con più di un nodo ([ADR-0011](adr/0011-store-contatori-protocollo-redis.md)) |
 | Tenant | `tenant_id` | Identificatore di organizzazione presente su ogni entità |
 | Token della chat | `ChatToken` | JWT breve (15 minuti) firmato dal piano di controllo con cui la chat della console chiama i nodi al posto di una chiave; i nodi lo verificano con le chiavi pubbliche dello snapshot ([ADR-0036](adr/0036-chat-nella-console.md)) |
+| Vincoli della richiesta | `x-gateway-constraints` | Restrizioni che l'applicazione dichiara per una richiesta: località, famiglie, fallback, modalità. Possono solo restringere quello che l'admin permette (proposti, [ADR-0054](adr/0054-vincoli-della-richiesta-e-ricevuta.md)) |

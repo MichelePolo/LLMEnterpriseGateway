@@ -17,6 +17,8 @@ cambia una riga di configurazione.
   identici a quelli dei provider remoti.
 - Sicurezza e compliance chiedono audit, controllo su cosa viene registrato e login
   aziendale.
+- Un'applicazione che manda dati riservati a un modello non sa dimostrare dove sono
+  andati: le regole stanno nel gateway, i ripieghi nel codice dell'applicazione.
 
 ## Obiettivi
 
@@ -30,6 +32,22 @@ cambia una riga di configurazione.
    sostituibile.
 5. **Prestazioni da infrastruttura.** Overhead trascurabile sul percorso caldo, scala
    orizzontale, resilienza ai guasti dei provider e del piano di controllo.
+6. **Verificabilità.** Un'applicazione dichiara dove possono andare i suoi dati e riceve,
+   per ogni richiesta, la prova di dove sono andati e di che cosa il gateway ha adattato.
+   Una prova di confinamento mostra che non ha altre strade verso i provider (fase 8,
+   [ADR-0054](adr/0054-vincoli-della-richiesta-e-ricevuta.md) e
+   [ADR-0055](adr/0055-prova-di-confinamento.md), proposti).
+
+## Posizionamento
+
+Instradare, contare e limitare sono le fondamenta, costruite nelle fasi da 0 a 7, e molti
+gateway lo fanno. La differenza che cerchiamo è la prova: un gateway che non chiede di
+fidarsi, ma mostra che cosa ha fatto. Per un'applicazione vuol dire poter mettere nei test
+«questi dati non escono di casa» e «nessun parametro è stato scartato». In inglese, per chi
+arriva al repository:
+
+> Build AI features with cloud and local models. Prove where your data goes and what your
+> models can do.
 
 ## Principi
 
@@ -43,6 +61,7 @@ cambia una riga di configurazione.
 | Policy separata dal codice | Chi può fare cosa è una regola valutata da un motore di policy |
 | Estendibilità per plugin | Nuovi provider, filtri e strategie tramite SPI, senza toccare il nucleo |
 | Telemetria di prima classe | Ogni richiesta produce tracce, metriche ed eventi di consumo in formati standard |
+| Verificabile, non solo affidabile | Ogni richiesta porta la prova di quello che il gateway ha fatto: destinazioni tentate, località, adattamenti |
 | Installabile da un agente | Installazione e gestione si fanno con comandi e Admin API, seguendo una guida in Markdown a strati che fa parte del prodotto ([ADR-0030](adr/0030-installazione-eseguibile-da-un-agente.md)) |
 
 ## Perimetro
