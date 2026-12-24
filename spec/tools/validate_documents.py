@@ -272,9 +272,9 @@ def lgw_codes():
     exits, codes, warnings = lgw_tables()
     checked = errors = 0
     pattern = re.compile(r"^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$")
-    if exits != set(range(7)):
+    if exits != set(range(8)):
         errors += 1
-        print(f"{LGW_SPEC}: i codici d'uscita devono essere 0-6, non {sorted(exits)}")
+        print(f"{LGW_SPEC}: i codici d'uscita devono essere 0-7, non {sorted(exits)}")
     if not codes or not warnings:
         errors += 1
         print(f"{LGW_SPEC}: tabella dei codici d'errore o degli avvisi non trovata")

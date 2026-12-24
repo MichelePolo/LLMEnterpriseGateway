@@ -1,0 +1,34 @@
+{
+  "schema_version": "0.1.4",
+  "ok": true,
+  "command": "confine",
+  "lgw_version": "0.7.0",
+  "changed": false,
+  "exit_code": 1,
+  "result": {
+    "image": "node:22",
+    "command": {"exit_code": 1, "duration_ms": 9310},
+    "gateway": {
+      "url": "https://gateway.example.com",
+      "container_url": "https://gateway.example.com",
+      "connections": 0,
+      "unavailable": false
+    },
+    "allowed": [],
+    "blocked": [],
+    "blocked_omitted": 0,
+    "names": [],
+    "names_omitted": 0,
+    "receipts": {
+      "key_id": "key_01a2b3c4d5e6f708192a3b4c5d6e7f80",
+      "from": "2026-12-28T10:02:41Z",
+      "to": "2026-12-28T10:03:06Z",
+      "requests": 0,
+      "not_local": 0,
+      "warnings": []
+    }
+  },
+  "warnings": [
+    {"code": "confine.no_requests", "message": "Nessuna ricevuta della chiave key_01a2b3c4d5e6f708192a3b4c5d6e7f80 nella finestra della prova: l'applicazione non ha usato il gateway con quella chiave, o l'id è di un'altra chiave."}
+  ]
+}

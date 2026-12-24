@@ -19,7 +19,7 @@ diagnosi della guida d'installazione devono avere gli stessi, e un test lo contr
 | `--dir <cartella>` | La cartella dell'installazione, predefinita `/opt/lgw` |
 | `--json` | Su stdout un solo oggetto JSON, descritto sotto. I messaggi di avanzamento vanno su stderr, in testo |
 | `--confirm` | Solo per i comandi H5: senza, il comando spiega cosa farebbe e non fa nulla |
-| `--timeout <secondi>` | Per i comandi che aspettano un servizio pronto (`install`, `reconfigure`, `upgrade`, `rollback`, `restore`), predefinito `300` |
+| `--timeout <secondi>` | Per i comandi che aspettano un servizio pronto (`install`, `reconfigure`, `upgrade`, `rollback`, `restore`) e per `confine`, che aspetta le ricevute; predefinito `300` |
 
 Senza `--json` l'uscita è testo in italiano, per le persone. La forma del testo non è un
 contratto.
@@ -42,6 +42,7 @@ contratto.
 | `uninstall` | con `--purge-data` | `--purge-data`: toglie anche database, backup e segreti |
 | `field` | | `<puntatore>`: legge un documento JSON da stdin e ne stampa un valore ([sotto](#lgw-field)) |
 | `client` | | `<cli>` (`claude-code`, `codex`, `aider`, `opencode`, `pi`), `--key-file`, obbligatoria; `--url`, `--model` (ripetibile), `--default-model`, `--bin-dir`, `--config-dir` ([sotto](#lgw-client)) |
+| `confine` | | `--image` e `--key-file`, obbligatorie; `--url`, `--env` (ripetibile), `--allow` (ripetibile), `--gateway-unavailable`, `--token-file`, `--key-id`, `--admin-url`, `--require-local`, poi `--` e il comando ([sotto](#lgw-confine)) |
 | `version` | | |
 
 - `check` esegue tutti i controlli e li riporta tutti, anche dopo il primo che non passa:
@@ -393,6 +394,147 @@ diventerebbe l'abitudine di scavalcarlo. Resta quindi un rischio. L'indirizzo è
 Senza un `realpath` che conosca `-m` (coreutils) il lanciatore non parte, salvo con la
 stessa variabile.
 
+## `lgw confine`
+
+`lgw confine` prova che un'applicazione, mentre fa il suo lavoro, parla solo con il gateway
+([ADR-0055](../adr/0055-prova-di-confinamento.md)). Esegue un comando, di solito i test
+dell'applicazione, in un container senza uscita, dove l'unica strada è il gateway, e
+riporta ogni tentativo di raggiungere altro. Come `lgw client`, gira sul computer di chi
+sviluppa o in CI, con il suo utente: non serve un'installazione, serve Docker. Gira dove
+gira `lgw`, Linux su amd64 (`os.unsupported` altrove), anche nei runner Linux di GitHub
+Actions; macOS arriverà con una build di `lgw` per macOS.
+
+```sh
+lgw confine --image node:22 --key-file ~/.config/lgw/keys/app-ci \
+  --url https://gateway.example.com \
+  --env OPENAI_BASE_URL={gateway}/v1 --env OPENAI_API_KEY={key} -- npm test
+```
+
+La guida per chi sviluppa applicazioni, con l'esempio in CI, è
+[applications.md](../applications.md).
+
+### Opzioni
+
+| Opzione | Effetto |
+| --- | --- |
+| `--image <immagine>` | Obbligatoria. L'immagine in cui gira il comando. Se non c'è in locale, `lgw` la scarica |
+| `--key-file <file>` | Obbligatoria. Una chiave del gateway, con le regole di `lgw client`: deve esistere, non essere vuota e non essere leggibile da altri utenti |
+| `--url <url>` | Il gateway, senza `/v1`. Senza, l'URL pubblico dell'installazione di `--dir`; se lì non c'è un'installazione, è `usage.option_missing` |
+| `--env <NOME>=<valore>` | Ripetibile. Una variabile d'ambiente del comando. Nel valore, `{gateway}` e `{key}` diventano l'indirizzo del gateway e la chiave |
+| `--allow <nome>:<porta>[=<host>:<porta>]` | Ripetibile. Una destinazione ammessa oltre al gateway, per esempio un database ([sotto](#la-sentinella)) |
+| `--gateway-unavailable` | Anche le connessioni al gateway si chiudono: scattano i ripieghi dell'applicazione, e la prova vede dove vanno |
+| `--token-file <file>` | Un token dell'Admin API che possa leggere le ricevute della chiave (ruolo `project_viewer` sul suo progetto). Senza, il rapporto ha solo la parte di rete |
+| `--key-id <id>` | L'id della chiave di `--key-file`, per leggerne le ricevute. Obbligatoria con `--token-file` |
+| `--admin-url <url>` | L'Admin API, senza `/admin/v1`. Predefinito: l'URL del gateway, come in un'installazione dove sono dietro lo stesso URL pubblico |
+| `--require-local` | Fallisce anche se una ricevuta ha `local` falso. Richiede `--token-file` |
+| `-- <comando> [argomenti]` | Obbligatorio. Il comando da eseguire nel container, senza shell: per una pipeline, `-- sh -c '…'` |
+
+`--timeout` limita l'attesa delle ricevute. Il comando dell'applicazione non ha un tempo
+massimo: in CI lo dà il job.
+
+### Il container dell'applicazione
+
+- La cartella corrente è montata in `/work`, che è anche la cartella di lavoro. Il
+  container gira con l'utente dell'immagine e si toglie alla fine.
+- Sta su una rete Docker interna (`--internal`), creata per la prova: nessuna rotta verso
+  fuori. Il suo resolver DNS è la sentinella.
+- Riceve `LGW_CONFINE_GATEWAY_URL`, l'indirizzo del gateway visto dal container, e le
+  variabili di `--env`. I nomi seguono `^[A-Za-z_][A-Za-z0-9_]*$`; quelli che cominciano
+  con `LGW_CONFINE_` sono riservati (`usage.invalid`).
+- Le variabili arrivano al container con un file d'ambiente temporaneo, leggibile solo
+  dalla persona e tolto alla fine: chiave e valori non passano mai dalla riga di comando
+  di `docker`, dove `ps` li mostrerebbe.
+- `{gateway}` è l'URL di `--url` normalizzato, senza `/v1` e senza la barra finale, come in
+  `lgw client`: per l'SDK OpenAI si scrive `{gateway}/v1`. Con un nome di host l'URL resta
+  uguale, e il TLS funziona come fuori, perché la sentinella inoltra il traffico senza
+  aprirlo. Con un indirizzo IP, di loopback compreso, l'host diventa `lgw-gateway`, con
+  schema e porta di prima. Un URL `https://` con un indirizzo IP è `usage.invalid`: il
+  certificato non varrebbe per il nome nuovo.
+- `{key}` è la chiave di `--key-file`.
+
+### La sentinella
+
+- È il DNS della rete interna e l'unica altra macchina che ci sta. È un sottocomando
+  nascosto di `lgw`: gira con lo stesso eseguibile, montato in sola lettura in un'immagine
+  minima di terzi fissata per digest in `deploy/images/third-party.json`, come le altre
+  ([ADR-0045](../adr/0045-rilasci-release-please-e-immagini.md)).
+- Risponde a ogni nome con un indirizzo suo, diverso per ogni nome, preso da una parte
+  della rete interna che Docker non assegna. Così ogni connessione dice a quale nome era
+  diretta, qualunque sia il protocollo. Alle richieste `AAAA` risponde senza indirizzi,
+  perché la rete è solo IPv4. Le query non escono dalla rete interna.
+- Riceve le connessioni verso ogni suo indirizzo e ogni porta, TCP e UDP. Per questo, e
+  solo lei, ha la capability `NET_ADMIN`, che vale dentro la sua rete e non tocca l'host.
+- Una connessione verso il gateway, o verso una destinazione di `--allow`, la passa a
+  `lgw` sull'host attraverso un socket Unix montato nel container. `lgw` apre la
+  connessione vera e copia i byte nei due sensi. La sentinella non ha uscita nemmeno lei:
+  dall'host partono solo le connessioni verso il gateway e le destinazioni ammesse.
+- Ogni altro tentativo lo registra: nome, porta, protocollo e, se la connessione comincia
+  con un ClientHello TLS, il nome del server (SNI). Poi chiude la connessione, o scarta il
+  pacchetto UDP. Per l'applicazione è un errore di rete, come un provider irraggiungibile.
+- `--allow db:5432` ammette il nome `db` sulla porta 5432: `lgw` apre la connessione
+  verso `db:5432` dall'host. Con `=<host>:<porta>` la apre verso un'altra destinazione,
+  per esempio `--allow db:5432=127.0.0.1:5432` per un database che in CI ascolta sul
+  loopback del runner. Una destinazione ammessa è una strada in più: va scelta come una
+  regola di firewall.
+
+### Gateway irraggiungibile
+
+Con `--gateway-unavailable` la sentinella chiude anche le connessioni al gateway, che il
+rapporto conta a parte e non sono una fuga. Così scattano i ripieghi dell'applicazione:
+se uno va verso un provider, la prova lo vede e fallisce. È il caso della prova reale
+dell'[ADR-0054](../adr/0054-vincoli-della-richiesta-e-ricevuta.md).
+
+### Prima della prova
+
+`lgw` chiede `GET <url>/v1/models` con la chiave, dall'host: è la prova che URL e chiave
+funzionano (`confine.gateway_unreachable`, `confine.key_refused`). Lo fa anche con
+`--gateway-unavailable`, perché le ricevute di un'altra esecuzione abbiano senso. Un URL
+`http://` verso un host che non è questo computer dà l'avviso `client.plain_http`, come in
+`lgw client`.
+
+### Le ricevute
+
+Con `--token-file`, alla fine `lgw` legge dall'Admin API `GET /usage/receipts` con
+`key_id` uguale a `--key-id`, da 60 secondi prima dell'avvio del comando (un margine per
+l'orologio del gateway) al momento della lettura
+([ADR-0054](../adr/0054-vincoli-della-richiesta-e-ricevuta.md)).
+
+- Il nodo consegna gli eventi di consumo entro pochi secondi. `lgw` rilegge ogni 5
+  secondi, a partire da 5 secondi dopo la fine del comando, finché due letture di fila
+  danno lo stesso elenco, entro `--timeout` (`confine.receipts_not_ready`).
+- Dalle ricevute ricava quante richieste ci sono state, quante con `local` falso e gli
+  avvisi per codice.
+- `lgw` non può controllare che `--key-id` sia l'id della chiave di `--key-file`. Senza
+  nessuna ricevuta c'è l'avviso `confine.no_requests`: l'applicazione non ha usato il
+  gateway con quella chiave, o l'id è di un'altra chiave.
+- Per non mescolare altro traffico conviene una chiave dedicata alla prova.
+
+### Esito
+
+- `confine.escaped` (uscita `7`): almeno un tentativo verso un nome diverso dal gateway e
+  dalle destinazioni ammesse. `result.blocked` li elenca.
+- `confine.not_local` (uscita `7`), solo con `--require-local`: almeno una ricevuta ha
+  `local` falso.
+- Negli altri casi la prova è passata: `ok` è `true`, e `lgw` esce con il codice del
+  comando dell'applicazione, che c'è anche in `result.command.exit_code`. È l'unico
+  comando con `ok: true` e un'uscita diversa da `0`: la prova è riuscita, i test no.
+- Con un errore, dopo l'avvio del comando, `result` c'è lo stesso, con quello che la prova
+  ha visto. Senza `--json`, un'uscita `7` può venire anche dal comando: il rapporto su
+  stderr lo dice.
+- In ogni caso, anche se interrotto, `lgw` toglie container, rete, file d'ambiente e
+  socket.
+
+### Cosa non copre
+
+È una prova per un'applicazione distratta, non per una ostile
+([ADR-0055](../adr/0055-prova-di-confinamento.md#cosa-non-copre)):
+
+- un tentativo verso un indirizzo IP scritto nel codice non passa dalla sentinella: non
+  esce, ma il rapporto non lo nomina;
+- la prova vede solo la rete, non i dati scritti su disco o nei log;
+- vede solo i percorsi che il comando esercita: per i ripieghi serve una seconda
+  esecuzione con `--gateway-unavailable`.
+
 ## Uscita JSON
 
 Un oggetto, sempre con la stessa forma:
@@ -404,8 +546,8 @@ Un oggetto, sempre con la stessa forma:
 | `command` | Il comando eseguito |
 | `lgw_version` | La versione di `lgw` |
 | `changed` | `true` se il comando ha cambiato qualcosa. Un comando ripetuto con successo dà `ok: true`, `changed: false` |
-| `exit_code` | Lo stesso codice d'uscita del processo |
-| `result` | Il risultato del comando, con una forma per comando (vedi lo schema). C'è sempre se `ok` è `true`; con `check` c'è anche quando fallisce, con l'esito di ogni controllo |
+| `exit_code` | Lo stesso codice d'uscita del processo. Con `ok: true` è `0`, salvo per `confine`, che esce con il codice del comando dell'applicazione |
+| `result` | Il risultato del comando, con una forma per comando (vedi lo schema). C'è sempre se `ok` è `true`; con `check` c'è anche quando fallisce, con l'esito di ogni controllo, e con `confine` quando fallisce dopo l'avvio del comando, con quello che la prova ha visto |
 | `error` | Solo se `ok` è `false`: `code`, `message`, `remedy` e, per alcuni codici, `details` |
 | `warnings` | Facoltativo: avvisi con `code` e `message`, che non fanno fallire il comando |
 
@@ -427,6 +569,7 @@ stderr spiega e l'uscita è `2`.
 | `4` | Prerequisito mancante sull'host o fuori da `lgw` |
 | `5` | Servizio non pronto entro il tempo massimo |
 | `6` | Conflitto con lo stato dell'installazione |
+| `7` | Prova di confinamento fallita: l'applicazione ha cercato un'altra strada, o una richiesta non è rimasta in locale |
 
 Il `2` coincide con quello degli errori d'uso della libreria che legge le opzioni.
 
@@ -465,12 +608,17 @@ significato cambia, si crea un codice nuovo.
 | `database.unreachable` | 4 | Il database esterno non risponde, o rifiuta le credenziali |
 | `client.unreachable` | 4 | Il gateway non risponde all'URL di `lgw client`, o non risponde come un gateway. `details.url` lo nomina |
 | `client.unauthorized` | 4 | Il gateway rifiuta la chiave di `--key-file`: sbagliata, revocata o scaduta |
+| `confine.image_unavailable` | 4 | L'immagine di `--image` non c'è in locale e non si scarica. `details.image` la nomina |
+| `confine.network_unavailable` | 4 | Docker non crea la rete interna della prova, per esempio perché non resta una sottorete privata libera. `details.docker` riporta la sua risposta |
+| `confine.gateway_unreachable` | 4 | Prima della prova, il gateway non risponde all'URL di `confine` dall'host, o non risponde come un gateway. `details.url` lo nomina |
+| `confine.key_refused` | 4 | Prima della prova, il gateway rifiuta la chiave di `--key-file`: sbagliata, revocata, scaduta o non ancora arrivata ai nodi |
 | `client.no_models` | 4 | La chiave non vede nessun modello che sappia fare chat e usare strumenti |
 | `control_plane.not_ready` | 5 | Il piano di controllo non è pronto entro il tempo massimo |
 | `node.not_ready` | 5 | Il nodo nuovo non è pronto entro il tempo massimo. Lo slot vecchio resta in servizio; il piano di controllo, aggiornato per primo, resta alla versione nuova, che serve anche i nodi della precedente. `details.slot` nomina lo slot fermato |
 | `caddy.not_ready` | 5 | Caddy non è in esecuzione, o rifiuta la configurazione nuova. `details.caddy` riporta la sua risposta, se c'è |
 | `database.not_ready` | 5 | Il PostgreSQL della compose non è pronto entro il tempo massimo |
 | `api.unavailable` | 5 | L'Admin API non risponde o risponde con un `5xx` |
+| `confine.receipts_not_ready` | 5 | Le ricevute della prova non si stabilizzano entro il tempo massimo: il nodo non ha ancora consegnato gli eventi. Il comando è finito, e `result` c'è, senza le ricevute |
 | `install.not_found` | 6 | Nella cartella non c'è un'installazione |
 | `install.options_differ` | 6 | `install` con opzioni diverse dall'installazione esistente. `details.options` nomina quelle diverse. Nulla è cambiato. Se sono solo URL pubblico e TLS, il rimedio indica `reconfigure` |
 | `install.foreign_files` | 6 | La cartella non è vuota e non contiene un'installazione di `lgw` |
@@ -479,6 +627,8 @@ significato cambia, si crea un codice nuovo.
 | `upgrade.older_version` | 6 | `upgrade --to` indica una versione più vecchia di quella installata: si torna indietro con `rollback` |
 | `rollback.no_previous` | 6 | Non c'è una versione precedente a cui tornare |
 | `client.file_conflict` | 6 | Un file che `lgw client` deve scrivere esiste e non l'ha scritto lui. Nulla è cambiato. `details.file` lo nomina |
+| `confine.escaped` | 7 | L'applicazione ha cercato una strada diversa dal gateway e dalle destinazioni ammesse. `result.blocked` elenca i tentativi |
+| `confine.not_local` | 7 | Con `--require-local`, almeno una ricevuta ha `local` falso. `details.request_ids` nomina le richieste, al più 20 |
 
 ## Codici degli avvisi
 
@@ -491,3 +641,4 @@ significato cambia, si crea un codice nuovo.
 | `client.bin_dir_not_in_path` | La cartella del lanciatore non è nel `PATH`: `result.run` dà il percorso intero |
 | `client.small_context` | Un modello scelto ha meno di 64k token di contesto, o un contesto che il gateway non conosce: il messaggio li nomina |
 | `client.plain_http` | L'URL è `http://` e non porta a questo computer: la chiave viaggia in chiaro |
+| `confine.no_requests` | Con `--token-file`, nessuna ricevuta della chiave nella finestra della prova: l'applicazione non ha usato il gateway con quella chiave, o `--key-id` è di un'altra chiave |

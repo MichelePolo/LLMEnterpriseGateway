@@ -43,6 +43,7 @@ interroghi solo `DBA_TABLES` o `DBA_INDEXES` a seconda di cosa cerchi.
 | Documento | Cosa contiene |
 | --- | --- |
 | [clients.md](clients.md) | Client supportati (Claude Code, Codex, CLI OpenAI-compatibili, SDK) e requisiti di compatibilità |
+| [applications.md](applications.md) | Per chi sviluppa applicazioni: vincoli e ricevute, e la prova di confinamento con `lgw confine` in CI |
 | [dashboard.md](dashboard.md) | Aree della console, ruoli, procedura guidata del primo avvio |
 | [security.md](security.md) | Identità, RBAC, chiavi, segreti, payload, audit, minacce |
 | [observability.md](observability.md) | Tracce, metriche, eventi di consumo, ledger |

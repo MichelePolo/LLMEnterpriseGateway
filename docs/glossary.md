@@ -38,11 +38,13 @@ identificatori. Se un concetto non è qui, aggiungilo prima di usarlo.
 | Piano | - | Uno dei quattro gruppi di componenti: dati, identità, controllo, osservabilità |
 | Progetto | `Project` | Tenant di secondo livello dentro un'organizzazione; possiede le chiavi |
 | Prova di confinamento | `lgw confine` | Esecuzione dei test di un'applicazione su una rete dove l'unica strada è il gateway, per scoprire le chiamate dirette ai provider ([ADR-0055](adr/0055-prova-di-confinamento.md)) |
+| Prova di confinamento | `lgw confine` | Esecuzione dei test di un'applicazione in un container dove l'unica strada è il gateway: fallisce se l'applicazione ne cerca un'altra ([ADR-0055](adr/0055-prova-di-confinamento.md)) |
 | Provider | `Provider` | Fornitore o endpoint di modelli: Anthropic, OpenAI, xAI, Google, vLLM, Ollama, LM Studio |
 | Proxy fidato | `trusted_proxies` | Rete di un reverse proxy davanti al piano di controllo, da cui si accetta l'indirizzo del client scritto nell'intestazione scelta dall'installazione, `X-Forwarded-For` o `Forwarded` ([ADR-0040](adr/0040-ip-del-client-e-limiti-sul-login.md), [ADR-0041](adr/0041-intestazione-dell-indirizzo-del-client.md)) |
 | Regole di uscita | `egress` | Destinazioni che i provider ospitati in casa e gli identity provider possono raggiungere: indirizzi pubblici sì, privati solo dalla lista dell'installazione, metadati del cloud mai; si controllano a ogni connessione ([ADR-0038](adr/0038-controlli-di-rete-a-ogni-connessione.md)) |
 | Ricevuta | `x-gateway-receipt` | Quello che il gateway ha fatto con una richiesta: destinazioni tentate, località, traduzione, avvisi, versione della configurazione ([ADR-0054](adr/0054-vincoli-della-richiesta-e-ricevuta.md)) |
 | Rotta | `Route` | Regola che associa un modello logico a una lista ordinata o pesata di deployment, con fallback |
+| Sentinella | `sentinel` | Il container della prova di confinamento che fa da DNS, inoltra le connessioni al gateway e registra ogni altro tentativo ([lgw.md](spec/lgw.md#la-sentinella)) |
 | Slot | `slot` | Uno dei due posti, `a` e `b`, in cui gira il nodo di un host, ciascuno con il suo Bifrost e le sue porte. All'aggiornamento il nodo nuovo parte nello slot libero e il vecchio si ritira quando il nuovo è pronto ([ADR-0043](adr/0043-installazione-di-produzione-con-caddy-e-slot.md)) |
 | Snapshot | `ConfigSnapshot` | Configurazione compilata, immutabile e versionata, caricata in memoria da ogni nodo |
 | SPI | - | Service Provider Interface: interfaccia che un plugin implementa per estendere il nucleo |

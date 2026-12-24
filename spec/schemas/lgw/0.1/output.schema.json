@@ -9,14 +9,19 @@
     "schema_version": {"type": "string", "pattern": "^0\\.1\\.[0-9]+$"},
     "ok": {"type": "boolean"},
     "command": {
-      "enum": ["check", "install", "status", "reload", "reconfigure", "upgrade", "rollback", "backup", "restore", "logs", "api", "uninstall", "field", "client", "version"]
+      "enum": ["check", "install", "status", "reload", "reconfigure", "upgrade", "rollback", "backup", "restore", "logs", "api", "uninstall", "field", "client", "confine", "version"]
     },
     "lgw_version": {"$ref": "#/$defs/version"},
     "changed": {
       "type": "boolean",
       "description": "Whether the command changed anything. A repeated successful command gives ok true and changed false."
     },
-    "exit_code": {"type": "integer", "minimum": 0, "maximum": 6},
+    "exit_code": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 255,
+      "description": "The exit code of the process: 0 with ok true, the class of the error otherwise (1-7). With ok true, confine passes on the exit code of the application's command."
+    },
     "result": {"type": "object"},
     "error": {"$ref": "#/$defs/error"},
     "warnings": {
@@ -38,13 +43,16 @@
       "if": {"properties": {"ok": {"const": true}}},
       "then": {
         "required": ["result"],
-        "properties": {"exit_code": {"const": 0}},
         "not": {"required": ["error"]}
       },
       "else": {
         "required": ["error"],
-        "properties": {"exit_code": {"minimum": 1}}
+        "properties": {"exit_code": {"minimum": 1, "maximum": 7}}
       }
+    },
+    {
+      "if": {"properties": {"ok": {"const": true}, "command": {"not": {"const": "confine"}}}},
+      "then": {"properties": {"exit_code": {"const": 0}}}
     },
     {
       "if": {"properties": {"command": {"const": "check"}}, "required": ["result"]},
@@ -87,6 +95,10 @@
       "then": {"properties": {"result": {"$ref": "#/$defs/client"}}}
     },
     {
+      "if": {"properties": {"command": {"const": "confine"}}, "required": ["result"]},
+      "then": {"properties": {"result": {"$ref": "#/$defs/confine"}}}
+    },
+    {
       "if": {"properties": {"command": {"const": "reconfigure"}}, "required": ["result"]},
       "then": {"properties": {"result": {"$ref": "#/$defs/reconfigure"}}}
     },
@@ -99,7 +111,7 @@
       "then": {"properties": {"result": {"$ref": "#/$defs/version_result"}}}
     },
     {
-      "if": {"properties": {"command": {"not": {"const": "check"}}, "ok": {"const": false}}},
+      "if": {"properties": {"command": {"not": {"enum": ["check", "confine"]}}, "ok": {"const": false}}},
       "then": {"not": {"required": ["result"]}}
     }
   ],
@@ -276,6 +288,101 @@
         },
         "run": {"type": "string", "description": "The command to start the CLI: the launcher's name, or its full path when --bin-dir is not in PATH."},
         "cli_found": {"type": "boolean", "description": "Whether the CLI's executable is in PATH."}
+      },
+      "additionalProperties": false
+    },
+    "confine": {
+      "type": "object",
+      "description": "lgw confine: what the proof saw (ADR-0055). Never the key, never the values of --env. Present when the proof passes, and when it fails after the command started.",
+      "required": ["image", "command", "gateway", "allowed", "blocked", "blocked_omitted", "names", "names_omitted", "receipts"],
+      "properties": {
+        "image": {"type": "string", "minLength": 1, "description": "The image of --image, as given."},
+        "command": {
+          "type": "object",
+          "required": ["exit_code", "duration_ms"],
+          "properties": {
+            "exit_code": {"type": "integer", "minimum": 0, "maximum": 255, "description": "Exit code of the application's command; 128 plus the signal number when a signal ended it."},
+            "duration_ms": {"type": "integer", "minimum": 0}
+          },
+          "additionalProperties": false
+        },
+        "gateway": {
+          "type": "object",
+          "required": ["url", "container_url", "connections", "unavailable"],
+          "properties": {
+            "url": {"type": "string", "description": "The gateway as lgw reaches it from the host, without /v1."},
+            "container_url": {"type": "string", "description": "The gateway as the container sees it: the value of {gateway} and of LGW_CONFINE_GATEWAY_URL."},
+            "connections": {"type": "integer", "minimum": 0, "description": "Connections from the container to the gateway: forwarded, or closed with --gateway-unavailable."},
+            "unavailable": {"type": "boolean", "description": "Whether --gateway-unavailable closed them."}
+          },
+          "additionalProperties": false
+        },
+        "allowed": {
+          "type": "array",
+          "description": "The destinations of --allow, in the order given.",
+          "items": {
+            "type": "object",
+            "required": ["name", "port", "destination", "connections"],
+            "properties": {
+              "name": {"type": "string", "description": "The name the application uses."},
+              "port": {"type": "integer", "minimum": 1, "maximum": 65535},
+              "destination": {"type": "string", "description": "host:port that lgw connects to from the host."},
+              "connections": {"type": "integer", "minimum": 0}
+            },
+            "additionalProperties": false
+          }
+        },
+        "blocked": {
+          "type": "array",
+          "maxItems": 100,
+          "description": "Attempts outside the gateway and the allowed destinations, one entry per name, port and protocol, sorted by name and port. Not empty means confine.escaped.",
+          "items": {
+            "type": "object",
+            "required": ["name", "port", "protocol", "attempts"],
+            "properties": {
+              "name": {"type": "string", "description": "The name the application resolved."},
+              "port": {"type": "integer", "minimum": 1, "maximum": 65535},
+              "protocol": {"enum": ["tcp", "udp"]},
+              "sni": {"type": "string", "description": "Server name of the TLS ClientHello, when the connection started with one."},
+              "attempts": {"type": "integer", "minimum": 1}
+            },
+            "additionalProperties": false
+          }
+        },
+        "blocked_omitted": {"type": "integer", "minimum": 0, "description": "Entries beyond the first 100."},
+        "names": {
+          "type": "array",
+          "maxItems": 200,
+          "items": {"type": "string"},
+          "description": "Every name the application resolved, sorted, also those it never connected to."
+        },
+        "names_omitted": {"type": "integer", "minimum": 0, "description": "Names beyond the first 200."},
+        "receipts": {
+          "type": ["object", "null"],
+          "description": "The receipts of the key in the window of the proof (ADR-0054). Null without --token-file, or when they did not settle in time.",
+          "required": ["key_id", "from", "to", "requests", "not_local", "warnings"],
+          "properties": {
+            "key_id": {"type": "string", "pattern": "^key_"},
+            "from": {"type": "string", "format": "date-time", "description": "60 seconds before the command started."},
+            "to": {"type": "string", "format": "date-time", "description": "The last reading."},
+            "requests": {"type": "integer", "minimum": 0},
+            "not_local": {"type": "integer", "minimum": 0, "description": "Receipts with local false."},
+            "warnings": {
+              "type": "array",
+              "description": "Warning codes of the receipts, with how many times each.",
+              "items": {
+                "type": "object",
+                "required": ["code", "count"],
+                "properties": {
+                  "code": {"type": "string"},
+                  "count": {"type": "integer", "minimum": 1}
+                },
+                "additionalProperties": false
+              }
+            }
+          },
+          "additionalProperties": false
+        }
       },
       "additionalProperties": false
     },

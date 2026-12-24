@@ -194,6 +194,34 @@ fissate al loro digest. Le nostre girano come utente non root. Solo il workflow 
 rilascio può scrivere nel repository e pubblicare immagini, e non parte mai da una pull
 request ([rilasci](development.md#rilasci)).
 
+## Prova di confinamento
+
+`lgw confine` esegue il codice di un'applicazione sul computer di chi sviluppa o in CI, per
+provare che parla solo con il gateway ([ADR-0055](adr/0055-prova-di-confinamento.md),
+[lgw.md](spec/lgw.md#lgw-confine)). Le regole:
+
+- **La chiave non passa dalla riga di comando.** Chiave e variabili di `--env` arrivano al
+  container con un file d'ambiente temporaneo, in una cartella leggibile solo dalla
+  persona, tolto alla fine anche dopo un errore o un'interruzione. Il rapporto non le
+  riporta.
+- **Rete interna.** Il container dell'applicazione sta su una rete Docker `--internal`,
+  senza rotta verso fuori. Le sue query DNS arrivano solo alla sentinella e non escono.
+- **La sentinella non esce.** Anche lei sta solo sulla rete interna. Le connessioni verso
+  il gateway e verso le destinazioni di `--allow` le apre `lgw` sull'host, attraverso un
+  socket Unix in una cartella temporanea della persona: dall'host partono solo quelle.
+- **`NET_ADMIN` solo alla sentinella.** Le serve per ricevere connessioni verso ogni
+  indirizzo e porta della rete interna, e vale nel suo spazio di rete, non sull'host. Il
+  container dell'applicazione non riceve capability in più, e nessuno dei due monta il
+  socket di Docker.
+- **Immagine fissata.** La sentinella gira con l'eseguibile di `lgw` montato in sola
+  lettura in un'immagine minima fissata per digest
+  ([ADR-0045](adr/0045-rilasci-release-please-e-immagini.md)).
+- **Limite dichiarato.** È una prova per un'applicazione distratta, non per una ostile: un
+  indirizzo IP scritto nel codice non esce, ma il rapporto non lo nomina.
+
+Le righe della tabella delle minacce, con i loro test, arrivano con il codice della fase
+8.2.
+
 ## Minacce principali (prima lista)
 
 La colonna **Test** nomina la prova di ogni difesa: `file::nome` per i test Rust e `file::titolo`
