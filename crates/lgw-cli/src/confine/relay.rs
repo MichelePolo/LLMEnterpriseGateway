@@ -23,7 +23,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
-use super::wire::host_name;
+use super::wire::printable_name;
 
 /// The variable that brings the token of the run to the sentinel.
 pub const TOKEN_ENV: &str = "LGW_SENTINEL_TOKEN";
@@ -271,15 +271,20 @@ fn event(line: &str, observed: &mut Observed) {
             observed.failure = Some(message);
         }
         Some("name") => {
-            if let Some(name) = v["name"].as_str().and_then(|n| host_name(n.as_bytes()))
-                && observed.names.len() < MAX_KEPT
-            {
+            let name = printable_name(v["name"].as_str().unwrap_or("").as_bytes());
+            if observed.names.len() < MAX_KEPT {
                 observed.names.insert(name);
             }
         }
         Some("blocked") => {
-            let name = v["name"].as_str().and_then(|n| host_name(n.as_bytes()));
-            let port = v["port"].as_u64().and_then(|p| u16::try_from(p).ok());
+            // Whatever the name, the attempt counts: a name the report cannot carry is
+            // recorded in a printable form, never dropped.
+            let name = Some(printable_name(v["name"].as_str().unwrap_or("").as_bytes()));
+            // No socket reaches port 0.
+            let port = v["port"]
+                .as_u64()
+                .and_then(|p| u16::try_from(p).ok())
+                .filter(|p| *p != 0);
             let protocol = match v["protocol"].as_str() {
                 Some("tcp") => Protocol::Tcp,
                 Some("udp") => Protocol::Udp,
@@ -295,7 +300,7 @@ fn event(line: &str, observed: &mut Observed) {
             let entry = observed.blocked.entry(key).or_default();
             entry.attempts += 1;
             if entry.sni.is_none() {
-                entry.sni = v["sni"].as_str().and_then(|s| host_name(s.as_bytes()));
+                entry.sni = v["sni"].as_str().map(|s| printable_name(s.as_bytes()));
             }
         }
         _ => {}
@@ -533,13 +538,23 @@ mod tests {
             json!({"type": "blocked", "name": "api.openai.com", "port": 443, "protocol": "tcp", "sni": "api.openai.com"}),
             json!({"type": "blocked", "name": "statsd.local", "port": 8125, "protocol": "udp"}),
             json!({"type": "blocked", "name": "bad name", "port": 1, "protocol": "tcp"}),
+            json!({"type": "blocked", "name": "zero.example", "port": 0, "protocol": "udp"}),
+            json!({"type": "name", "name": "we\u{0}ird"}),
             json!({"type": "ready"}),
         ] {
             write_header(&mut events, &e).unwrap();
         }
         assert_eq!(relay.wait_ready(Duration::from_secs(5)), Ok(()));
-        let o = wait_for(&relay, |o| o.blocked.len() == 2);
-        assert_eq!(o.names.iter().collect::<Vec<_>>(), ["api.openai.com"]);
+        let o = wait_for(&relay, |o| o.blocked.len() == 3);
+        assert_eq!(
+            o.names.iter().collect::<Vec<_>>(),
+            ["api.openai.com", "we?ird"]
+        );
+        assert_eq!(
+            o.blocked[&("bad?name".to_string(), 1, Protocol::Tcp)].attempts,
+            1,
+            "an attempt counts whatever its name"
+        );
         assert_eq!(
             o.blocked[&("api.openai.com".to_string(), 443, Protocol::Tcp)],
             Blocked {

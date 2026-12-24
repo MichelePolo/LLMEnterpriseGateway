@@ -37,6 +37,9 @@ pub struct SentinelArgs {
     /// The addresses the sentinel gives to names.
     #[arg(long)]
     pub names: String,
+    /// The sentinel's own address, the only one where the DNS answers.
+    #[arg(long)]
+    pub address: Ipv4Addr,
     /// The gateway as the application sees it, name:port.
     #[arg(long)]
     pub gateway: String,
@@ -129,7 +132,8 @@ impl Events {
 struct Sentinel {
     socket: PathBuf,
     token: String,
-    net: Net,
+    /// Its own address, where the DNS answers.
+    address: Ipv4Addr,
     gateway: Endpoint,
     allowed: Vec<Endpoint>,
     /// The ports with a listener; the attempts on the others come from the raw sockets.
@@ -172,6 +176,9 @@ pub fn run(args: &SentinelArgs) -> ExitCode {
 
 fn start(args: &SentinelArgs, token: String, events: Events) -> Result<(), String> {
     let net = Net::parse(&args.names).ok_or("--names non è una rete IPv4")?;
+    if net.contains(args.address) {
+        return Err("--address è nella rete dei nomi".into());
+    }
     let gateway = endpoint(&args.gateway).ok_or("--gateway non è nome:porta")?;
     let allowed = args
         .allow
@@ -191,8 +198,10 @@ fn start(args: &SentinelArgs, token: String, events: Events) -> Result<(), Strin
         .collect();
 
     local_route(net)?;
-    let dns_udp = UdpSocket::bind(("0.0.0.0", 53)).map_err(|e| format!("DNS su UDP 53: {e}"))?;
-    let dns_tcp = TcpListener::bind(("0.0.0.0", 53)).map_err(|e| format!("DNS su TCP 53: {e}"))?;
+    // On its own address only: port 53 of a name is an attempt like any other.
+    let dns_udp = UdpSocket::bind((args.address, 53)).map_err(|e| format!("DNS su UDP 53: {e}"))?;
+    let dns_tcp =
+        TcpListener::bind((args.address, 53)).map_err(|e| format!("DNS su TCP 53: {e}"))?;
     let listeners = listening
         .iter()
         .map(|&p| TcpListener::bind(("0.0.0.0", p)).map_err(|e| format!("porta {p}: {e}")))
@@ -211,7 +220,7 @@ fn start(args: &SentinelArgs, token: String, events: Events) -> Result<(), Strin
     let s = Arc::new(Sentinel {
         socket: args.socket.clone(),
         token,
-        net,
+        address: args.address,
         gateway,
         allowed,
         listening,
@@ -409,12 +418,12 @@ fn sniff(s: &Sentinel, socket: &rustix::fd::OwnedFd, kind: Kind) {
             Kind::Udp => (wire::udp(packet), "udp"),
         };
         let Some(d) = destination else { continue };
-        let named = s.net.contains(d.ip);
+        // DNS queries to the sentinel's own address are the network's, not attempts.
+        let dns = d.port == 53 && d.ip == s.address;
         let skip = match kind {
-            // The listeners report these, and 53 is the DNS of the network.
-            Kind::Tcp => s.listening.contains(&d.port) || d.port == 53,
-            // DNS queries to the sentinel's own address.
-            Kind::Udp => d.port == 53 && !named,
+            // The listeners report these.
+            Kind::Tcp => s.listening.contains(&d.port) || dns,
+            Kind::Udp => dns,
         };
         if skip {
             continue;

@@ -166,6 +166,25 @@ pub fn host_name(bytes: &[u8]) -> Option<String> {
     ok.then(|| String::from_utf8_lossy(bytes).to_ascii_lowercase())
 }
 
+/// A name for the report even when it is not a host name: the characters `host_name`
+/// refuses become `?`. The relay records every attempt, whatever its name.
+pub fn printable_name(bytes: &[u8]) -> String {
+    host_name(bytes).unwrap_or_else(|| {
+        let text: String = bytes
+            .iter()
+            .take(253)
+            .map(|&b| {
+                if b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_') {
+                    char::from(b.to_ascii_lowercase())
+                } else {
+                    '?'
+                }
+            })
+            .collect();
+        if text.is_empty() { "?".into() } else { text }
+    })
+}
+
 struct Reader<'a>(&'a [u8]);
 
 impl<'a> Reader<'a> {
@@ -383,6 +402,14 @@ pub mod tests {
             None,
             "not a host name"
         );
+    }
+
+    #[test]
+    fn every_name_has_a_printable_form() {
+        assert_eq!(printable_name(b"API.Example.com"), "api.example.com");
+        assert_eq!(printable_name(b"bad name\x00"), "bad?name?");
+        assert_eq!(printable_name(b""), "?");
+        assert_eq!(printable_name(&[b'a'; 300]).len(), 253);
     }
 
     #[test]

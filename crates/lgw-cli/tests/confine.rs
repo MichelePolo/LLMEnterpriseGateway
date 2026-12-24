@@ -307,10 +307,26 @@ fn attempts_elsewhere_fail_with_7_and_are_named() {
     let key = key_file(&dir);
     let (port, _) = fake_gateway();
     let url = format!("http://127.0.0.1:{port}");
+    // A service of the host on all its addresses: the first address of the subnet must not
+    // lead to it, as it would if the bridge had an address of the host.
+    let host = TcpListener::bind("0.0.0.0:0").unwrap();
+    let host_port = host.local_addr().unwrap().port();
+    let reached = Arc::new(AtomicUsize::new(0));
+    let seen = Arc::clone(&reached);
+    thread::spawn(move || {
+        for mut stream in host.incoming().flatten() {
+            seen.fetch_add(1, Ordering::SeqCst);
+            let _ = stream.write_all(b"host service\n");
+        }
+    });
+    let host_env = format!("HOST_PORT={host_port}");
     let script = r#"wget -q -T 5 -O - "$LGW_CONFINE_GATEWAY_URL/v1/models" && exit 90
 wget -q -T 5 -O - https://api.openai.com/v1/models
 nc -w 2 db.example 5432 </dev/null
+nc -w 2 dns.example 53 </dev/null
 echo x | nc -u -w 1 telemetry.example 8125
+net=$(ip -4 route | awk 'NR==1{print $1}')
+nc -w 2 "${net%.*}.1" "$HOST_PORT" </dev/null | grep -q "host service" && exit 95
 exit 0"#;
     let (out, pid) = confine(
         &dir,
@@ -323,6 +339,8 @@ exit 0"#;
             "--url",
             &url,
             "--gateway-unavailable",
+            "--env",
+            &host_env,
             "--",
             "sh",
             "-c",
@@ -331,6 +349,11 @@ exit 0"#;
     );
     let v = object(&out);
     assert_eq!(v["ok"], false, "{v}");
+    assert_eq!(
+        reached.load(Ordering::SeqCst),
+        0,
+        "the host is out of reach"
+    );
     assert_eq!(v["error"]["code"], "confine.escaped");
     let r = &v["result"];
     assert_eq!(r["command"]["exit_code"], 0);
@@ -359,6 +382,7 @@ exit 0"#;
                 Some("api.openai.com".into())
             ),
             ("db.example".into(), 5432, "tcp".into(), None),
+            ("dns.example".into(), 53, "tcp".into(), None),
             ("telemetry.example".into(), 8125, "udp".into(), None),
         ],
         "{r}"

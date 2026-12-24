@@ -1669,6 +1669,12 @@ Il lavoro, in ordine:
      UDP, con due socket raw. Le capability sono tre, non una: oltre a `NET_ADMIN` per la
      rotta locale servono `NET_RAW` per i socket raw e `NET_BIND_SERVICE` per le porte
      basse;
+   - dalla revisione di sicurezza automatica della PR: una rete `--internal` lascia al
+     bridge un indirizzo dell'host, da cui il container raggiungeva i servizi dell'host
+     (provato); ora la rete è `gateway_mode_ipv4=isolated` e `lgw` controlla la tabella di
+     routing dell'host. Il DNS risponde solo sull'indirizzo della sentinella, così la porta
+     53 di un nome è un tentativo, e un nome che il rapporto non sa scrivere non ha
+     indirizzo invece di sparire dal rapporto;
    - il relay sull'host, con un token casuale per prova; la sentinella tiene aperta la
      connessione degli eventi e si ferma da sola quando `lgw` non c'è più;
    - il comando, che prova URL e chiave prima di partire, toglie i file d'ambiente appena

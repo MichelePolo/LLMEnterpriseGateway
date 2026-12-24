@@ -9,6 +9,7 @@ const NOERROR: u16 = 0;
 const FORMERR: u16 = 1;
 const SERVFAIL: u16 = 2;
 const NOTIMP: u16 = 4;
+const REFUSED: u16 = 5;
 /// Seconds a client may keep an answer: short, the proof lasts as long as the tests.
 const TTL: u32 = 30;
 
@@ -62,7 +63,10 @@ pub fn answer(query: &[u8], resolver: &mut dyn Resolver) -> Option<Vec<u8>> {
         if qtype == A || qtype == 28 {
             resolver.asked(&name);
         }
-        match (qtype == A).then(|| resolver.resolve(&name)) {
+        // A name the report could not carry gets no address: no connection can go to it.
+        let reportable = super::wire::host_name(name.as_bytes()).as_deref() == Some(name.as_str());
+        match (qtype == A && reportable).then(|| resolver.resolve(&name)) {
+            _ if !reportable => (REFUSED, None),
             Some(None) => (SERVFAIL, None),
             Some(Some(ip)) => (NOERROR, Some(ip)),
             None => (NOERROR, None),
@@ -168,6 +172,20 @@ mod tests {
         assert_eq!(
             table.asked,
             ["api.openai.com", "telemetry.example.org", "api.openai.com"]
+        );
+    }
+
+    #[test]
+    fn a_name_the_report_cannot_carry_gets_no_address() {
+        let mut table = Table::default();
+        let a = answer(&query("bad*name.example", A), &mut table).unwrap();
+        assert_eq!(u16::from_be_bytes([a[2], a[3]]) & 0x000f, REFUSED);
+        assert_eq!(&a[4..8], &[0, 1, 0, 0], "no address");
+        assert!(table.given.is_empty());
+        assert_eq!(
+            table.asked,
+            ["bad*name.example"],
+            "the relay still hears of it"
         );
     }
 

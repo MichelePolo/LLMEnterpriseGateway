@@ -655,6 +655,10 @@ fn network(owner: &str, id: &str) -> Result<(String, Net), Failure> {
             "network",
             "create",
             "--internal",
+            // No address of the host on the bridge: through it, the containers would reach
+            // every service of the host that listens on all its addresses.
+            "--opt",
+            "com.docker.network.bridge.gateway_mode_ipv4=isolated",
             "--subnet",
             &subnet.to_string(),
             "--ip-range",
@@ -664,6 +668,16 @@ fn network(owner: &str, id: &str) -> Result<(String, Net), Failure> {
             &name,
         ])?;
         if out.status.success() {
+            let routes = fs::read_to_string("/proc/net/route").unwrap_or_default();
+            if host_route(&routes, subnet) {
+                let _ = docker_out(&["network", "rm", &name]);
+                return Err(Failure::new(
+                    Code::ConfineNetworkUnavailable,
+                    "Docker ha creato la rete della prova con un indirizzo dell'host: il container raggiungerebbe i servizi dell'host.",
+                    "Aggiorna Docker a una versione che conosca l'opzione com.docker.network.bridge.gateway_mode_ipv4=isolated delle reti interne, poi riprova.",
+                )
+                .with_details(json!({ "network": subnet.to_string() })));
+            }
             return Ok((name, subnet));
         }
         last = docker::last_lines(&out.stderr);
@@ -677,6 +691,24 @@ fn network(owner: &str, id: &str) -> Result<(String, Net), Failure> {
         "Se Docker dice che le sottoreti si sovrappongono, togli le reti che non servono più (docker network prune); altrimenti segui la sua risposta.",
     )
     .with_details(json!({ "docker": last })))
+}
+
+/// Whether the routing table of the host (`/proc/net/route`) reaches `subnet` directly:
+/// the sign that the bridge of the network has an address of the host. The table prints
+/// addresses in the byte order of the host.
+fn host_route(table: &str, subnet: Net) -> bool {
+    table.lines().skip(1).any(|line| {
+        let fields: Vec<&str> = line.split_whitespace().collect();
+        let (Some(dst), Some(mask)) = (fields.get(1), fields.get(7)) else {
+            return false;
+        };
+        let (Ok(dst), Ok(mask)) = (u32::from_str_radix(dst, 16), u32::from_str_radix(mask, 16))
+        else {
+            return false;
+        };
+        Ipv4Addr::from(dst.to_ne_bytes()) == subnet.base
+            && u32::from_be_bytes(mask.to_ne_bytes()).count_ones() == u32::from(subnet.len)
+    })
 }
 
 /// `type=bind,source=…,target=…`, with the fields quoted as CSV when a path has a comma.
@@ -767,6 +799,8 @@ fn start_sentinel(
         "/run/lgw/relay.sock",
         "--names",
         &names.to_string(),
+        "--address",
+        &ip.to_string(),
         "--gateway",
         &format!("{}:{}", setup.gateway_name, setup.gateway_port),
     ]
@@ -1163,6 +1197,20 @@ mod tests {
             setup_of("--image i --key-file k --url http://h:1 --allow db:1 --allow DB:1 -- true")
                 .unwrap_err();
         assert_eq!(e.code, Code::UsageInvalid);
+    }
+
+    #[test]
+    fn a_route_of_the_host_to_the_subnet_means_the_bridge_has_its_address() {
+        let table = "Iface\tDestination\tGateway \tFlags\tRefCnt\tUse\tMetric\tMask\t\tMTU\tWindow\tIRTT\n\
+                     wlan0\t00000000\t0101A8C0\t0003\t0\t0\t600\t00000000\t0\t0\t0\n\
+                     br-d7830ccc0267\t00F0D50A\t00000000\t0001\t0\t0\t0\t00F0FFFF\t0\t0\t0\n";
+        let at = |third| Net {
+            base: Ipv4Addr::new(10, 213, third, 0),
+            len: 20,
+        };
+        assert!(host_route(table, at(240)));
+        assert!(!host_route(table, at(0)), "another subnet");
+        assert!(!host_route("", at(240)));
     }
 
     #[test]
