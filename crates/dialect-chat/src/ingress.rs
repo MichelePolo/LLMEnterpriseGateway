@@ -379,6 +379,11 @@ pub fn parse_request(
     let obj = body
         .as_object()
         .ok_or_else(|| invalid("body must be a JSON object", "body"))?;
+    client.unknown_fields = lgw_canonical::unknown_fields(
+        obj.keys()
+            .map(String::as_str)
+            .filter(|k| !KNOWN.contains(k)),
+    );
     let model = body
         .get("model")
         .and_then(Value::as_str)

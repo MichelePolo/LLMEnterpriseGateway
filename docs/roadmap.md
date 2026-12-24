@@ -15,7 +15,7 @@ lavoro esplorativo dichiarato.
 | 5b. CLI di coding | Claude Code via Messages con inoltro fedele, Codex CLI via Responses, una CLI Chat Completions | Sessioni reali registrate funzionanti ([clients.md](clients.md#criteri-di-accettazione)) | Fatto (Codex e Aider verificati in sessioni reali; la prova reale di Claude Code, rinviata per mancanza di credito API, è riuscita nella 6.5 il 2026-12-15) |
 | 6. MVP | Tutte le funzioni del perimetro del primo rilascio ([vision.md](vision.md#perimetro)), in sei sotto-fasi | Un criterio per sotto-fase (sotto) | Fatto il 2026-12-16 (6.3 provata con Google, 6.4 sul PC il 2026-12-14, 6.5 e 6.6 il 2026-12-16; xAI solo con un provider finto, la prova vera passa alla 7.6) |
 | 7. Primo rilascio | Aggiornamenti senza fermare il traffico, credenziali dall'Admin API, chat nella console, sicurezza, più nodi, pacchetto e guida d'installazione per agenti ([ADR-0030](adr/0030-installazione-eseguibile-da-un-agente.md)), misure finali, configurazione iniziale in locale con Ollama e le CLI di coding ([ADR-0052](adr/0052-configurazione-iniziale-in-locale.md)) | Un criterio per sotto-fase (sotto); il primo rilascio pubblico chiude la fase | Fatto il 2026-12-21 con la 0.5.0, il primo rilascio pubblico. Restano due prove di Michele: Codex nella prova con un agente (7.5), xAI con la chiave vera e le tracce verso Bifrost (7.6) |
-| 8. Verificabilità | Vincoli dichiarati dall'applicazione e ricevuta di ogni richiesta ([ADR-0054](adr/0054-vincoli-della-richiesta-e-ricevuta.md)), prova di confinamento con `lgw confine` ([ADR-0055](adr/0055-prova-di-confinamento.md)), prove di capacità, operazioni da agente | Un criterio per sotto-fase (sotto); un'applicazione reale usa vincoli e ricevute e passa la prova di confinamento nella sua CI | In corso: ADR 0054 e 0055 accettati il 2026-12-24; lo stesso giorno i contratti della 8.1, nel nodo vincoli, modalità, ricevuta e anteprima, e le ricevute nel ledger e nell'Admin API |
+| 8. Verificabilità | Vincoli dichiarati dall'applicazione e ricevuta di ogni richiesta ([ADR-0054](adr/0054-vincoli-della-richiesta-e-ricevuta.md)), prova di confinamento con `lgw confine` ([ADR-0055](adr/0055-prova-di-confinamento.md)), prove di capacità, operazioni da agente, inoltro dei campi sconosciuti | Un criterio per sotto-fase (sotto); un'applicazione reale usa vincoli e ricevute e passa la prova di confinamento nella sua CI | In corso: ADR 0054 e 0055 accettati il 2026-12-24; lo stesso giorno i contratti della 8.1, nel nodo vincoli, modalità, ricevuta e anteprima, e le ricevute nel ledger e nell'Admin API |
 
 ## Prossimo passo consigliato
 
@@ -1548,8 +1548,13 @@ Il lavoro, in ordine:
      chiamare, e se non li sa dire la destinazione esce dal piano in `strict`;
    - il codice d'errore viaggia nel nuovo `CanonicalError.code` (modello canonico 0.2.1).
 
-   Resta aperta la sorte dei campi fuori dal modello canonico in `strict`
-   ([domanda](open-questions.md#verificabilità)).
+   I campi fuori dal modello canonico, decisi il 2026-12-24 (scelta di Michele): un campo
+   di primo livello che il gateway non conosce e che si perde diventa un avviso
+   `parameter_dropped` con il nome scritto dal client, al più 16 nomi più `*`
+   ([regole](spec/inference-api.md#campi-sconosciuti)). In `strict` toglie le destinazioni
+   tradotte; su Chat Completions, che non ha inoltro fedele, le toglie tutte. Il passo
+   successivo, l'inoltro con un elenco ammesso, è la
+   [8.5](#fase-85-inoltro-dei-campi-sconosciuti).
 
    Ricevuta fatta lo stesso giorno:
    - `x-gateway-receipt` su ogni risposta dopo il piano, anche in streaming, perché gli
@@ -1643,6 +1648,35 @@ Ogni pezzo arriva con la sua specifica, e con un ADR se cambia una scelta.
 
 **Criterio di uscita:** dopo `lgw upgrade`, un agente segue la guida e verifica
 l'installazione con questi comandi, nella prova della guida in CI.
+
+### Fase 8.5: inoltro dei campi sconosciuti
+
+Scelta di Michele del 2026-12-24, insieme alla regola della 8.1: oggi un campo che il
+gateway non conosce si perde verso ogni destinazione che non riceve il corpo originale, e
+l'avviso lo dice. Su Chat Completions si perde sempre, anche verso OpenAI, che lo
+capirebbe: una richiesta con `logprobs` non ha i logprobs, e in `strict` non passa.
+
+La 8.5 inoltra i campi sconosciuti di Chat Completions alle destinazioni che parlano Chat
+Completions, come l'inoltro fedele fa già per Messages e Responses. Il modello canonico ha
+già il principio (i campi sconosciuti viaggiano nell'area di estensione `ext`), ma oggi
+nessun dialetto lo usa.
+
+- **Solo un elenco ammesso, mai tutto.** Un campo sconosciuto può accendere funzioni del
+  provider che il gateway non vede. Per esempio `store: true` fa conservare i dati presso
+  OpenAI, contro la politica dei payload e la residenza dei dati. Oppure una ricerca web a
+  pagamento sfugge al metering (invariante 2). Ogni campo dell'elenco va guardato per costo,
+  dati conservati e chiamate verso l'esterno.
+- **Avvisi.** Un campo inoltrato non dà avviso verso quelle destinazioni; verso le altre,
+  per esempio Anthropic, resta `parameter_dropped`, e in `strict` le toglie.
+
+Non dipende dalle 8.2-8.4: parte quando un'applicazione ne ha bisogno, con `logprobs`
+come primo candidato. Prima del codice serve un ADR, perché cambia la traduzione di Chat
+Completions e l'uso dell'area di estensione: chi decide l'elenco, se un'organizzazione può
+restringerlo, come le policy lo vedono.
+
+**Criterio di uscita:** `logprobs` arriva a un deployment OpenAI-compatibile e torna nella
+risposta, senza avviso. Con `mode=strict` la stessa richiesta passa verso quel deployment
+e toglie Anthropic dal piano. Un campo fuori dall'elenco resta un avviso.
 
 ### Criterio di uscita della fase
 

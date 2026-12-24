@@ -474,6 +474,7 @@ mod tests {
                 forwardable_headers: None,
                 metadata: None,
                 constraints: None,
+                unknown_fields: None,
             },
             ext: None,
         }

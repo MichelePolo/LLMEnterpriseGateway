@@ -670,6 +670,7 @@ event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n";
                 ),
                 metadata: None,
                 constraints: None,
+                unknown_fields: None,
             },
             ext: None,
         }

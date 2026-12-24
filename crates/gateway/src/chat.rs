@@ -82,6 +82,7 @@ pub async fn chat_completions(
         forwardable_headers: None,
         metadata: None,
         constraints: None,
+        unknown_fields: None,
     };
     let (mut request, options) = match ingress::parse_request(&json, request_id.clone(), client) {
         Ok(r) => r,

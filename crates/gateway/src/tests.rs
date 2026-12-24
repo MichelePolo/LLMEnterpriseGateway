@@ -3031,3 +3031,118 @@ async fn a_dry_run_counts_in_the_rate_limits() {
         );
     }
 }
+
+/// A field the gateway does not understand is a warning wherever it is lost: always on
+/// Chat Completions, only towards translated destinations on Messages and Responses.
+#[tokio::test]
+async fn unknown_fields_are_warnings_where_they_are_lost() {
+    let (state, sink) = node_with(&fake_ollama().await, disclosed).await;
+    let mut body = chat("local-chat", false);
+    body["logprobs"] = json!(true);
+    let (status, h, out) = call(&state, body.clone(), Some(KEY)).await;
+    assert_eq!(status, StatusCode::OK, "{out}");
+    assert_eq!(receipt(&h)["warnings"], r#"("parameter_dropped:logprobs")"#);
+    let ev = events(&sink, 1).await;
+    assert_eq!(
+        ev[0].data["warnings"],
+        json!([{"code": "parameter_dropped", "field": "logprobs"}])
+    );
+
+    // strict: Chat Completions has no faithful forwarding, so no destination is left.
+    let (status, _, out) = chat_with(&state, body, "mode=strict").await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{out}");
+    let v: Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(v["error"]["code"], "constraints_unsatisfiable");
+    let message = v["error"]["message"].as_str().unwrap();
+    assert!(message.contains("parameter_dropped:logprobs"), "{message}");
+
+    // Messages: Anthropic receives the body as it is, Ollama loses the field.
+    let messages =
+        json!({"model": "local-chat", "max_tokens": 10, "context_management": {"edits": []},
+        "messages": [{"role": "user", "content": "Ciao"}]})
+        .to_string();
+    let lost = json!([{"code": "parameter_dropped", "field": "context_management"}]);
+    let (status, _, out) = dry_run(&state, "/v1/messages", messages.clone(), None).await;
+    let d = plan(status, &out)["destinations"].clone();
+    assert_eq!(d[0]["deployment_id"], "dep_ollamanimble");
+    assert_eq!(d[0]["warnings"], lost);
+    assert_eq!(d[1]["deployment_id"], "dep_claudehaiku");
+    assert_eq!(d[1]["warnings"], json!([]));
+    let (status, _, out) = dry_run(&state, "/v1/messages", messages, Some("mode=strict")).await;
+    let d = plan(status, &out)["destinations"].clone();
+    assert_eq!(
+        d[0]["removed_by"],
+        json!({"reason": "strict", "warnings": lost})
+    );
+    assert_eq!(d[1]["attempt"], 1);
+
+    // Responses towards OpenAI in faithful mode: the field arrives, no warning.
+    let mut codex: Value = serde_json::from_str(&codex_body("codex-fast", false)).unwrap();
+    codex["service_hint"] = json!("x");
+    let (status, _, out) = dry_run(
+        &state,
+        "/v1/responses",
+        codex.to_string(),
+        Some("mode=strict"),
+    )
+    .await;
+    let d = plan(status, &out)["destinations"].clone();
+    assert_eq!(d[0]["translated"], false);
+    assert_eq!(d[0]["warnings"], json!([]));
+
+    // Embeddings have no faithful forwarding either.
+    let embed = json!({"model": "embed-local", "input": "Ciao", "truncate": true}).to_string();
+    let (state, _) = node_with("http://127.0.0.1:9", with_embeddings).await;
+    let (status, _, out) = dry_run(&state, "/v1/embeddings", embed, Some("mode=strict")).await;
+    let p = plan(status, &out);
+    assert_eq!(p["error"]["code"], "constraints_unsatisfiable");
+    assert_eq!(
+        p["destinations"][0]["removed_by"],
+        json!({"reason": "strict", "warnings": [{"code": "parameter_dropped", "field": "truncate"}]})
+    );
+}
+
+/// The client chooses the names of unknown fields: a thousand invented fields, and names
+/// that are not plain identifiers, are 16 names and `*` in the receipt and in the event
+/// (docs/security.md).
+#[tokio::test]
+async fn a_thousand_unknown_fields_are_sixteen_names_and_a_star() {
+    let (state, sink) = node(&fake_ollama().await).await;
+    let mut body = chat("local-chat", false);
+    for i in 0..1000 {
+        body[format!("f{i:04}")] = json!(1);
+    }
+    body["\"; drop=?1"] = json!(1);
+    body["x".repeat(5000)] = json!(1);
+    let (status, h, out) = call(&state, body, Some(KEY)).await;
+    assert_eq!(status, StatusCode::OK, "{out}");
+    let raw = h[RECEIPT].to_str().unwrap();
+    assert!(raw.len() < 600, "{raw}");
+    assert!(!raw.contains("warnings_omitted"), "{raw}");
+    assert!(!raw.contains("drop="), "{raw}");
+    let r = receipt(&h);
+    assert!(
+        r["warnings"].starts_with(r#"("parameter_dropped:*" "parameter_dropped:f0000""#),
+        "{raw}"
+    );
+    assert!(
+        r["warnings"].ends_with(r#""parameter_dropped:f0015")"#),
+        "{raw}"
+    );
+
+    let ev = events(&sink, 1).await;
+    let warnings = ev[0].data["warnings"].as_array().unwrap();
+    assert_eq!(warnings.len(), 17);
+    assert_eq!(
+        warnings[0],
+        json!({"code": "parameter_dropped", "field": "*"})
+    );
+    let schema: Value = serde_json::from_str(include_str!(
+        "../../../spec/schemas/events/0.1/usage.schema.json"
+    ))
+    .unwrap();
+    let doc = serde_json::to_value(&ev[0]).unwrap();
+    let validator = jsonschema::validator_for(&schema).unwrap();
+    let errors: Vec<String> = validator.iter_errors(&doc).map(|e| e.to_string()).collect();
+    assert!(errors.is_empty(), "{errors:?}");
+}

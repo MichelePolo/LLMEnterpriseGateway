@@ -13,7 +13,7 @@ use lgw_adapter_openai_compatible::OpenAiCompatibleAdapter;
 use lgw_canonical::{
     CanonicalError, CanonicalRequest, CanonicalResponse, ConstraintMode, DeploymentFamily, Dialect,
     EmbeddingRequest, EmbeddingResponse, ErrorCategory, GatewayCode, ProviderErrorDetail,
-    ProviderFamily as CanonicalFamily, RequestConstraints, Warning,
+    ProviderFamily as CanonicalFamily, RequestConstraints, Warning, WarningCode,
 };
 use lgw_config::secrets::NodeKey;
 use lgw_config::{AdapterKind, FallbackOn, LogicalModel, ProviderFamily, RouteTarget, Snapshot};
@@ -64,15 +64,30 @@ impl Target {
         }
     }
 
-    /// The warnings born on `request` going to this target, empty when nothing is
-    /// translated: a body forwarded unchanged, or embeddings. `None` when the adapter
-    /// cannot tell before the call (SPI `request_warnings`).
+    /// The warnings born on `request` going to this target: those of the translation (SPI
+    /// `request_warnings`), and a `parameter_dropped` for each field of the body the gateway
+    /// does not understand, which only a body forwarded unchanged carries
+    /// (docs/spec/inference-api.md#campi-sconosciuti). Empty for a body forwarded
+    /// unchanged. `None` when the adapter cannot tell before the call.
     pub fn request_warnings(&self, request: RouteRequest<'_>) -> Option<Vec<Warning>> {
-        match request {
-            RouteRequest::Embeddings(_) => Some(Vec::new()),
-            RouteRequest::Chat(r) if self.forwards(r.client.dialect) => Some(Vec::new()),
-            RouteRequest::Chat(r) => self.adapter.request_warnings(&self.deployment, r),
-        }
+        let (client, mut out) = match request {
+            RouteRequest::Chat(r) if self.forwards(r.client.dialect) => return Some(Vec::new()),
+            RouteRequest::Chat(r) => (
+                &r.client,
+                self.adapter.request_warnings(&self.deployment, r)?,
+            ),
+            RouteRequest::Embeddings(r) => (&r.client, Vec::new()),
+        };
+        out.extend(client.unknown_fields.iter().flatten().map(|f| {
+            Warning {
+                code: WarningCode::ParameterDropped,
+                message: "the gateway does not understand this field: only a body forwarded \
+                      unchanged carries it"
+                    .into(),
+                field: Some(f.clone()),
+            }
+        }));
+        Some(out)
     }
 }
 

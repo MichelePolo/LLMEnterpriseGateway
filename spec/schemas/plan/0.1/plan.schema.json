@@ -150,7 +150,7 @@
       "additionalProperties": false
     },
     "Warning": {
-      "description": "Un avviso del modello canonico, senza il messaggio e con il campo senza indici (messages[].content[]), come nella ricevuta.",
+      "description": "Un avviso del modello canonico, senza il messaggio e con il campo senza indici (messages[].content[]), come nella ricevuta; per un campo sconosciuto del corpo, il nome scritto dal client.",
       "type": "object",
       "required": [
         "code"
