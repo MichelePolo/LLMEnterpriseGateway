@@ -119,6 +119,8 @@ struct Admitted {
     request: lgw_canonical::CanonicalRequest,
     key: lgw_config::ApiKey,
     headers: BTreeMap<String, String>,
+    /// `x-gateway-dry-run: ?1`.
+    dry_run: bool,
 }
 
 /// `chat`: the endpoint also accepts a console chat token (only `/v1/messages`, ADR-0036).
@@ -180,6 +182,7 @@ fn prepare(
         request,
         key,
         headers: forwardable_headers,
+        dry_run: crate::dry_run::requested(headers)?,
     })
 }
 
@@ -238,7 +241,10 @@ pub async fn messages(
             },
         }),
     };
-    faithful::serve(&ctx, &a.runtime, &a.key, &a.request, &body, dialectal).await
+    faithful::serve(
+        &ctx, &a.runtime, &a.key, &a.request, &body, dialectal, a.dry_run,
+    )
+    .await
 }
 
 /// The Messages stream towards a client served by another family.
@@ -287,6 +293,22 @@ pub async fn count_tokens(
     // The policies apply here too: the prompt still reaches the provider. The record is
     // only a carrier for admit and is never written.
     let mut record = new_record(&a.runtime, &a.key, &a.request, Dialect::Messages);
+    if a.dry_run {
+        // The plan of /v1/messages; counting uses its first attempt and no rate limit.
+        let ctx = Ctx {
+            state: &state,
+            request_id: request_id.clone(),
+            started: Instant::now(),
+            dialect: Dialect::Messages,
+            render: error_response,
+        };
+        if let Err(e) = check_tenant_scope(&body, STATEFUL) {
+            return crate::dry_run::refuse(&ctx, &record, &e);
+        }
+        let request = RouteRequest::Chat(&a.request);
+        return crate::dry_run::answer(&ctx, &a.runtime, &a.key, request, record, &body, false)
+            .await;
+    }
     let targets = match check_tenant_scope(&body, STATEFUL)
         .and_then(|()| admit(&a.runtime, &a.key, &a.request, &mut record))
     {

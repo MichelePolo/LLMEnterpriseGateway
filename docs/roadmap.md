@@ -15,7 +15,7 @@ lavoro esplorativo dichiarato.
 | 5b. CLI di coding | Claude Code via Messages con inoltro fedele, Codex CLI via Responses, una CLI Chat Completions | Sessioni reali registrate funzionanti ([clients.md](clients.md#criteri-di-accettazione)) | Fatto (Codex e Aider verificati in sessioni reali; la prova reale di Claude Code, rinviata per mancanza di credito API, è riuscita nella 6.5 il 2026-12-15) |
 | 6. MVP | Tutte le funzioni del perimetro del primo rilascio ([vision.md](vision.md#perimetro)), in sei sotto-fasi | Un criterio per sotto-fase (sotto) | Fatto il 2026-12-16 (6.3 provata con Google, 6.4 sul PC il 2026-12-14, 6.5 e 6.6 il 2026-12-16; xAI solo con un provider finto, la prova vera passa alla 7.6) |
 | 7. Primo rilascio | Aggiornamenti senza fermare il traffico, credenziali dall'Admin API, chat nella console, sicurezza, più nodi, pacchetto e guida d'installazione per agenti ([ADR-0030](adr/0030-installazione-eseguibile-da-un-agente.md)), misure finali, configurazione iniziale in locale con Ollama e le CLI di coding ([ADR-0052](adr/0052-configurazione-iniziale-in-locale.md)) | Un criterio per sotto-fase (sotto); il primo rilascio pubblico chiude la fase | Fatto il 2026-12-21 con la 0.5.0, il primo rilascio pubblico. Restano due prove di Michele: Codex nella prova con un agente (7.5), xAI con la chiave vera e le tracce verso Bifrost (7.6) |
-| 8. Verificabilità | Vincoli dichiarati dall'applicazione e ricevuta di ogni richiesta ([ADR-0054](adr/0054-vincoli-della-richiesta-e-ricevuta.md)), prova di confinamento con `lgw confine` ([ADR-0055](adr/0055-prova-di-confinamento.md)), prove di capacità, operazioni da agente | Un criterio per sotto-fase (sotto); un'applicazione reale usa vincoli e ricevute e passa la prova di confinamento nella sua CI | In corso: ADR 0054 e 0055 accettati il 2026-12-24; lo stesso giorno i contratti della 8.1, nel nodo vincoli, modalità e ricevuta, e le ricevute nel ledger e nell'Admin API |
+| 8. Verificabilità | Vincoli dichiarati dall'applicazione e ricevuta di ogni richiesta ([ADR-0054](adr/0054-vincoli-della-richiesta-e-ricevuta.md)), prova di confinamento con `lgw confine` ([ADR-0055](adr/0055-prova-di-confinamento.md)), prove di capacità, operazioni da agente | Un criterio per sotto-fase (sotto); un'applicazione reale usa vincoli e ricevute e passa la prova di confinamento nella sua CI | In corso: ADR 0054 e 0055 accettati il 2026-12-24; lo stesso giorno i contratti della 8.1, nel nodo vincoli, modalità, ricevuta e anteprima, e le ricevute nel ledger e nell'Admin API |
 
 ## Prossimo passo consigliato
 
@@ -30,8 +30,9 @@ OpenAI, e xAI con una chiave vera, insieme alle tracce verso il sidecar Bifrost
 con gli ADR [0054](adr/0054-vincoli-della-richiesta-e-ricevuta.md) e
 [0055](adr/0055-prova-di-confinamento.md) accettati il 2026-12-24. I contratti della
 [8.1](#fase-81-contratto-verificabile-della-richiesta) sono scritti, il nodo applica vincoli
-e modalità e scrive la ricevuta, e il ledger conserva le ricevute, che l'Admin API legge con
-`GET /usage/receipts`: il prossimo passo è l'anteprima (`x-gateway-dry-run`).
+e modalità, scrive la ricevuta e risponde all'anteprima (`x-gateway-dry-run`), e il ledger
+conserva le ricevute, che l'Admin API legge con `GET /usage/receipts`: il prossimo passo è la
+documentazione d'uso, con un esempio per SDK.
 
 La fase 7 si è chiusa il 2026-12-21 con la 0.5.0, il primo rilascio pubblico, scelta di
 Michele dello stesso giorno. Versione 0.x: API e formati possono ancora cambiare da una
@@ -1565,6 +1566,18 @@ Il lavoro, in ordine:
    - le richieste registrate prima non hanno i campi nuovi: `local` manca, e il filtro
      non le trova né con `true` né con `false`.
 4. L'anteprima.
+
+   Fatta lo stesso giorno:
+   - il router calcola un piano con il passo che ha tolto ogni destinazione; la richiesta
+     vera e l'anteprima usano lo stesso calcolo, quindi l'errore del piano è quello che
+     darebbe la richiesta;
+   - tutti i dialetti rispondono, anche `count_tokens`, con lo stesso documento e la
+     ricevuta con zero tentativi, senza evento di consumo;
+   - un'anteprima con almeno un tentativo conta nei limiti di frequenza, come la richiesta
+     vera; gli errori prima del piano sono quelli della richiesta vera;
+   - scrivendo il codice, lo schema dell'anteprima (non ancora rilasciato) ha preso il
+     motivo `vector_space` per gli embedding, la capacità `adapter` e gli avvisi di
+     `strict` facoltativi, per l'adattatore che non li sa dire prima della chiamata.
 5. La documentazione d'uso, con un esempio per SDK.
 
 **Criterio di uscita:** una prova automatica in CI, con una rotta mista e due provider

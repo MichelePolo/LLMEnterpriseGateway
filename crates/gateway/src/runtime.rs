@@ -400,54 +400,25 @@ impl Runtime {
         })
     }
 
-    /// Targets able to serve `request`, best first, at most `route.max_attempts`. The
-    /// targets an access policy forbids leave the plan; if none is left, the request gets
-    /// a permission error and `denied_by` the ids of the policies that forbade them. Then
-    /// the request's constraints remove targets (ADR-0054); if none is left, the request
-    /// gets `constraints_unsatisfiable`. With `fallback=?0` the plan has one target.
-    pub fn plan(
+    /// The plan of `request` and how it came about: every target of the route with the
+    /// first stage that removed it or its attempt (docs/spec/inference-api.md#anteprima).
+    /// The stages, in order: capabilities (and the vector space of an embedding route),
+    /// access policies, the request's constraints (ADR-0054), then the routing strategy
+    /// and the attempts the route allows, one with `fallback=?0`. A stage that removes
+    /// every target ends the plan with the error the request gets: `unsupported_feature`,
+    /// a permission error with the ids of the policies, or `constraints_unsatisfiable`.
+    ///
+    /// `Err` is for what comes before any target: an `n` the logical model does not allow,
+    /// an unknown strategy.
+    pub fn route(
         &self,
         model: &LogicalModel,
         request: RouteRequest<'_>,
         gate: &Gate<'_>,
-        denied_by: &mut Vec<String>,
-    ) -> Result<Vec<Target>, CanonicalError> {
-        let targets = match request {
-            RouteRequest::Chat(req) => self.chat_targets(model, req)?,
-            RouteRequest::Embeddings(_) => self.embedding_targets(model)?,
-        };
-        let candidates: Vec<Candidate> = targets
-            .into_iter()
-            .map(|t| Candidate {
-                deployment_id: t.deployment_id.clone(),
-                priority: t.priority,
-                weight: t.weight,
-                health: Health::Healthy,
-            })
-            .collect();
-        let candidates = self.allowed(model, candidates, gate, denied_by)?;
-        if candidates.is_empty() {
-            return Err(no_target(
-                format!(
-                    "nessun deployment del modello {} supporta questa richiesta",
-                    model.name
-                ),
-                None,
-            ));
+    ) -> Result<Routed, CanonicalError> {
+        if let RouteRequest::Chat(req) = request {
+            check_choices(model, req)?;
         }
-        let constraints = match request {
-            RouteRequest::Chat(r) => r.client.constraints.as_ref(),
-            RouteRequest::Embeddings(r) => r.client.constraints.as_ref(),
-        };
-        let candidates = match constraints {
-            Some(c) => self.constrained(model, request, c, candidates)?,
-            None => candidates,
-        };
-        let attempts = if constraints.is_some_and(|c| !c.fallback) {
-            1
-        } else {
-            model.route.max_attempts as usize
-        };
         let strategy = self
             .strategies
             .iter()
@@ -461,64 +432,237 @@ impl Runtime {
                 provider: None,
                 code: None,
             })?;
-        Ok(strategy
-            .rank(request, &candidates)
-            .iter()
-            .filter_map(|id| self.target(id))
-            .take(attempts)
-            .collect())
-    }
-}
+        let mut routed = Routed {
+            targets: Vec::new(),
+            steps: self.steps(model),
+            error: None,
+            denied_by: Vec::new(),
+        };
 
-impl Runtime {
-    /// Route targets that can serve a conversation: chat deployments, with `n` and tools
-    /// when the request asks for them.
-    fn chat_targets<'m>(
-        &self,
-        model: &'m LogicalModel,
-        request: &lgw_canonical::CanonicalRequest,
-    ) -> Result<Vec<&'m RouteTarget>, CanonicalError> {
-        let n = request.generation.as_ref().and_then(|g| g.n).unwrap_or(1);
-        if n > 1 {
-            if !model.allow_multiple_choices {
-                return Err(no_target(
-                    format!("Il modello logico {} non consente n > 1", model.name),
-                    Some("n"),
-                ));
-            }
-            if n > model.max_n.unwrap_or(4) {
-                return Err(no_target(
-                    format!(
-                        "Il modello logico {} consente al massimo n = {}",
-                        model.name,
-                        model.max_n.unwrap_or(4)
-                    ),
-                    Some("n"),
-                ));
+        for s in &mut routed.steps {
+            let missing = self.missing(request, &s.deployment_id);
+            if !missing.is_empty() {
+                s.removed = Some(Removal::Capability(missing));
             }
         }
-        let wants_tools = request.tools.as_ref().is_some_and(|t| !t.is_empty());
-        Ok(model
+        if let RouteRequest::Embeddings(_) = request {
+            self.keep_vector_space(model, &mut routed.steps);
+        }
+        if open(&mut routed.steps).next().is_none() {
+            let no_embeddings = matches!(request, RouteRequest::Embeddings(_))
+                && routed.steps.iter().all(|s| {
+                    matches!(&s.removed, Some(Removal::Capability(c)) if c.contains(&"embeddings"))
+                });
+            routed.error = Some(if no_embeddings {
+                no_target(
+                    format!(
+                        "Il modello logico {} non ha deployment di embedding",
+                        model.name
+                    ),
+                    Some("model"),
+                )
+            } else {
+                no_target(
+                    format!(
+                        "nessun deployment del modello {} supporta questa richiesta",
+                        model.name
+                    ),
+                    None,
+                )
+            });
+            return Ok(routed);
+        }
+
+        if self.policies.applies_to(gate.who.organization_id) {
+            let mut forbidden = Vec::new();
+            for s in open(&mut routed.steps) {
+                let ids = self.forbidden_by(model, gate, &s.deployment_id);
+                if !ids.is_empty() {
+                    forbidden.extend(ids.iter().cloned());
+                    s.removed = Some(Removal::Policy(ids));
+                }
+            }
+            if open(&mut routed.steps).next().is_none() {
+                forbidden.sort();
+                forbidden.dedup();
+                routed.error = Some(CanonicalError {
+                    category: ErrorCategory::Permission,
+                    retryable: false,
+                    retry_after: None,
+                    message: format!(
+                        "Le policy dell'organizzazione non consentono il modello {} per questa richiesta ({})",
+                        model.name,
+                        forbidden.join(", ")
+                    ),
+                    field: Some("model".into()),
+                    provider: None,
+                    code: None,
+                });
+                routed.denied_by = forbidden;
+                return Ok(routed);
+            }
+        }
+
+        let constraints = match request {
+            RouteRequest::Chat(r) => r.client.constraints.as_ref(),
+            RouteRequest::Embeddings(r) => r.client.constraints.as_ref(),
+        };
+        if let Some(c) = constraints {
+            let mut removed = Vec::new();
+            for s in open(&mut routed.steps) {
+                if let Some(r) = self.removal(request, c, &s.deployment_id) {
+                    removed.push(r.clone());
+                    s.removed = Some(r);
+                }
+            }
+            if open(&mut routed.steps).next().is_none() {
+                routed.error = Some(unsatisfiable(model, &removed));
+                return Ok(routed);
+            }
+        }
+
+        let one = constraints.is_some_and(|c| !c.fallback);
+        let (attempts, past) = if one {
+            (1, Removal::Fallback)
+        } else {
+            (model.route.max_attempts as usize, Removal::MaxAttempts)
+        };
+        let candidates: Vec<Candidate> = open(&mut routed.steps)
+            .map(|s| Candidate {
+                deployment_id: s.deployment_id.clone(),
+                priority: s.priority,
+                weight: s.weight,
+                health: Health::Healthy,
+            })
+            .collect();
+        for id in strategy.rank(request, &candidates) {
+            let Some(s) = routed
+                .steps
+                .iter_mut()
+                .find(|s| s.deployment_id == id && s.removed.is_none() && s.attempt.is_none())
+            else {
+                continue;
+            };
+            if routed.targets.len() >= attempts {
+                s.removed = Some(past.clone());
+                continue;
+            }
+            match self.target(&id) {
+                Some(t) => {
+                    routed.targets.push(t);
+                    s.attempt = Some(routed.targets.len());
+                }
+                None => s.removed = Some(Removal::Capability(vec!["adapter"])),
+            }
+        }
+        // A candidate the strategy did not rank is not tried.
+        for s in open(&mut routed.steps) {
+            if s.attempt.is_none() {
+                s.removed = Some(past.clone());
+            }
+        }
+        if routed.targets.is_empty() {
+            routed.error = Some(no_target(
+                format!(
+                    "nessun deployment del modello {} supporta questa richiesta",
+                    model.name
+                ),
+                None,
+            ));
+        }
+        Ok(routed)
+    }
+
+    /// The targets to try, best first: [`Runtime::route`] for the real request. A request
+    /// that the policies refuse leaves their ids in `denied_by`.
+    pub fn plan(
+        &self,
+        model: &LogicalModel,
+        request: RouteRequest<'_>,
+        gate: &Gate<'_>,
+        denied_by: &mut Vec<String>,
+    ) -> Result<Vec<Target>, CanonicalError> {
+        let routed = self.route(model, request, gate)?;
+        *denied_by = routed.denied_by;
+        match routed.error {
+            Some(e) => Err(e),
+            None => Ok(routed.targets),
+        }
+    }
+
+    /// The targets of the route whose deployment and provider are in the snapshot, in
+    /// route order, none removed yet.
+    fn steps(&self, model: &LogicalModel) -> Vec<Step> {
+        model
             .route
             .targets
             .iter()
-            .filter(|t| {
-                self.snapshot.deployment(&t.deployment_id).is_some_and(|d| {
-                    d.capabilities.chat
-                        && (n <= 1 || d.capabilities.supports_n)
-                        && (!wants_tools || d.capabilities.tools)
+            .enumerate()
+            .filter_map(|(i, t)| {
+                let d = self.snapshot.deployment(&t.deployment_id)?;
+                let p = self.snapshot.provider(&d.provider_id)?;
+                Some(Step {
+                    position: i + 1,
+                    deployment_id: d.id.clone(),
+                    provider_family: p.family,
+                    local: lgw_config::is_local(p, d),
+                    priority: t.priority,
+                    weight: t.weight,
+                    attempt: None,
+                    removed: None,
                 })
             })
-            .collect())
+            .collect()
     }
 
-    /// Route targets that can serve an embedding request: deployments with the
-    /// `embeddings` capability, then only those in the vector space of the route (rule 2
-    /// of `docs/spec/canonical-model.md#embedding`).
-    fn embedding_targets<'m>(
-        &self,
-        model: &'m LogicalModel,
-    ) -> Result<Vec<&'m RouteTarget>, CanonicalError> {
+    /// What the deployment lacks for `request`, with the names of the Admin API
+    /// capabilities, and `adapter` when this node cannot call its provider.
+    fn missing(&self, request: RouteRequest<'_>, deployment_id: &str) -> Vec<&'static str> {
+        let Some(d) = self.snapshot.deployment(deployment_id) else {
+            return vec!["adapter"];
+        };
+        let c = &d.capabilities;
+        let mut out = Vec::new();
+        match request {
+            RouteRequest::Chat(req) => {
+                let n = req.generation.as_ref().and_then(|g| g.n).unwrap_or(1);
+                let wants_tools = req.tools.as_ref().is_some_and(|t| !t.is_empty());
+                if !c.chat {
+                    out.push("chat");
+                }
+                if wants_tools && !c.tools {
+                    out.push("tools");
+                }
+                if n > 1 && !c.supports_n {
+                    out.push("supports_n");
+                }
+            }
+            RouteRequest::Embeddings(_) => {
+                if !c.embeddings {
+                    out.push("embeddings");
+                }
+            }
+        }
+        let adapter = self
+            .snapshot
+            .provider(&d.provider_id)
+            .is_some_and(|p| match p.adapter {
+                AdapterKind::OpenaiCompatible => self
+                    .self_hosted
+                    .for_organization(&p.organization_id)
+                    .is_some(),
+                AdapterKind::Bifrost => self.bifrost.is_some(),
+            });
+        if !adapter {
+            out.push("adapter");
+        }
+        out
+    }
+
+    /// Rule 2 of embeddings: the targets outside the vector space of the route leave it.
+    /// The reference comes from the configuration, never from this node: every target
+    /// with the `embeddings` capability counts, even one this node cannot call.
+    fn keep_vector_space(&self, model: &LogicalModel, steps: &mut [Step]) {
         let embedding: Vec<(&RouteTarget, &str)> = model
             .route
             .targets
@@ -530,17 +674,84 @@ impl Runtime {
                     .map(|d| (t, d.upstream_model.as_str()))
             })
             .collect();
-        if embedding.is_empty() {
-            return Err(no_target(
-                format!(
-                    "Il modello logico {} non ha deployment di embedding",
-                    model.name
-                ),
-                Some("model"),
-            ));
+        let kept: Vec<&str> = same_vector_space(&embedding)
+            .iter()
+            .map(|t| t.deployment_id.as_str())
+            .collect();
+        for s in open(steps) {
+            if !kept.contains(&s.deployment_id.as_str()) {
+                s.removed = Some(Removal::VectorSpace);
+            }
         }
-        Ok(same_vector_space(&embedding))
     }
+
+    /// The access policies that forbid the deployment for this request; none when it is
+    /// allowed.
+    fn forbidden_by(
+        &self,
+        model: &LogicalModel,
+        gate: &Gate<'_>,
+        deployment_id: &str,
+    ) -> Vec<String> {
+        let Some(d) = self.snapshot.deployment(deployment_id) else {
+            return Vec::new();
+        };
+        let Some(p) = self.snapshot.provider(&d.provider_id) else {
+            return Vec::new();
+        };
+        let verdict = self.policies.check(
+            gate.who,
+            lgw_policy::Target {
+                deployment_id: &d.id,
+                model: &model.name,
+                family: p.family,
+                upstream_model: &d.upstream_model,
+                local: lgw_config::is_local(p, d),
+            },
+            &gate.context,
+        );
+        for e in &verdict.errors {
+            tracing::warn!(deployment = %d.id, error = %e, "access policy rule skipped");
+        }
+        if verdict.allowed {
+            Vec::new()
+        } else {
+            verdict.policy_ids
+        }
+    }
+}
+
+/// The targets not removed yet.
+fn open(steps: &mut [Step]) -> impl Iterator<Item = &mut Step> {
+    steps.iter_mut().filter(|s| s.removed.is_none())
+}
+
+/// What the logical model allows of `n`, before any target.
+fn check_choices(
+    model: &LogicalModel,
+    request: &lgw_canonical::CanonicalRequest,
+) -> Result<(), CanonicalError> {
+    let n = request.generation.as_ref().and_then(|g| g.n).unwrap_or(1);
+    if n <= 1 {
+        return Ok(());
+    }
+    if !model.allow_multiple_choices {
+        return Err(no_target(
+            format!("Il modello logico {} non consente n > 1", model.name),
+            Some("n"),
+        ));
+    }
+    if n > model.max_n.unwrap_or(4) {
+        return Err(no_target(
+            format!(
+                "Il modello logico {} consente al massimo n = {}",
+                model.name,
+                model.max_n.unwrap_or(4)
+            ),
+            Some("n"),
+        ));
+    }
+    Ok(())
 }
 
 /// Rule 2 of embeddings: one vector space per route. The reference is the upstream model
@@ -566,72 +777,17 @@ fn same_vector_space<'m>(targets: &[(&'m RouteTarget, &str)]) -> Vec<&'m RouteTa
         .collect()
 }
 
-impl Runtime {
-    /// Drops the candidates that an access policy forbids.
-    fn allowed(
-        &self,
-        model: &LogicalModel,
-        candidates: Vec<Candidate>,
-        gate: &Gate<'_>,
-        denied_by: &mut Vec<String>,
-    ) -> Result<Vec<Candidate>, CanonicalError> {
-        if candidates.is_empty() || !self.policies.applies_to(gate.who.organization_id) {
-            return Ok(candidates);
-        }
-        let mut forbidden = Vec::new();
-        let kept: Vec<Candidate> = candidates
-            .into_iter()
-            .filter(|c| {
-                let Some(d) = self.snapshot.deployment(&c.deployment_id) else {
-                    return false;
-                };
-                let Some(p) = self.snapshot.provider(&d.provider_id) else {
-                    return false;
-                };
-                let verdict = self.policies.check(
-                    gate.who,
-                    lgw_policy::Target {
-                        deployment_id: &d.id,
-                        model: &model.name,
-                        family: p.family,
-                        upstream_model: &d.upstream_model,
-                        local: lgw_config::is_local(p, d),
-                    },
-                    &gate.context,
-                );
-                for e in &verdict.errors {
-                    tracing::warn!(deployment = %d.id, error = %e, "access policy rule skipped");
-                }
-                forbidden.extend(verdict.policy_ids);
-                verdict.allowed
-            })
-            .collect();
-        if kept.is_empty() {
-            forbidden.sort();
-            forbidden.dedup();
-            *denied_by = forbidden;
-            return Err(CanonicalError {
-                category: ErrorCategory::Permission,
-                retryable: false,
-                retry_after: None,
-                message: format!(
-                    "Le policy dell'organizzazione non consentono il modello {} per questa richiesta ({})",
-                    model.name,
-                    denied_by.join(", ")
-                ),
-                field: Some("model".into()),
-                provider: None,
-                code: None,
-            });
-        }
-        Ok(kept)
-    }
-}
-
-/// Why the constraints of a request remove a target, by stage of the plan
-/// (docs/spec/inference-api.md#vincoli-della-richiesta).
+/// Why the plan leaves a target of the route out: the first stage that removed it, in the
+/// order of the plan (docs/spec/inference-api.md#anteprima).
 #[derive(Debug, Clone, PartialEq)]
 pub enum Removal {
+    /// The deployment lacks what the request needs (names of the Admin API
+    /// capabilities), or `adapter` when this node cannot call its provider.
+    Capability(Vec<&'static str>),
+    /// An embedding deployment outside the vector space of the route.
+    VectorSpace,
+    /// Forbidden by these access policies.
+    Policy(Vec<String>),
     /// Not hosted in house (`local`).
     Local,
     /// Not of an allowed family (`families`).
@@ -641,35 +797,58 @@ pub enum Removal {
     /// The request would get warnings there (`mode=strict` or `native`); `None` when the
     /// adapter cannot tell before the call.
     Strict(Option<Vec<Warning>>),
+    /// Past the first target, with `fallback=?0`.
+    Fallback,
+    /// Past the attempts the route allows.
+    MaxAttempts,
+}
+
+impl Removal {
+    /// The `reason` of the plan document.
+    pub fn reason(&self) -> &'static str {
+        match self {
+            Self::Capability(_) => "capability",
+            Self::VectorSpace => "vector_space",
+            Self::Policy(_) => "policy",
+            Self::Local => "local",
+            Self::Families => "families",
+            Self::Native => "native",
+            Self::Strict(_) => "strict",
+            Self::Fallback => "fallback",
+            Self::MaxAttempts => "max_attempts",
+        }
+    }
+}
+
+/// A target of the route and what the plan did with it.
+#[derive(Debug, Clone)]
+pub struct Step {
+    /// Position in the route, from 1.
+    pub position: usize,
+    pub deployment_id: String,
+    pub provider_family: ProviderFamily,
+    pub local: bool,
+    priority: u32,
+    weight: u32,
+    /// The attempt, from 1, when the target is in the plan.
+    pub attempt: Option<usize>,
+    pub removed: Option<Removal>,
+}
+
+/// The plan of a request and how it came about: the real request takes `targets` or
+/// `error`, the dry run shows `steps` (ADR-0054).
+pub struct Routed {
+    /// The targets to try, in order.
+    pub targets: Vec<Target>,
+    /// Every target of the route, in route order.
+    pub steps: Vec<Step>,
+    /// Why the plan has no target.
+    pub error: Option<CanonicalError>,
+    /// The policies that forbade every target, when they emptied the plan.
+    pub denied_by: Vec<String>,
 }
 
 impl Runtime {
-    /// The candidates that the constraints `c` keep, in their order. If none is left, the
-    /// error says how many targets each stage removed and, for `strict`, the warnings.
-    fn constrained(
-        &self,
-        model: &LogicalModel,
-        request: RouteRequest<'_>,
-        c: &RequestConstraints,
-        candidates: Vec<Candidate>,
-    ) -> Result<Vec<Candidate>, CanonicalError> {
-        let mut removed = Vec::new();
-        let kept: Vec<Candidate> = candidates
-            .into_iter()
-            .filter(|cand| match self.removal(request, c, &cand.deployment_id) {
-                Some(r) => {
-                    removed.push(r);
-                    false
-                }
-                None => true,
-            })
-            .collect();
-        if kept.is_empty() {
-            return Err(unsatisfiable(model, &removed));
-        }
-        Ok(kept)
-    }
-
     /// The first stage of the constraints that removes this target, or `None` if it stays.
     pub fn removal(
         &self,

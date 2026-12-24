@@ -91,10 +91,18 @@ pub async fn chat_completions(
         Ok(c) => c,
         Err(e) => return ctx.reject(&e),
     };
+    let dry_run = match crate::dry_run::requested(&headers) {
+        Ok(d) => d,
+        Err(e) => return ctx.reject(&e),
+    };
     if !options.dropped_fields.is_empty() {
         tracing::info!(request_id, fields = ?options.dropped_fields, "fields not understood by the gateway were not forwarded");
     }
     let mut record = new_record(&runtime, &key, &request, Dialect::ChatCompletions);
+    if dry_run {
+        let request = RouteRequest::Chat(&request);
+        return crate::dry_run::answer(&ctx, &runtime, &key, request, record, &body, true).await;
+    }
     let (targets, fallback_on) = match admit(&runtime, &key, &request, &mut record) {
         Ok(t) => match limit(&state, &runtime, &key, &mut record, &body).await {
             Ok(()) => t,

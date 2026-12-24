@@ -66,6 +66,16 @@ impl Warnings {
     pub fn merge(&mut self, other: &Warnings) {
         self.0.extend(other.0.iter().cloned());
     }
+
+    /// `{code, field}` objects, as the usage event and the plan document carry them.
+    pub fn to_json(&self) -> serde_json::Value {
+        self.iter()
+            .map(|(code, field)| match field {
+                Some(f) => serde_json::json!({"code": code, "field": f}),
+                None => serde_json::json!({"code": code}),
+            })
+            .collect()
+    }
 }
 
 impl<'a> Extend<&'a Warning> for Warnings {

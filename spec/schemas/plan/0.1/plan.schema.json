@@ -150,7 +150,7 @@
       "additionalProperties": false
     },
     "Warning": {
-      "description": "Un avviso del modello canonico, senza il messaggio.",
+      "description": "Un avviso del modello canonico, senza il messaggio e con il campo senza indici (messages[].content[]), come nella ricevuta.",
       "type": "object",
       "required": [
         "code"
@@ -218,11 +218,12 @@
           "type": "boolean"
         },
         "warnings": {
-          "description": "Solo nel piano: gli avvisi che la richiesta riceverebbe andando qui.",
+          "description": "Solo nel piano: gli avvisi che la richiesta riceverebbe andando qui, ogni coppia una volta sola.",
           "type": "array",
           "items": {
             "$ref": "#/$defs/Warning"
-          }
+          },
+          "uniqueItems": true
         },
         "removed_by": {
           "$ref": "#/$defs/Removal"
@@ -283,7 +284,7 @@
       ]
     },
     "Removal": {
-      "description": "Il primo passo che ha tolto la destinazione, nell'ordine: capability, policy, local, families, native, strict, circuit_open, fallback, max_attempts.",
+      "description": "Il primo passo che ha tolto la destinazione, nell'ordine: capability, vector_space, policy, local, families, native, strict, circuit_open, fallback, max_attempts. vector_space: un deployment di embedding con un modello upstream diverso da quello del primo della rotta, quindi un altro spazio vettoriale.",
       "type": "object",
       "required": [
         "reason"
@@ -293,6 +294,7 @@
         "reason": {
           "enum": [
             "capability",
+            "vector_space",
             "policy",
             "local",
             "families",
@@ -304,12 +306,13 @@
           ]
         },
         "capabilities": {
-          "description": "Con capability: le capacità che mancano.",
+          "description": "Con capability: le capacità che mancano, con i nomi dell'Admin API (chat, tools, supports_n, embeddings), oppure adapter se il nodo non ha l'adattatore del provider.",
           "type": "array",
           "minItems": 1,
           "items": {
             "type": "string"
-          }
+          },
+          "uniqueItems": true
         },
         "policy_ids": {
           "description": "Con policy: le policy che vietano la destinazione.",
@@ -320,12 +323,13 @@
           }
         },
         "warnings": {
-          "description": "Con strict: gli avvisi che la richiesta riceverebbe.",
+          "description": "Con strict: gli avvisi che la richiesta riceverebbe, ogni coppia una volta sola. Assente quando l'adattatore non li sa dire prima della chiamata: la destinazione esce lo stesso.",
           "type": "array",
           "minItems": 1,
           "items": {
             "$ref": "#/$defs/Warning"
-          }
+          },
+          "uniqueItems": true
         }
       },
       "allOf": [
@@ -354,20 +358,6 @@
           "then": {
             "required": [
               "policy_ids"
-            ]
-          }
-        },
-        {
-          "if": {
-            "properties": {
-              "reason": {
-                "const": "strict"
-              }
-            }
-          },
-          "then": {
-            "required": [
-              "warnings"
             ]
           }
         }

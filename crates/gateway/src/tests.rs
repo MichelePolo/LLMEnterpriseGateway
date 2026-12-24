@@ -1501,13 +1501,16 @@ async fn payloads_follow_the_logging_policy() {
     assert!(payload_sink.0.lock().unwrap().is_empty());
 }
 
+/// Only in-house destinations for the default project, and no streaming on Chat
+/// Completions (policy `pol_onlylocal01`).
+fn only_local(doc: &mut Value) {
+    doc["policies"][0]["source"] = json!(
+        "forbid (principal in Lgw::Project::\"prj_default01\", action == Lgw::Action::\"infer\", resource) unless { resource.local };\nforbid (principal, action, resource) when { context.stream && context.dialect == \"chat_completions\" };"
+    );
+}
+
 #[tokio::test]
 async fn access_policies_filter_targets_and_refuse_with_403() {
-    let only_local = |doc: &mut Value| {
-        doc["policies"][0]["source"] = json!(
-            "forbid (principal in Lgw::Project::\"prj_default01\", action == Lgw::Action::\"infer\", resource) unless { resource.local };\nforbid (principal, action, resource) when { context.stream && context.dialect == \"chat_completions\" };"
-        );
-    };
     let ollama = fake_ollama().await;
     let (state, sink) = node_with(&ollama, only_local).await;
 
@@ -2630,4 +2633,401 @@ async fn errors_carry_the_receipt_only_after_the_plan() {
     let r = receipt(&h);
     assert_eq!((r["attempts"].as_str(), r["local"].as_str()), ("1", "?1"));
     assert_eq!(r["mode"], "strict");
+}
+
+const DRY_RUN: &str = "x-gateway-dry-run";
+
+/// The plan of a dry run, valid against `spec/schemas/plan/0.1`.
+fn plan(status: StatusCode, out: &str) -> Value {
+    assert_eq!(status, StatusCode::OK, "{out}");
+    let v: Value = serde_json::from_str(out).unwrap();
+    let schema: Value = serde_json::from_str(include_str!(
+        "../../../spec/schemas/plan/0.1/plan.schema.json"
+    ))
+    .unwrap();
+    let validator = jsonschema::validator_for(&schema).unwrap();
+    let errors: Vec<String> = validator.iter_errors(&v).map(|e| e.to_string()).collect();
+    assert!(errors.is_empty(), "{errors:?} in {v}");
+    v
+}
+
+/// The default organization names its deployments in the receipt and in the plan.
+fn disclosed(doc: &mut Value) {
+    doc["organizations"][0]["disclose_deployment_header"] = json!(true);
+}
+
+async fn dry_run(
+    state: &Arc<AppState>,
+    uri: &str,
+    body: String,
+    constraints: Option<&str>,
+) -> (StatusCode, HeaderMap, String) {
+    let mut extra = vec![(DRY_RUN, "?1")];
+    extra.extend(constraints.map(|c| (CONSTRAINTS, c)));
+    call_at(state, uri, body, Some(KEY), &extra).await
+}
+
+/// Every dialect answers a dry run with the same plan document, and nothing is called:
+/// Ollama is down, yet the answer is the plan, with no usage event.
+#[tokio::test]
+async fn a_dry_run_answers_with_the_plan_in_every_dialect() {
+    let (state, sink) = node("http://127.0.0.1:9").await;
+    let messages = json!({"model": "local-chat", "max_tokens": 10, "messages": [{"role": "user", "content": "Ciao"}]}).to_string();
+    for (uri, body, dialect, translated) in [
+        (
+            "/v1/chat/completions",
+            chat("local-chat", false).to_string(),
+            "chat_completions",
+            [false, true],
+        ),
+        (
+            "/v1/chat/completions",
+            chat("local-chat", true).to_string(),
+            "chat_completions",
+            [false, true],
+        ),
+        ("/v1/messages", messages.clone(), "messages", [true, false]),
+        (
+            "/v1/messages/count_tokens",
+            messages,
+            "messages",
+            [true, false],
+        ),
+        (
+            "/v1/responses",
+            codex_body("local-chat", true),
+            "responses",
+            [true, true],
+        ),
+    ] {
+        let (status, h, out) = dry_run(&state, uri, body, None).await;
+        let p = plan(status, &out);
+        assert_eq!(p["dialect"], dialect, "{uri}");
+        assert_eq!(p["model"], "local-chat");
+        assert_eq!(p["strategy"], "priority");
+        assert_eq!(p["max_attempts"], 2);
+        assert_eq!(p["mode"], "compatible");
+        assert!(p.get("constraints").is_none(), "no constraints header");
+        assert_eq!(p["error"], Value::Null);
+        assert_eq!(p["config_version"].to_string(), config_version(&state));
+        assert_eq!(p["request_id"], h[REQUEST_ID_HEADER].to_str().unwrap());
+        let d = p["destinations"].as_array().unwrap();
+        assert_eq!(d.len(), 2, "{uri}");
+        for (i, dest) in d.iter().enumerate() {
+            assert_eq!(dest["position"], i + 1);
+            assert_eq!(dest["attempt"], i + 1);
+            assert_eq!(dest["translated"], translated[i], "{uri} {i}");
+            assert!(
+                dest.get("deployment_id").is_none(),
+                "the organization does not disclose its deployments"
+            );
+        }
+        assert_eq!(
+            (d[0]["local"].clone(), d[1]["local"].clone()),
+            (json!(true), json!(false))
+        );
+        let r = receipt(&h);
+        assert_eq!(r["attempts"], "0", "{uri}");
+        assert!(!r.contains_key("deployment"));
+    }
+    // Codex's reasoning and custom tool lose something towards Ollama.
+    let (_, _, out) = dry_run(
+        &state,
+        "/v1/responses",
+        codex_body("local-chat", false),
+        None,
+    )
+    .await;
+    let p: Value = serde_json::from_str(&out).unwrap();
+    assert!(
+        !p["destinations"][0]["warnings"]
+            .as_array()
+            .unwrap()
+            .is_empty(),
+        "{p}"
+    );
+
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    assert!(
+        sink.0.lock().unwrap().is_empty(),
+        "a dry run makes no usage event"
+    );
+    // `?0` is a real request: Ollama is down and Anthropic answers.
+    let (status, h, out) = call_at(
+        &state,
+        "/v1/chat/completions",
+        chat("local-chat", false).to_string(),
+        Some(KEY),
+        &[(DRY_RUN, "?0")],
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{out}");
+    assert_eq!(receipt(&h)["attempts"], "2");
+}
+
+/// Each destination left out says which step took it away.
+#[tokio::test]
+async fn the_plan_says_why_each_destination_is_out() {
+    let (state, _) = node_with("http://127.0.0.1:9", disclosed).await;
+    let uri = "/v1/chat/completions";
+    let body = chat("local-chat", false).to_string();
+
+    let (status, h, out) = dry_run(&state, uri, body.clone(), Some("local")).await;
+    let p = plan(status, &out);
+    assert_eq!(
+        p["constraints"],
+        json!({"local": true, "fallback": true, "mode": "compatible"})
+    );
+    let d = &p["destinations"];
+    assert_eq!(d[0]["deployment_id"], "dep_ollamanimble");
+    assert_eq!(d[0]["provider_family"], "ollama");
+    assert_eq!(
+        (d[0]["planned"].clone(), d[0]["attempt"].clone()),
+        (json!(true), json!(1))
+    );
+    assert_eq!(d[0]["warnings"], json!([]));
+    assert_eq!(d[1]["deployment_id"], "dep_claudehaiku");
+    assert_eq!(d[1]["provider_family"], "anthropic");
+    assert_eq!(d[1]["planned"], false);
+    assert_eq!(d[1]["removed_by"], json!({"reason": "local"}));
+    assert!(d[1].get("attempt").is_none());
+    let r = receipt(&h);
+    assert_eq!((r["attempts"].as_str(), r["local"].as_str()), ("0", "?1"));
+
+    let (status, _, out) = dry_run(&state, uri, body.clone(), Some("fallback=?0")).await;
+    let p = plan(status, &out);
+    assert_eq!(
+        p["destinations"][1]["removed_by"],
+        json!({"reason": "fallback"})
+    );
+
+    // strict: Anthropic would drop the seed.
+    let mut seeded = chat("local-chat", false);
+    seeded["seed"] = json!(7);
+    let (status, _, out) = dry_run(&state, uri, seeded.to_string(), Some("mode=strict")).await;
+    let p = plan(status, &out);
+    assert_eq!(p["mode"], "strict");
+    assert_eq!(p["destinations"][0]["attempt"], 1);
+    assert_eq!(
+        p["destinations"][1]["removed_by"],
+        json!({"reason": "strict", "warnings": [{"code": "parameter_dropped", "field": "generation.seed"}]})
+    );
+    // In compatible mode the same warning is on the planned destination.
+    let (status, _, out) = dry_run(&state, uri, seeded.to_string(), None).await;
+    let p = plan(status, &out);
+    assert_eq!(
+        p["destinations"][1]["warnings"],
+        json!([{"code": "parameter_dropped", "field": "generation.seed"}])
+    );
+    assert_eq!(p["destinations"][1]["translated"], true);
+
+    // Nothing left: the plan carries the error the real request would get, as a 200.
+    let (status, _, out) = dry_run(
+        &state,
+        uri,
+        seeded.to_string(),
+        Some("families=(anthropic), mode=strict"),
+    )
+    .await;
+    let p = plan(status, &out);
+    assert_eq!(p["error"]["code"], "constraints_unsatisfiable");
+    let reasons: Vec<&Value> = p["destinations"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|d| &d["removed_by"]["reason"])
+        .collect();
+    assert_eq!(reasons, [&json!("families"), &json!("strict")]);
+    let (status, _, real) = chat_with(&state, seeded, "families=(anthropic), mode=strict").await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let real: Value = serde_json::from_str(&real).unwrap();
+    assert_eq!(p["error"]["message"], real["error"]["message"]);
+
+    // One attempt allowed: the second destination is beyond max_attempts.
+    let (state, _) = node_with("http://127.0.0.1:9", |doc| {
+        disclosed(doc);
+        let local = doc["models"]
+            .as_array_mut()
+            .unwrap()
+            .iter_mut()
+            .find(|m| m["name"] == "local-chat")
+            .unwrap();
+        local["route"]["max_attempts"] = json!(1);
+    })
+    .await;
+    let (status, _, out) = dry_run(&state, uri, body, None).await;
+    let p = plan(status, &out);
+    assert_eq!(
+        p["destinations"][1]["removed_by"],
+        json!({"reason": "max_attempts"})
+    );
+}
+
+/// Policies, capabilities and vector spaces show up in the plan too.
+#[tokio::test]
+async fn the_plan_names_policies_capabilities_and_vector_spaces() {
+    let (state, sink) = node_with("http://127.0.0.1:9", |doc| {
+        only_local(doc);
+        with_embeddings(doc);
+        disclosed(doc);
+    })
+    .await;
+    let (status, _, out) = dry_run(
+        &state,
+        "/v1/chat/completions",
+        chat("claude-fast", false).to_string(),
+        None,
+    )
+    .await;
+    let p = plan(status, &out);
+    assert_eq!(p["error"]["code"], "permission_denied");
+    assert_eq!(
+        p["destinations"][0]["removed_by"],
+        json!({"reason": "policy", "policy_ids": ["pol_onlylocal01"]})
+    );
+
+    // local-chat starts with an embedding deployment, and Anthropic is not local.
+    let (status, _, out) = dry_run(
+        &state,
+        "/v1/chat/completions",
+        chat("local-chat", false).to_string(),
+        None,
+    )
+    .await;
+    let p = plan(status, &out);
+    let d = &p["destinations"];
+    assert_eq!(d[0]["deployment_id"], "dep_ollamanomic");
+    assert_eq!(
+        d[0]["removed_by"],
+        json!({"reason": "capability", "capabilities": ["chat"]})
+    );
+    assert_eq!(d[1]["attempt"], 1);
+    assert_eq!(
+        d[2]["removed_by"],
+        json!({"reason": "policy", "policy_ids": ["pol_onlylocal01"]})
+    );
+
+    // all-minilm lives in another vector space than nomic, the first of the route.
+    let embed = json!({"model": "embed-local", "input": "Ciao"}).to_string();
+    let (status, h, out) = dry_run(&state, "/v1/embeddings", embed, None).await;
+    let p = plan(status, &out);
+    assert_eq!(p["dialect"], "embeddings");
+    let d = &p["destinations"];
+    assert_eq!(d[0]["deployment_id"], "dep_ollamanomic");
+    assert_eq!(d[0]["attempt"], 1);
+    assert_eq!(d[1]["deployment_id"], "dep_ollamaminilm");
+    assert_eq!(d[1]["removed_by"], json!({"reason": "vector_space"}));
+    assert_eq!(receipt(&h)["attempts"], "0");
+
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    assert!(sink.0.lock().unwrap().is_empty());
+}
+
+/// The errors before the plan are those of the real request.
+#[tokio::test]
+async fn a_dry_run_is_refused_like_the_real_request() {
+    let (state, sink) = node("http://127.0.0.1:9").await;
+    let (status, _, out) = call_at(
+        &state,
+        "/v1/chat/completions",
+        chat("local-chat", false).to_string(),
+        Some(KEY),
+        &[(DRY_RUN, "true")],
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert!(out.contains(DRY_RUN), "{out}");
+
+    let mut n = chat("local-chat", false);
+    n["n"] = json!(2);
+    for (body, key) in [
+        (chat("no-such-model", false), Some(KEY)),
+        (chat("local-chat", false), None),
+        (chat("local-chat", false), Some("lgw_wrong_key")),
+        (json!({"model": 1}), Some(KEY)),
+        (n, Some(KEY)),
+    ] {
+        let (real, real_h, real_out) =
+            call_at(&state, "/v1/chat/completions", body.to_string(), key, &[]).await;
+        let (dry, dry_h, dry_out) = call_at(
+            &state,
+            "/v1/chat/completions",
+            body.to_string(),
+            key,
+            &[(DRY_RUN, "?1")],
+        )
+        .await;
+        assert_ne!(real, StatusCode::OK, "{real_out}");
+        assert_eq!(dry, real, "{body} {key:?}");
+        let code = |out: &str| serde_json::from_str::<Value>(out).unwrap()["error"]["code"].clone();
+        assert_eq!(code(&dry_out), code(&real_out));
+        assert_eq!(
+            dry_h.contains_key(RECEIPT),
+            real_h.contains_key(RECEIPT),
+            "{body}"
+        );
+    }
+    // Only the real requests that got as far as the key made a usage event.
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    let real_events = sink.0.lock().unwrap().len();
+    let (_, _, _) = call_at(
+        &state,
+        "/v1/chat/completions",
+        chat("no-such-model", false).to_string(),
+        Some(KEY),
+        &[(DRY_RUN, "?1")],
+    )
+    .await;
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    assert_eq!(sink.0.lock().unwrap().len(), real_events);
+}
+
+/// A dry run with a plan counts in the rate limits, as the real request would; one with
+/// no attempt, or on count_tokens, does not.
+#[tokio::test]
+async fn a_dry_run_counts_in_the_rate_limits() {
+    let (state, _) = node_with("http://127.0.0.1:9", |doc| {
+        doc["limits"][1]["rate_limits"] =
+            json!([{"metric": "requests", "limit": 1, "window_seconds": 3600}]);
+    })
+    .await;
+    let (status, _, out) = dry_run(
+        &state,
+        "/v1/chat/completions",
+        chat("claude-fast", false).to_string(),
+        Some("local"),
+    )
+    .await;
+    assert_eq!(
+        plan(status, &out)["error"]["code"],
+        "constraints_unsatisfiable"
+    );
+    let messages = json!({"model": "local-chat", "max_tokens": 10, "messages": [{"role": "user", "content": "Ciao"}]}).to_string();
+    let (status, _, out) = dry_run(&state, "/v1/messages/count_tokens", messages, None).await;
+    plan(status, &out);
+
+    let (status, _, out) = dry_run(
+        &state,
+        "/v1/chat/completions",
+        chat("local-chat", false).to_string(),
+        None,
+    )
+    .await;
+    plan(status, &out);
+    for dry in ["?0", "?1"] {
+        let (status, h, out) = call_at(
+            &state,
+            "/v1/chat/completions",
+            chat("local-chat", false).to_string(),
+            Some(KEY),
+            &[(DRY_RUN, dry)],
+        )
+        .await;
+        assert_eq!(status, StatusCode::TOO_MANY_REQUESTS, "{dry} {out}");
+        assert!(h.contains_key(header::RETRY_AFTER));
+        assert!(
+            !h.contains_key(RECEIPT),
+            "an admission refusal has no receipt"
+        );
+    }
 }

@@ -244,8 +244,8 @@ richieste contemporanee), che gli header in stile OpenAI non sanno descrivere.
 ## Vincoli, ricevuta e anteprima
 
 **Fase 8.1** ([ADR-0054](../adr/0054-vincoli-della-richiesta-e-ricevuta.md)). Il nodo
-applica vincoli e modalità e scrive la ricevuta dalla 0.6.0; l'anteprima è contratto, non
-ancora nel nodo. Un'applicazione dichiara
+applica vincoli e modalità, scrive la ricevuta e risponde all'anteprima dalla 0.6.0.
+Un'applicazione dichiara
 dove possono andare i dati di una richiesta, riceve la prova di dove sono andati e di che
 cosa il gateway ha adattato, e può vedere il piano senza chiamare provider. Gli header
 `x-gateway-*` della richiesta non arrivano mai al provider, nemmeno in inoltro fedele.
@@ -387,7 +387,8 @@ documento uguale in tutti i dialetti, anche con `stream: true`
 - le destinazioni nell'ordine della rotta, ognuna con `local`, e:
   - se è nel piano: il numero del tentativo, se la risposta sarebbe tradotta e gli avvisi
     che la richiesta riceverebbe;
-  - se è tolta: il motivo, con le capacità che mancano, le policy o gli avvisi;
+  - se è tolta: il primo passo che l'ha tolta, con le capacità che mancano, le policy o
+    gli avvisi;
 - `deployment_id` e `provider_family` solo se l'organizzazione mostra il deployment;
   altrimenti ogni destinazione ha solo la sua posizione;
 - i vincoli letti, la modalità, la strategia della rotta (con una rotta pesata l'ordine è
@@ -395,9 +396,31 @@ documento uguale in tutti i dialetti, anche con `stream: true`
 - in `error`, l'errore che la richiesta vera riceverebbe senza chiamare provider, oppure
   `null`.
 
-Gli errori che vengono prima del piano rispondono come una richiesta vera. L'anteprima non
-chiama provider e non consuma token. Non ha costo e non produce eventi di consumo, ma
-conta nei rate limit di richieste.
+I passi che tolgono una destinazione, nell'ordine:
+
+| Motivo | Quando |
+| --- | --- |
+| `capability` | Al deployment manca quello che la richiesta chiede: `chat`, `tools`, `supports_n` o `embeddings`, con i nomi delle capacità dell'Admin API; `adapter` se il nodo non ha l'adattatore del provider, per esempio un provider via Bifrost su un nodo senza Bifrost |
+| `vector_space` | Un deployment di embedding con un modello upstream diverso da quello del primo della rotta: un altro spazio vettoriale ([regola 2](canonical-model.md#embedding)) |
+| `policy` | Una policy d'accesso la vieta, con gli id |
+| `local`, `families`, `native` | Il vincolo con quel nome |
+| `strict` | La richiesta riceverebbe avvisi, con gli avvisi; senza avvisi quando l'adattatore non li sa dire prima della chiamata |
+| `circuit_open` | L'interruttore del deployment è aperto sul nodo che risponde (oggi il nodo non ne ha) |
+| `fallback` | Dopo la prima destinazione, con `fallback=?0` |
+| `max_attempts` | Dopo i tentativi che la rotta consente |
+
+Gli avvisi hanno la forma della ricevuta: il campo senza indici, ogni coppia una volta sola.
+Il piano esce dallo stesso calcolo della richiesta vera, quindi `error` è l'errore che
+quella riceverebbe, con lo stesso messaggio.
+
+Gli errori che vengono prima del piano rispondono come una richiesta vera, ricevuta
+compresa quando la richiesta vera la avrebbe: chiave, corpo, header, modello che non esiste
+o che la chiave non può usare, `n` che il modello logico non consente, ammissione (rate
+limit e budget). L'anteprima porta la ricevuta con zero tentativi. Non chiama provider e
+non consuma token, non ha costo e non produce eventi di consumo, ma conta nei rate limit di
+richieste quando il piano ha almeno un tentativo, come la richiesta vera. Su
+`/v1/messages/count_tokens` il piano è quello di `/v1/messages`: il conteggio usa solo il
+primo tentativo, e non passa dai rate limit.
 
 ## Matrice di compatibilità
 
