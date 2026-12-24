@@ -1671,8 +1671,9 @@ Il lavoro, in ordine:
      basse;
    - dalla revisione di sicurezza automatica della PR: una rete `--internal` lascia al
      bridge un indirizzo dell'host, da cui il container raggiungeva i servizi dell'host
-     (provato); ora la rete è `gateway_mode_ipv4=isolated` e `lgw` controlla la tabella di
-     routing dell'host. Il DNS risponde solo sull'indirizzo della sentinella, così la porta
+     (provato); ora la rete è `gateway_mode_ipv4=isolated`, e `lgw` controlla che Docker
+     non le abbia dato un gateway e che l'host non abbia una rotta verso la sottorete,
+     fallendo chiuso se una delle due risposte manca. Il DNS risponde solo sull'indirizzo della sentinella, così la porta
      53 di un nome è un tentativo, e un nome che il rapporto non sa scrivere non ha
      indirizzo invece di sparire dal rapporto;
    - il relay sull'host, con un token casuale per prova; la sentinella tiene aperta la

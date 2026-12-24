@@ -441,9 +441,11 @@ massimo: in CI lo dà il job.
 - Sta su una rete Docker interna (`--internal`), creata per la prova: nessuna rotta verso
   fuori. Il bridge della rete non ha un indirizzo dell'host
   (`com.docker.network.bridge.gateway_mode_ipv4=isolated`), così il container non
-  raggiunge nemmeno i servizi dell'host in ascolto su tutti i suoi indirizzi. `lgw` lo
-  controlla dopo aver creato la rete: con un Docker che non conosce l'opzione è
-  `confine.network_unavailable`. Il suo resolver DNS è la sentinella.
+  raggiunge nemmeno i servizi dell'host in ascolto su tutti i suoi indirizzi. Dopo aver
+  creato la rete `lgw` lo chiede a Docker, che non deve averle dato un gateway, e al
+  kernel dell'host, che non deve avere una rotta verso la sua sottorete: se una delle due
+  risposte manca o dice altro, per esempio con un Docker che non conosce l'opzione, toglie
+  la rete ed è `confine.network_unavailable`. Il suo resolver DNS è la sentinella.
 - Riceve `LGW_CONFINE_GATEWAY_URL`, l'indirizzo del gateway visto dal container, e le
   variabili di `--env`. I nomi seguono `^[A-Za-z_][A-Za-z0-9_]*$`; quelli che cominciano
   con `LGW_CONFINE_` sono riservati (`usage.invalid`).
@@ -629,7 +631,7 @@ significato cambia, si crea un codice nuovo.
 | `client.unreachable` | 4 | Il gateway non risponde all'URL di `lgw client`, o non risponde come un gateway. `details.url` lo nomina |
 | `client.unauthorized` | 4 | Il gateway rifiuta la chiave di `--key-file`: sbagliata, revocata o scaduta |
 | `confine.image_unavailable` | 4 | L'immagine di `--image`, o quella della sentinella, non c'è in locale e non si scarica, o Docker non ne crea il container. `details.image` la nomina |
-| `confine.network_unavailable` | 4 | Docker non crea la rete interna della prova, per esempio perché non resta una sottorete privata libera o perché il bridge avrebbe un indirizzo dell'host, o la sentinella non parte. `details.docker` riporta la risposta di Docker; `details.network`, quando c'è, la sottorete rimasta raggiungibile dall'host; `details.sentinel`, quando c'è, perché la sentinella non è partita |
+| `confine.network_unavailable` | 4 | Docker non crea la rete interna della prova, per esempio perché non resta una sottorete privata libera o perché il bridge avrebbe un indirizzo dell'host, o la sentinella non parte. `details.docker` riporta la risposta di Docker; `details.network` e `details.reason`, quando ci sono, la sottorete che non risulta isolata dall'host e perché; `details.sentinel`, quando c'è, perché la sentinella non è partita |
 | `confine.gateway_unreachable` | 4 | Prima della prova, il gateway non risponde all'URL di `confine` dall'host, o non risponde come un gateway. `details.url` lo nomina |
 | `confine.key_refused` | 4 | Prima della prova, il gateway rifiuta la chiave di `--key-file`: sbagliata, revocata, scaduta o non ancora arrivata ai nodi |
 | `client.no_models` | 4 | La chiave non vede nessun modello che sappia fare chat e usare strumenti |

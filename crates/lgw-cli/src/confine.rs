@@ -668,15 +668,14 @@ fn network(owner: &str, id: &str) -> Result<(String, Net), Failure> {
             &name,
         ])?;
         if out.status.success() {
-            let routes = fs::read_to_string("/proc/net/route").unwrap_or_default();
-            if host_route(&routes, subnet) {
+            if let Err(reason) = isolated(&name, subnet) {
                 let _ = docker_out(&["network", "rm", &name]);
                 return Err(Failure::new(
                     Code::ConfineNetworkUnavailable,
-                    "Docker ha creato la rete della prova con un indirizzo dell'host: il container raggiungerebbe i servizi dell'host.",
+                    format!("La rete della prova non è isolata dall'host: {reason}."),
                     "Aggiorna Docker a una versione che conosca l'opzione com.docker.network.bridge.gateway_mode_ipv4=isolated delle reti interne, poi riprova.",
                 )
-                .with_details(json!({ "network": subnet.to_string() })));
+                .with_details(json!({ "network": subnet.to_string(), "reason": reason })));
             }
             return Ok((name, subnet));
         }
@@ -691,6 +690,43 @@ fn network(owner: &str, id: &str) -> Result<(String, Net), Failure> {
         "Se Docker dice che le sottoreti si sovrappongono, togli le reti che non servono più (docker network prune); altrimenti segui la sua risposta.",
     )
     .with_details(json!({ "docker": last })))
+}
+
+/// Whether the network has no address of the host, asked to both sides, and refused when
+/// either cannot answer: Docker must not have given it a gateway, and the kernel of this
+/// host must have no route to its subnet.
+fn isolated(name: &str, subnet: Net) -> Result<(), String> {
+    let out = docker_out(&[
+        "network",
+        "inspect",
+        "--format",
+        "{{json .IPAM.Config}}",
+        name,
+    ])
+    .map_err(|f| f.message)?;
+    match gateway_in(&String::from_utf8_lossy(&out.stdout)) {
+        Some(false) if out.status.success() => {}
+        Some(true) => return Err("Docker le ha dato un gateway, un indirizzo dell'host".into()),
+        _ => return Err("Docker non dice se la rete ha un gateway".into()),
+    }
+    let routes = fs::read_to_string("/proc/net/route")
+        .map_err(|e| format!("la tabella di routing dell'host non si legge ({e})"))?;
+    if host_route(&routes, subnet) {
+        return Err("l'host ha un indirizzo sul bridge della rete".into());
+    }
+    Ok(())
+}
+
+/// Whether the IPAM configuration of `docker network inspect` has a gateway; `None` when
+/// it cannot be read.
+fn gateway_in(ipam: &str) -> Option<bool> {
+    let config: Value = serde_json::from_str(ipam.trim()).ok()?;
+    let pools = config.as_array()?;
+    Some(
+        pools
+            .iter()
+            .any(|p| p["Gateway"].as_str().is_some_and(|g| !g.is_empty())),
+    )
 }
 
 /// Whether the routing table of the host (`/proc/net/route`) reaches `subnet` directly:
@@ -1211,6 +1247,16 @@ mod tests {
         assert!(host_route(table, at(240)));
         assert!(!host_route(table, at(0)), "another subnet");
         assert!(!host_route("", at(240)));
+    }
+
+    #[test]
+    fn a_network_with_a_gateway_is_not_isolated() {
+        let plain = r#"[{"Subnet":"10.213.240.0/20","IPRange":"10.213.240.0/24","Gateway":"10.213.240.1"}]"#;
+        let isolated = r#"[{"Subnet":"10.213.240.0/20","IPRange":"10.213.240.0/24"}]"#;
+        assert_eq!(gateway_in(plain), Some(true));
+        assert_eq!(gateway_in(isolated), Some(false));
+        assert_eq!(gateway_in("null"), None, "no answer is no isolation");
+        assert_eq!(gateway_in(""), None);
     }
 
     #[test]
