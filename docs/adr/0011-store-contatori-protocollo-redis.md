@@ -36,4 +36,4 @@ riferimento, usata in sviluppo e nei test, è **Valkey** (Linux Foundation, lice
 
 - Le installazioni con un nodo partono con il solo PostgreSQL.
 - Lo sforamento massimo accettato va misurato nel proof of concept
-  ([architecture/scalability.md](../architecture/scalability.md#obiettivi-non-funzionali-da-quantificare)).
+  ([architecture/scalability.md](../architecture/scalability.md#obiettivi-non-funzionali)).
