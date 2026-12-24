@@ -15,7 +15,7 @@ lavoro esplorativo dichiarato.
 | 5b. CLI di coding | Claude Code via Messages con inoltro fedele, Codex CLI via Responses, una CLI Chat Completions | Sessioni reali registrate funzionanti ([clients.md](clients.md#criteri-di-accettazione)) | Fatto (Codex e Aider verificati in sessioni reali; la prova reale di Claude Code, rinviata per mancanza di credito API, è riuscita nella 6.5 il 2026-12-15) |
 | 6. MVP | Tutte le funzioni del perimetro del primo rilascio ([vision.md](vision.md#perimetro)), in sei sotto-fasi | Un criterio per sotto-fase (sotto) | Fatto il 2026-12-16 (6.3 provata con Google, 6.4 sul PC il 2026-12-14, 6.5 e 6.6 il 2026-12-16; xAI solo con un provider finto, la prova vera passa alla 7.6) |
 | 7. Primo rilascio | Aggiornamenti senza fermare il traffico, credenziali dall'Admin API, chat nella console, sicurezza, più nodi, pacchetto e guida d'installazione per agenti ([ADR-0030](adr/0030-installazione-eseguibile-da-un-agente.md)), misure finali, configurazione iniziale in locale con Ollama e le CLI di coding ([ADR-0052](adr/0052-configurazione-iniziale-in-locale.md)) | Un criterio per sotto-fase (sotto); il primo rilascio pubblico chiude la fase | Fatto il 2026-12-21 con la 0.5.0, il primo rilascio pubblico. Restano due prove di Michele: Codex nella prova con un agente (7.5), xAI con la chiave vera e le tracce verso Bifrost (7.6) |
-| 8. Verificabilità | Vincoli dichiarati dall'applicazione e ricevuta di ogni richiesta ([ADR-0054](adr/0054-vincoli-della-richiesta-e-ricevuta.md)), prova di confinamento con `lgw confine` ([ADR-0055](adr/0055-prova-di-confinamento.md)), prove di capacità, operazioni da agente, inoltro dei campi sconosciuti | Un criterio per sotto-fase (sotto); un'applicazione reale usa vincoli e ricevute e passa la prova di confinamento nella sua CI | In corso: ADR 0054 e 0055 accettati il 2026-12-24; la 8.1 fatta lo stesso giorno, chiusa con una sessione reale da un'applicazione di Michele; della 8.2 `lgw confine` con rete e ricevute, manca l'esempio in CI |
+| 8. Verificabilità | Vincoli dichiarati dall'applicazione e ricevuta di ogni richiesta ([ADR-0054](adr/0054-vincoli-della-richiesta-e-ricevuta.md)), prova di confinamento con `lgw confine` ([ADR-0055](adr/0055-prova-di-confinamento.md)), prove di capacità, operazioni da agente, inoltro dei campi sconosciuti | Un criterio per sotto-fase (sotto); un'applicazione reale usa vincoli e ricevute e passa la prova di confinamento nella sua CI | In corso: ADR 0054 e 0055 accettati il 2026-12-24; la 8.1 fatta lo stesso giorno, chiusa con una sessione reale da un'applicazione di Michele; della 8.2 `lgw confine` con rete, ricevute ed esempio in CI, manca la prova nella CI di un'applicazione di Michele |
 
 ## Prossimo passo consigliato
 
@@ -36,8 +36,9 @@ conserva le ricevute, che l'Admin API legge con `GET /usage/receipts`. Anche la 
 sessione reale da un'applicazione di Michele. Della [8.2](#fase-82-prova-di-confinamento)
 sono fatti i contratti, la sentinella e il comando `lgw confine` con la parte di rete; la
 0.6.0, uscita il 2026-12-24 per scelta di Michele, porta la 8.1 e questa parte della 8.2.
-Dopo, lo stesso giorno, le ricevute lette dal ledger, con `--require-local`; il prossimo
-passo è l'applicazione d'esempio in CI.
+Dopo, lo stesso giorno, le ricevute lette dal ledger, con `--require-local`, e
+l'applicazione d'esempio in CI; per chiudere la 8.2 manca la prova nella CI di
+un'applicazione di Michele.
 
 La fase 7 si è chiusa il 2026-12-21 con la 0.5.0, il primo rilascio pubblico, scelta di
 Michele dello stesso giorno. Versione 0.x: API e formati possono ancora cambiare da una
@@ -1714,10 +1715,21 @@ Il lavoro, in ordine:
      con Docker la prova che passa legge le ricevute con `--require-local`.
 5. L'applicazione d'esempio in CI, per il criterio d'uscita.
 
+   Fatto il 2026-12-24: l'applicazione è in [examples/confine/](../examples/confine/README.md),
+   Python con la sola libreria standard, con il vincolo `local` e un ripiego facoltativo
+   verso un provider finto. `deploy/images/confine_check.py`, nel job delle immagini,
+   installa come la guida con l'Ollama finto, crea chiave e token come
+   [applications.md](applications.md), ed esegue l'applicazione con il `lgw` statico della
+   prova del rilascio e la sentinella nell'immagine minima: con il gateway e
+   `--require-local` la prova passa con le ricevute lette dal ledger; con il ripiego e il
+   gateway chiuso fallisce con `7` e nomina `api.provider.example`, la porta 443 e lo SNI;
+   senza ripiego passa, con il codice d'uscita dell'applicazione.
+6. La prova nella CI di un'applicazione di Michele, che chiude la 8.2.
+
 **Criterio di uscita:** in CI, un'applicazione d'esempio che ripiega direttamente su un
 provider (finto) fa fallire la prova, e il rapporto nomina il nome e la porta cercati. La
-stessa applicazione senza il ripiego passa la prova, con le ricevute lette dal ledger. Poi
-la prova gira nella CI di un'applicazione di Michele.
+stessa applicazione senza il ripiego passa la prova, con le ricevute lette dal ledger
+(fatto con il passo 5). Poi la prova gira nella CI di un'applicazione di Michele.
 
 ### Fase 8.3: prove di capacità
 

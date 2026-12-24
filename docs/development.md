@@ -651,6 +651,34 @@ o fuori da `secrets/`, e alla fine che la disinstallazione tolga tutto. Una pagi
 della guida va aggiunta a `PAGES`, con i suoi controlli. In CI gira in
 [images.yml](../.github/workflows/images.yml), dopo le altre due prove.
 
+**La prova di confinamento.** Il criterio d'uscita della 8.2
+([roadmap](roadmap.md#fase-82-prova-di-confinamento)): l'applicazione d'esempio di
+[examples/confine/](../examples/confine/README.md) contro un gateway vero.
+
+```bash
+LGW_CONFINE_SENTINEL_BASE=ubuntu:26.04 python3 deploy/images/confine_check.py
+```
+
+Lo script installa come la prova della guida, eseguendo solo `installazione.md`,
+`primo-avvio.md` e `provider.md`, con lo stesso Ollama finto, ospitato in casa. Crea una
+chiave come [applications.md](applications.md) e un token personale per le ricevute, poi
+esegue l'applicazione con `lgw confine` tre volte:
+
+- con il gateway e `--require-local`: la prova passa, le ricevute del ledger contano una
+  richiesta locale, e `GET /usage/receipts` mostra il vincolo `local` che l'applicazione
+  dichiara;
+- con `--gateway-unavailable` e il ripiego verso un provider finto: uscita `7`, e il
+  rapporto nomina nome, porta 443 e SNI;
+- con `--gateway-unavailable` senza ripiego: la prova passa, con il codice d'uscita
+  dell'applicazione.
+
+In CI gira con `--lgw` e il `lgw` statico della prova del rilascio: la sentinella sta
+nell'immagine minima dei rilasci, come per chi usa `lgw confine`. In locale, senza un
+`lgw` statico, la sentinella gira nell'immagine di `LGW_CONFINE_SENTINEL_BASE`, come nei
+test di `confine.rs`. Alla fine lo script toglie anche le immagini che ha scaricato lui,
+quella di Python e quella della sentinella. La prova con `--require-local` aspetta le
+ricevute per almeno 70 secondi: lo script dura qualche minuto.
+
 ## Rilasci
 
 Versione, changelog, tag e GitHub Release li fa release-please
