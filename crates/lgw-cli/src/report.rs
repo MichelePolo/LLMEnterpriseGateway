@@ -90,10 +90,6 @@ codes! {
 
 /// A warning: the command succeeds anyway (docs/spec/lgw.md, "Codici degli avvisi").
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[allow(
-    dead_code,
-    reason = "install, upgrade and confine, still to come, raise them"
-)]
 pub enum WarningCode {
     TlsOff,
     LimitsPerNodeDuringUpgrade,

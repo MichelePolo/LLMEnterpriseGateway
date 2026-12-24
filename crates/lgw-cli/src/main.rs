@@ -111,7 +111,7 @@ fn run(cli: Cli) -> Report {
             .unwrap_or_else(|f| Report::failure(Command::Uninstall, f)),
         Cmd::Field(args) => field::run(&args, std::io::stdin()),
         Cmd::Client(args) => client::run(&dir, &args),
-        Cmd::Confine(args) => confine::run(&dir, &args),
+        Cmd::Confine(args) => confine::run(&dir, &args, Duration::from_secs(cli.timeout)),
         Cmd::Sentinel(_) => Report::failure(
             Command::Confine,
             Failure::internal("the sentinel runs before the commands"),

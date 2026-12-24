@@ -9,6 +9,7 @@
 //! killed is cleaned up by the next one.
 
 mod dns;
+mod receipts;
 mod relay;
 pub mod sentinel;
 mod wire;
@@ -25,8 +26,10 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
+use time::OffsetDateTime;
 use url::{Host, Url};
 
+use self::receipts::{POLLING, Reader, Summary};
 use self::relay::{Allowed, Observed, Plan, Relay, TOKEN_ENV};
 use self::wire::Net;
 use crate::cli::ConfineArgs;
@@ -74,11 +77,25 @@ struct Setup {
     allowed: Vec<Allowed>,
     unavailable: bool,
     command: Vec<String>,
+    /// With `--token-file`: where and what to read at the end.
+    receipts: Option<ReceiptSetup>,
 }
 
-pub fn run(dir: &InstallDir, args: &ConfineArgs) -> Report {
+/// The options of the receipts. The token stays apart, like the key.
+#[derive(Debug)]
+struct ReceiptSetup {
+    token_file: PathBuf,
+    key_id: String,
+    /// The Admin API, without `/admin/v1`.
+    admin_url: String,
+    /// Plain HTTP towards another host.
+    plain: bool,
+    require_local: bool,
+}
+
+pub fn run(dir: &InstallDir, args: &ConfineArgs, timeout: Duration) -> Report {
     let mut warnings = Vec::new();
-    let mut report = match prove(dir, args, &mut warnings) {
+    let mut report = match prove(dir, args, timeout, &mut warnings) {
         Ok(report) => report,
         Err(f) => Report::failure(Command::Confine, f),
     };
@@ -89,22 +106,25 @@ pub fn run(dir: &InstallDir, args: &ConfineArgs) -> Report {
 fn prove(
     dir: &InstallDir,
     args: &ConfineArgs,
+    timeout: Duration,
     warnings: &mut Vec<Warning>,
 ) -> Result<Report, Failure> {
     platform()?;
     let setup = setup(dir, args)?;
     let (_, key) = client::key_file(&args.key_file)?;
-    if setup.plain {
-        warnings.push(Warning {
-            code: WarningCode::ClientPlainHttp,
-            message: format!(
-                "{} è http:// verso un altro host: la chiave viaggia in chiaro.",
-                setup.url
-            ),
-        });
-    }
+    let reader = match &setup.receipts {
+        Some(r) => {
+            let (_, token) = client::private_file(&r.token_file, "--token-file")?;
+            Some((Reader::new(&r.admin_url, token, &r.key_id)?, r))
+        }
+        None => None,
+    };
+    warnings.extend(plain_http(&setup));
     let env = container_env(&setup, &key)?;
     preflight(&setup.url, &key)?;
+    if let Some((reader, _)) = &reader {
+        reader.check()?;
+    }
     let base = sentinel_base()?;
     image(&setup.image)?;
     image(&base)?;
@@ -174,6 +194,7 @@ fn prove(
         setup.image
     ));
     let started = Instant::now();
+    let from = OffsetDateTime::now_utc() - receipts::MARGIN;
     let exit = attach(&app)?;
     let duration = started.elapsed();
     progress(&format!("Il comando è uscito con {exit}."));
@@ -181,15 +202,105 @@ fn prove(
     drop(run);
     drop(relay);
 
-    let result = result(&setup, &observed, exit, duration);
-    let text = text(&setup, &observed, exit);
-    if !observed.blocked.is_empty() {
-        let mut report = Report::failure(Command::Confine, escaped(&observed));
-        report.result = Some(result);
-        report.text = text;
-        return Ok(report);
+    let mut result = result(&setup, &observed, exit, duration);
+    let mut read = None;
+    if let Some((reader, r)) = &reader {
+        progress("Lettura delle ricevute dal ledger.");
+        read = Some(
+            reader
+                .settle(from, &POLLING, Instant::now() + timeout)
+                .and_then(|settled| settled.ok_or_else(|| not_ready(&r.key_id, timeout))),
+        );
     }
-    Ok(Report::success(Command::Confine, false, result, text).with_exit(exit))
+    let mut failure = None;
+    if let (Some((_, r)), Some(read)) = (&reader, &read) {
+        match read {
+            Ok(summary) => {
+                result["receipts"] = summary.to_json(&r.key_id);
+                if summary.requests == 0 && !setup.unavailable {
+                    warnings.push(no_requests(&r.key_id, summary));
+                }
+                if r.require_local {
+                    failure = summary.not_local_failure();
+                }
+            }
+            Err(f) => failure = Some(f.clone()),
+        }
+    }
+    // A way out is the first thing to fix, whatever the receipts say.
+    if !observed.blocked.is_empty() {
+        failure = Some(escaped(&observed));
+    }
+    let key_id = setup.receipts.as_ref().map(|r| r.key_id.as_str());
+    let text = text(
+        &setup,
+        &observed,
+        exit,
+        key_id,
+        read.as_ref(),
+        failure.as_ref(),
+    );
+    match failure {
+        Some(f) => {
+            let mut report = Report::failure(Command::Confine, f);
+            report.result = Some(result);
+            report.text = text;
+            Ok(report)
+        }
+        None => Ok(Report::success(Command::Confine, false, result, text).with_exit(exit)),
+    }
+}
+
+/// `client.plain_http` for the gateway, and for an Admin API elsewhere.
+fn plain_http(setup: &Setup) -> Vec<Warning> {
+    let mut warnings = Vec::new();
+    let receipts = setup.receipts.as_ref();
+    let same = receipts.is_some_and(|r| r.admin_url == setup.url);
+    if setup.plain {
+        let what = if same {
+            "la chiave e il token dell'Admin API viaggiano"
+        } else {
+            "la chiave viaggia"
+        };
+        warnings.push(Warning {
+            code: WarningCode::ClientPlainHttp,
+            message: format!(
+                "{} è http:// verso un altro host: {what} in chiaro.",
+                setup.url
+            ),
+        });
+    }
+    if let Some(r) = receipts.filter(|r| r.plain && !same) {
+        warnings.push(Warning {
+            code: WarningCode::ClientPlainHttp,
+            message: format!(
+                "{} è http:// verso un altro host: il token dell'Admin API viaggia in chiaro.",
+                r.admin_url
+            ),
+        });
+    }
+    warnings
+}
+
+fn not_ready(key_id: &str, timeout: Duration) -> Failure {
+    Failure::new(
+        Code::ConfineReceiptsNotReady,
+        format!(
+            "Le ricevute della chiave {key_id} non si sono stabilizzate in {} secondi: il nodo non ha ancora consegnato tutti gli eventi di consumo.",
+            timeout.as_secs()
+        ),
+        "Ripeti la prova con un --timeout più lungo; se si ripete, controlla che il nodo del gateway consegni gli eventi al piano di controllo.",
+    )
+}
+
+fn no_requests(key_id: &str, summary: &Summary) -> Warning {
+    Warning {
+        code: WarningCode::ConfineNoRequests,
+        message: format!(
+            "Nessuna ricevuta della chiave {key_id} da {}: l'applicazione non ha usato il gateway con quella chiave, o --key-id è di un'altra chiave.",
+            receipts::rfc3339(summary.from)
+        ),
+    }
 }
 
 /// Linux on amd64, like `lgw` itself (docs/spec/lgw.md).
@@ -327,6 +438,7 @@ fn setup(dir: &InstallDir, args: &ConfineArgs) -> Result<Setup, Failure> {
         }
         allowed.push(a);
     }
+    let receipts = receipt_setup(args, &url)?;
 
     Ok(Setup {
         image: args.image.clone(),
@@ -340,6 +452,62 @@ fn setup(dir: &InstallDir, args: &ConfineArgs) -> Result<Setup, Failure> {
         allowed,
         unavailable: args.gateway_unavailable,
         command: args.command.clone(),
+        receipts,
+    })
+}
+
+/// The options of the receipts: each of them needs `--token-file`, which needs `--key-id`.
+fn receipt_setup(args: &ConfineArgs, gateway: &str) -> Result<Option<ReceiptSetup>, Failure> {
+    let missing = |option: &str, message: String, remedy: &str| {
+        Failure::new(Code::UsageOptionMissing, message, remedy)
+            .with_details(json!({ "option": option }))
+    };
+    let Some(token_file) = &args.token_file else {
+        let given = [
+            ("--key-id", args.key_id.is_some()),
+            ("--admin-url", args.admin_url.is_some()),
+            ("--require-local", args.require_local),
+        ];
+        return match given.iter().find(|(_, given)| *given) {
+            Some((option, _)) => Err(missing(
+                "--token-file",
+                format!("{option} riguarda le ricevute, che si leggono solo con --token-file."),
+                "Aggiungi --token-file con un token dell'Admin API che legga le ricevute della chiave, o togli l'opzione.",
+            )),
+            None => Ok(None),
+        };
+    };
+    let Some(key_id) = &args.key_id else {
+        return Err(missing(
+            "--key-id",
+            "Con --token-file serve --key-id, l'id della chiave di --key-file.".into(),
+            "Aggiungi --key-id con l'id della chiave (key_…), che l'Admin API dà quando la crea.",
+        ));
+    };
+    // Not repeated in the message: it could be the key itself, pasted in the wrong place.
+    if !valid_key_id(key_id) {
+        return Err(invalid(
+            "--key-id non è l'id di una chiave: key_ seguito da lettere e cifre.".into(),
+            "Indica l'id della chiave, non il suo segreto: per esempio key_0193f2a8c1d47e6b9a05f3c2d8e1b4a7.",
+        ));
+    }
+    let (admin_url, plain) = match &args.admin_url {
+        Some(raw) => client::admin_url(raw)?,
+        None => client::admin_url(gateway)?,
+    };
+    Ok(Some(ReceiptSetup {
+        token_file: token_file.clone(),
+        key_id: key_id.clone(),
+        admin_url,
+        plain,
+        require_local: args.require_local,
+    }))
+}
+
+/// `key_` and the rest of an id of the Admin API (`Id` in admin.yaml).
+fn valid_key_id(id: &str) -> bool {
+    id.strip_prefix("key_").is_some_and(|rest| {
+        (8..=40).contains(&rest.len()) && rest.bytes().all(|b| b.is_ascii_alphanumeric())
     })
 }
 
@@ -1048,16 +1216,27 @@ fn escaped(observed: &Observed) -> Failure {
     )
 }
 
-fn text(setup: &Setup, observed: &Observed, exit: u8) -> String {
-    let mut lines = Vec::new();
-    if observed.blocked.is_empty() {
-        lines.push(format!(
-            "Prova di confinamento passata: il comando è uscito con {exit}."
-        ));
-    } else {
-        lines.push(format!(
+fn text(
+    setup: &Setup,
+    observed: &Observed,
+    exit: u8,
+    key_id: Option<&str>,
+    read: Option<&Result<Summary, Failure>>,
+    failure: Option<&Failure>,
+) -> String {
+    let mut lines = vec![match failure.map(|f| f.code) {
+        None => format!("Prova di confinamento passata: il comando è uscito con {exit}."),
+        Some(Code::ConfineEscaped) => format!(
             "Prova di confinamento fallita: l'applicazione ha cercato altre strade (il comando è uscito con {exit})."
-        ));
+        ),
+        Some(Code::ConfineNotLocal) => format!(
+            "Prova di confinamento fallita: non tutte le richieste sono rimaste in locale (il comando è uscito con {exit})."
+        ),
+        Some(_) => format!(
+            "Prova di confinamento non conclusa: nessun'altra strada in rete, ma le ricevute non si sono lette (il comando è uscito con {exit})."
+        ),
+    }];
+    if !observed.blocked.is_empty() {
         for ((name, port, protocol), b) in observed.blocked.iter().take(MAX_BLOCKED) {
             let sni = b
                 .sni
@@ -1101,6 +1280,14 @@ fn text(setup: &Setup, observed: &Observed, exit: u8) -> String {
             String::new()
         };
         lines.push(format!("Nomi risolti: {}{more}.", names.join(", ")));
+    }
+    match (key_id, read) {
+        (Some(key_id), Some(Ok(summary))) => lines.push(summary.text(key_id)),
+        (Some(key_id), Some(Err(f))) => lines.push(format!(
+            "Ricevute della chiave {key_id} non lette: {}",
+            f.message
+        )),
+        _ => {}
     }
     lines.join("\n")
 }
@@ -1318,6 +1505,126 @@ mod tests {
             f.message.contains("e altre 102 destinazioni"),
             "{}",
             f.message
+        );
+    }
+
+    const KEY_ID: &str = "key_0193f2a8c1d47e6b9a05f3c2d8e1b4a7";
+
+    #[test]
+    fn receipt_options_need_a_token_and_the_token_a_key_id() {
+        let base = "--image i --key-file k --url https://gw.example.com";
+        for extra in [
+            "--require-local".to_string(),
+            format!("--key-id {KEY_ID}"),
+            "--admin-url https://cp.example.com".to_string(),
+        ] {
+            let e = setup_of(&format!("{base} {extra} -- true")).unwrap_err();
+            assert_eq!(e.code, Code::UsageOptionMissing, "{extra}");
+            assert_eq!(e.details.unwrap()["option"], "--token-file", "{extra}");
+        }
+        let e = setup_of(&format!("{base} --token-file t -- true")).unwrap_err();
+        assert_eq!(e.code, Code::UsageOptionMissing);
+        assert_eq!(e.details.unwrap()["option"], "--key-id");
+
+        // A secret pasted in the wrong place does not come back in the output.
+        for bad in [
+            "lgw_secretvalue0123456789",
+            "key_short",
+            "key_0123456789-abcdef",
+        ] {
+            let e = setup_of(&format!("{base} --token-file t --key-id {bad} -- true")).unwrap_err();
+            assert_eq!(e.code, Code::UsageInvalid, "{bad}");
+            assert!(!e.message.contains(bad) && !e.remedy.contains(bad));
+        }
+
+        let s = setup_of(&format!(
+            "{base} --token-file t --key-id {KEY_ID} --require-local -- true"
+        ))
+        .unwrap();
+        let r = s.receipts.unwrap();
+        assert_eq!(
+            (r.admin_url.as_str(), r.plain, r.require_local),
+            ("https://gw.example.com", false, true),
+            "the Admin API defaults to the gateway's URL"
+        );
+        let s = setup_of(&format!(
+            "{base} --token-file t --key-id {KEY_ID} --admin-url https://cp.example.com/admin/v1 -- true"
+        ))
+        .unwrap();
+        assert_eq!(s.receipts.unwrap().admin_url, "https://cp.example.com");
+        assert!(
+            setup_of(&format!("{base} -- true"))
+                .unwrap()
+                .receipts
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn plain_http_warns_for_the_key_and_for_the_token() {
+        let codes = |line: &str| -> Vec<String> {
+            plain_http(&setup_of(line).unwrap())
+                .into_iter()
+                .map(|w| w.message)
+                .collect()
+        };
+        let one = codes(&format!(
+            "--image i --key-file k --url http://gw.lan:8080 --token-file t --key-id {KEY_ID} -- true"
+        ));
+        assert_eq!(one.len(), 1, "{one:?}");
+        assert!(one[0].contains("la chiave e il token"), "{one:?}");
+
+        let two = codes(&format!(
+            "--image i --key-file k --url http://gw.lan:8080 --token-file t --key-id {KEY_ID} --admin-url http://cp.lan:9173 -- true"
+        ));
+        assert_eq!(two.len(), 2, "{two:?}");
+        assert!(two[1].starts_with("http://cp.lan:9173"), "{two:?}");
+
+        let none = codes(&format!(
+            "--image i --key-file k --url http://127.0.0.1:9088 --token-file t --key-id {KEY_ID} -- true"
+        ));
+        assert!(none.is_empty(), "{none:?}");
+    }
+
+    #[test]
+    fn the_text_says_why_the_proof_did_not_pass() {
+        let setup = setup_of(&format!(
+            "--image i --key-file k --url http://127.0.0.1:9 --token-file t --key-id {KEY_ID} --require-local -- true"
+        ))
+        .unwrap();
+        let now = OffsetDateTime::now_utc();
+        let summary = Summary::of(now, now, &[json!({"request_id": "req_a", "local": false})]);
+        let failure = summary.not_local_failure();
+        let read = Ok(summary);
+        let t = text(
+            &setup,
+            &Observed::default(),
+            0,
+            Some(KEY_ID),
+            Some(&read),
+            failure.as_ref(),
+        );
+        assert!(
+            t.starts_with("Prova di confinamento fallita: non tutte le richieste"),
+            "{t}"
+        );
+        assert!(t.ends_with("1 richiesta, 1 non locale."), "{t}");
+
+        let not_ready = Err(not_ready(KEY_ID, Duration::from_secs(300)));
+        let failure = not_ready.as_ref().err().cloned();
+        let t = text(
+            &setup,
+            &Observed::default(),
+            4,
+            Some(KEY_ID),
+            Some(&not_ready),
+            failure.as_ref(),
+        );
+        assert!(t.starts_with("Prova di confinamento non conclusa"), "{t}");
+        assert!(t.contains("uscito con 4"), "{t}");
+        assert!(
+            t.contains(&format!("Ricevute della chiave {KEY_ID} non lette")),
+            "{t}"
         );
     }
 }

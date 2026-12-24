@@ -476,6 +476,33 @@ pub struct ConfineArgs {
     pub gateway_unavailable: bool,
 
     #[arg(
+        long,
+        value_name = "FILE",
+        help = "Il file con un token dell'Admin API che legga le ricevute della chiave (ruolo project_viewer), con permessi 600"
+    )]
+    pub token_file: Option<PathBuf>,
+
+    #[arg(
+        long,
+        value_name = "ID",
+        help = "L'id della chiave di --key-file, per leggerne le ricevute; obbligatoria con --token-file"
+    )]
+    pub key_id: Option<String>,
+
+    #[arg(
+        long,
+        value_name = "URL",
+        help = "L'URL dell'Admin API, senza /admin/v1; predefinito l'URL del gateway"
+    )]
+    pub admin_url: Option<String>,
+
+    #[arg(
+        long,
+        help = "Fallisce anche se una richiesta non è rimasta in locale; richiede --token-file"
+    )]
+    pub require_local: bool,
+
+    #[arg(
         last = true,
         required = true,
         value_name = "COMANDO",

@@ -690,11 +690,31 @@ pub fn choose(
 /// The gateway's URL without `/v1` and without a final slash, and whether it is plain
 /// HTTP towards another host.
 pub fn gateway_url(raw: &str) -> Result<(String, bool), Failure> {
+    base_url(
+        raw,
+        "/v1",
+        "Indica l'URL del gateway, per esempio https://gateway.example.com, senza /v1.",
+    )
+}
+
+/// The URL of the Admin API without `/admin/v1` and without a final slash, and whether it
+/// is plain HTTP towards another host.
+pub fn admin_url(raw: &str) -> Result<(String, bool), Failure> {
+    base_url(
+        raw,
+        "/admin/v1",
+        "Indica l'URL dell'Admin API, per esempio https://gateway.example.com, senza /admin/v1.",
+    )
+}
+
+/// `raw` without `suffix` and without a final slash, and whether it is plain HTTP towards
+/// another host.
+fn base_url(raw: &str, suffix: &str, remedy: &str) -> Result<(String, bool), Failure> {
     let invalid = || {
         Failure::new(
             Code::UsageInvalid,
             format!("L'URL {raw} non è un indirizzo http:// o https:// valido."),
-            "Indica l'URL del gateway, per esempio https://gateway.example.com, senza /v1.",
+            remedy,
         )
     };
     let mut url = Url::parse(raw.trim()).map_err(|_| invalid())?;
@@ -709,7 +729,7 @@ pub fn gateway_url(raw: &str) -> Result<(String, bool), Failure> {
         return Err(invalid());
     }
     let path = url.path().trim_end_matches('/');
-    let path = path.strip_suffix("/v1").unwrap_or(path).to_string();
+    let path = path.strip_suffix(suffix).unwrap_or(path).to_string();
     url.set_path(&path);
     let local = match url.host() {
         Some(Host::Domain(name)) => name == "localhost",
@@ -771,8 +791,13 @@ pub fn fetch_models(url: &str, key: &Secret) -> Result<Vec<Model>, Failure> {
 
 /// The key file: present, not empty, readable by its owner only.
 pub fn key_file(path: &Path) -> Result<(PathBuf, Secret), Failure> {
+    private_file(path, "--key-file")
+}
+
+/// The secret in the file of `option`: present, not empty, readable by its owner only.
+pub fn private_file(path: &Path, option: &str) -> Result<(PathBuf, Secret), Failure> {
     let path = std::path::absolute(path).map_err(Failure::internal)?;
-    let key = read_secret_file(&path, "--key-file")?;
+    let key = read_secret_file(&path, option)?;
     let mode = fs::metadata(&path)
         .map_err(Failure::internal)?
         .permissions()
@@ -1457,6 +1482,30 @@ mod tests {
         assert_eq!(
             gateway_url("https://gw.example.com/prefix/v1").unwrap().0,
             "https://gw.example.com/prefix"
+        );
+    }
+
+    #[test]
+    fn the_admin_url_drops_admin_v1_and_keeps_a_prefix() {
+        assert_eq!(
+            admin_url("https://gw.example.com/admin/v1/").unwrap(),
+            ("https://gw.example.com".to_string(), false)
+        );
+        assert_eq!(
+            admin_url("https://gw.example.com/prefix/admin/v1")
+                .unwrap()
+                .0,
+            "https://gw.example.com/prefix"
+        );
+        // Only the whole suffix: a gateway's /v1 stays.
+        assert_eq!(
+            admin_url("https://gw.example.com/v1").unwrap().0,
+            "https://gw.example.com/v1"
+        );
+        assert!(admin_url("http://cp.lan:9173").unwrap().1);
+        assert_eq!(
+            admin_url("https://u:p@gw.example.com").unwrap_err().code,
+            Code::UsageInvalid
         );
     }
 

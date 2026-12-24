@@ -22,9 +22,9 @@ controlla che i due elenchi coincidano.
 | `release.not_found` | 2 | La versione non esiste fra i rilasci: controlla il numero con la persona. Con una copia privata del repository serve anche il token dei rilasci ([ADR-0046](../adr/0046-due-token-di-sola-lettura.md)) |
 | `backup.not_found` | 2 | Il file non esiste o non è un backup di `lgw`: elenca quelli di `$LGW_DIR/backups/` ([backup-e-ripristino.md](backup-e-ripristino.md)) |
 | `secret.file_unreadable` | 2 | Il file di `error.details.file` non si legge o è vuoto. Se è in `~/lgw-input/`, chiedi alla persona di scriverlo (H1 o H2) |
-| `secret.file_exposed` | 2 | Il file della chiave di `error.details.file` si legge anche da altri utenti: `chmod 600` su quel file, poi ripeti |
+| `secret.file_exposed` | 2 | Il file della chiave, o del token di `lgw confine`, di `error.details.file` si legge anche da altri utenti: `chmod 600` su quel file, poi ripeti |
 | `client.model_unknown` | 2 | Il modello di `error.details.model` non è fra quelli che la chiave vede: togli quel `--model`, o controlla il nome in `GET /v1/models` |
-| `api.request_refused` | 2 | L'Admin API ha rifiutato la richiesta: `error.details.status` e `error.details.problem` dicono perché. Con `412` le risorse sono cambiate: rileggi l'etag e ripeti |
+| `api.request_refused` | 2 | L'Admin API ha rifiutato la richiesta: `error.details.status` e `error.details.problem` dicono perché. Con `412` le risorse sono cambiate: rileggi l'etag e ripeti. Con `lgw confine`, `401` o `403` vogliono dire che il token di `--token-file` non vale per quell'Admin API o non legge il progetto della chiave: chiedi alla persona un token con il ruolo `project_viewer` |
 | `api.field_missing` | 2 | Il risultato non ha il campo di `--field`, ma la richiesta è stata eseguita: controlla il puntatore e ripeti con la stessa `--idempotency-key` |
 | `field.missing` | 2 | Il documento letto da `lgw field` non ha quel campo. Dentro un ciclo della guida è la fine dell'elenco; altrimenti controlla il puntatore e il file, che deve venire da `lgw api ... --field /body` |
 | `confirmation.required` | 3 | Operazione H5 senza `--confirm`: mostra alla persona `error.details.plan` e ripeti con `--confirm` solo con il suo sì |
@@ -53,7 +53,7 @@ controlla che i due elenchi coincidano.
 | `node.not_ready` | 5 | Il nodo nuovo non è pronto in tempo; lo slot vecchio resta in servizio. Guarda i log di `gateway-a` o `gateway-b` (`error.details.slot`), poi ripeti lo stesso comando |
 | `caddy.not_ready` | 5 | Caddy non è in esecuzione o rifiuta la configurazione nuova (`error.details.caddy`): `lgw status`, poi i log di `caddy`; `lgw install` riavvia i servizi fermi. Dopo `reconfigure` l'installazione resta com'era |
 | `database.not_ready` | 5 | Il PostgreSQL della compose non è pronto in tempo: guarda i log di `postgres`, poi ripeti |
-| `api.unavailable` | 5 | L'Admin API non risponde: guarda `lgw status --json` e i log di `control-plane` |
+| `api.unavailable` | 5 | L'Admin API non risponde: guarda `lgw status --json` e i log di `control-plane`. Con `lgw confine`, controlla anche `--admin-url`: senza, è l'URL del gateway, e l'Admin API potrebbe stare altrove |
 | `confine.receipts_not_ready` | 5 | Il nodo non ha consegnato gli eventi in tempo, di solito perché non raggiunge il piano di controllo: ripeti con un `--timeout` più alto, o controlla il nodo con la persona. La parte di rete di `result` vale comunque |
 | `install.not_found` | 6 | Nella cartella non c'è un'installazione: controlla `LGW_DIR` in `~/lgw-guida/scelte.env` |
 | `install.options_differ` | 6 | C'è già un'installazione con opzioni diverse (`error.details.options`): non cambiarle per farlo passare, chiedi alla persona. Per cambiare URL pubblico o TLS c'è `reconfigure` ([url-pubblico-e-tls.md](url-pubblico-e-tls.md#cambiare-url-pubblico-o-tls)) |
@@ -78,7 +78,7 @@ Gli avvisi (`warnings`) non fanno fallire il comando.
 | `client.cli_missing` | La CLI non è installata: il lanciatore è pronto. Installarla è un'azione della persona ([cli.md](cli.md#la-scelta-della-persona-h6)) |
 | `client.bin_dir_not_in_path` | La cartella del lanciatore non è nel `PATH`: usa il percorso intero di `result.run`, o la persona aggiunge la cartella al suo `PATH` |
 | `client.small_context` | Un modello ha poco contesto per una CLI di coding, o uno che il gateway non conosce: proponi alla persona di alzarlo; per Ollama, [in-locale.md](in-locale.md#il-contesto) |
-| `client.plain_http` | La chiave viaggia in chiaro verso un altro host: va bene solo in una rete fidata, altrimenti serve un URL `https://` |
+| `client.plain_http` | La chiave, o il token dell'Admin API di `lgw confine`, viaggia in chiaro verso un altro host: va bene solo in una rete fidata, altrimenti serve un URL `https://` |
 | `confine.no_requests` | Nessuna ricevuta della chiave: l'applicazione non ha usato il gateway con quella chiave, o `--key-id` è sbagliato. Controlla l'id con la persona prima di fidarti della parte delle ricevute |
 
 ## Richieste lente

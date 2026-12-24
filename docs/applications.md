@@ -31,7 +31,8 @@ lgw api POST "/organizations/$ORG/projects/$PRJ/keys" --set '/name="app-ci"' \
 Il comando stampa l'id della chiave, che serve a `--key-id`; il segreto va solo nel file,
 con permessi `600` ([lgw api e i segreti](spec/lgw.md#lgw-api-e-i-segreti)).
 Per leggere le ricevute serve anche un token dell'Admin API con il ruolo `project_viewer`
-sul progetto, in un file suo.
+sul progetto, in un file suo, anche lui con permessi `600`. `lgw confine` prova token e
+Admin API prima di far girare i test: un token sbagliato ferma la prova subito.
 
 ## Sul proprio computer
 

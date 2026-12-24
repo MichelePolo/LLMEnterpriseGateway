@@ -423,12 +423,14 @@ La guida per chi sviluppa applicazioni, con l'esempio in CI, è
 | `--env <NOME>=<valore>` | Ripetibile. Una variabile d'ambiente del comando. Nel valore, `{gateway}` e `{key}` diventano l'indirizzo del gateway e la chiave |
 | `--allow <nome>:<porta>[=<host>:<porta>]` | Ripetibile. Una destinazione ammessa oltre al gateway, per esempio un database ([sotto](#la-sentinella)) |
 | `--gateway-unavailable` | Anche le connessioni al gateway si chiudono: scattano i ripieghi dell'applicazione, e la prova vede dove vanno |
-| `--token-file <file>` | Un token dell'Admin API che possa leggere le ricevute della chiave (ruolo `project_viewer` sul suo progetto). Senza, il rapporto ha solo la parte di rete |
-| `--key-id <id>` | L'id della chiave di `--key-file`, per leggerne le ricevute. Obbligatoria con `--token-file` |
+| `--token-file <file>` | Un token dell'Admin API che possa leggere le ricevute della chiave (ruolo `project_viewer` sul suo progetto), con le regole di `--key-file`. Senza, il rapporto ha solo la parte di rete |
+| `--key-id <id>` | L'id della chiave di `--key-file` (`key_…`), per leggerne le ricevute. Obbligatoria con `--token-file`. Un valore che non ha la forma di un id è `usage.invalid`, e il messaggio non lo ripete: potrebbe essere la chiave, incollata al posto sbagliato |
 | `--admin-url <url>` | L'Admin API, senza `/admin/v1`. Predefinito: l'URL del gateway, come in un'installazione dove sono dietro lo stesso URL pubblico |
 | `--require-local` | Fallisce anche se una ricevuta ha `local` falso. Richiede `--token-file` |
 | `-- <comando> [argomenti]` | Obbligatorio. Il comando da eseguire nel container, senza shell: per una pipeline, `-- sh -c '…'` |
 
+`--key-id`, `--admin-url` e `--require-local` senza `--token-file`, e `--token-file` senza
+`--key-id`, sono `usage.option_missing`: `details.option` nomina l'opzione che manca.
 `--timeout` limita l'attesa delle ricevute. Il comando dell'applicazione non ha un tempo
 massimo: in CI lo dà il job.
 
@@ -507,9 +509,13 @@ dell'[ADR-0054](../adr/0054-vincoli-della-richiesta-e-ricevuta.md).
 
 `lgw` chiede `GET <url>/v1/models` con la chiave, dall'host: è la prova che URL e chiave
 funzionano (`confine.gateway_unreachable`, `confine.key_refused`). Lo fa anche con
-`--gateway-unavailable`, perché le ricevute di un'altra esecuzione abbiano senso. Un URL
-`http://` verso un host che non è questo computer dà l'avviso `client.plain_http`, come in
-`lgw client`.
+`--gateway-unavailable`, perché le ricevute di un'altra esecuzione abbiano senso. La
+richiesta non lascia una ricevuta: le ricevute sono delle richieste di inferenza. Con
+`--token-file` legge anche una pagina di ricevute della chiave, per provare URL e token
+dell'Admin API prima di far girare i test: un `4xx`, per esempio un token rifiutato, è
+`api.request_refused`; nessuna risposta, un `5xx` o una risposta che non è dell'Admin API,
+`api.unavailable`. Un URL `http://` verso un host che non è questo computer, del gateway o
+dell'Admin API, dà l'avviso `client.plain_http`, come in `lgw client`.
 
 ### Le ricevute
 
@@ -520,18 +526,25 @@ l'orologio del gateway) al momento della lettura
 
 - Il nodo consegna gli eventi di consumo entro pochi secondi. `lgw` rilegge ogni 5
   secondi, a partire da 5 secondi dopo la fine del comando, finché due letture di fila
-  danno lo stesso elenco, entro `--timeout` (`confine.receipts_not_ready`).
+  danno lo stesso elenco, entro `--timeout` (`confine.receipts_not_ready`). Ogni lettura
+  segue tutte le pagine. La fine della finestra la mette il gateway con il suo orologio:
+  `result.receipts.to` è il momento dell'ultima lettura per `lgw`.
+- Un'Admin API che non risponde, o risponde con un `5xx`, si rilegge alla volta dopo; se
+  alla scadenza è ancora così, è `api.unavailable`. Un `4xx` ferma subito l'attesa
+  (`api.request_refused`). In tutti e due i casi `result` c'è, con `receipts` nullo.
 - Dalle ricevute ricava quante richieste ci sono state, quante con `local` falso e gli
-  avvisi per codice.
+  avvisi per codice, contando ogni volta che un codice compare.
 - `lgw` non può controllare che `--key-id` sia l'id della chiave di `--key-file`. Senza
   nessuna ricevuta c'è l'avviso `confine.no_requests`: l'applicazione non ha usato il
-  gateway con quella chiave, o l'id è di un'altra chiave.
+  gateway con quella chiave, o l'id è di un'altra chiave. Con `--gateway-unavailable`
+  l'avviso non c'è: lì nessuna richiesta arriva al gateway.
 - Per non mescolare altro traffico conviene una chiave dedicata alla prova.
 
 ### Esito
 
 - `confine.escaped` (uscita `7`): almeno un tentativo verso un nome diverso dal gateway e
-  dalle destinazioni ammesse. `result.blocked` li elenca.
+  dalle destinazioni ammesse. `result.blocked` li elenca. Vince sugli altri esiti: le
+  ricevute si leggono lo stesso, e sono in `result.receipts`.
 - `confine.not_local` (uscita `7`), solo con `--require-local`: almeno una ricevuta ha
   `local` falso.
 - Negli altri casi la prova è passata: `ok` è `true`, e `lgw` esce con il codice del
@@ -608,7 +621,7 @@ significato cambia, si crea un codice nuovo.
 | `release.not_found` | 2 | La versione di `upgrade --to` non esiste, o il suo rilascio non ha `lgw` e `SHA256SUMS`. Con un repository privato, senza il token dei rilasci o con un token che non vede il repository, GitHub risponde allo stesso modo |
 | `backup.not_found` | 2 | Il file di `restore` non esiste o non è un backup di `lgw` |
 | `secret.file_unreadable` | 2 | Un file di `--secret-in` o di un'opzione `-file` non si legge o è vuoto. `details.file` lo nomina |
-| `secret.file_exposed` | 2 | Il file di `--key-file` si legge anche da altri utenti. `details.file` lo nomina |
+| `secret.file_exposed` | 2 | Il file di `--key-file`, o di `--token-file` di `confine`, si legge anche da altri utenti. `details.file` lo nomina |
 | `client.model_unknown` | 2 | Un modello di `--model` o `--default-model` non è fra quelli che la chiave vede, o non sa fare chat. `details.model` lo nomina |
 | `api.request_refused` | 2 | L'Admin API ha risposto con un `4xx`. `details.status` e `details.problem` riportano la risposta |
 | `api.field_missing` | 2 | Il risultato di `lgw api` non ha il campo di `--field`. La richiesta è stata eseguita: `details.status` ne dà lo stato, `details.field` il puntatore |
@@ -662,5 +675,5 @@ significato cambia, si crea un codice nuovo.
 | `client.cli_missing` | L'eseguibile della CLI non è nel `PATH`: il lanciatore è pronto, la CLI va installata |
 | `client.bin_dir_not_in_path` | La cartella del lanciatore non è nel `PATH`: `result.run` dà il percorso intero |
 | `client.small_context` | Un modello scelto ha meno di 64k token di contesto, o un contesto che il gateway non conosce: il messaggio li nomina |
-| `client.plain_http` | L'URL è `http://` e non porta a questo computer: la chiave viaggia in chiaro |
-| `confine.no_requests` | Con `--token-file`, nessuna ricevuta della chiave nella finestra della prova: l'applicazione non ha usato il gateway con quella chiave, o `--key-id` è di un'altra chiave |
+| `client.plain_http` | L'URL è `http://` e non porta a questo computer: la chiave viaggia in chiaro. Con `confine`, anche per l'URL dell'Admin API, dove viaggia il token |
+| `confine.no_requests` | Con `--token-file`, nessuna ricevuta della chiave nella finestra della prova: l'applicazione non ha usato il gateway con quella chiave, o `--key-id` è di un'altra chiave. Non c'è con `--gateway-unavailable` |
