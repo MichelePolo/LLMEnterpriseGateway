@@ -85,6 +85,10 @@ struct Row {
     attempts: i32,
     /// The attempts as they arrived, for provider health (ADR-0028).
     attempt_details: Option<Value>,
+    /// Receipt (ADR-0054): every attempt went to a destination hosted on premises.
+    local: Option<bool>,
+    constraints: Option<Value>,
+    warnings: Option<Value>,
     input_tokens: i64,
     cached_input_tokens: i64,
     cache_write_tokens: i64,
@@ -163,6 +167,11 @@ fn parse_event(e: &Value, now: OffsetDateTime, months: u16) -> Result<Row, Strin
             .as_array()
             .map_or(0, |a| i32::try_from(a.len()).unwrap_or(i32::MAX)),
         attempt_details: d["attempts"].is_array().then(|| d["attempts"].clone()),
+        local: all_local(&d["attempts"]),
+        constraints: d["constraints"]
+            .is_object()
+            .then(|| d["constraints"].clone()),
+        warnings: d["warnings"].is_array().then(|| d["warnings"].clone()),
         input_tokens: n(&u["input_tokens"]),
         cached_input_tokens: n(&u["cache_read_tokens"]),
         cache_write_tokens: n(&u["cache_write_tokens"]),
@@ -179,6 +188,17 @@ fn parse_event(e: &Value, now: OffsetDateTime, months: u16) -> Result<Row, Strin
             .map(|a| a.iter().filter_map(s).take(20).collect())
             .unwrap_or_default(),
     })
+}
+
+/// The receipt's `local`: every attempt went to a destination hosted on premises, true
+/// with none, since then no destination received the prompt. `None` when an attempt does
+/// not say it: an event before schema 0.1.4.
+fn all_local(attempts: &Value) -> Option<bool> {
+    let mut all = true;
+    for a in attempts.as_array().into_iter().flatten() {
+        all &= a["local"].as_bool()?;
+    }
+    Some(all)
 }
 
 /// First instant of the month of `t`, UTC.
@@ -332,10 +352,11 @@ async fn store(pool: &PgPool, rows: &[Row]) -> ApiResult<(usize, usize)> {
                 provider_family, upstream_model, dialect, stream, status, stop_reason,
                 error_category, http_status, attempts, input_tokens, cached_input_tokens,
                 cache_write_tokens, output_tokens, reasoning_tokens, usage_source, cost, currency,
-                price_list_id, duration_ms, time_to_first_token_ms, translated, attempt_details)
+                price_list_id, duration_ms, time_to_first_token_ms, translated, attempt_details,
+                local, constraints, warnings)
              VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17,
                 $18, $19, $20, $21, $22, $23, $24, $25, $26, $27::numeric, $28, $29, $30, $31,
-                $32, $33)",
+                $32, $33, $34, $35, $36)",
         )
         .bind(&r.event_id)
         .bind(&r.request_id)
@@ -370,6 +391,9 @@ async fn store(pool: &PgPool, rows: &[Row]) -> ApiResult<(usize, usize)> {
         .bind(r.time_to_first_token_ms)
         .bind(r.translated)
         .bind(&r.attempt_details)
+        .bind(r.local)
+        .bind(&r.constraints)
+        .bind(&r.warnings)
         .execute(&mut *tx)
         .await?;
         // A refusal by an access policy is an audit fact (ADR-0026), written once: only
@@ -535,5 +559,19 @@ mod tests {
         let mut wrong = e;
         wrong["type"] = json!("other");
         assert!(parse_event(&wrong, now, 13).is_err());
+    }
+
+    #[test]
+    fn local_needs_every_attempt_in_house() {
+        let local = |v: Value| all_local(&v);
+        assert_eq!(local(json!([])), Some(true));
+        assert_eq!(local(json!([{"local": true}, {"local": true}])), Some(true));
+        // A failed attempt received the prompt too.
+        assert_eq!(
+            local(json!([{"local": true}, {"local": false}])),
+            Some(false)
+        );
+        assert_eq!(local(json!([{"local": false}, {}])), None);
+        assert_eq!(local(json!([{"deployment_id": "dep_x"}])), None);
     }
 }

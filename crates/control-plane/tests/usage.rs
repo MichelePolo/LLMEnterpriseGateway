@@ -432,3 +432,219 @@ async fn the_ledger_keeps_the_months_the_installation_chooses() {
             .unwrap();
     assert!(at > now - time::Duration::minutes(5), "{at}");
 }
+
+/// `GET /usage/receipts`: one receipt per event, newest first, with the fields of usage
+/// event 0.1.4 when the event has them; filters, pages and the 31-day window.
+#[tokio::test]
+async fn receipts_come_from_the_ledger() {
+    let Some(h) = harness().await else { return };
+    let s = setup(&h).await;
+    let keys = format!(
+        "/admin/v1/organizations/{}/projects/{}/keys",
+        s.org, s.project
+    );
+    let mut key = Vec::new();
+    for name in ["app", "batch"] {
+        let r = h
+            .call("POST", &keys, &s.token, &[], Some(json!({"name": name})))
+            .await;
+        key.push(r.body["id"].as_str().unwrap().to_string());
+    }
+    let r = h
+        .call(
+            "POST",
+            "/admin/v1/installation/nodes",
+            &s.token,
+            &[],
+            Some(json!({"name": "n1"})),
+        )
+        .await;
+    let node = r.body["token"].as_str().unwrap().to_string();
+    let t = |h: u8| format!("2026-12-10T{h:02}:15:00Z");
+    let dep = s.deployment.as_str();
+
+    // In house, strict, with a warning.
+    let mut in_house = event("evt_r1", &s, &key[0], &t(9), None);
+    in_house["data"]["attempts"] =
+        json!([{"deployment_id": dep, "status": "success", "local": true}]);
+    in_house["data"]["constraints"] = json!({"local": true, "fallback": true, "mode": "strict"});
+    in_house["data"]["warnings"] =
+        json!([{"code": "parameter_dropped", "field": "generation.seed"}]);
+    // A failed attempt in house, then a remote one that answered, translated.
+    let mut fell_back = event("evt_r2", &s, &key[0], &t(10), None);
+    fell_back["data"]["attempts"] = json!([
+        {"deployment_id": dep, "status": "error", "error_category": "provider_unavailable", "local": true},
+        {"deployment_id": dep, "status": "success", "local": false}
+    ]);
+    fell_back["data"]["translated"] = json!(true);
+    // Recorded by a node before usage event 0.1.4: no `local` anywhere.
+    let old = event("evt_r3", &s, &key[0], &t(11), None);
+    let mut other_key = event("evt_r4", &s, &key[1], &t(12), None);
+    other_key["data"]["attempts"] =
+        json!([{"deployment_id": dep, "status": "success", "local": true}]);
+    let outside = event("evt_r5", &s, &key[0], "2026-12-12T09:00:00Z", None);
+    let batch = json!([in_house, fell_back, old, other_key, outside]);
+    let r = h
+        .call("POST", "/distribution/v1/events", &node, &[], Some(batch))
+        .await;
+    assert_eq!(
+        r.body,
+        json!({"accepted": 5, "duplicates": 0}),
+        "{}",
+        r.body
+    );
+
+    let receipts = |q: &str| {
+        format!(
+            "/admin/v1/usage/receipts?organization_id={}&from=2026-12-10T00:00:00Z&to=2026-12-11T00:00:00Z{q}",
+            s.org
+        )
+    };
+    let ids = |body: &Value| -> Vec<String> {
+        body["data"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|r| r["request_id"].as_str().unwrap().to_string())
+            .collect()
+    };
+    let r = h.call("GET", &receipts(""), &s.token, &[], None).await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    assert_eq!(
+        ids(&r.body),
+        ["req_evt_r4", "req_evt_r3", "req_evt_r2", "req_evt_r1"]
+    );
+    assert_eq!(r.body["next_cursor"], Value::Null);
+    let data = r.body["data"].as_array().unwrap();
+    assert_eq!(
+        data[3],
+        json!({
+            "request_id": "req_evt_r1", "recorded_at": "2026-12-10T09:15:00Z",
+            "organization_id": s.org, "project_id": s.project, "key_id": key[0],
+            "model": "haiku", "dialect": "messages", "stream": false,
+            "status": "success", "http_status": 200,
+            "attempts": [{"deployment_id": dep, "status": "success", "local": true}],
+            "local": true, "translated": false,
+            "constraints": {"local": true, "fallback": true, "mode": "strict"},
+            "mode": "strict",
+            "warnings": [{"code": "parameter_dropped", "field": "generation.seed"}],
+            "config_version": 1
+        })
+    );
+    assert_eq!(
+        data[2]["local"], false,
+        "the failed attempt in house does not save it"
+    );
+    assert_eq!(data[2]["translated"], true);
+    assert_eq!(data[2]["mode"], "compatible");
+    assert_eq!(
+        data[2]["attempts"][0]["error_category"],
+        "provider_unavailable"
+    );
+    let before = data[1].as_object().unwrap();
+    assert!(!before.contains_key("local"), "{}", data[1]);
+    assert!(!before.contains_key("constraints") && !before.contains_key("warnings"));
+    assert_eq!(
+        data[1]["attempts"],
+        json!([{"deployment_id": dep, "status": "success"}])
+    );
+
+    // Filters: local, key; an event before 0.1.4 matches neither value of local.
+    let r = h
+        .call("GET", &receipts("&local=false"), &s.token, &[], None)
+        .await;
+    assert_eq!(ids(&r.body), ["req_evt_r2"]);
+    let r = h
+        .call("GET", &receipts("&local=true"), &s.token, &[], None)
+        .await;
+    assert_eq!(ids(&r.body), ["req_evt_r4", "req_evt_r1"]);
+    let r = h
+        .call(
+            "GET",
+            &receipts(&format!("&key_id={}", key[1])),
+            &s.token,
+            &[],
+            None,
+        )
+        .await;
+    assert_eq!(ids(&r.body), ["req_evt_r4"]);
+    let r = h
+        .call("GET", &receipts("&local=yes"), &s.token, &[], None)
+        .await;
+    assert_eq!(r.status, 400, "{}", r.body);
+
+    // Pages of one, following the cursor.
+    let mut seen = Vec::new();
+    let mut cursor = String::new();
+    loop {
+        let r = h
+            .call(
+                "GET",
+                &receipts(&format!("&limit=1{cursor}")),
+                &s.token,
+                &[],
+                None,
+            )
+            .await;
+        assert_eq!(r.status, 200, "{}", r.body);
+        seen.extend(ids(&r.body));
+        match r.body["next_cursor"].as_str() {
+            Some(c) => cursor = format!("&cursor={c}"),
+            None => break,
+        }
+    }
+    assert_eq!(
+        seen,
+        ["req_evt_r4", "req_evt_r3", "req_evt_r2", "req_evt_r1"]
+    );
+
+    // The window: required, ordered, at most 31 days.
+    let r = h
+        .call(
+            "GET",
+            &format!("/admin/v1/usage/receipts?organization_id={}", s.org),
+            &s.token,
+            &[],
+            None,
+        )
+        .await;
+    assert_eq!(r.status, 400, "{}", r.body);
+    let r = h
+        .call(
+            "GET",
+            &format!(
+                "/admin/v1/usage/receipts?organization_id={}&from=2026-11-01T00:00:00Z&to=2026-12-11T00:00:00Z",
+                s.org
+            ),
+            &s.token,
+            &[],
+            None,
+        )
+        .await;
+    assert_eq!(r.body["code"], "range_too_large", "{}", r.body);
+
+    // Another organization's admin reads nothing of this project.
+    let r = h
+        .call(
+            "POST",
+            "/admin/v1/organizations",
+            &s.token,
+            &[],
+            Some(json!({"name": "Other"})),
+        )
+        .await;
+    let other = r.body["id"].as_str().unwrap();
+    let r = h
+        .call(
+            "GET",
+            &format!(
+                "/admin/v1/usage/receipts?organization_id={other}&project_id={}&from=2026-12-10T00:00:00Z&to=2026-12-11T00:00:00Z",
+                s.project
+            ),
+            &s.token,
+            &[],
+            None,
+        )
+        .await;
+    assert_eq!(r.status, 404, "{}", r.body);
+}
