@@ -28,7 +28,8 @@ x-gateway-constraints: local, mode=strict
 - I vincoli possono solo togliere destinazioni, mai aggiungerne: le policy
   dell'organizzazione valgono comunque.
 - Un header scritto male non si ignora: la richiesta riceve `400` con il codice
-  `constraints_invalid`.
+  `constraints_invalid`, e il messaggio dice il motivo. Vale anche per un header vuoto,
+  che di solito è un'applicazione che ne ha salvato il nome senza il valore.
 - Se non resta nessuna destinazione, la richiesta riceve `400` con il codice
   `constraints_unsatisfiable`, e il messaggio dice quante destinazioni ha tolto ogni
   vincolo.
