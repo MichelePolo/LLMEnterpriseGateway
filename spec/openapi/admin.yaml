@@ -94,6 +94,8 @@ tags:
     description: Connections to vendors and self-hosted servers, with their credentials.
   - name: Deployments
     description: Models offered by a provider, with their capabilities.
+  - name: Capability tests
+    description: Fixed requests that check the capabilities of deployments (ADR-0056).
   - name: Logical models
     description: Stable model names exposed to clients, with their routes.
   - name: Pricing
@@ -1361,6 +1363,162 @@ paths:
         '4XX': {$ref: '#/components/responses/Problem'}
         default: {$ref: '#/components/responses/Problem'}
 
+  /organizations/{org_id}/providers/{provider_id}/deployments/{deployment_id}/observed-capabilities/apply:
+    parameters:
+      - $ref: '#/components/parameters/OrgId'
+      - $ref: '#/components/parameters/ProviderId'
+      - $ref: '#/components/parameters/DeploymentId'
+    post:
+      operationId: applyObservedCapabilities
+      tags: [Deployments, Capability tests]
+      summary: Write the observed capabilities into the capabilities of the deployment
+      description: |
+        `passed` becomes `true` and `failed` becomes `false`, as values set by the
+        administrator (`capability_overrides`). Only outcomes that are `passed` or
+        `failed` and not `stale` apply. Without `capabilities` every applicable outcome is
+        applied; with it only those, and a name whose outcome does not apply, or that has
+        no outcome, gives `422 observed_capability_not_applicable`. No applicable outcome
+        gives `409 nothing_to_apply`. A normal write of the deployment: a configuration
+        version, the audit event `deployment.capabilities_applied` and a new snapshot.
+      x-required-role: org_admin
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+        - $ref: '#/components/parameters/ChangeReason'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ObservedCapabilitiesApply'}
+      responses:
+        '200': {$ref: '#/components/responses/Deployment'}
+        '4XX': {$ref: '#/components/responses/Problem'}
+        default: {$ref: '#/components/responses/Problem'}
+
+  # --------------------------------------------------------- capability tests
+  /organizations/{org_id}/capability-tests/estimate:
+    parameters:
+      - $ref: '#/components/parameters/OrgId'
+    post:
+      operationId: estimateCapabilityTests
+      tags: [Capability tests]
+      summary: Estimate the cost of capability tests and the confirmation they need
+      description: |
+        Nothing is stored or sent. For each deployment, the cost ceiling of the probes
+        from the price list in force (docs/spec/capability-tests.md#costo): the estimated
+        input tokens of the suite at the input price, `max_output_tokens` at the output
+        price, plus the price per request. `null` when the deployment has no price. A
+        local deployment (the `resource.local` rule, ADR-0039) needs no confirmation.
+      x-required-role: org_admin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/CapabilityTestSelection'}
+      responses:
+        '200':
+          description: Estimate.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/CapabilityTestEstimate'}
+        '4XX': {$ref: '#/components/responses/Problem'}
+        default: {$ref: '#/components/responses/Problem'}
+  /organizations/{org_id}/capability-tests:
+    parameters:
+      - $ref: '#/components/parameters/OrgId'
+    get:
+      operationId: listCapabilityTests
+      tags: [Capability tests]
+      summary: List capability tests, the most recent first
+      x-required-role: org_admin
+      parameters:
+        - name: deployment_id
+          in: query
+          schema: {$ref: '#/components/schemas/Id'}
+        - name: provider_id
+          in: query
+          schema: {$ref: '#/components/schemas/Id'}
+        - name: state
+          in: query
+          schema: {$ref: '#/components/schemas/CapabilityTestState'}
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: Capability tests.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/CapabilityTestPage'}
+        '4XX': {$ref: '#/components/responses/Problem'}
+        default: {$ref: '#/components/responses/Problem'}
+    post:
+      operationId: launchCapabilityTests
+      tags: [Capability tests]
+      summary: Launch capability tests, one per deployment
+      description: |
+        Asynchronous (ADR-0056): the answer comes at once with one test per deployment, in
+        state `queued`; `GET .../capability-tests/{test_id}` follows it. A connected node
+        runs the tests through the real adapter, with the credential of its snapshot; the
+        control plane never runs them (`409 node_not_connected` without a node that has
+        asked with the suite in the last 35 seconds).
+
+        - A deployment must be in a published snapshot, enabled and with its provider
+          enabled (`409 deployment_not_published`), and without a test `queued` or
+          `running` (`409 capability_test_in_progress`).
+        - A deployment that is not local needs `max_cost_per_deployment`, in the currency
+          of its price and not below its estimate, or `accept_unknown_cost: true` when it
+          has no price (`422 cost_confirmation_required`, with the deployments in
+          `errors`). The node stops a test before a request that could go past the amount
+          (`cost_cap`).
+        - The requests are outside admission and rate limits, but the budgets of the
+          organization and of its default project apply, and they are in the ledger with
+          the `capability_test` mark.
+
+        Tests are not configuration: no configuration version. Each test gets the audit
+        event `capability_test.launched`.
+      x-required-role: org_admin
+      parameters:
+        - $ref: '#/components/parameters/CapabilityTestNodeId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/CapabilityTestLaunch'}
+      responses:
+        '202':
+          description: Tests created, one per deployment, in state `queued`.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items: {$ref: '#/components/schemas/CapabilityTest'}
+        '4XX': {$ref: '#/components/responses/Problem'}
+        default: {$ref: '#/components/responses/Problem'}
+  /organizations/{org_id}/capability-tests/{test_id}:
+    parameters:
+      - $ref: '#/components/parameters/OrgId'
+      - name: test_id
+        in: path
+        required: true
+        schema: {$ref: '#/components/schemas/Id'}
+    get:
+      operationId: getCapabilityTest
+      tags: [Capability tests]
+      summary: Get a capability test, with its results when it has them
+      x-required-role: org_admin
+      responses:
+        '200':
+          description: Capability test.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/CapabilityTest'}
+        '4XX': {$ref: '#/components/responses/Problem'}
+        default: {$ref: '#/components/responses/Problem'}
+
   # ----------------------------------------------------------- logical models
   /organizations/{org_id}/models:
     parameters:
@@ -2379,6 +2537,16 @@ components:
         credentials, or has not asked for tests in the last 35 seconds: the same answer,
         so the parameter does not tell which ids exist.
       schema: {$ref: '#/components/schemas/Id'}
+    CapabilityTestNodeId:
+      name: node_id
+      in: query
+      required: false
+      description: |
+        Run the tests on this node. Only for the installation admin (`403` for everyone
+        else). `409 node_not_connected` when the id is not a node, or the node does not
+        read credentials, or has not asked with the suite of the tests in the last 35
+        seconds: the same answer, so the parameter does not tell which ids exist.
+      schema: {$ref: '#/components/schemas/Id'}
     DeploymentId:
       name: deployment_id
       in: path
@@ -2703,7 +2871,7 @@ components:
         code:
           type: string
           description: Stable machine-readable code, for example `limit_exceeds_parent`.
-          examples: [validation_failed, limit_exceeds_parent, policy_widens_parent, parameter_locked, policy_invalid, provider_in_use, precondition_failed, precondition_required, rate_limited]
+          examples: [validation_failed, limit_exceeds_parent, policy_widens_parent, parameter_locked, policy_invalid, provider_in_use, precondition_failed, precondition_required, rate_limited, cost_confirmation_required, capability_test_in_progress]
         request_id:
           type: string
         errors:
@@ -3979,6 +4147,9 @@ components:
           type: boolean
         tools:
           type: boolean
+        streaming_tools:
+          type: boolean
+          description: Tools in streaming requests (ADR-0056). Not set, it follows `tools`.
         parallel_tool_calls:
           type: boolean
         vision:
@@ -4084,6 +4255,7 @@ components:
             capability_overrides:
               $ref: '#/components/schemas/Capabilities'
               description: Only the values set by the administrator.
+            observed_capabilities: {$ref: '#/components/schemas/ObservedCapabilities'}
             remote_execution: {$ref: '#/components/schemas/RemoteExecution'}
             enabled:
               type: boolean
@@ -4096,6 +4268,312 @@ components:
           items: {$ref: '#/components/schemas/Deployment'}
         next_cursor:
           type: [string, 'null']
+
+    # ------------------------------------------------------- capability tests
+    CapabilityProbe:
+      type: string
+      description: A probe of the suite, named after the capability it checks (docs/spec/capability-tests.md).
+      enum: [tools, streaming_tools, structured_output, vision, reasoning]
+    CapabilityTestState:
+      type: string
+      description: |
+        `queued`: waiting for a node, at most 30 seconds. `running`: a node has taken it.
+        `completed`: the node sent its result. `expired`: no node took it (every probe
+        `node_unavailable`), or no result came within 60 seconds after `expires_at`
+        (every probe `expired`).
+      enum: [queued, running, completed, expired]
+    CapabilityTestSelection:
+      type: object
+      required: [deployment_ids]
+      properties:
+        deployment_ids:
+          type: array
+          minItems: 1
+          maxItems: 50
+          uniqueItems: true
+          items: {$ref: '#/components/schemas/Id'}
+        probes:
+          type: array
+          minItems: 1
+          maxItems: 5
+          uniqueItems: true
+          description: Not sent, every probe of the suite.
+          items: {$ref: '#/components/schemas/CapabilityProbe'}
+      additionalProperties: false
+    CapabilityTestLaunch:
+      type: object
+      required: [deployment_ids]
+      properties:
+        deployment_ids:
+          type: array
+          minItems: 1
+          maxItems: 50
+          uniqueItems: true
+          items: {$ref: '#/components/schemas/Id'}
+        probes:
+          type: array
+          minItems: 1
+          maxItems: 5
+          uniqueItems: true
+          description: Not sent, every probe of the suite.
+          items: {$ref: '#/components/schemas/CapabilityProbe'}
+        max_cost_per_deployment:
+          $ref: '#/components/schemas/Money'
+          description: The most a test may spend, for each deployment whose estimate is known. Not below any of those estimates.
+        accept_unknown_cost:
+          type: boolean
+          default: false
+          description: Run tests on deployments without a price, with no cap.
+      additionalProperties: false
+    CapabilityTestEstimate:
+      type: object
+      required: [suite_version, probes, deployments]
+      properties:
+        suite_version:
+          type: string
+          examples: ['0.1']
+        probes:
+          type: array
+          items: {$ref: '#/components/schemas/CapabilityProbe'}
+        deployments:
+          type: array
+          items:
+            type: object
+            required: [deployment_id, local, estimate, confirmation]
+            properties:
+              deployment_id: {$ref: '#/components/schemas/Id'}
+              local:
+                type: boolean
+                description: The `resource.local` rule (ADR-0039).
+              estimate:
+                oneOf:
+                  - $ref: '#/components/schemas/Money'
+                  - type: 'null'
+                description: A ceiling, not a forecast. `null` without a price.
+              confirmation:
+                type: string
+                enum: [none, max_cost, accept_unknown_cost]
+                description: What the launch needs for this deployment.
+    CapabilityTest:
+      type: object
+      description: |
+        One test of one deployment. Results never carry the text of an answer, only
+        outcomes, codes and numbers.
+      required: [id, organization_id, provider_id, deployment_id, upstream_model, suite_version, probes, state, created_at, created_by]
+      properties:
+        id: {$ref: '#/components/schemas/Id'}
+        organization_id: {$ref: '#/components/schemas/Id'}
+        provider_id: {$ref: '#/components/schemas/Id'}
+        deployment_id: {$ref: '#/components/schemas/Id'}
+        upstream_model:
+          type: string
+          description: The model tested, as the node reports it; before the result, the `upstream_model` of the deployment at launch.
+        suite_version:
+          type: string
+          examples: ['0.1']
+        probes:
+          type: array
+          description: The probes asked for.
+          items: {$ref: '#/components/schemas/CapabilityProbe'}
+        state: {$ref: '#/components/schemas/CapabilityTestState'}
+        created_at: {$ref: '#/components/schemas/Timestamp'}
+        created_by:
+          $ref: '#/components/schemas/Id'
+          description: The admin who launched the test, also the `user_id` of its usage events.
+        started_at: {$ref: '#/components/schemas/Timestamp'}
+        completed_at: {$ref: '#/components/schemas/Timestamp'}
+        expires_at:
+          $ref: '#/components/schemas/Timestamp'
+          description: 15 minutes after a node takes the test.
+        estimate:
+          oneOf:
+            - $ref: '#/components/schemas/Money'
+            - type: 'null'
+          description: The estimate at launch; `null` without a price.
+        max_cost:
+          $ref: '#/components/schemas/Money'
+          description: The amount confirmed; absent with no cap.
+        cost:
+          $ref: '#/components/schemas/Money'
+          description: What the test spent, the sum of the costs of its probes.
+        results:
+          type: array
+          description: One per probe asked for, once the test is `completed` or `expired`.
+          items: {$ref: '#/components/schemas/ProbeResult'}
+        gateway_version:
+          type: string
+          description: Version of the gateway of the node that ran the test.
+        snapshot_version:
+          type: integer
+          description: The snapshot the node used.
+        tested_on:
+          type: object
+          required: [node_id]
+          description: Only for the installation admin, who can list the nodes.
+          properties:
+            node_id: {$ref: '#/components/schemas/Id'}
+            node_name:
+              type: string
+    CapabilityTestPage:
+      type: object
+      required: [data, next_cursor]
+      properties:
+        data:
+          type: array
+          items: {$ref: '#/components/schemas/CapabilityTest'}
+        next_cursor:
+          type: [string, 'null']
+    ObservedCapability:
+      type: object
+      required: [outcome, code, test_id, tested_at, suite_version, upstream_model, stale]
+      properties:
+        outcome:
+          type: string
+          enum: [passed, failed, inconclusive]
+        code:
+          type: string
+          description: The code of the probe (`ProbeResult.code`).
+        test_id: {$ref: '#/components/schemas/Id'}
+        tested_at: {$ref: '#/components/schemas/Timestamp'}
+        suite_version:
+          type: string
+        upstream_model:
+          type: string
+          description: The model tested.
+        stale:
+          type: boolean
+          description: The `upstream_model` of the deployment is no longer the one tested, or the family or the address of the provider changed since. A stale outcome does not apply.
+    ObservedCapabilities:
+      type: object
+      readOnly: true
+      description: |
+        The latest outcome of each capability, from the capability tests (ADR-0056). Shown
+        next to the declared capabilities, never used by the plan of requests until applied
+        (`.../observed-capabilities/apply`). Absent capabilities were never tested.
+      properties:
+        tools: {$ref: '#/components/schemas/ObservedCapability'}
+        streaming_tools: {$ref: '#/components/schemas/ObservedCapability'}
+        structured_output: {$ref: '#/components/schemas/ObservedCapability'}
+        vision: {$ref: '#/components/schemas/ObservedCapability'}
+        reasoning: {$ref: '#/components/schemas/ObservedCapability'}
+      additionalProperties: false
+    ObservedCapabilitiesApply:
+      type: object
+      properties:
+        capabilities:
+          type: array
+          minItems: 1
+          maxItems: 5
+          uniqueItems: true
+          description: Not sent, every applicable outcome.
+          items: {$ref: '#/components/schemas/CapabilityProbe'}
+      additionalProperties: false
+    ProbeResult:
+      type: object
+      description: |
+        The outcome of one probe. Identical, apart from descriptions, to
+        `spec/schemas/capability-tests/0.1/result.schema.json` and to `ProbeResult` of the
+        distribution API; spec/tools/validate_documents.py checks the copies.
+      required: [name, outcome, code, requests, duration_ms]
+      additionalProperties: false
+      properties:
+        name:
+          enum: [tools, streaming_tools, structured_output, vision, reasoning]
+        outcome:
+          description: 'passed: the capability is there; failed: it is missing, or the gateway drops it; inconclusive: the outcome says nothing about the capability.'
+          enum: [passed, failed, inconclusive]
+        code:
+          enum:
+            - ok
+            - dropped_by_adapter
+            - rejected_by_provider
+            - no_tool_call
+            - extra_tool_calls
+            - wrong_tool
+            - invalid_arguments
+            - wrong_value
+            - stream_mismatch
+            - invalid_json
+            - schema_mismatch
+            - wrong_color
+            - no_reasoning
+            - truncated
+            - refused
+            - credentials
+            - model_not_found
+            - rate_limited
+            - timeout
+            - provider_error
+            - context_exceeded
+            - stream_interrupted
+            - budget_exceeded
+            - cost_cap
+            - snapshot_behind
+            - deployment_missing
+            - expired
+            - node_unavailable
+        requests:
+          description: Requests sent to the provider, the second one without temperature included.
+          type: integer
+          minimum: 0
+          maximum: 4
+        duration_ms: {type: integer, minimum: 0}
+        warnings:
+          description: The canonical warnings on the request and on the response, with the field without indexes, each pair once.
+          type: array
+          maxItems: 32
+          uniqueItems: true
+          items:
+            type: object
+            required: [code]
+            additionalProperties: false
+            properties:
+              code:
+                enum: [parameter_dropped, feature_approximated, opaque_reasoning_dropped, hosted_tool_removed]
+              field: {type: string, maxLength: 200}
+        usage:
+          description: The sum of the usage of the requests sent; absent if none reached the provider.
+          type: object
+          required: [input_tokens, output_tokens]
+          additionalProperties: false
+          properties:
+            input_tokens: {type: integer, minimum: 0}
+            output_tokens: {type: integer, minimum: 0}
+            reasoning_tokens: {type: integer, minimum: 0}
+        cost:
+          description: The sum of the costs of the usage events of the probe; absent without a price or without usage.
+          type: object
+          required: [amount, currency]
+          additionalProperties: false
+          properties:
+            amount: {type: string, pattern: '^[0-9]+(\.[0-9]{1,10})?$'}
+            currency: {type: string, pattern: '^[A-Z]{3}$'}
+        request_ids:
+          description: The ids of the requests sent, the same as in the usage events.
+          type: array
+          maxItems: 4
+          items: {type: string, minLength: 1, maxLength: 256}
+      allOf:
+        - if:
+            properties:
+              outcome: {const: passed}
+          then:
+            properties:
+              code: {const: ok}
+        - if:
+            properties:
+              outcome: {const: failed}
+          then:
+            properties:
+              code:
+                enum: [dropped_by_adapter, rejected_by_provider, no_tool_call, extra_tool_calls, wrong_tool, invalid_arguments, wrong_value, stream_mismatch, invalid_json, schema_mismatch, wrong_color, no_reasoning]
+        - if:
+            properties:
+              outcome: {const: inconclusive}
+          then:
+            properties:
+              code:
+                enum: [truncated, refused, credentials, model_not_found, rate_limited, timeout, provider_error, context_exceeded, stream_interrupted, budget_exceeded, cost_cap, snapshot_behind, deployment_missing, expired, node_unavailable]
 
     # --------------------------------------------------------- logical models
     RouteTarget:
@@ -4844,7 +5322,7 @@ components:
         actor: {$ref: '#/components/schemas/Actor'}
         action:
           type: string
-          examples: [key.created, key.revoked, provider.updated, payload.read, member.payload_reader_granted, login.succeeded, config.rolled_back]
+          examples: [key.created, key.revoked, provider.updated, payload.read, member.payload_reader_granted, login.succeeded, config.rolled_back, capability_test.launched, deployment.capabilities_applied]
         resource:
           type: object
           required: [type]

@@ -3,7 +3,7 @@
   "$id": "https://github.com/MichelePolo/LLMEnterpriseGateway/spec/schemas/events/0.1/usage.schema.json",
   "title": "Evento di consumo v0.1 (CloudEvents 1.0, formato JSON strutturato)",
   "description": "Emesso dal metering alla fine di ogni richiesta di inferenza, riuscita o no. Specifica: docs/observability.md#eventi-di-consumo.",
-  "$comment": "schema_version 0.1.4. La 0.1.1 aggiunge il costo facoltativo (cost), calcolato dal nodo con il listino in vigore. La 0.1.2 aggiunge translated, facoltativo. La 0.1.3 aggiunge il dialetto embeddings (POST /v1/embeddings: stream sempre falso, solo token di ingresso). La 0.1.4 aggiunge, facoltativi, local in ogni tentativo, constraints e warnings (ricevuta, ADR-0054).",
+  "$comment": "schema_version 0.1.5. La 0.1.1 aggiunge il costo facoltativo (cost), calcolato dal nodo con il listino in vigore. La 0.1.2 aggiunge translated, facoltativo. La 0.1.3 aggiunge il dialetto embeddings (POST /v1/embeddings: stream sempre falso, solo token di ingresso). La 0.1.4 aggiunge, facoltativi, local in ogni tentativo, constraints e warnings (ricevuta, ADR-0054). La 0.1.5 aggiunge capability_test, facoltativo, sulle richieste delle prove di capacità (ADR-0056).",
   "type": "object",
   "required": ["specversion", "id", "source", "type", "time", "datacontenttype", "dataschema", "subject", "data"],
   "properties": {
@@ -33,16 +33,16 @@
             "organization_id": { "type": "string" },
             "project_id": { "type": "string" },
             "api_key_id": {
-              "description": "Chiave che ha fatto la richiesta. Per la chat della console (ADR-0036), che non usa chiavi, un identificativo stabile della chat dell'utente: `cht_` seguito dalla parte dell'id dell'utente dopo il prefisso (`usr_ab12…` → `cht_ab12…`). Non corrisponde a nessuna chiave.",
+              "description": "Chiave che ha fatto la richiesta. Per la chat della console (ADR-0036), che non usa chiavi, un identificativo stabile della chat dell'utente: `cht_` seguito dalla parte dell'id dell'utente dopo il prefisso (`usr_ab12…` → `cht_ab12…`). Per una prova di capacità (ADR-0056, dalla 0.1.5), `cpt_` seguito dalla parte dell'id della prova dopo il prefisso (`ctest_ab12…` → `cpt_ab12…`). Non corrispondono a nessuna chiave.",
               "type": "string"
             },
             "user_id": {
-              "description": "Utente della console che ha fatto la richiesta, presente solo per la chat della console (claim `sub` del token). Assente per le richieste con chiave.",
+              "description": "Utente della console che ha fatto la richiesta: per la chat della console il claim `sub` del token, per una prova di capacità l'admin che l'ha lanciata. Assente per le richieste con chiave.",
               "type": "string"
             }
           }
         },
-        "model": { "description": "Modello logico chiesto dal client.", "type": "string" },
+        "model": { "description": "Modello logico chiesto dal client. Per una prova di capacità, che non ha un modello logico, l'upstream_model del deployment.", "type": "string" },
         "deployment": {
           "description": "Deployment che ha servito la richiesta; assente se nessuno è stato chiamato.",
           "type": "object",
@@ -77,6 +77,16 @@
               "code": { "enum": ["parameter_dropped", "feature_approximated", "opaque_reasoning_dropped", "hosted_tool_removed"] },
               "field": { "type": "string" }
             }
+          }
+        },
+        "capability_test": {
+          "description": "Dalla 0.1.5: la richiesta fa parte di una prova di capacità (ADR-0056). Il progetto è quello predefinito dell'organizzazione, la chiave è cpt_…, l'utente è l'admin che ha lanciato la prova, il dialetto è chat_completions. Assente per le richieste dei client.",
+          "type": "object",
+          "required": ["test_id", "probe"],
+          "additionalProperties": false,
+          "properties": {
+            "test_id": { "type": "string", "pattern": "^ctest_[A-Za-z0-9]{8,40}$" },
+            "probe": { "enum": ["tools", "streaming_tools", "structured_output", "vision", "reasoning"] }
           }
         },
         "usage": {

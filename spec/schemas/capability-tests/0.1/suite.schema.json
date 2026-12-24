@@ -1,0 +1,92 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/MichelePolo/LLMEnterpriseGateway/spec/schemas/capability-tests/0.1/suite.schema.json",
+  "title": "Suite delle prove di capacità v0.1",
+  "description": "Le prove che un nodo manda a un deployment, con le richieste canoniche, i limiti e i dati per la stima del costo. Specifica: docs/spec/capability-tests.md (ADR-0056). Ogni richiesta è una CanonicalRequest senza id, model e client, che il nodo aggiunge; nelle richieste di vision il dato dell'immagine vale \"<color>\" e il nodo lo sostituisce con il PNG del colore estratto per color_slot.",
+  "$comment": "schema_version 0.1.0.",
+  "type": "object",
+  "required": ["suite_version", "colors", "probes"],
+  "additionalProperties": false,
+  "properties": {
+    "$comment": { "type": "string" },
+    "suite_version": { "const": "0.1.0" },
+    "colors": {
+      "description": "I colori delle immagini, ciascuno con il suo PNG 64×64 a tinta unita. spec/tools/capability_tests.py li rigenera e li confronta.",
+      "type": "object",
+      "required": ["red", "green", "blue", "yellow"],
+      "additionalProperties": false,
+      "patternProperties": {
+        "^(red|green|blue|yellow)$": {
+          "type": "object",
+          "required": ["rgb", "png_base64"],
+          "additionalProperties": false,
+          "properties": {
+            "rgb": { "type": "array", "minItems": 3, "maxItems": 3, "items": { "type": "integer", "minimum": 0, "maximum": 255 } },
+            "png_base64": { "type": "string", "contentEncoding": "base64", "contentMediaType": "image/png" }
+          }
+        }
+      }
+    },
+    "probes": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/Probe" }
+    }
+  },
+  "$defs": {
+    "Probe": {
+      "type": "object",
+      "required": ["name", "capability", "feature_fields", "requests"],
+      "additionalProperties": false,
+      "properties": {
+        "name": { "enum": ["tools", "streaming_tools", "structured_output", "vision", "reasoning"] },
+        "capability": {
+          "description": "La capacità del deployment che la prova misura, con il nome dell'Admin API.",
+          "enum": ["tools", "streaming_tools", "structured_output", "vision", "reasoning"]
+        },
+        "feature_fields": {
+          "description": "I campi della funzione della prova: un avviso su uno di questi campi, o su un loro sottocampo, o senza campo, fa fallire la prova con dropped_by_adapter.",
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "requests": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 2,
+          "items": { "$ref": "#/$defs/ProbeRequest" }
+        }
+      }
+    },
+    "ProbeRequest": {
+      "type": "object",
+      "required": ["input_tokens_estimate", "request"],
+      "additionalProperties": false,
+      "properties": {
+        "input_tokens_estimate": {
+          "description": "Token d'ingresso stimati per eccesso, per la stima del costo.",
+          "type": "integer",
+          "minimum": 1
+        },
+        "color_slot": {
+          "description": "Solo vision: quale dei due colori estratti va nell'immagine.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "request": {
+          "description": "CanonicalRequest senza id, model e client; generation.max_output_tokens è obbligatorio.",
+          "type": "object",
+          "required": ["messages", "generation", "stream"],
+          "properties": {
+            "generation": {
+              "type": "object",
+              "required": ["max_output_tokens"]
+            }
+          }
+        }
+      }
+    }
+  }
+}

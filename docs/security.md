@@ -245,6 +245,43 @@ provare che parla solo con il gateway ([ADR-0055](adr/0055-prova-di-confinamento
 - **Limite dichiarato.** È una prova per un'applicazione distratta, non per una ostile: un
   indirizzo IP scritto nel codice non esce, ma il rapporto non lo nomina.
 
+## Prove di capacità
+
+Una prova di capacità manda a un deployment poche richieste fisse, con la credenziale
+dell'organizzazione, per vedere se una capacità c'è davvero
+([ADR-0056](adr/0056-prove-di-capacita.md), [specifica](spec/capability-tests.md)). Le
+regole:
+
+- **Il lavoro non porta testo.** Il lavoro che arriva al nodo porta id, nomi delle prove,
+  colori delle immagini e importo confermato. Prompt, schemi e immagini stanno nella suite
+  compilata nel nodo: chi lancia una prova non può far arrivare a un provider un testo suo
+  con la credenziale dell'organizzazione.
+- **Solo i deployment dell'organizzazione, come li descrive lo snapshot.** Il nodo usa il
+  deployment del suo snapshot firmato, che deve appartenere all'organizzazione della prova
+  (`deployment_missing` altrimenti), con la credenziale, il Bifrost e le regole di uscita di
+  quello snapshot. Un lavoro non può indicare un indirizzo né una credenziale.
+- **Nessun ripiego sul piano di controllo.** Le prove di capacità le esegue solo un nodo: il
+  piano di controllo non chiama i provider per conto di una prova, e la credenziale resta
+  dove la porta lo snapshot ([ADR-0032](adr/0032-credenziali-dei-provider-iniettate-dal-nodo.md)).
+- **Tre freni al costo.** Un deployment non locale chiede una conferma esplicita: un importo
+  non minore della stima, o il costo sconosciuto accettato. Il nodo ferma la prova prima di
+  una richiesta che potrebbe superare l'importo (`cost_cap`). I budget dell'organizzazione
+  e del progetto predefinito valgono come per il traffico.
+- **Chi può.** Lanciare, vedere e applicare è dell'admin di organizzazione; scegliere il nodo
+  e vedere quale nodo ha eseguito la prova è solo dell'admin d'installazione. Ogni prova ha
+  la voce d'audit `capability_test.launched`.
+- **Risultati senza contenuto.** Il nodo restituisce esiti, codici e numeri, mai il testo
+  delle risposte, e il piano di controllo li valida contro lo schema e le prove del lavoro.
+  Gli eventi delle prove non salvano payload, qualunque sia la politica di logging.
+- **Un esito non cambia il routing da solo.** Il piano delle richieste usa solo le capacità
+  dichiarate. Un esito entra nelle capacità quando l'admin lo applica: una modifica normale,
+  con `If-Match`, una versione della configurazione e la voce d'audit
+  `deployment.capabilities_applied`. Gli esiti `inconclusive` e quelli `stale` non si
+  applicano.
+
+Le difese entreranno nella tabella delle minacce insieme al codice della fase 8.3 e ai suoi
+test.
+
 ## Minacce principali (prima lista)
 
 La colonna **Test** nomina la prova di ogni difesa: `file::nome` per i test Rust e `file::titolo`

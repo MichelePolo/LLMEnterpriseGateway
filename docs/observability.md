@@ -92,6 +92,7 @@ stesso dell'intestazione `x-gateway-request-id` e dell'attributo `lgw.request.id
 | Costo | costo calcolato dal listino della versione di configurazione attiva |
 | Esito | successo o categoria di errore, fallback eseguiti, traduzione (`translated`, dalla 0.1.2) |
 | Ricevuta | dalla 0.1.4, fase 8.1: `local` in ogni tentativo, i vincoli della richiesta (`constraints`) e gli avvisi (`warnings`, con codice e campo) |
+| Prova di capacità | dalla 0.1.5, fase 8.3: `capability_test`, con l'id della prova e il nome della prova, solo sulle richieste di una prova di capacità |
 | Tempi | latenza al primo token, durata totale |
 
 `translated: true` segna una risposta tradotta: Messages o Responses serviti da un
@@ -106,6 +107,14 @@ ledger: `local` di un tentativo segue la regola di `resource.local`
 ha ricevuto il prompt. `constraints` c'è solo se il client ha mandato
 `x-gateway-constraints`; `warnings` comprende anche gli avvisi nati sulla risposta, che in
 streaming arrivano dopo gli header. Il nodo li scrive dalla 0.6.0.
+
+Una richiesta di una [prova di capacità](spec/capability-tests.md#eventi-di-consumo)
+(dalla 0.1.5, [ADR-0056](adr/0056-prove-di-capacita.md)) manda un evento come le altre, ma
+non ha una chiave né un modello logico: la chiave è `cpt_` seguito dalla parte dell'id della
+prova dopo il prefisso, che non corrisponde a nessuna chiave, il progetto è quello
+predefinito dell'organizzazione, l'utente è l'admin che ha lanciato la prova, il modello è
+l'`upstream_model` del deployment e il dialetto è `chat_completions`. Entra nel ledger e nei
+budget come le altre; il payload non si salva mai.
 
 Un evento di embedding (dialetto `embeddings`, dalla 0.1.3) ha `stream` falso, nessun
 motivo di arresto e solo token di ingresso: il costo usa il prezzo di ingresso del listino.

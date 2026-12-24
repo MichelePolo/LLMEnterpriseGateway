@@ -43,7 +43,8 @@ riga prima dell'update e avvisa se qualcun altro l'ha cambiata nel frattempo.
 | Membri e inviti | `/organizations/{org}/members`, `/invitations` | Admin di organizzazione |
 | Identity provider | `/organizations/{org}/identity-providers` | Admin di organizzazione |
 | Provider | `/organizations/{org}/providers`, test con `/provider-tests` e `/providers/{id}/test` | Admin di organizzazione |
-| Deployment | `.../providers/{provider}/deployments` | Admin di organizzazione |
+| Deployment | `.../providers/{provider}/deployments`, con le capacità osservate (`observed_capabilities`) e `/observed-capabilities/apply` | Admin di organizzazione |
+| Prove di capacità | `/organizations/{org}/capability-tests`, con `/estimate` ([sotto](#prove-di-capacità)) | Admin di organizzazione; niente versione della configurazione, una voce d'audit per prova |
 | Modelli logici e rotte | `/organizations/{org}/models` | Admin di organizzazione |
 | Listini prezzi | `/organizations/{org}/price-lists` | Admin di organizzazione; un listino non si modifica, se ne crea uno nuovo con data di validità successiva |
 | Limiti | `.../limits` su organizzazione, progetto, chiave | Admin del livello; `ETag` `"0"` finché il livello non ha mai avuto limiti, `PUT {}` li toglie ([ADR-0024](../adr/0024-limiti-e-budget-sui-nodi.md)) |
@@ -130,6 +131,30 @@ Note sull'implementazione:
   rollback non riporta indietro le credenziali.
 - **Propagazione**: dopo ogni salvataggio la console mostra quanti nodi hanno applicato la
   versione.
+
+### Prove di capacità
+
+Fase 8.3 ([ADR-0056](../adr/0056-prove-di-capacita.md), [specifica](capability-tests.md)).
+Tre passi:
+
+1. `POST capability-tests/estimate` calcola dal listino in vigore il tetto del costo di ogni
+   deployment e dice quale conferma serve: `none` per un deployment locale, `max_cost`, o
+   `accept_unknown_cost` senza prezzo. Non salva niente.
+2. `POST capability-tests` lancia una prova per deployment e risponde subito `202`, con le
+   prove in stato `queued`. Le esegue sempre un nodo collegato che conosce la suite, mai il
+   piano di controllo (`409 node_not_connected`). Rifiuta un deployment non pubblicato
+   (`409 deployment_not_published`), uno con una prova in corso
+   (`409 capability_test_in_progress`) e una conferma mancante o minore della stima
+   (`422 cost_confirmation_required`).
+3. `GET capability-tests/{id}` segue la prova fino a `completed` o `expired`, con gli esiti
+   di ogni prova: esito, codice, richieste, durata, avvisi, uso e costo, mai il testo delle
+   risposte.
+
+Gli esiti diventano le `observed_capabilities` del deployment, accanto alle capacità
+dichiarate, e non cambiano il routing. `observed-capabilities/apply` li scrive nelle
+capacità come valori dell'admin, con `If-Match`, una versione della configurazione e la
+voce d'audit `deployment.capabilities_applied`. Solo l'admin d'installazione sceglie il
+nodo (`node_id`) e vede quale nodo ha eseguito la prova.
 
 ### Chat della console
 

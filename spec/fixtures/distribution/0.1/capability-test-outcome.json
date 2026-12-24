@@ -1,0 +1,38 @@
+{
+  "suite_version": "0.1",
+  "gateway_version": "0.7.0",
+  "snapshot_version": 61,
+  "upstream_model": "claude-sonnet-4-6",
+  "probes": [
+    {
+      "name": "tools", "outcome": "passed", "code": "ok", "requests": 1, "duration_ms": 1210,
+      "usage": { "input_tokens": 412, "output_tokens": 38 },
+      "cost": { "amount": "0.001806", "currency": "USD" },
+      "request_ids": ["req_01JH4CPT7Q2M"]
+    },
+    {
+      "name": "streaming_tools", "outcome": "passed", "code": "ok", "requests": 1, "duration_ms": 1388,
+      "usage": { "input_tokens": 412, "output_tokens": 41 },
+      "cost": { "amount": "0.001851", "currency": "USD" },
+      "request_ids": ["req_01JH4CPT8R3N"]
+    },
+    {
+      "name": "structured_output", "outcome": "passed", "code": "ok", "requests": 1, "duration_ms": 702,
+      "usage": { "input_tokens": 230, "output_tokens": 12 },
+      "cost": { "amount": "0.00087", "currency": "USD" },
+      "request_ids": ["req_01JH4CPT9S4P"]
+    },
+    {
+      "name": "vision", "outcome": "passed", "code": "ok", "requests": 2, "duration_ms": 1544,
+      "usage": { "input_tokens": 236, "output_tokens": 8 },
+      "cost": { "amount": "0.000828", "currency": "USD" },
+      "request_ids": ["req_01JH4CPTAT5Q", "req_01JH4CPTBU6R"]
+    },
+    {
+      "name": "reasoning", "outcome": "passed", "code": "ok", "requests": 1, "duration_ms": 4630,
+      "usage": { "input_tokens": 160, "output_tokens": 420, "reasoning_tokens": 380 },
+      "cost": { "amount": "0.00678", "currency": "USD" },
+      "request_ids": ["req_01JH4CPTCV7S"]
+    }
+  ]
+}

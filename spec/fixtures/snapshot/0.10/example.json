@@ -1,0 +1,296 @@
+{
+  "schema_version": "0.10.0",
+  "version": 1,
+  "generated_at": "2026-12-12T20:00:00Z",
+  "sidecars": {
+    "bifrost": {
+      "base_url": "http://127.0.0.1:8090"
+    }
+  },
+  "installation": {
+    "node_max_disconnected_seconds": 86400,
+    "chat": {
+      "issuer": "http://localhost:5173",
+      "console_origin": "http://localhost:5173",
+      "token_keys": [
+        {
+          "kty": "OKP",
+          "crv": "Ed25519",
+          "kid": "csk_fixture0001",
+          "x": "ewCtCOQG3unSoppCuaFqoe1wmJ0ZRcH7gA-4PgF9vcI"
+        }
+      ]
+    },
+    "egress_allowlist": [
+      {
+        "cidr_or_host": "127.0.0.1/32",
+        "ports": [
+          11434
+        ],
+        "organization_ids": [
+          "org_default01"
+        ]
+      },
+      {
+        "cidr_or_host": "10.20.0.0/16"
+      }
+    ]
+  },
+  "secrets": {
+    "protected": "eyJlbmMiOiJBMjU2R0NNIiwiY3R5IjoiYXBwbGljYXRpb24vanNvbiJ9",
+    "recipients": [
+      {
+        "header": {
+          "alg": "A256KW",
+          "kid": "node_fixture0001"
+        },
+        "encrypted_key": "RqM4zheDlFSwK9L1QZQcQOoejrvwDHE1ilMGeWOMpFom-X1XIfZyVQ"
+      },
+      {
+        "header": {
+          "alg": "A256KW",
+          "kid": "node_fixture0002"
+        },
+        "encrypted_key": "ULZGRSIkeztKq6-Hpk8xI3lG9hIv9Odosa6SPCIjgtAEWEwvAXvkOg"
+      }
+    ],
+    "iv": "tj1qfzBuKuLDgjZx",
+    "ciphertext": "9eOUszXa1Lr0LphcJu_kfQACCH_h-TvH2qe8RDgjAVfAC_6VrqfNOOnULDoK2AWn1UZr0mHkZv3ylRZIo_cl8bYqstw9xfdqFAQnBVmPHdS9V_QM4fq8_giIRhzbw-Im0M_e6xkaZvTnHFo5S1btNDuSL_2SObecEki20xvWzZ2u9L_iNIxHmH6xTm6sYwcx",
+    "tag": "miby2dHzN9SWB8I3vwptyQ"
+  },
+  "providers": [
+    {
+      "id": "prv_anthropic01",
+      "organization_id": "org_default01",
+      "family": "anthropic",
+      "adapter": "bifrost",
+      "on_premises": false,
+      "timeouts": {
+        "connect_ms": 5000,
+        "first_byte_ms": 60000,
+        "stream_idle_ms": 300000,
+        "total_ms": 900000
+      },
+      "has_credential": true
+    },
+    {
+      "id": "prv_ollama0001",
+      "organization_id": "org_default01",
+      "family": "ollama",
+      "adapter": "openai_compatible",
+      "on_premises": true,
+      "base_url": "http://127.0.0.1:11434",
+      "timeouts": {
+        "connect_ms": 2000,
+        "first_byte_ms": 120000,
+        "stream_idle_ms": 300000,
+        "total_ms": 900000
+      },
+      "extra_headers": {
+        "x-tenant": "fixture"
+      },
+      "has_credential": true
+    }
+  ],
+  "deployments": [
+    {
+      "id": "dep_claudehaiku",
+      "organization_id": "org_default01",
+      "provider_id": "prv_anthropic01",
+      "upstream_model": "claude-haiku-4-5",
+      "capabilities": {
+        "chat": true,
+        "tools": true,
+        "parallel_tool_calls": true,
+        "vision": true,
+        "reasoning": true,
+        "opaque_reasoning": true,
+        "prompt_caching": true,
+        "max_output_tokens": 64000,
+        "documents": true
+      }
+    },
+    {
+      "id": "dep_ollamanimble",
+      "organization_id": "org_default01",
+      "provider_id": "prv_ollama0001",
+      "upstream_model": "nimble:latest",
+      "capabilities": {
+        "chat": true,
+        "tools": true,
+        "reasoning": true
+      }
+    },
+    {
+      "id": "dep_ollamacloud",
+      "organization_id": "org_default01",
+      "provider_id": "prv_ollama0001",
+      "upstream_model": "gpt-oss:120b-cloud",
+      "capabilities": {
+        "chat": true,
+        "tools": true,
+        "streaming_tools": false,
+        "reasoning": true
+      },
+      "remote_execution": true
+    }
+  ],
+  "models": [
+    {
+      "name": "claude-fast",
+      "organization_id": "org_default01",
+      "route": {
+        "strategy": "priority",
+        "targets": [
+          {
+            "deployment_id": "dep_claudehaiku",
+            "priority": 0,
+            "weight": 1
+          }
+        ],
+        "fallback_on": [
+          "connect_error",
+          "timeout",
+          "rate_limited",
+          "overloaded",
+          "server_error"
+        ],
+        "max_attempts": 3
+      }
+    },
+    {
+      "name": "local-chat",
+      "organization_id": "org_default01",
+      "route": {
+        "strategy": "priority",
+        "targets": [
+          {
+            "deployment_id": "dep_ollamanimble",
+            "priority": 0,
+            "weight": 1
+          },
+          {
+            "deployment_id": "dep_claudehaiku",
+            "priority": 1,
+            "weight": 1
+          }
+        ],
+        "fallback_on": [
+          "connect_error",
+          "timeout"
+        ],
+        "max_attempts": 2
+      }
+    }
+  ],
+  "keys": [
+    {
+      "id": "key_example0001",
+      "hash": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+      "organization_id": "org_default01",
+      "project_id": "prj_default01",
+      "status": "active",
+      "logging": {
+        "mode": "metadata_only",
+        "sample_percent": 0,
+        "retention_days": 30,
+        "redaction": true
+      }
+    }
+  ],
+  "projects": [
+    {
+      "id": "prj_default01",
+      "organization_id": "org_default01",
+      "logging": {
+        "mode": "metadata_only",
+        "sample_percent": 0,
+        "retention_days": 30,
+        "redaction": true
+      }
+    },
+    {
+      "id": "prj_nochat001",
+      "organization_id": "org_nochat001",
+      "logging": {
+        "mode": "metadata_only",
+        "sample_percent": 0,
+        "retention_days": 30,
+        "redaction": true
+      }
+    }
+  ],
+  "prices": [
+    {
+      "deployment_id": "dep_claudehaiku",
+      "organization_id": "org_default01",
+      "price_list_id": "prl_2026q4list",
+      "currency": "USD",
+      "effective_from": "2026-12-01T00:00:00Z",
+      "input_per_mtok": "1",
+      "cached_input_per_mtok": "0.1",
+      "cache_write_per_mtok": "1.25",
+      "output_per_mtok": "5"
+    },
+    {
+      "deployment_id": "dep_ollamanimble",
+      "organization_id": "org_default01",
+      "price_list_id": "prl_2026q4list",
+      "currency": "USD",
+      "effective_from": "2026-12-01T00:00:00Z",
+      "per_request": "0"
+    }
+  ],
+  "limits": [
+    {
+      "level": "organization",
+      "id": "org_default01",
+      "organization_id": "org_default01",
+      "budget": {
+        "amount": "500",
+        "currency": "USD",
+        "period": "month",
+        "on_exhausted": "block",
+        "alert_thresholds": [
+          80,
+          100
+        ]
+      }
+    },
+    {
+      "level": "key",
+      "id": "key_example0001",
+      "organization_id": "org_default01",
+      "rate_limits": [
+        {
+          "metric": "requests",
+          "limit": 60,
+          "window_seconds": 60
+        },
+        {
+          "metric": "concurrent_requests",
+          "limit": 4,
+          "window_seconds": 1
+        }
+      ]
+    }
+  ],
+  "policies": [
+    {
+      "id": "pol_onlylocal01",
+      "organization_id": "org_default01",
+      "name": "Solo modelli locali per un progetto riservato",
+      "source": "forbid (principal in Lgw::Project::\"prj_onlylocal1\", action == Lgw::Action::\"infer\", resource) unless { resource.local };"
+    }
+  ],
+  "organizations": [
+    {
+      "id": "org_default01",
+      "disclose_deployment_header": false
+    },
+    {
+      "id": "org_nochat001",
+      "chat_enabled": false
+    }
+  ]
+}

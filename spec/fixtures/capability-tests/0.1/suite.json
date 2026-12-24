@@ -1,0 +1,300 @@
+{
+  "$comment": "Suite delle prove di capacità (ADR-0056, docs/spec/capability-tests.md). Il nodo la compila dentro di sé; il piano di controllo la usa per la stima del costo. spec/tools/capability_tests.py controlla le richieste contro il modello canonico e rigenera i PNG dai colori.",
+  "suite_version": "0.1.0",
+  "colors": {
+    "red": {
+      "rgb": [
+        255,
+        0,
+        0
+      ],
+      "png_base64": "iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAIAAAAlC+aJAAAAS0lEQVR42u3PQQkAAAgAsetfWiP4FgYrsKZeS0BAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEDgsqnc8OJg6Ln3AAAAAElFTkSuQmCC"
+    },
+    "green": {
+      "rgb": [
+        0,
+        160,
+        0
+      ],
+      "png_base64": "iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAIAAAAlC+aJAAAATElEQVR42u3PQQkAAAgAseufwqhG8C0MVmA1/SYgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgcFlT0gCXrcLQywAAAABJRU5ErkJggg=="
+    },
+    "blue": {
+      "rgb": [
+        0,
+        0,
+        255
+      ],
+      "png_base64": "iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAIAAAAlC+aJAAAAS0lEQVR42u3PQQkAAAgAsetfWiP4FgYrsGqeExAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBA4LMf88OL0EKXAAAAAAElFTkSuQmCC"
+    },
+    "yellow": {
+      "rgb": [
+        255,
+        255,
+        0
+      ],
+      "png_base64": "iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAIAAAAlC+aJAAAATElEQVR42u3PMQkAAAwDsPo33UnoPQjEQNLmtQgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgILAcyl+HSEp61MQAAAABJRU5ErkJggg=="
+    }
+  },
+  "probes": [
+    {
+      "name": "tools",
+      "capability": "tools",
+      "feature_fields": [
+        "tools",
+        "tool_choice"
+      ],
+      "requests": [
+        {
+          "input_tokens_estimate": 300,
+          "request": {
+            "messages": [
+              {
+                "role": "user",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Call the function record_number with n = 7. Do not answer with text."
+                  }
+                ]
+              }
+            ],
+            "tools": [
+              {
+                "kind": "function",
+                "name": "record_number",
+                "description": "Records a number.",
+                "parameters": {
+                  "type": "object",
+                  "properties": {
+                    "n": {
+                      "type": "integer",
+                      "description": "The number to record."
+                    }
+                  },
+                  "required": [
+                    "n"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            ],
+            "tool_choice": "auto",
+            "generation": {
+              "max_output_tokens": 1024,
+              "temperature": 0
+            },
+            "stream": false
+          }
+        }
+      ]
+    },
+    {
+      "name": "streaming_tools",
+      "capability": "streaming_tools",
+      "feature_fields": [
+        "tools",
+        "tool_choice",
+        "stream"
+      ],
+      "requests": [
+        {
+          "input_tokens_estimate": 300,
+          "request": {
+            "messages": [
+              {
+                "role": "user",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Call the function record_number with n = 7. Do not answer with text."
+                  }
+                ]
+              }
+            ],
+            "tools": [
+              {
+                "kind": "function",
+                "name": "record_number",
+                "description": "Records a number.",
+                "parameters": {
+                  "type": "object",
+                  "properties": {
+                    "n": {
+                      "type": "integer",
+                      "description": "The number to record."
+                    }
+                  },
+                  "required": [
+                    "n"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            ],
+            "tool_choice": "auto",
+            "generation": {
+              "max_output_tokens": 1024,
+              "temperature": 0
+            },
+            "stream": true
+          }
+        }
+      ]
+    },
+    {
+      "name": "structured_output",
+      "capability": "structured_output",
+      "feature_fields": [
+        "output_format"
+      ],
+      "requests": [
+        {
+          "input_tokens_estimate": 200,
+          "request": {
+            "messages": [
+              {
+                "role": "user",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "What color is a clear daytime sky? Answer in JSON."
+                  }
+                ]
+              }
+            ],
+            "output_format": {
+              "type": "json_schema",
+              "name": "color_answer",
+              "strict": true,
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "color": {
+                    "type": "string",
+                    "enum": [
+                      "red",
+                      "green",
+                      "blue",
+                      "yellow"
+                    ]
+                  }
+                },
+                "required": [
+                  "color"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "generation": {
+              "max_output_tokens": 1024,
+              "temperature": 0
+            },
+            "stream": false
+          }
+        }
+      ]
+    },
+    {
+      "name": "vision",
+      "capability": "vision",
+      "feature_fields": [
+        "messages[].content[]"
+      ],
+      "requests": [
+        {
+          "input_tokens_estimate": 1000,
+          "color_slot": 0,
+          "request": {
+            "messages": [
+              {
+                "role": "user",
+                "content": [
+                  {
+                    "type": "image",
+                    "source": {
+                      "kind": "base64",
+                      "media_type": "image/png",
+                      "data": "<color>"
+                    }
+                  },
+                  {
+                    "type": "text",
+                    "text": "What single color fills this image? Answer with one word: red, green, blue or yellow."
+                  }
+                ]
+              }
+            ],
+            "generation": {
+              "max_output_tokens": 1024,
+              "temperature": 0
+            },
+            "stream": false
+          }
+        },
+        {
+          "input_tokens_estimate": 1000,
+          "color_slot": 1,
+          "request": {
+            "messages": [
+              {
+                "role": "user",
+                "content": [
+                  {
+                    "type": "image",
+                    "source": {
+                      "kind": "base64",
+                      "media_type": "image/png",
+                      "data": "<color>"
+                    }
+                  },
+                  {
+                    "type": "text",
+                    "text": "What single color fills this image? Answer with one word: red, green, blue or yellow."
+                  }
+                ]
+              }
+            ],
+            "generation": {
+              "max_output_tokens": 1024,
+              "temperature": 0
+            },
+            "stream": false
+          }
+        }
+      ]
+    },
+    {
+      "name": "reasoning",
+      "capability": "reasoning",
+      "feature_fields": [
+        "reasoning"
+      ],
+      "requests": [
+        {
+          "input_tokens_estimate": 200,
+          "request": {
+            "messages": [
+              {
+                "role": "user",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "A train leaves at 9:40 and arrives at 11:15. How many minutes does the trip take? Answer with the number only."
+                  }
+                ]
+              }
+            ],
+            "reasoning": {
+              "mode": "effort",
+              "effort": "low"
+            },
+            "generation": {
+              "max_output_tokens": 2048
+            },
+            "stream": false
+          }
+        }
+      ]
+    }
+  ]
+}
