@@ -4,11 +4,12 @@ name: Immagini
 # then rehearses the release job: publish.py pushes them to a local registry and builds
 # the static lgw with their digests (ADR-0045). Last, lgw installs, backs up, restores,
 # upgrades and rolls back for real on the runner, with those images (install_check.py,
-# upgrade_check.py), and runs the commands of the installation guide as written
-# (guide_check.py). A release build of both binaries takes several minutes, so pull
-# requests run it only when they touch the images, lgw, the guide, the release or the
-# toolchain; after a merge into main it runs whenever the code changed, so a build broken
-# by the code shows up before the release.
+# upgrade_check.py), runs the commands of the installation guide as written
+# (guide_check.py), and proves the example application of examples/confine/ with the
+# static lgw of the rehearsal (confine_check.py). A release build of both binaries takes
+# several minutes, so pull requests run it only when they touch the images, lgw, the guide,
+# the example, the release or the toolchain; after a merge into main it runs whenever the
+# code changed, so a build broken by the code shows up before the release.
 on:
   pull_request:
     paths:
@@ -20,6 +21,7 @@ on:
       - LICENSE
       - docs/install/**
       - INSTALL.md
+      - examples/**
       - .dockerignore
       - .github/workflows/images.yml
       - .github/workflows/release.yml
@@ -39,6 +41,7 @@ on:
       - deploy/local/bifrost-config.json
       - docs/install/**
       - INSTALL.md
+      - examples/**
       - .dockerignore
       - .github/workflows/images.yml
       - .github/workflows/release.yml
@@ -111,6 +114,11 @@ jobs:
       - name: Guide check
         if: ${{ !cancelled() }}
         run: python3 -u deploy/images/guide_check.py
+      # The exit criterion of phase 8.2: the example application against a real gateway,
+      # with the lgw the release publishes and the sentinel in its minimal image.
+      - name: Confine check
+        if: ${{ !cancelled() }}
+        run: python3 -u deploy/images/confine_check.py --lgw "$RUNNER_TEMP/release/lgw"
       - name: Disk left on the runner
         if: always()
         run: df -h /
