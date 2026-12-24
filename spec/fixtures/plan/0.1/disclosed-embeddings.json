@@ -1,0 +1,56 @@
+{
+  "object": "gateway.plan",
+  "request_id": "req_01J8ZQ5C3D7E9F1G3H5J7K9M1P",
+  "model": "vettori",
+  "dialect": "embeddings",
+  "config_version": 57,
+  "strategy": "priority",
+  "max_attempts": 1,
+  "mode": "compatible",
+  "destinations": [
+    {
+      "position": 1,
+      "deployment_id": "dep_01J8ZQ0C3D4E5F6G7H8J9K0M1N",
+      "provider_family": "ollama",
+      "local": true,
+      "planned": false,
+      "removed_by": {
+        "reason": "capability",
+        "capabilities": [
+          "embeddings"
+        ]
+      }
+    },
+    {
+      "position": 2,
+      "deployment_id": "dep_01J8ZQ0D4E5F6G7H8J9K0M1N2P",
+      "provider_family": "ollama",
+      "local": true,
+      "planned": true,
+      "attempt": 1,
+      "translated": false,
+      "warnings": []
+    },
+    {
+      "position": 3,
+      "deployment_id": "dep_01J8ZQ0E5F6G7H8J9K0M1N2P3Q",
+      "provider_family": "openai",
+      "local": false,
+      "planned": false,
+      "removed_by": {
+        "reason": "vector_space"
+      }
+    },
+    {
+      "position": 4,
+      "deployment_id": "dep_01J8ZQ0F6G7H8J9K0M1N2P3Q4R",
+      "provider_family": "vllm",
+      "local": true,
+      "planned": false,
+      "removed_by": {
+        "reason": "max_attempts"
+      }
+    }
+  ],
+  "error": null
+}

@@ -7,6 +7,7 @@ mod capture;
 mod chat;
 mod constraints;
 mod counters;
+mod dry_run;
 mod embeddings;
 mod faithful;
 mod limits;

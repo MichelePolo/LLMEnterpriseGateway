@@ -98,17 +98,12 @@ impl UsageRecord {
     /// Every warning of the request for the event, as code and field without the message:
     /// those of the response that answered and those born on the request in the last
     /// attempt, each pair once (`receipt::Warnings`).
-    fn all_warnings(&self) -> Vec<Value> {
+    fn all_warnings(&self) -> crate::receipt::Warnings {
         let mut all = self.warnings.clone();
         if let Some(r) = &self.receipt {
             all.merge(&r.warnings);
         }
-        all.iter()
-            .map(|(code, field)| match field {
-                Some(f) => json!({"code": code, "field": f}),
-                None => json!({"code": code}),
-            })
-            .collect()
+        all
     }
 
     /// Cost and currency from the price and the usage; none without either.
@@ -160,7 +155,7 @@ impl UsageRecord {
         }
         let warnings = self.all_warnings();
         if !warnings.is_empty() {
-            data["warnings"] = json!(warnings);
+            data["warnings"] = warnings.to_json();
         }
         if let Some((id, family, model)) = &self.deployment {
             data["deployment"] =

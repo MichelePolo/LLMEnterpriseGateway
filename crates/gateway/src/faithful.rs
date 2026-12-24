@@ -314,10 +314,18 @@ pub async fn serve(
     request: &CanonicalRequest,
     body: &Bytes,
     d: Dialectal,
+    dry_run: bool,
 ) -> Response {
     let mut record = new_record(runtime, key, request, d.dialect);
     if let Err(e) = check_tenant_scope(body, d.stateful) {
+        if dry_run {
+            return crate::dry_run::refuse(ctx, &record, &e);
+        }
         return ctx.fail(record, &e);
+    }
+    if dry_run {
+        let request = RouteRequest::Chat(request);
+        return crate::dry_run::answer(ctx, runtime, key, request, record, body, true).await;
     }
     let usable = admit(runtime, key, request, &mut record).and_then(|(t, f)| {
         let usable = usable_targets(t, d.dialect, &request.model, d.translated.is_some())?;

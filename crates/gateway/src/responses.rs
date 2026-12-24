@@ -108,6 +108,10 @@ pub async fn responses(
         Ok(c) => c,
         Err(e) => return ctx.reject(&e),
     };
+    let dry_run = match crate::dry_run::requested(&headers) {
+        Ok(d) => d,
+        Err(e) => return ctx.reject(&e),
+    };
     if !parsed.dropped_fields.is_empty() {
         tracing::debug!(request_id = rid, fields = ?parsed.dropped_fields, "fields outside the canonical model, forwarded unchanged");
     }
@@ -131,7 +135,16 @@ pub async fn responses(
             },
         }),
     };
-    faithful::serve(&ctx, &runtime, &key, &parsed.request, &body, dialectal).await
+    faithful::serve(
+        &ctx,
+        &runtime,
+        &key,
+        &parsed.request,
+        &body,
+        dialectal,
+        dry_run,
+    )
+    .await
 }
 
 /// The Responses stream of translated mode. Keepalives are SSE comments, as OpenAI sends.

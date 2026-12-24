@@ -10,14 +10,14 @@ use lgw_canonical::{
     CanonicalError, CanonicalRequest, Dialect, EmbeddingRequest, ErrorCategory, StopReason,
     StreamEvent, Usage,
 };
-use lgw_config::{ApiKey, FallbackOn};
+use lgw_config::{ApiKey, FallbackOn, LogicalModel};
 use lgw_spi::RouteRequest;
 use tracing::{Span, field};
 
 use crate::capture::Capture;
 use crate::metering::{Attempt, Metering, Status, UsageRecord, estimated_usage};
 use crate::receipt::{self, Receipt};
-use crate::runtime::{Gate, Runtime, Target};
+use crate::runtime::{Gate, Routed, Runtime, Target};
 use crate::{AppState, DEPLOYMENT_HEADER};
 
 pub fn category_name(c: ErrorCategory) -> String {
@@ -225,15 +225,7 @@ pub fn admit(
     request: &CanonicalRequest,
     record: &mut UsageRecord,
 ) -> Result<(Vec<Target>, Vec<FallbackOn>), CanonicalError> {
-    let context = policy_context(request, record.dialect);
-    admit_route(
-        runtime,
-        key,
-        &request.model,
-        RouteRequest::Chat(request),
-        context,
-        record,
-    )
+    admit_route(runtime, key, RouteRequest::Chat(request), record)
 }
 
 /// The same for an embedding request: the policies see the `embeddings` dialect, with no
@@ -244,29 +236,58 @@ pub fn admit_embeddings(
     request: &EmbeddingRequest,
     record: &mut UsageRecord,
 ) -> Result<(Vec<Target>, Vec<FallbackOn>), CanonicalError> {
-    let context = lgw_policy::RequestContext {
-        dialect: wire_name(Dialect::Embeddings),
-        ..Default::default()
-    }
-    .at_unix(crate::unix_now_i64());
-    admit_route(
-        runtime,
-        key,
-        &request.model,
-        RouteRequest::Embeddings(request),
-        context,
-        record,
-    )
+    admit_route(runtime, key, RouteRequest::Embeddings(request), record)
 }
 
 fn admit_route(
     runtime: &Runtime,
     key: &ApiKey,
-    model_name: &str,
     request: RouteRequest<'_>,
-    context: lgw_policy::RequestContext,
     record: &mut UsageRecord,
 ) -> Result<(Vec<Target>, Vec<FallbackOn>), CanonicalError> {
+    let (model, gate) = resolve(runtime, key, request, record)?;
+    Ok((
+        runtime.plan(model, request, &gate, &mut record.denied_by)?,
+        model.route.fallback_on.clone(),
+    ))
+}
+
+/// For the dry run: the logical model and the plan with how it came about, from the same
+/// lookups as [`admit`].
+pub fn route<'r>(
+    runtime: &'r Runtime,
+    key: &ApiKey,
+    request: RouteRequest<'_>,
+    record: &mut UsageRecord,
+) -> Result<(&'r LogicalModel, Routed), CanonicalError> {
+    let (model, gate) = resolve(runtime, key, request, record)?;
+    Ok((model, runtime.route(model, request, &gate)?))
+}
+
+/// The logical model the key may use, and what the access policies see of the request.
+/// From here on every response carries a receipt (docs/spec/inference-api.md#ricevuta).
+fn resolve<'r, 'k>(
+    runtime: &'r Runtime,
+    key: &'k ApiKey,
+    request: RouteRequest<'_>,
+    record: &mut UsageRecord,
+) -> Result<(&'r LogicalModel, Gate<'k>), CanonicalError> {
+    let (model_name, constraints, context) = match request {
+        RouteRequest::Chat(r) => (
+            &r.model,
+            r.client.constraints.as_ref(),
+            policy_context(r, record.dialect),
+        ),
+        RouteRequest::Embeddings(r) => (
+            &r.model,
+            r.client.constraints.as_ref(),
+            lgw_policy::RequestContext {
+                dialect: wire_name(Dialect::Embeddings),
+                ..Default::default()
+            }
+            .at_unix(crate::unix_now_i64()),
+        ),
+    };
     let model = runtime
         .snapshot
         .model(&key.organization_id, model_name)
@@ -294,20 +315,12 @@ fn admit_route(
         },
         context,
     };
-    // From here on every response carries a receipt (docs/spec/inference-api.md#ricevuta).
-    let constraints = match request {
-        RouteRequest::Chat(r) => r.client.constraints.as_ref(),
-        RouteRequest::Embeddings(r) => r.client.constraints.as_ref(),
-    };
     record.receipt = Some(Receipt {
         mode: constraints.map(|c| c.mode).unwrap_or_default(),
         disclose: runtime.snapshot.discloses_deployment(&key.organization_id),
         ..Receipt::default()
     });
-    Ok((
-        runtime.plan(model, request, &gate, &mut record.denied_by)?,
-        model.route.fallback_on.clone(),
-    ))
+    Ok((model, gate))
 }
 
 /// Budgets and rate limits of the key's chain: refuses the request with 429 when a level
