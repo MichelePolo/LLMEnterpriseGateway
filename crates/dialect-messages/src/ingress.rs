@@ -397,12 +397,17 @@ pub struct ParsedRequest {
 pub fn parse_request(
     body: &Value,
     id: String,
-    client: ClientContext,
+    mut client: ClientContext,
     origin: &ProviderOrigin,
 ) -> Result<ParsedRequest, CanonicalError> {
     let obj = body
         .as_object()
         .ok_or_else(|| invalid("the body must be a JSON object", "body"))?;
+    client.unknown_fields = lgw_canonical::unknown_fields(
+        obj.keys()
+            .map(String::as_str)
+            .filter(|k| !KNOWN.contains(k)),
+    );
     let model = body
         .get("model")
         .and_then(Value::as_str)
@@ -826,6 +831,7 @@ mod tests {
             forwardable_headers: None,
             metadata: None,
             constraints: None,
+            unknown_fields: None,
         };
         let origin = ProviderOrigin {
             family: ProviderFamily::Anthropic,

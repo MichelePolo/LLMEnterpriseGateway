@@ -479,12 +479,17 @@ pub struct ParsedRequest {
 pub fn parse_request(
     body: &Value,
     id: String,
-    client: ClientContext,
+    mut client: ClientContext,
     origin: &ProviderOrigin,
 ) -> Result<ParsedRequest, CanonicalError> {
     let obj = body
         .as_object()
         .ok_or_else(|| invalid("the body must be a JSON object", "body"))?;
+    client.unknown_fields = lgw_canonical::unknown_fields(
+        obj.keys()
+            .map(String::as_str)
+            .filter(|k| !KNOWN.contains(k)),
+    );
     let model = str_of(body, "model")
         .ok_or_else(|| invalid("model is required", "model"))?
         .to_string();

@@ -333,13 +333,35 @@ Le destinazioni native per dialetto:
 Gli avvisi li calcola l'adattatore della destinazione, con la stessa traduzione della
 chiamata (`request_warnings` dell'[SPI](spi.md)). Se l'adattatore non li sa dire prima della
 chiamata, la destinazione esce dal piano: nel dubbio la modalità chiude. Un corpo inoltrato
-senza traduzione non ha avvisi. I campi che il modello canonico non conosce oggi si perdono
-traducendo senza avviso, e `strict` non li vede
-([domanda aperta](../open-questions.md#verificabilità)).
+senza traduzione non ha avvisi. Anche i campi che il gateway non conosce danno un avviso
+quando si perdono ([sotto](#campi-sconosciuti)).
 
 Gli avvisi che nascono solo sulla risposta non fermano niente, perché la risposta è già
 pagata e in streaming già partita. Vanno nella ricevuta o, se arrivano dopo gli header,
 nell'evento di consumo.
+
+#### Campi sconosciuti
+
+Un campo di primo livello del corpo che il gateway non conosce arriva solo dove il nodo
+inoltra il corpo originale: Messages verso Anthropic e Responses verso OpenAI, in inoltro
+fedele. Verso ogni altra destinazione si perde, e il nodo lo dice con un avviso
+`parameter_dropped` che ha per campo il nome scritto dal client, per esempio
+`parameter_dropped:logprobs`. Vale in ogni modalità: in `compatible` l'avviso finisce nella
+ricevuta, in `strict` e `native` toglie la destinazione dal piano.
+
+Chat Completions ed embeddings non hanno inoltro fedele: il nodo ricostruisce sempre la
+richiesta dal modello canonico, quindi l'avviso vale per tutte le destinazioni. In `strict`
+un campo sconosciuto su Chat Completions dà sempre `constraints_unsatisfiable`, con il nome
+del campo nel messaggio: si toglie il campo, o si usa `compatible`.
+
+I nomi li sceglie il client, quindi il nodo ne tiene al più 16, in ordine alfabetico. Un
+nome che non è un identificatore semplice (lettere e cifre ASCII, `_` e `-`, al più 64
+caratteri) e quelli oltre il sedicesimo diventano un solo campo `*`. Così gli avvisi di una
+richiesta restano pochi anche quando il corpo porta migliaia di campi inventati.
+
+L'inoltro dei campi sconosciuti verso le destinazioni che parlano Chat Completions, con un
+elenco di campi ammessi, è un passo successivo
+([roadmap](../roadmap.md#fase-85-inoltro-dei-campi-sconosciuti)).
 
 ### Ricevuta
 
@@ -354,7 +376,7 @@ usare, ammissione (rate limit e budget).
 | `local` | Boolean | Vero solo se tutte quelle destinazioni sono ospitate in casa: anche un tentativo fallito ha ricevuto il prompt. Vero con zero tentativi |
 | `translated` | Boolean | La risposta è una traduzione da un altro dialetto, come `x-gateway-translated`, ma in tutti i dialetti: l'ultima destinazione tentata non è fra quelle native del dialetto ([sotto](#modalità)) |
 | `mode` | Token | La modalità applicata, `compatible` senza header |
-| `warnings` | Inner List di String | Gli avvisi nati sulla richiesta nell'ultimo tentativo, quello che risponde, come `codice:campo`, o `codice` senza campo; `()` se non ce ne sono. Il campo è senza indici (`messages[].content[]`) e ogni coppia compare una volta sola: cento blocchi di ragionamento scartati fanno un avviso |
+| `warnings` | Inner List di String | Gli avvisi nati sulla richiesta nell'ultimo tentativo, quello che risponde, come `codice:campo`, o `codice` senza campo; `()` se non ce ne sono. Il campo è senza indici (`messages[].content[]`) e ogni coppia compare una volta sola: cento blocchi di ragionamento scartati fanno un avviso. Per un [campo sconosciuto](#campi-sconosciuti) è il nome scritto dal client |
 | `warnings_omitted` | Integer | Solo se gli avvisi sono più di 32: quanti non sono in `warnings`, che ne elenca 32. Tiene corto l'header anche nel caso peggiore |
 | `config` | Integer | La versione dello snapshot in vigore, che dice quali policy valevano |
 | `deployment` | String | Solo se l'organizzazione mostra il deployment (`disclose_deployment_header`): l'ultimo tentato |

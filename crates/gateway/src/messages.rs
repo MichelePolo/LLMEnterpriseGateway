@@ -158,6 +158,7 @@ fn prepare(
         forwardable_headers: (!forwardable_headers.is_empty()).then(|| forwardable_headers.clone()),
         metadata: None,
         constraints: None,
+        unknown_fields: None,
     };
     let origin = reasoning_origin(
         &runtime,

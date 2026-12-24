@@ -1,7 +1,7 @@
 # Specifica: modello canonico (v0.2)
 
 **Stato: v0.2 (`0.2.1`) in uso** (la 0.2 aggiunge gli [embedding](#embedding), la 0.2.1 i
-vincoli della richiesta), con
+vincoli della richiesta e i campi sconosciuti), con
 [JSON Schema](../../spec/schemas/canonical/0.2/) e
 [casi di andata e ritorno](../../spec/fixtures/canonical/0.2/README.md). Questo documento
 definisce entità, campi e regole del formato interno del gateway. Le tabelle campo per
@@ -87,6 +87,7 @@ inoltro fedele.
 | `raw_body` | riferimento | Corpo originale, tenuto in memoria solo per la durata della richiesta, per l'inoltro fedele |
 | `metadata` | mappa stringa → stringa | `metadata` / `client_metadata` del client; mai usati per decisioni di sicurezza |
 | `constraints` | `RequestConstraints`, facoltativo (dalla 0.2.1) | Vincoli dichiarati dall'applicazione nell'header `x-gateway-constraints`, già letti e normalizzati: `local`, `families`, `fallback`, `mode`. Assente vuol dire nessun vincolo. Possono solo togliere destinazioni dal piano ([regole](inference-api.md#vincoli-della-richiesta), [ADR-0054](../adr/0054-vincoli-della-richiesta-e-ricevuta.md)) |
+| `unknown_fields` | lista di stringhe, facoltativa (dalla 0.2.1) | Campi di primo livello del corpo che il gateway non conosce: al più 16 nomi in ordine alfabetico, poi `*` per i nomi che non sono identificatori semplici e per quelli oltre il sedicesimo. Assente se non ce ne sono. Verso le destinazioni che non ricevono il corpo originale diventano avvisi `parameter_dropped` ([regole](inference-api.md#campi-sconosciuti)) |
 
 ### `Message`
 
@@ -395,7 +396,7 @@ Regole:
 ### Versionamento
 
 Il modello canonico ha una versione semantica (`MAJOR.MINOR.PATCH`, ora `0.2.1`; la 0.2
-aggiunge gli embedding e il dialetto `embeddings`, la 0.2.1 `ClientContext.constraints` e `CanonicalError.code`). Gli
+aggiunge gli embedding e il dialetto `embeddings`, la 0.2.1 `ClientContext.constraints`, `ClientContext.unknown_fields` e `CanonicalError.code`). Gli
 oggetti in memoria non la portano. La versione si scrive solo dove il dato esce dalla
 memoria, sempre attraverso un'unica funzione di serializzazione verificata dai test:
 

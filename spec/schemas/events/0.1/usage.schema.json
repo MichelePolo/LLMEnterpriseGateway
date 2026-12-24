@@ -65,7 +65,7 @@
           "$ref": "#/$defs/RequestConstraints"
         },
         "warnings": {
-          "description": "Dalla 0.1.4: gli avvisi del modello canonico, sulla richiesta e sulla risposta, senza il messaggio e con il campo senza indici (messages[].content[]), ogni coppia una volta sola. Assente senza avvisi.",
+          "description": "Dalla 0.1.4: gli avvisi del modello canonico, sulla richiesta e sulla risposta, senza il messaggio e con il campo senza indici (messages[].content[]), ogni coppia una volta sola; per un campo sconosciuto del corpo, il nome scritto dal client. Assente senza avvisi.",
           "type": "array",
           "minItems": 1,
           "uniqueItems": true,

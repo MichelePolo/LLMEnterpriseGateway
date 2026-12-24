@@ -628,7 +628,8 @@ components:
         - `mode` (Token): the mode applied;
         - `warnings` (Inner List of Strings): request-side warnings of the last attempt, as
           `code:field` or `code`, the field without indices (`messages[].content[]`) and
-          each pair once; warnings born on a streamed response are only in the usage
+          each pair once; for an unknown field of the body (at most 16, then `*`), the name
+          the client wrote; warnings born on a streamed response are only in the usage
           event;
         - `warnings_omitted` (Integer): only with more than 32 warnings, how many are not
           listed in `warnings`, which lists 32;

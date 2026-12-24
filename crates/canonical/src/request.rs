@@ -94,6 +94,42 @@ pub struct ClientContext {
     pub metadata: Option<BTreeMap<String, String>>,
     /// Read from `x-gateway-constraints`; `None` without the header (ADR-0054).
     pub constraints: Option<crate::RequestConstraints>,
+    /// Top-level fields of the body the gateway does not understand, as
+    /// [`unknown_fields`] keeps them; `None` when there are none.
+    pub unknown_fields: Option<Vec<String>>,
+}
+
+/// How many unknown fields [`unknown_fields`] names; the others become `*`.
+pub const MAX_UNKNOWN_FIELDS: usize = 16;
+
+/// The unknown top-level fields of a client body as `ClientContext.unknown_fields` carries
+/// them (docs/spec/inference-api.md#campi-sconosciuti). The client chooses the names, so
+/// at most [`MAX_UNKNOWN_FIELDS`] plain identifiers in alphabetical order, then one `*` for
+/// the other names and for those beyond the limit: memory and warnings stay bounded however
+/// many fields the body carries.
+pub fn unknown_fields<'a>(names: impl IntoIterator<Item = &'a str>) -> Option<Vec<String>> {
+    let mut named = std::collections::BTreeSet::new();
+    let mut others = false;
+    for name in names {
+        let plain = (1..=64).contains(&name.len())
+            && name
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-');
+        if !plain {
+            others = true;
+            continue;
+        }
+        named.insert(name);
+        if named.len() > MAX_UNKNOWN_FIELDS {
+            named.pop_last();
+            others = true;
+        }
+    }
+    let mut out: Vec<String> = named.into_iter().map(str::to_string).collect();
+    if others {
+        out.push("*".to_string());
+    }
+    (!out.is_empty()).then_some(out)
 }
 
 /// Tenant of the calling key.
@@ -431,4 +467,43 @@ pub enum OutputFormat {
         schema: Value,
         strict: Option<bool>,
     },
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unknown_fields_are_sorted_and_deduplicated() {
+        assert_eq!(unknown_fields([]), None);
+        assert_eq!(
+            unknown_fields(["top_logprobs", "logprobs", "logprobs"]),
+            Some(vec!["logprobs".to_string(), "top_logprobs".to_string()])
+        );
+    }
+
+    /// The client chooses the names: a thousand invented fields are 16 names and `*`, and
+    /// a name that is not a plain identifier never reaches a warning or a header.
+    #[test]
+    fn unknown_fields_are_at_most_16_names_and_a_star() {
+        let many: Vec<String> = (0..1000).map(|i| format!("f{i:04}")).collect();
+        let out = unknown_fields(many.iter().rev().map(String::as_str)).unwrap();
+        assert_eq!(out.len(), MAX_UNKNOWN_FIELDS + 1);
+        assert_eq!(out[0], "f0000");
+        assert_eq!(out[15], "f0015");
+        assert_eq!(out[16], "*");
+
+        let long = "x".repeat(65);
+        for odd in ["", "a\"b", "spazio vuoto", "accentò", long.as_str(), "*"] {
+            assert_eq!(
+                unknown_fields(["logprobs", odd]),
+                Some(vec!["logprobs".to_string(), "*".to_string()]),
+                "{odd:?}"
+            );
+        }
+        assert_eq!(
+            unknown_fields(["x".repeat(64).as_str()]).unwrap()[0].len(),
+            64
+        );
+    }
 }

@@ -64,6 +64,7 @@ pub async fn embeddings(
         forwardable_headers: None,
         metadata: None,
         constraints: None,
+        unknown_fields: None,
     };
     let (mut request, dropped) = match ingress::parse_request(&json, request_id.clone(), client) {
         Ok(r) => r,

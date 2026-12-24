@@ -3,7 +3,7 @@
   "$id": "https://github.com/MichelePolo/LLMEnterpriseGateway/spec/schemas/canonical/0.2/canonical.schema.json",
   "title": "Modello canonico LLM Enterprise Gateway v0.2",
   "description": "Definizioni condivise del modello canonico. Specifica: docs/spec/canonical-model.md. Gli schemi di ingresso (request, response, stream-event, error) fanno riferimento a queste definizioni.",
-  "$comment": "schema_version 0.2.1. La 0.2 aggiunge gli embedding (EmbeddingRequest, EmbeddingResponse) e il dialetto embeddings; tutto ciò che è valido nella 0.1 lo è anche nella 0.2. La 0.2.1 aggiunge ClientContext.constraints e CanonicalError.code, facoltativi (ADR-0054).",
+  "$comment": "schema_version 0.2.1. La 0.2 aggiunge gli embedding (EmbeddingRequest, EmbeddingResponse) e il dialetto embeddings; tutto ciò che è valido nella 0.1 lo è anche nella 0.2. La 0.2.1 aggiunge ClientContext.constraints, ClientContext.unknown_fields e CanonicalError.code, facoltativi (ADR-0054).",
   "$defs": {
     "Id": {
       "type": "string",
@@ -104,7 +104,15 @@
           "type": "object",
           "additionalProperties": { "type": "string" }
         },
-        "constraints": { "$ref": "#/$defs/RequestConstraints" }
+        "constraints": { "$ref": "#/$defs/RequestConstraints" },
+        "unknown_fields": {
+          "description": "Campi di primo livello del corpo che il gateway non conosce (dalla 0.2.1): al più 16 nomi in ordine alfabetico, poi * per i nomi che non sono identificatori semplici e per quelli oltre il sedicesimo. Assente se non ce ne sono. Verso le destinazioni che non ricevono il corpo originale diventano avvisi parameter_dropped.",
+          "type": "array",
+          "items": { "type": "string", "pattern": "^([A-Za-z0-9_-]{1,64}|[*])$" },
+          "minItems": 1,
+          "maxItems": 17,
+          "uniqueItems": true
+        }
       },
       "additionalProperties": false
     },

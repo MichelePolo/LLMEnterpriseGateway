@@ -87,6 +87,7 @@ pub async fn responses(
         forwardable_headers: (!forwarded.is_empty()).then(|| forwarded.clone()),
         metadata: None,
         constraints: None,
+        unknown_fields: None,
     };
     // Encrypted reasoning sent back by the client: only OpenAI can read it, and faithful
     // mode forwards it as it is. The origin matters for the canonical view only.
