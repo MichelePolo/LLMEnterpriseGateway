@@ -39,11 +39,12 @@ const DIMENSIONS: [(&str, &str); 6] = [
     ("user", "user_id"),
 ];
 
-/// Organizations visible whole, and single projects visible on top of them.
+/// Organizations visible whole, and single projects visible on top of them. Receipts
+/// (`receipts.rs`) use the same.
 #[derive(Debug, Default)]
-struct Scope {
-    orgs: Vec<String>,
-    projects: Vec<String>,
+pub(crate) struct Scope {
+    pub orgs: Vec<String>,
+    pub projects: Vec<String>,
 }
 
 impl Scope {
@@ -66,11 +67,18 @@ impl Scope {
     }
 }
 
-async fn scope(state: &AppState, who: &Principal, q: &UsageQuery) -> ApiResult<Scope> {
+/// What `who` may see, narrowed by the `organization_id` and `project_id` filters: 404 for
+/// an organization or project they do not belong to, 403 when they see nothing in it.
+pub(crate) async fn scope(
+    state: &AppState,
+    who: &Principal,
+    organization_id: Option<&str>,
+    project_id: Option<&str>,
+) -> ApiResult<Scope> {
     let mut scope = Scope::default();
     // A project filter alone still needs its organization for the role check.
-    let org = match (&q.organization_id, &q.project_id) {
-        (Some(o), _) => Some(o.clone()),
+    let org = match (organization_id, project_id) {
+        (Some(o), _) => Some(o.to_string()),
         (None, Some(p)) => Some(
             sqlx::query_scalar::<_, String>("SELECT organization_id FROM projects WHERE id = $1")
                 .bind(p)
@@ -81,10 +89,10 @@ async fn scope(state: &AppState, who: &Principal, q: &UsageQuery) -> ApiResult<S
         (None, None) => None,
     };
     if let Some(org) = org {
-        if let Some(p) = &q.project_id {
+        if let Some(p) = project_id {
             who.require_project(state, &org, p, ProjectRole::Viewer)
                 .await?;
-            scope.projects.push(p.clone());
+            scope.projects.push(p.to_string());
             return Ok(scope);
         }
         let access = who
@@ -234,7 +242,13 @@ pub async fn usage(
             dims.push(name);
         }
     }
-    let scope = scope(&state, &who, &q).await?;
+    let scope = scope(
+        &state,
+        &who,
+        q.organization_id.as_deref(),
+        q.project_id.as_deref(),
+    )
+    .await?;
 
     let daily = match granularity {
         "hour" => false,

@@ -23,6 +23,7 @@ pub mod orgs;
 pub mod payloads;
 pub mod pricing;
 pub mod providers;
+pub mod receipts;
 pub mod setup;
 pub mod usage;
 
@@ -232,4 +233,5 @@ pub fn router() -> Router<Arc<AppState>> {
         .route("/payloads/{request_id}", get(payloads::read))
         .route("/audit-events", get(config::audit_events))
         .route("/usage", get(usage::usage))
+        .route("/usage/receipts", get(receipts::list))
 }

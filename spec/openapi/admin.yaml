@@ -2221,8 +2221,8 @@ paths:
       tags: [Usage]
       summary: Receipts of single inference requests
       description: |
-        Contract of phase 8.1 (ADR-0054), not implemented yet. One receipt per request, from
-        the usage ledger, newest first: what the gateway did with the request, the same
+        Phase 8.1 (ADR-0054), from release 0.6.0. One receipt per request, from the usage
+        ledger, newest first: what the gateway did with the request, the same
         facts as the `x-gateway-receipt` response header. `lgw confine` (ADR-0055) reads
         them for its key and time window. Results are limited to the caller's scope, as
         for `GET /usage`. At most 31 days between `from` and `to`
@@ -4940,7 +4940,9 @@ components:
         request_id:
           type: string
           description: The value of `x-gateway-request-id`.
-        recorded_at: {$ref: '#/components/schemas/Timestamp'}
+        recorded_at:
+          allOf: [{$ref: '#/components/schemas/Timestamp'}]
+          description: When the node recorded the request, the `time` of its usage event; `from` and `to` filter on it.
         organization_id: {$ref: '#/components/schemas/Id'}
         project_id: {$ref: '#/components/schemas/Id'}
         key_id: {$ref: '#/components/schemas/Id'}
@@ -4964,7 +4966,9 @@ components:
           type: string
         attempts:
           type: array
-          description: Destinations the request was sent to, in order; more than one means fallback.
+          description: |
+            Destinations the request was sent to, in order; more than one means fallback.
+            Empty for requests recorded before the ledger kept the attempts (December 2026).
           items: {$ref: '#/components/schemas/ReceiptAttempt'}
         local:
           type: boolean

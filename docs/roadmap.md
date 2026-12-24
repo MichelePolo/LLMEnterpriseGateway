@@ -15,7 +15,7 @@ lavoro esplorativo dichiarato.
 | 5b. CLI di coding | Claude Code via Messages con inoltro fedele, Codex CLI via Responses, una CLI Chat Completions | Sessioni reali registrate funzionanti ([clients.md](clients.md#criteri-di-accettazione)) | Fatto (Codex e Aider verificati in sessioni reali; la prova reale di Claude Code, rinviata per mancanza di credito API, è riuscita nella 6.5 il 2026-12-15) |
 | 6. MVP | Tutte le funzioni del perimetro del primo rilascio ([vision.md](vision.md#perimetro)), in sei sotto-fasi | Un criterio per sotto-fase (sotto) | Fatto il 2026-12-16 (6.3 provata con Google, 6.4 sul PC il 2026-12-14, 6.5 e 6.6 il 2026-12-16; xAI solo con un provider finto, la prova vera passa alla 7.6) |
 | 7. Primo rilascio | Aggiornamenti senza fermare il traffico, credenziali dall'Admin API, chat nella console, sicurezza, più nodi, pacchetto e guida d'installazione per agenti ([ADR-0030](adr/0030-installazione-eseguibile-da-un-agente.md)), misure finali, configurazione iniziale in locale con Ollama e le CLI di coding ([ADR-0052](adr/0052-configurazione-iniziale-in-locale.md)) | Un criterio per sotto-fase (sotto); il primo rilascio pubblico chiude la fase | Fatto il 2026-12-21 con la 0.5.0, il primo rilascio pubblico. Restano due prove di Michele: Codex nella prova con un agente (7.5), xAI con la chiave vera e le tracce verso Bifrost (7.6) |
-| 8. Verificabilità | Vincoli dichiarati dall'applicazione e ricevuta di ogni richiesta ([ADR-0054](adr/0054-vincoli-della-richiesta-e-ricevuta.md)), prova di confinamento con `lgw confine` ([ADR-0055](adr/0055-prova-di-confinamento.md)), prove di capacità, operazioni da agente | Un criterio per sotto-fase (sotto); un'applicazione reale usa vincoli e ricevute e passa la prova di confinamento nella sua CI | In corso: ADR 0054 e 0055 accettati il 2026-12-24; lo stesso giorno i contratti della 8.1 e, nel nodo, vincoli, modalità e ricevuta |
+| 8. Verificabilità | Vincoli dichiarati dall'applicazione e ricevuta di ogni richiesta ([ADR-0054](adr/0054-vincoli-della-richiesta-e-ricevuta.md)), prova di confinamento con `lgw confine` ([ADR-0055](adr/0055-prova-di-confinamento.md)), prove di capacità, operazioni da agente | Un criterio per sotto-fase (sotto); un'applicazione reale usa vincoli e ricevute e passa la prova di confinamento nella sua CI | In corso: ADR 0054 e 0055 accettati il 2026-12-24; lo stesso giorno i contratti della 8.1, nel nodo vincoli, modalità e ricevuta, e le ricevute nel ledger e nell'Admin API |
 
 ## Prossimo passo consigliato
 
@@ -29,9 +29,9 @@ OpenAI, e xAI con una chiave vera, insieme alle tracce verso il sidecar Bifrost
 **In parallelo, la [fase 8](#fase-8-verificabilità)**, scelta di Michele del 2026-12-23,
 con gli ADR [0054](adr/0054-vincoli-della-richiesta-e-ricevuta.md) e
 [0055](adr/0055-prova-di-confinamento.md) accettati il 2026-12-24. I contratti della
-[8.1](#fase-81-contratto-verificabile-della-richiesta) sono scritti e il nodo applica vincoli
-e modalità e scrive la ricevuta: il prossimo passo sono le ricevute nel ledger e nell'Admin
-API.
+[8.1](#fase-81-contratto-verificabile-della-richiesta) sono scritti, il nodo applica vincoli
+e modalità e scrive la ricevuta, e il ledger conserva le ricevute, che l'Admin API legge con
+`GET /usage/receipts`: il prossimo passo è l'anteprima (`x-gateway-dry-run`).
 
 La fase 7 si è chiusa il 2026-12-21 con la 0.5.0, il primo rilascio pubblico, scelta di
 Michele dello stesso giorno. Versione 0.x: API e formati possono ancora cambiare da una
@@ -1556,6 +1556,14 @@ Il lavoro, in ordine:
    - l'evento con `local` per tentativo, `constraints` e `warnings`;
    - lo span di ogni tentativo con `lgw.attempt.local`.
 3. L'evento con i campi nuovi, il ledger e l'Admin API. L'evento è fatto con la ricevuta.
+
+   Ledger e Admin API fatti lo stesso giorno:
+   - la migrazione 0014 aggiunge a `usage_events` i vincoli, gli avvisi e `local`, vero
+     solo se tutti i tentativi sono andati in casa;
+   - `GET /usage/receipts` legge una ricevuta per richiesta con lo stesso perimetro di
+     `GET /usage`, filtra per progetto, chiave e `local`, e va a pagine;
+   - le richieste registrate prima non hanno i campi nuovi: `local` manca, e il filtro
+     non le trova né con `true` né con `false`.
 4. L'anteprima.
 5. La documentazione d'uso, con un esempio per SDK.
 
