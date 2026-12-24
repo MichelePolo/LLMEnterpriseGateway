@@ -4,7 +4,7 @@
  * every file exists. Kept apart from the page so the Endpoint page can link to a guide
  * without loading the Markdown.
  */
-export const DOC_SLUGS = ['index', 'claude-code', 'codex', 'openai-compatible', 'anthropic-sdk', 'keys-and-limits'] as const
+export const DOC_SLUGS = ['index', 'claude-code', 'codex', 'openai-compatible', 'anthropic-sdk', 'keys-and-limits', 'constraints'] as const
 
 export type DocSlug = (typeof DOC_SLUGS)[number]
 

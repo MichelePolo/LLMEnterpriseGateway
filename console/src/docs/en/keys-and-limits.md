@@ -36,6 +36,7 @@ gateway's code, when there is one, is in `error.code`.
 | Model not allowed for the key | 403 |
 | Unknown logical model | 404 |
 | Invalid body, unsupported feature (`unsupported_feature`) | 400 |
+| Invalid constraints (`constraints_invalid`) or constraints that leave no destination (`constraints_unsatisfiable`) | 400 |
 | Quota or rate limit exceeded | 429, with `Retry-After` |
 | Every deployment of the model failed | 502 or 503 |
 | Provider timeout | 504 |
@@ -49,3 +50,4 @@ gateway's code, when there is one, is in `error.code`.
 | `x-gateway-translated` | `true` when the response is translated from another model family |
 | `x-gateway-token-count` | `estimated` when the token count is an estimate |
 | `x-gateway-deployment` | The deployment that answered, only if the organization discloses it |
+| `x-gateway-receipt` | The receipt: how many destinations received the request, whether they were on premises, the warnings ([Constraints, receipt and dry run](/docs/constraints)) |

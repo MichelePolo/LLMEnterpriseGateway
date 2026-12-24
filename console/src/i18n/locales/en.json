@@ -590,7 +590,8 @@
       "codex": "Codex",
       "openai-compatible": "OpenAI-compatible CLIs and SDKs",
       "anthropic-sdk": "Anthropic SDK",
-      "keys-and-limits": "Models, keys and limits"
+      "keys-and-limits": "Models, keys and limits",
+      "constraints": "Constraints, receipt and dry run"
     },
     "alert": {
       "note": "Note",

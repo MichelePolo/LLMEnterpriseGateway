@@ -335,6 +335,26 @@ programma che lo usa.
 - Le CLI in modalità non interattiva leggono stdin: in uno script vanno lanciate con
   `< /dev/null`, altrimenti il resto dello script finisce nel prompt.
 
+## Applicazioni: vincoli, ricevuta e anteprima
+
+Un'applicazione con gli SDK OpenAI o Anthropic usa i tre header della fase 8.1
+([ADR-0054](adr/0054-vincoli-della-richiesta-e-ricevuta.md),
+[regole](spec/inference-api.md#vincoli-ricevuta-e-anteprima)) con le opzioni che gli SDK
+hanno già: nessuna libreria in più. La guida d'uso è nella console, con un esempio per SDK
+(`console/src/docs/*/constraints.md`, slug `constraints`).
+
+| SDK | Mandare i vincoli | Leggere la ricevuta | Leggere il piano dell'anteprima |
+| --- | --- | --- | --- |
+| OpenAI per Python | `default_headers` sul client, `extra_headers` sulla richiesta | `with_raw_response`, poi `.headers` e `.parse()` | `json.loads(raw.text)` (`text` è una proprietà) |
+| Anthropic per Python | come sopra | come sopra | `raw.json()` (`text` è un metodo) |
+| OpenAI e Anthropic per JavaScript e TypeScript | `defaultHeaders` sul client, `{ headers }` come secondo argomento | `.withResponse()`, poi `response.headers` | `.asResponse()`, poi `.json()` |
+
+Gli esempi della guida sono stati eseguiti il 2026-12-24 contro un nodo vero con un Ollama
+finto: `openai` 3.76.1 e `anthropic` 2.25.0 per Python, `openai` 7.82.1 e
+`@anthropic-ai/sdk` 1.25.0 per JavaScript, quelli TypeScript controllati anche con `tsc
+--strict`. Con un errore, come `constraints_unsatisfiable`, l'SDK OpenAI per Python solleva
+`BadRequestError`: il codice è in `e.code` e la ricevuta in `e.response.headers`.
+
 ## Criteri di accettazione
 
 Per ogni client del primo rilascio, una sessione reale registrata deve funzionare
