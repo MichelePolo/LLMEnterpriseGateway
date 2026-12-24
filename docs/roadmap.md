@@ -1728,9 +1728,10 @@ Il lavoro, in ordine:
 6. La prova nella CI di un'applicazione di Michele, che chiude la 8.2.
 
    Fatto il 2026-12-24, nel repository dell'applicazione, in un job che non blocca il merge.
-   Il job scarica il `lgw` della 0.7.0 e controlla `SHA256SUMS`. Poi installa sul runner un
-   gateway usa e getta con le immagini pubblicate e i comandi della guida, con un Ollama
-   finto dietro, e crea la chiave e il token. Nessun segreto del repository serve.
+   Il job scarica il `lgw` della 0.7.0 e lo controlla con l'hash fissato nel workflow. Poi
+   installa sul runner un gateway usa e getta con le immagini pubblicate e i comandi della
+   guida, con un Ollama finto dietro, e crea la chiave e il token. Nessun segreto del
+   repository serve.
    L'applicazione gira in `lgw confine` con la sua CLI e un endpoint OpenAI-compatibile
    verso il gateway, con il vincolo `local`. Con `--require-local` la prova passa: nessun
    altro tentativo, e la ricevuta della richiesta dice che l'ha servita un modello locale.
@@ -1741,10 +1742,12 @@ Il lavoro, in ordine:
    provider, l'applicazione controllava da sola il login di un provider con una richiesta
    al provider stesso, 12 tentativi verso `api.anthropic.com:443` prima della prima
    domanda. L'applicazione ha ora un'opzione che spegne quel controllo, e la prova la usa.
-   Due indicazioni per chi sviluppa sono finite in [applications.md](applications.md):
+   Tre indicazioni per chi sviluppa sono finite in [applications.md](applications.md):
    - una variabile come `OPENAI_API_KEY` può accendere anche il provider diretto
      dell'applicazione;
-   - un gateway usa e getta sul runner basta per la prova.
+   - un gateway usa e getta sul runner basta per la prova;
+   - l'hash di `lgw` va fissato nel workflow. Lo ha chiesto la revisione di sicurezza
+     automatica: il `SHA256SUMS` dello stesso rilascio non basta.
 
 **Criterio di uscita:** in CI, un'applicazione d'esempio che ripiega direttamente su un
 provider (finto) fa fallire la prova, e il rapporto nomina il nome e la porta cercati. La
