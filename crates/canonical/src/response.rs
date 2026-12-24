@@ -63,17 +63,6 @@ impl WarningCode {
     }
 }
 
-impl Warning {
-    /// `code:field`, or `code` without a field: the form of the receipt and of the
-    /// errors (docs/spec/inference-api.md#ricevuta).
-    pub fn label(&self) -> String {
-        match &self.field {
-            Some(f) => format!("{}:{f}", self.code.as_str()),
-            None => self.code.as_str().to_string(),
-        }
-    }
-}
-
 /// Why generation stopped.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

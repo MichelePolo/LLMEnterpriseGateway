@@ -2557,6 +2557,52 @@ async fn the_receipt_and_the_event_carry_the_warnings() {
     assert!(errors.is_empty(), "{errors:?}");
 }
 
+/// A warning per turn of a long conversation is one pair: the field loses its indices, so
+/// the receipt stays short whatever the request carries (docs/security.md).
+#[tokio::test]
+async fn warnings_are_counted_once_without_indices() {
+    let (state, sink) = node(&fake_ollama().await).await;
+    let mut body: Value = serde_json::from_str(&codex_body("local-chat", false)).unwrap();
+    let input = body["input"].as_array_mut().unwrap();
+    for i in 0..500 {
+        input.push(json!({"type": "message", "role": "user", "content": [{"type": "input_text", "text": "Ancora"}]}));
+        input.push(json!({"type": "reasoning", "id": format!("rs_x{i}"), "summary": [], "encrypted_content": "gAAAAABo..."}));
+    }
+    input.push(json!({"type": "message", "role": "user", "content": [{"type": "input_text", "text": "Fine"}]}));
+    let tools = body["tools"].as_array_mut().unwrap();
+    for _ in 0..200 {
+        tools.push(json!({"type": "web_search"}));
+    }
+    let (status, h, out) = call_at(&state, "/v1/responses", body.to_string(), Some(KEY), &[]).await;
+    assert_eq!(status, StatusCode::OK, "{out}");
+    let raw = h[RECEIPT].to_str().unwrap();
+    assert!(raw.len() < 512, "{raw}");
+    assert!(!raw.contains("warnings_omitted"), "{raw}");
+    let r = receipt(&h);
+    assert_eq!(
+        r["warnings"],
+        r#"("feature_approximated:tools[]" "hosted_tool_removed:tools[]" "opaque_reasoning_dropped:messages[].content[]")"#
+    );
+
+    let ev = events(&sink, 1).await;
+    assert_eq!(
+        ev[0].data["warnings"],
+        json!([
+            {"code": "feature_approximated", "field": "tools[]"},
+            {"code": "hosted_tool_removed", "field": "tools[]"},
+            {"code": "opaque_reasoning_dropped", "field": "messages[].content[]"}
+        ])
+    );
+    let schema: Value = serde_json::from_str(include_str!(
+        "../../../spec/schemas/events/0.1/usage.schema.json"
+    ))
+    .unwrap();
+    let doc = serde_json::to_value(&ev[0]).unwrap();
+    let validator = jsonschema::validator_for(&schema).unwrap();
+    let errors: Vec<String> = validator.iter_errors(&doc).map(|e| e.to_string()).collect();
+    assert!(errors.is_empty(), "{errors:?}");
+}
+
 /// The errors after the plan carry the receipt, those before do not.
 #[tokio::test]
 async fn errors_carry_the_receipt_only_after_the_plan() {

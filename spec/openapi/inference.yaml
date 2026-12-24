@@ -627,8 +627,11 @@ components:
         - `translated` (Boolean): the response is a translation from another dialect;
         - `mode` (Token): the mode applied;
         - `warnings` (Inner List of Strings): request-side warnings of the last attempt, as
-          `code:field` or `code`; warnings born on a streamed response are only in the
-          usage event;
+          `code:field` or `code`, the field without indices (`messages[].content[]`) and
+          each pair once; warnings born on a streamed response are only in the usage
+          event;
+        - `warnings_omitted` (Integer): only with more than 32 warnings, how many are not
+          listed in `warnings`, which lists 32;
         - `config` (Integer): version of the configuration snapshot in force;
         - `deployment` (String): only when the organization discloses the deployment.
 

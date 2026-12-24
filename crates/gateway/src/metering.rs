@@ -10,7 +10,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
-use lgw_canonical::{Dialect, RequestConstraints, StopReason, Usage, UsageSource, Warning};
+use lgw_canonical::{Dialect, RequestConstraints, StopReason, Usage, UsageSource};
 use lgw_spi::{CloudEvent, EventSink, SinkError};
 use serde_json::{Value, json};
 use tokio::sync::{mpsc, oneshot};
@@ -85,7 +85,7 @@ pub struct UsageRecord {
     /// The constraints the request declared (ADR-0054).
     pub constraints: Option<RequestConstraints>,
     /// The warnings of the response that answered, born on the request or on the response.
-    pub warnings: Vec<Warning>,
+    pub warnings: crate::receipt::Warnings,
     /// What the receipt needs, from the plan on (`x-gateway-receipt`).
     pub receipt: Option<crate::receipt::Receipt>,
 }
@@ -96,21 +96,19 @@ fn snake<T: serde::Serialize>(v: T) -> Value {
 
 impl UsageRecord {
     /// Every warning of the request for the event, as code and field without the message:
-    /// those of the response that answered and, when none answered, those born on the
-    /// request in the last attempt. Without repetitions, in order.
+    /// those of the response that answered and those born on the request in the last
+    /// attempt, each pair once (`receipt::Warnings`).
     fn all_warnings(&self) -> Vec<Value> {
-        let from_request = self.receipt.iter().flat_map(|r| r.warnings.iter());
-        let mut out: Vec<Value> = Vec::new();
-        for w in self.warnings.iter().chain(from_request) {
-            let mut v = json!({"code": w.code.as_str()});
-            if let Some(f) = &w.field {
-                v["field"] = json!(f);
-            }
-            if !out.contains(&v) {
-                out.push(v);
-            }
+        let mut all = self.warnings.clone();
+        if let Some(r) = &self.receipt {
+            all.merge(&r.warnings);
         }
-        out
+        all.iter()
+            .map(|(code, field)| match field {
+                Some(f) => json!({"code": code, "field": f}),
+                None => json!({"code": code}),
+            })
+            .collect()
     }
 
     /// Cost and currency from the price and the usage; none without either.
@@ -427,7 +425,7 @@ pub(crate) mod tests {
             attempt_started: None,
             first_chunk: None,
             constraints: None,
-            warnings: vec![],
+            warnings: Default::default(),
             receipt: None,
         }
     }

@@ -152,7 +152,7 @@ pub async fn chat_completions(
                     }
                     if let Some(w) = &resp.warnings {
                         tracing::info!(request_id, warnings = ?w, "translation warnings");
-                        record.warnings.extend(w.iter().cloned());
+                        record.warnings.extend(w);
                     }
                     record_success(&mut record, t);
                     record.usage = Some(resp.usage.clone());

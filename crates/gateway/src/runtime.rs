@@ -724,7 +724,7 @@ fn deployment_family(f: ProviderFamily) -> DeploymentFamily {
 
 /// `400 constraints_unsatisfiable`: how many targets each stage removed, without naming
 /// them (the deployment is disclosed only by the organization's choice), and for `strict`
-/// the warnings as `code:field`.
+/// the warnings as `code:field`, as the receipt writes them.
 fn unsatisfiable(model: &LogicalModel, removed: &[Removal]) -> CanonicalError {
     let count = |stage: fn(&Removal) -> bool| removed.iter().filter(|r| stage(r)).count();
     let mut parts = Vec::new();
@@ -738,17 +738,11 @@ fn unsatisfiable(model: &LogicalModel, removed: &[Removal]) -> CanonicalError {
             parts.push(format!("{name} ne toglie {n}"));
         }
     }
-    let mut warnings: Vec<String> = Vec::new();
+    let mut warnings = crate::receipt::Warnings::default();
     let mut unknown = false;
     for r in removed {
         match r {
-            Removal::Strict(Some(w)) => {
-                for label in w.iter().map(Warning::label) {
-                    if !warnings.contains(&label) {
-                        warnings.push(label);
-                    }
-                }
-            }
+            Removal::Strict(Some(w)) => warnings.extend(w),
             Removal::Strict(None) => unknown = true,
             _ => {}
         }
@@ -759,7 +753,8 @@ fn unsatisfiable(model: &LogicalModel, removed: &[Removal]) -> CanonicalError {
         parts.join(", ")
     );
     if !warnings.is_empty() {
-        message.push_str(&format!(" (avvisi: {})", warnings.join(", ")));
+        let labels: Vec<String> = warnings.labels().collect();
+        message.push_str(&format!(" (avvisi: {})", labels.join(", ")));
     }
     if unknown {
         message.push_str(" (traduzione non verificabile prima della chiamata)");

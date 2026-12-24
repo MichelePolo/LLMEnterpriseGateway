@@ -354,7 +354,8 @@ usare, ammissione (rate limit e budget).
 | `local` | Boolean | Vero solo se tutte quelle destinazioni sono ospitate in casa: anche un tentativo fallito ha ricevuto il prompt. Vero con zero tentativi |
 | `translated` | Boolean | La risposta è una traduzione da un altro dialetto, come `x-gateway-translated`, ma in tutti i dialetti: l'ultima destinazione tentata non è fra quelle native del dialetto ([sotto](#modalità)) |
 | `mode` | Token | La modalità applicata, `compatible` senza header |
-| `warnings` | Inner List di String | Gli avvisi nati sulla richiesta nell'ultimo tentativo, quello che risponde, come `codice:campo`, o `codice` senza campo; `()` se non ce ne sono |
+| `warnings` | Inner List di String | Gli avvisi nati sulla richiesta nell'ultimo tentativo, quello che risponde, come `codice:campo`, o `codice` senza campo; `()` se non ce ne sono. Il campo è senza indici (`messages[].content[]`) e ogni coppia compare una volta sola: cento blocchi di ragionamento scartati fanno un avviso |
+| `warnings_omitted` | Integer | Solo se gli avvisi sono più di 32: quanti non sono in `warnings`, che ne elenca 32. Tiene corto l'header anche nel caso peggiore |
 | `config` | Integer | La versione dello snapshot in vigore, che dice quali policy valevano |
 | `deployment` | String | Solo se l'organizzazione mostra il deployment (`disclose_deployment_header`): l'ultimo tentato |
 
@@ -367,7 +368,8 @@ x-gateway-receipt: attempts=2, local=?1, translated=?0, mode=compatible, warning
 Il router fa fallback solo prima del primo token, quindi quando partono gli header le
 destinazioni tentate sono già note, anche in streaming. L'evento di consumo porta gli
 stessi fatti: `local` in ogni voce di `attempts`, i vincoli in `constraints` e tutti gli
-avvisi in `warnings`, anche quelli nati sulla risposta (schema
+avvisi in `warnings`, nella forma della ricevuta ma senza il tetto di 32, anche quelli nati
+sulla risposta (schema
 [0.1.4](../../spec/schemas/events/0.1/usage.schema.json)). Le ricevute del ledger si leggono
 con `GET /usage/receipts` dell'[Admin API](admin-api.md). Lo span di ogni tentativo porta
 `lgw.attempt.local`, e quello della richiesta, quando ci sarà, gli attributi

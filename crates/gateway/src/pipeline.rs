@@ -190,7 +190,7 @@ fn blank_record(
         attempt_started: None,
         first_chunk: None,
         constraints: None,
-        warnings: vec![],
+        warnings: Default::default(),
         receipt: None,
     }
 }
@@ -357,9 +357,9 @@ pub fn begin_attempt(
     let r = record.receipt.as_mut()?;
     r.translated = !t.speaks(dialect);
     r.warnings = if r.mode.lossless() {
-        Vec::new()
+        Default::default()
     } else {
-        t.request_warnings(request).unwrap_or_default()
+        t.request_warnings(request).iter().flatten().collect()
     };
     receipt::header(record, Some(t))
 }
@@ -569,7 +569,7 @@ impl StreamMeter {
             StreamEvent::ResponseEnd { usage, warnings } => {
                 if let Some(w) = warnings {
                     tracing::info!(request_id = %record.request_id, warnings = ?w, "translation warnings");
-                    record.warnings.extend(w.iter().cloned());
+                    record.warnings.extend(w);
                 }
                 let usage = usage.clone();
                 self.finish(Status::Success, usage, None);
