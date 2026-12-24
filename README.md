@@ -14,7 +14,7 @@ immagini container, il comando `lgw` e la guida d'installazione.
 La prossima fase, la 8, punta sulla verificabilità: un'applicazione dichiara dove possono
 andare i suoi dati e riceve la prova di dove sono andati
 ([roadmap](docs/roadmap.md#fase-8-verificabilità)). È in corso: il nodo applica già i vincoli
-della richiesta, la ricevuta è il passo successivo.
+della richiesta e scrive la ricevuta di ogni risposta.
 
 ## Cosa fa
 

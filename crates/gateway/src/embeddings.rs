@@ -12,13 +12,14 @@ use axum::response::Response;
 use bytes::Bytes;
 use lgw_canonical::{CanonicalError, ClientContext, Dialect, ErrorCategory, Tenant};
 use lgw_dialect_embeddings::{check_dimensions, ingress};
+use lgw_spi::RouteRequest;
 use serde_json::Value;
 use tracing::Instrument;
 
 use crate::chat::error_response;
 use crate::metering::Status;
 use crate::pipeline::{
-    Ctx, admit_embeddings, begin_attempt, disclose_deployment, embedding_span, invalid, limit,
+    Ctx, admit_embeddings, begin_attempt, embedding_span, gateway_headers, invalid, limit,
     new_embedding_record, record_failure, record_success, simple, span_error, span_success,
 };
 use crate::runtime::should_fall_back;
@@ -87,7 +88,7 @@ pub async fn embeddings(
 
     for (i, t) in targets.iter().enumerate() {
         let span = embedding_span(t, &request);
-        begin_attempt(&mut record);
+        let receipt = begin_attempt(&mut record, t, RouteRequest::Embeddings(&request));
         let last = i + 1 == targets.len();
         let result = t
             .adapter
@@ -121,7 +122,7 @@ pub async fn embeddings(
                 if let Ok(v) = HeaderValue::from_str(&request_id) {
                     h.insert(REQUEST_ID_HEADER, v);
                 }
-                disclose_deployment(&runtime, &key, t, &mut out);
+                gateway_headers(&runtime, &key, t, receipt, &mut out);
                 return out;
             }
             Err(e) => e,

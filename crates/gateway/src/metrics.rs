@@ -314,6 +314,7 @@ mod tests {
             provider,
             upstream_model: model.into(),
             duration: Some(Duration::from_millis(ms)),
+            local: false,
         }
     }
 

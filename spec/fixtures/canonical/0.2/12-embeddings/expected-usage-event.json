@@ -35,7 +35,8 @@
     "attempts": [
       {
         "deployment_id": "dep_ollamanomic",
-        "status": "success"
+        "status": "success",
+        "local": true
       }
     ],
     "timing": {

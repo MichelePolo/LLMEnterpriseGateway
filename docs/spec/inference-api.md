@@ -139,8 +139,7 @@ Il nodo lo dà solo alla console, e solo dove serve alla chat:
 - le risposte portano `Access-Control-Allow-Origin` e `Access-Control-Expose-Headers:
   x-gateway-request-id, request-id, retry-after, x-gateway-receipt`, e tutte quelle di
   questi percorsi `Vary: Origin`;
-- `x-gateway-constraints` è nella lista dalla 0.6.0; `x-gateway-receipt` entra con il
-  codice della ricevuta.
+- `x-gateway-constraints` e `x-gateway-receipt` sono nelle liste dalla 0.6.0.
 - mai `Access-Control-Allow-Credentials`: il token viaggia in un header, mai in un cookie.
 
 Le altre origini e gli altri percorsi non ricevono intestazioni CORS: il browser blocca la
@@ -245,8 +244,8 @@ richieste contemporanee), che gli header in stile OpenAI non sanno descrivere.
 ## Vincoli, ricevuta e anteprima
 
 **Fase 8.1** ([ADR-0054](../adr/0054-vincoli-della-richiesta-e-ricevuta.md)). Il nodo
-applica vincoli e modalità dalla 0.6.0; ricevuta e anteprima sono contratto, non ancora
-nel nodo. Un'applicazione dichiara
+applica vincoli e modalità e scrive la ricevuta dalla 0.6.0; l'anteprima è contratto, non
+ancora nel nodo. Un'applicazione dichiara
 dove possono andare i dati di una richiesta, riceve la prova di dove sono andati e di che
 cosa il gateway ha adattato, e può vedere il piano senza chiamare provider. Gli header
 `x-gateway-*` della richiesta non arrivano mai al provider, nemmeno in inoltro fedele.
@@ -346,15 +345,16 @@ nell'evento di consumo.
 
 L'header `x-gateway-receipt` è un dizionario RFC 9651 su ogni risposta per cui il nodo ha
 calcolato un piano, errori compresi. Manca sugli errori che vengono prima: chiave, corpo,
-limite di dimensione, header dei vincoli, ammissione (rate limit e budget).
+limite di dimensione, header dei vincoli, modello che non esiste o che la chiave non può
+usare, ammissione (rate limit e budget).
 
 | Chiave | Tipo RFC 9651 | Contenuto |
 | --- | --- | --- |
 | `attempts` | Integer | Destinazioni a cui il nodo ha mandato la richiesta, comprese quelle fallite |
 | `local` | Boolean | Vero solo se tutte quelle destinazioni sono ospitate in casa: anche un tentativo fallito ha ricevuto il prompt. Vero con zero tentativi |
-| `translated` | Boolean | La risposta è una traduzione da un altro dialetto, come `x-gateway-translated`, ma in tutti i dialetti |
+| `translated` | Boolean | La risposta è una traduzione da un altro dialetto, come `x-gateway-translated`, ma in tutti i dialetti: l'ultima destinazione tentata non è fra quelle native del dialetto ([sotto](#modalità)) |
 | `mode` | Token | La modalità applicata, `compatible` senza header |
-| `warnings` | Inner List di String | Gli avvisi nati sulla richiesta, come `codice:campo`, o `codice` senza campo; `()` se non ce ne sono |
+| `warnings` | Inner List di String | Gli avvisi nati sulla richiesta nell'ultimo tentativo, quello che risponde, come `codice:campo`, o `codice` senza campo; `()` se non ce ne sono |
 | `config` | Integer | La versione dello snapshot in vigore, che dice quali policy valevano |
 | `deployment` | String | Solo se l'organizzazione mostra il deployment (`disclose_deployment_header`): l'ultimo tentato |
 

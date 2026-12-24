@@ -20,7 +20,7 @@ pub const MAX_BODY_BYTES: usize = 32 * 1024 * 1024;
 const ALLOW_METHODS: &str = "GET, POST";
 const ALLOW_HEADERS: &str =
     "authorization, content-type, anthropic-version, anthropic-beta, x-gateway-constraints";
-const EXPOSE_HEADERS: &str = "x-gateway-request-id, request-id, retry-after";
+const EXPOSE_HEADERS: &str = "x-gateway-request-id, request-id, retry-after, x-gateway-receipt";
 const MAX_AGE_SECONDS: &str = "600";
 
 /// CORS of the two endpoints the console chat calls (`GET /v1/models`, `POST

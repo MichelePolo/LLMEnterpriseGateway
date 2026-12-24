@@ -33,6 +33,47 @@ pub struct Target {
     pub adapter: Arc<dyn ProviderAdapter>,
     /// Price in force when the request was admitted, for the cost in the usage event.
     pub price: Option<lgw_config::Price>,
+    /// Hosted in house: the rule of `resource.local` (ADR-0039).
+    pub local: bool,
+}
+
+impl Target {
+    /// True if the client's body goes to this target unchanged (faithful mode): only the
+    /// dialects that have it.
+    pub fn forwards(&self, dialect: Dialect) -> bool {
+        matches!(dialect, Dialect::Messages | Dialect::Responses)
+            && self.adapter.can_forward(&self.deployment, dialect)
+    }
+
+    /// True if this target speaks the client's dialect (docs/spec/inference-api.md#modalità):
+    /// Messages and Responses only in faithful mode.
+    pub fn speaks(&self, dialect: Dialect) -> bool {
+        use ProviderFamily as F;
+        let family = self.provider_family;
+        match dialect {
+            Dialect::Messages => family == F::Anthropic && self.forwards(dialect),
+            Dialect::Responses => family == F::Openai && self.forwards(dialect),
+            Dialect::ChatCompletions => matches!(
+                family,
+                F::Openai | F::Xai | F::OpenaiCompatible | F::Ollama | F::Vllm | F::Lmstudio
+            ),
+            Dialect::Embeddings => matches!(
+                family,
+                F::Openai | F::OpenaiCompatible | F::Ollama | F::Vllm | F::Lmstudio
+            ),
+        }
+    }
+
+    /// The warnings born on `request` going to this target, empty when nothing is
+    /// translated: a body forwarded unchanged, or embeddings. `None` when the adapter
+    /// cannot tell before the call (SPI `request_warnings`).
+    pub fn request_warnings(&self, request: RouteRequest<'_>) -> Option<Vec<Warning>> {
+        match request {
+            RouteRequest::Embeddings(_) => Some(Vec::new()),
+            RouteRequest::Chat(r) if self.forwards(r.client.dialect) => Some(Vec::new()),
+            RouteRequest::Chat(r) => self.adapter.request_warnings(&self.deployment, r),
+        }
+    }
 }
 
 /// The adapter of the self-hosted providers. With the egress rules of the snapshot there is
@@ -355,6 +396,7 @@ impl Runtime {
                 .snapshot
                 .price_at(&d.id, time::OffsetDateTime::now_utc())
                 .cloned(),
+            local: lgw_config::is_local(p, d),
         })
     }
 
@@ -652,40 +694,17 @@ impl Runtime {
         let Some(t) = self.target(deployment_id) else {
             return Some(Removal::Strict(None));
         };
-        let (dialect, chat) = match request {
-            RouteRequest::Chat(r) => (r.client.dialect, Some(r)),
-            RouteRequest::Embeddings(r) => (r.client.dialect, None),
+        let dialect = match request {
+            RouteRequest::Chat(r) => r.client.dialect,
+            RouteRequest::Embeddings(r) => r.client.dialect,
         };
-        // The dialects with faithful mode send the client's body unchanged.
-        let forwarded = matches!(dialect, Dialect::Messages | Dialect::Responses)
-            && t.adapter.can_forward(&t.deployment, dialect);
-        if c.mode == ConstraintMode::Native && !speaks(dialect, p.family, forwarded) {
+        if c.mode == ConstraintMode::Native && !t.speaks(dialect) {
             return Some(Removal::Native);
         }
-        // Embeddings have no request-side warnings, and a forwarded body is not translated.
-        let req = chat.filter(|_| !forwarded)?;
-        match t.adapter.request_warnings(&t.deployment, req) {
+        match t.request_warnings(request) {
             Some(w) if w.is_empty() => None,
             w => Some(Removal::Strict(w)),
         }
-    }
-}
-
-/// True if a target of `family` speaks the client's `dialect`
-/// (docs/spec/inference-api.md#modalità): Messages and Responses only in faithful mode.
-fn speaks(dialect: Dialect, family: ProviderFamily, forwarded: bool) -> bool {
-    use ProviderFamily as F;
-    match dialect {
-        Dialect::Messages => family == F::Anthropic && forwarded,
-        Dialect::Responses => family == F::Openai && forwarded,
-        Dialect::ChatCompletions => matches!(
-            family,
-            F::Openai | F::Xai | F::OpenaiCompatible | F::Ollama | F::Vllm | F::Lmstudio
-        ),
-        Dialect::Embeddings => matches!(
-            family,
-            F::Openai | F::OpenaiCompatible | F::Ollama | F::Vllm | F::Lmstudio
-        ),
     }
 }
 
