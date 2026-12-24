@@ -1,8 +1,8 @@
 # ADR-0055: Prova di confinamento di un'applicazione con `lgw confine`
 
-- **Stato:** Proposto
-- **Data:** 2026-12-23
-- **Decisori:** Michele Polo (direzione della fase 8 del 2026-12-23); da accettare
+- **Stato:** Accettato
+- **Data:** 2026-12-23 (accettato il 2026-12-24)
+- **Decisori:** Michele Polo (direzione della fase 8 del 2026-12-23, accettazione con «Procedi» del 2026-12-24)
 
 ## Contesto
 

@@ -1,0 +1,47 @@
+{
+  "object": "gateway.plan",
+  "request_id": "req_01J8ZQ4B2C6D8F0G2H4J6K8M0N",
+  "model": "coding-top",
+  "dialect": "messages",
+  "config_version": 57,
+  "strategy": "ordered",
+  "max_attempts": 3,
+  "constraints": {
+    "local": true,
+    "families": [
+      "ollama"
+    ],
+    "fallback": true,
+    "mode": "compatible"
+  },
+  "mode": "compatible",
+  "destinations": [
+    {
+      "position": 1,
+      "deployment_id": "dep_01J8ZQ0A1B2C3D4E5F6G7H8J9K",
+      "provider_family": "anthropic",
+      "local": false,
+      "planned": false,
+      "removed_by": {
+        "reason": "policy",
+        "policy_ids": [
+          "pol_01J8ZPZZ9Y8X7W6V5T4S3R2Q1P"
+        ]
+      }
+    },
+    {
+      "position": 2,
+      "deployment_id": "dep_01J8ZQ0B2C3D4E5F6G7H8J9K0M",
+      "provider_family": "vllm",
+      "local": true,
+      "planned": false,
+      "removed_by": {
+        "reason": "families"
+      }
+    }
+  ],
+  "error": {
+    "code": "constraints_unsatisfiable",
+    "message": "Nessuna destinazione rispetta i vincoli della richiesta: families ha tolto 1 destinazione, dopo le policy."
+  }
+}

@@ -36,7 +36,7 @@ cambia una riga di configurazione.
    per ogni richiesta, la prova di dove sono andati e di che cosa il gateway ha adattato.
    Una prova di confinamento mostra che non ha altre strade verso i provider (fase 8,
    [ADR-0054](adr/0054-vincoli-della-richiesta-e-ricevuta.md) e
-   [ADR-0055](adr/0055-prova-di-confinamento.md), proposti).
+   [ADR-0055](adr/0055-prova-di-confinamento.md)).
 
 ## Posizionamento
 

@@ -1,0 +1,377 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/MichelePolo/LLMEnterpriseGateway/spec/schemas/plan/0.1/plan.schema.json",
+  "title": "Anteprima del piano di una richiesta v0.1 (x-gateway-dry-run)",
+  "description": "Corpo della risposta 200 a una richiesta d'inferenza con x-gateway-dry-run: ?1, uguale in tutti i dialetti, con Content-Type application/json. Il nodo fa tutto il percorso fino al piano e non chiama provider. Specifica: docs/spec/inference-api.md#anteprima (ADR-0054).",
+  "$comment": "schema_version 0.1.0.",
+  "type": "object",
+  "required": [
+    "object",
+    "request_id",
+    "model",
+    "dialect",
+    "config_version",
+    "strategy",
+    "max_attempts",
+    "mode",
+    "destinations",
+    "error"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "object": {
+      "const": "gateway.plan"
+    },
+    "request_id": {
+      "description": "Lo stesso di x-gateway-request-id.",
+      "type": "string",
+      "minLength": 1
+    },
+    "model": {
+      "description": "Modello logico chiesto dal client.",
+      "type": "string",
+      "minLength": 1
+    },
+    "dialect": {
+      "enum": [
+        "chat_completions",
+        "messages",
+        "responses",
+        "embeddings"
+      ]
+    },
+    "config_version": {
+      "description": "Versione dello snapshot con cui il nodo ha calcolato il piano.",
+      "type": "integer",
+      "minimum": 1
+    },
+    "strategy": {
+      "description": "Strategia della rotta. Con una rotta pesata l'ordine dei tentativi è un'estrazione: un'altra richiesta può averne un altro.",
+      "type": "string",
+      "minLength": 1
+    },
+    "max_attempts": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "constraints": {
+      "description": "I vincoli letti dall'header; assente senza header.",
+      "$ref": "#/$defs/RequestConstraints"
+    },
+    "mode": {
+      "description": "La modalità applicata: compatible senza header.",
+      "enum": [
+        "compatible",
+        "strict",
+        "native"
+      ]
+    },
+    "destinations": {
+      "description": "Le destinazioni della rotta, nell'ordine in cui sono configurate.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Destination"
+      }
+    },
+    "error": {
+      "description": "L'errore che la richiesta vera riceverebbe senza chiamare provider, oppure null se il piano ha almeno un tentativo.",
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "object",
+          "required": [
+            "code",
+            "message"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "code": {
+              "enum": [
+                "constraints_unsatisfiable",
+                "permission_denied",
+                "unsupported_feature"
+              ]
+            },
+            "message": {
+              "type": "string"
+            }
+          }
+        }
+      ]
+    }
+  },
+  "$defs": {
+    "RequestConstraints": {
+      "description": "Vincoli di una richiesta, normalizzati dall'header x-gateway-constraints (ADR-0054). Senza header non ci sono vincoli. families assente: ogni famiglia è ammessa.",
+      "type": "object",
+      "required": [
+        "local",
+        "fallback",
+        "mode"
+      ],
+      "properties": {
+        "local": {
+          "description": "Solo destinazioni ospitate in casa (regola di resource.local, ADR-0039).",
+          "type": "boolean"
+        },
+        "families": {
+          "description": "Solo destinazioni di queste famiglie di provider, in ordine alfabetico e senza ripetizioni.",
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "anthropic",
+              "openai",
+              "xai",
+              "google",
+              "openai_compatible",
+              "ollama",
+              "vllm",
+              "lmstudio"
+            ]
+          }
+        },
+        "fallback": {
+          "description": "Falso: solo la prima destinazione ammessa del piano.",
+          "type": "boolean"
+        },
+        "mode": {
+          "description": "Quanto il gateway può adattare la richiesta.",
+          "enum": [
+            "compatible",
+            "strict",
+            "native"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "Warning": {
+      "description": "Un avviso del modello canonico, senza il messaggio.",
+      "type": "object",
+      "required": [
+        "code"
+      ],
+      "properties": {
+        "code": {
+          "enum": [
+            "parameter_dropped",
+            "feature_approximated",
+            "opaque_reasoning_dropped",
+            "hosted_tool_removed"
+          ]
+        },
+        "field": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "Destination": {
+      "type": "object",
+      "required": [
+        "position",
+        "local",
+        "planned"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "position": {
+          "description": "Posizione nella rotta, da 1.",
+          "type": "integer",
+          "minimum": 1
+        },
+        "deployment_id": {
+          "description": "Solo se l'organizzazione mostra il deployment (disclose_deployment_header).",
+          "type": "string"
+        },
+        "provider_family": {
+          "description": "Solo insieme a deployment_id.",
+          "enum": [
+            "anthropic",
+            "openai",
+            "xai",
+            "google",
+            "openai_compatible",
+            "ollama",
+            "vllm",
+            "lmstudio"
+          ]
+        },
+        "local": {
+          "description": "La destinazione è ospitata in casa (ADR-0039).",
+          "type": "boolean"
+        },
+        "planned": {
+          "type": "boolean"
+        },
+        "attempt": {
+          "description": "Solo nel piano: il numero del tentativo, da 1.",
+          "type": "integer",
+          "minimum": 1
+        },
+        "translated": {
+          "description": "Solo nel piano: la risposta sarebbe una traduzione da un altro dialetto.",
+          "type": "boolean"
+        },
+        "warnings": {
+          "description": "Solo nel piano: gli avvisi che la richiesta riceverebbe andando qui.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Warning"
+          }
+        },
+        "removed_by": {
+          "$ref": "#/$defs/Removal"
+        }
+      },
+      "dependentRequired": {
+        "provider_family": [
+          "deployment_id"
+        ]
+      },
+      "oneOf": [
+        {
+          "properties": {
+            "planned": {
+              "const": true
+            }
+          },
+          "required": [
+            "attempt",
+            "translated",
+            "warnings"
+          ],
+          "not": {
+            "required": [
+              "removed_by"
+            ]
+          }
+        },
+        {
+          "properties": {
+            "planned": {
+              "const": false
+            }
+          },
+          "required": [
+            "removed_by"
+          ],
+          "not": {
+            "anyOf": [
+              {
+                "required": [
+                  "attempt"
+                ]
+              },
+              {
+                "required": [
+                  "translated"
+                ]
+              },
+              {
+                "required": [
+                  "warnings"
+                ]
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "Removal": {
+      "description": "Il primo passo che ha tolto la destinazione, nell'ordine: capability, policy, local, families, native, strict, circuit_open, fallback, max_attempts.",
+      "type": "object",
+      "required": [
+        "reason"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "reason": {
+          "enum": [
+            "capability",
+            "policy",
+            "local",
+            "families",
+            "native",
+            "strict",
+            "circuit_open",
+            "fallback",
+            "max_attempts"
+          ]
+        },
+        "capabilities": {
+          "description": "Con capability: le capacità che mancano.",
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string"
+          }
+        },
+        "policy_ids": {
+          "description": "Con policy: le policy che vietano la destinazione.",
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string"
+          }
+        },
+        "warnings": {
+          "description": "Con strict: gli avvisi che la richiesta riceverebbe.",
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/Warning"
+          }
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "reason": {
+                "const": "capability"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "capabilities"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "reason": {
+                "const": "policy"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "policy_ids"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "reason": {
+                "const": "strict"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "warnings"
+            ]
+          }
+        }
+      ]
+    }
+  }
+}

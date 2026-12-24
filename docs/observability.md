@@ -15,6 +15,12 @@ a qualunque backend. Niente di tutto questo sta nel percorso sincrono della rich
   `gen_ai.usage.output_tokens` ed `error.type` con la categoria canonica. Attributi nostri:
   `lgw.request.id`, `lgw.deployment.id`, `lgw.model`. Un fallback produce due span, il primo
   in errore.
+- Con la fase 8.1 (contratto, non ancora nel nodo) lo span di ogni tentativo porta
+  `lgw.attempt.local`, vero se la destinazione è ospitata in casa. Lo span dell'intera
+  richiesta, quando ci sarà, porterà la [ricevuta](spec/inference-api.md#ricevuta) come
+  attributi `lgw.receipt.attempts`, `lgw.receipt.local`, `lgw.receipt.translated`,
+  `lgw.receipt.mode` e `lgw.receipt.warnings`. Le convenzioni GenAI non hanno attributi
+  per questi fatti.
 - Con la 6.5e gli embedding hanno lo span `embeddings {modello del provider}`, con
   `gen_ai.operation.name = embeddings` e i soli token di ingresso.
 - `gen_ai.provider.name` usa i valori noti delle convenzioni (`anthropic`, `openai`,
@@ -85,6 +91,7 @@ stesso dell'intestazione `x-gateway-request-id` e dell'attributo `lgw.request.id
 | Usage | token input, output, cache read, cache write, reasoning, unità non testuali |
 | Costo | costo calcolato dal listino della versione di configurazione attiva |
 | Esito | successo o categoria di errore, fallback eseguiti, traduzione (`translated`, dalla 0.1.2) |
+| Ricevuta | dalla 0.1.4, fase 8.1: `local` in ogni tentativo, i vincoli della richiesta (`constraints`) e gli avvisi (`warnings`, con codice e campo) |
 | Tempi | latenza al primo token, durata totale |
 
 `translated: true` segna una risposta tradotta: Messages o Responses serviti da un
@@ -92,6 +99,13 @@ deployment che non parla il dialetto del client, la stessa condizione dell'heade
 `x-gateway-translated`. Il ledger la conta negli aggregati e i Consumi mostrano quante
 richieste sono state tradotte. Un campo nuovo nello schema richiede di aggiornare il piano di
 controllo prima dei nodi: il ledger rifiuta gli eventi con campi che non conosce.
+
+I campi della 0.1.4 sono la [ricevuta](spec/inference-api.md#ricevuta) della richiesta nel
+ledger: `local` di un tentativo segue la regola di `resource.local`
+([ADR-0039](adr/0039-modelli-ospitati-in-casa.md)), e un tentativo fallito conta, perché
+ha ricevuto il prompt. `constraints` c'è solo se il client ha mandato
+`x-gateway-constraints`; `warnings` comprende anche gli avvisi nati sulla risposta, che in
+streaming arrivano dopo gli header.
 
 Un evento di embedding (dialetto `embeddings`, dalla 0.1.3) ha `stream` falso, nessun
 motivo di arresto e solo token di ingresso: il costo usa il prezzo di ingresso del listino.
@@ -128,7 +142,8 @@ Registro append-only alimentato dagli eventi, in PostgreSQL dietro un'interfacci
   cui arriva.
 - `usage_event_ids` scarta i doppioni della consegna almeno una volta (35 giorni).
 - `usage_hourly` e `usage_daily`, aggregati aggiornati nella stessa transazione degli eventi:
-  `GET /usage` e la pagina Consumi leggono solo questi. Gli orari seguono la retention degli
+  `GET /usage` e la pagina Consumi leggono solo questi. `GET /usage/receipts` (fase 8.1)
+  legge invece `usage_events`, una ricevuta per richiesta, per chiave e finestra di tempo. Gli orari seguono la retention degli
   eventi, i giornalieri non scadono.
 - L'ingestione aggiorna anche `last_used_at` delle chiavi.
 

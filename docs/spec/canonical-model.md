@@ -1,6 +1,7 @@
 # Specifica: modello canonico (v0.2)
 
-**Stato: v0.2 (`0.2.0`) in uso** (la 0.2 aggiunge gli [embedding](#embedding)), con
+**Stato: v0.2 (`0.2.1`) in uso** (la 0.2 aggiunge gli [embedding](#embedding), la 0.2.1 i
+vincoli della richiesta), con
 [JSON Schema](../../spec/schemas/canonical/0.2/) e
 [casi di andata e ritorno](../../spec/fixtures/canonical/0.2/README.md). Questo documento
 definisce entità, campi e regole del formato interno del gateway. Le tabelle campo per
@@ -85,6 +86,7 @@ inoltro fedele.
 | `forwardable_headers` | mappa | Header da inoltrare al provider in modalità fedele (`anthropic-beta`, `anthropic-version`) |
 | `raw_body` | riferimento | Corpo originale, tenuto in memoria solo per la durata della richiesta, per l'inoltro fedele |
 | `metadata` | mappa stringa → stringa | `metadata` / `client_metadata` del client; mai usati per decisioni di sicurezza |
+| `constraints` | `RequestConstraints`, facoltativo (dalla 0.2.1) | Vincoli dichiarati dall'applicazione nell'header `x-gateway-constraints`, già letti e normalizzati: `local`, `families`, `fallback`, `mode`. Assente vuol dire nessun vincolo. Possono solo togliere destinazioni dal piano ([regole](inference-api.md#vincoli-della-richiesta), [ADR-0054](../adr/0054-vincoli-della-richiesta-e-ricevuta.md)) |
 
 ### `Message`
 
@@ -166,7 +168,9 @@ fallback, verso un deployment senza supporto.
    `freeform_fallback`:
    - `translate` (default): lo strumento diventa una funzione con un solo parametro stringa
      `input`, la grammatica va nella descrizione, la chiamata di ritorno torna `freeform`.
-     La risposta porta un avviso (`warnings` e header) e si incrementa una metrica.
+     La risposta porta un avviso (`warnings`, che il client legge nella
+     [ricevuta](inference-api.md#ricevuta)) e si incrementa una metrica. In modalità
+     `strict` la traduzione conta come avviso: la destinazione esce dal piano.
    - `reject`: errore `unsupported_feature`.
 4. **Più avanti:** un catalogo modelli compatibile con Codex, pubblicato dal gateway, dirà a
    Codex per ogni modello logico se offrire `apply_patch` o usare la shell, evitando il
@@ -213,7 +217,7 @@ fallback, verso un deployment senza supporto.
 | `deployment` | Deployment effettivo; esposto al client solo se la policy lo consente |
 | `choices` | Lista di `Choice`; esattamente una quando `n = 1` |
 | `usage` | `Usage` complessivo di tutte le scelte |
-| `warnings` | Parametri scartati o funzioni approssimate |
+| `warnings` | Parametri scartati o funzioni approssimate. Al client arrivano nella [ricevuta](inference-api.md#ricevuta) (`x-gateway-receipt`) e nell'evento di consumo |
 
 ### `Choice`
 
@@ -389,8 +393,8 @@ Regole:
 
 ### Versionamento
 
-Il modello canonico ha una versione semantica (`MAJOR.MINOR.PATCH`, ora `0.2.0`; la 0.2
-aggiunge gli embedding e il dialetto `embeddings`). Gli
+Il modello canonico ha una versione semantica (`MAJOR.MINOR.PATCH`, ora `0.2.1`; la 0.2
+aggiunge gli embedding e il dialetto `embeddings`, la 0.2.1 `ClientContext.constraints`). Gli
 oggetti in memoria non la portano. La versione si scrive solo dove il dato esce dalla
 memoria, sempre attraverso un'unica funzione di serializzazione verificata dai test:
 

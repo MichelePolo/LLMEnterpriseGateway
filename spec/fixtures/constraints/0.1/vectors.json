@@ -1,0 +1,415 @@
+{
+  "$comment": "Vettori di prova dell'header x-gateway-constraints (ADR-0054). Implementazione di riferimento: spec/tools/constraints.py; il nodo deve dare la stessa risposta per ognuno. Un vettore rifiutato riceve 400 constraints_invalid con il motivo nel messaggio.",
+  "schema_version": "0.1.0",
+  "vectors": [
+    {
+      "name": "bare key means true",
+      "headers": [
+        "local"
+      ],
+      "accepted": true,
+      "constraints": {
+        "local": true,
+        "fallback": true,
+        "mode": "compatible"
+      }
+    },
+    {
+      "name": "explicit boolean",
+      "headers": [
+        "local=?1"
+      ],
+      "accepted": true,
+      "constraints": {
+        "local": true,
+        "fallback": true,
+        "mode": "compatible"
+      }
+    },
+    {
+      "name": "explicit no-op",
+      "headers": [
+        "local=?0"
+      ],
+      "accepted": true,
+      "constraints": {
+        "local": false,
+        "fallback": true,
+        "mode": "compatible"
+      }
+    },
+    {
+      "name": "local and strict",
+      "headers": [
+        "local, mode=strict"
+      ],
+      "accepted": true,
+      "constraints": {
+        "local": true,
+        "fallback": true,
+        "mode": "strict"
+      }
+    },
+    {
+      "name": "native",
+      "headers": [
+        "mode=native"
+      ],
+      "accepted": true,
+      "constraints": {
+        "local": false,
+        "fallback": true,
+        "mode": "native"
+      }
+    },
+    {
+      "name": "families",
+      "headers": [
+        "families=(anthropic openai)"
+      ],
+      "accepted": true,
+      "constraints": {
+        "local": false,
+        "fallback": true,
+        "mode": "compatible",
+        "families": [
+          "anthropic",
+          "openai"
+        ]
+      }
+    },
+    {
+      "name": "families sorted, repetitions removed, extra spaces",
+      "headers": [
+        "families=(openai  anthropic openai)"
+      ],
+      "accepted": true,
+      "constraints": {
+        "local": false,
+        "fallback": true,
+        "mode": "compatible",
+        "families": [
+          "anthropic",
+          "openai"
+        ]
+      }
+    },
+    {
+      "name": "family with an underscore",
+      "headers": [
+        "families=(openai_compatible ollama)"
+      ],
+      "accepted": true,
+      "constraints": {
+        "local": false,
+        "fallback": true,
+        "mode": "compatible",
+        "families": [
+          "ollama",
+          "openai_compatible"
+        ]
+      }
+    },
+    {
+      "name": "no fallback",
+      "headers": [
+        "fallback=?0"
+      ],
+      "accepted": true,
+      "constraints": {
+        "local": false,
+        "fallback": false,
+        "mode": "compatible"
+      }
+    },
+    {
+      "name": "fallback true is the default",
+      "headers": [
+        "fallback"
+      ],
+      "accepted": true,
+      "constraints": {
+        "local": false,
+        "fallback": true,
+        "mode": "compatible"
+      }
+    },
+    {
+      "name": "spaces around members and comma",
+      "headers": [
+        "  local ,mode=compatible  "
+      ],
+      "accepted": true,
+      "constraints": {
+        "local": true,
+        "fallback": true,
+        "mode": "compatible"
+      }
+    },
+    {
+      "name": "tab after the comma",
+      "headers": [
+        "local,\tmode=strict"
+      ],
+      "accepted": true,
+      "constraints": {
+        "local": true,
+        "fallback": true,
+        "mode": "strict"
+      }
+    },
+    {
+      "name": "every key",
+      "headers": [
+        "mode=strict, local=?1, families=(vllm), fallback=?0"
+      ],
+      "accepted": true,
+      "constraints": {
+        "local": true,
+        "fallback": false,
+        "mode": "strict",
+        "families": [
+          "vllm"
+        ]
+      }
+    },
+    {
+      "name": "two field lines are combined",
+      "headers": [
+        "local",
+        "mode=strict"
+      ],
+      "accepted": true,
+      "constraints": {
+        "local": true,
+        "fallback": true,
+        "mode": "strict"
+      }
+    },
+    {
+      "name": "empty",
+      "headers": [
+        ""
+      ],
+      "accepted": false,
+      "reason": "empty"
+    },
+    {
+      "name": "only spaces",
+      "headers": [
+        "   "
+      ],
+      "accepted": false,
+      "reason": "empty"
+    },
+    {
+      "name": "too long",
+      "headers": [
+        "families=(openai openai openai openai openai openai openai openai openai openai openai openai openai openai openai openai openai openai openai openai openai openai openai openai openai openai openai openai openai openai openai openai openai openai openai openai openai openai openai openai openai openai openai openai openai openai openai openai openai openai openai openai openai openai openai openai openai openai openai openai openai openai openai openai openai openai openai openai openai openai openai openai openai openai openai openai openai openai openai openai openai openai openai openai openai openai openai openai openai openai openai openai openai openai openai openai openai openai openai openai openai openai openai openai openai openai openai openai openai openai openai openai openai openai openai openai openai openai openai openai openai openai openai openai openai openai openai openai openai openai openai openai openai openai openai openai openai openai openai openai openai openai openai openai openai openai openai openai openai openai )"
+      ],
+      "accepted": false,
+      "reason": "too_long"
+    },
+    {
+      "name": "unknown key",
+      "headers": [
+        "locale"
+      ],
+      "accepted": false,
+      "reason": "unknown_key"
+    },
+    {
+      "name": "unknown key after a valid one",
+      "headers": [
+        "mode=strict, region=eu"
+      ],
+      "accepted": false,
+      "reason": "unknown_key"
+    },
+    {
+      "name": "uppercase key",
+      "headers": [
+        "Local"
+      ],
+      "accepted": false,
+      "reason": "syntax"
+    },
+    {
+      "name": "repeated key",
+      "headers": [
+        "local, local=?0"
+      ],
+      "accepted": false,
+      "reason": "duplicate_key"
+    },
+    {
+      "name": "repeated key across field lines",
+      "headers": [
+        "local",
+        "local=?0"
+      ],
+      "accepted": false,
+      "reason": "duplicate_key"
+    },
+    {
+      "name": "repeated mode",
+      "headers": [
+        "local=?1, mode=strict, mode=native"
+      ],
+      "accepted": false,
+      "reason": "duplicate_key"
+    },
+    {
+      "name": "integer instead of boolean",
+      "headers": [
+        "local=1"
+      ],
+      "accepted": false,
+      "reason": "type"
+    },
+    {
+      "name": "string instead of boolean",
+      "headers": [
+        "local=\"true\""
+      ],
+      "accepted": false,
+      "reason": "type"
+    },
+    {
+      "name": "byte sequence instead of boolean",
+      "headers": [
+        "local=:dHJ1ZQ==:"
+      ],
+      "accepted": false,
+      "reason": "type"
+    },
+    {
+      "name": "mode as a string",
+      "headers": [
+        "mode=\"strict\""
+      ],
+      "accepted": false,
+      "reason": "type"
+    },
+    {
+      "name": "unknown mode",
+      "headers": [
+        "mode=fast"
+      ],
+      "accepted": false,
+      "reason": "unknown_mode"
+    },
+    {
+      "name": "mode is case sensitive",
+      "headers": [
+        "mode=Strict"
+      ],
+      "accepted": false,
+      "reason": "unknown_mode"
+    },
+    {
+      "name": "families as a single token",
+      "headers": [
+        "families=openai"
+      ],
+      "accepted": false,
+      "reason": "type"
+    },
+    {
+      "name": "family as a string",
+      "headers": [
+        "families=(\"openai\")"
+      ],
+      "accepted": false,
+      "reason": "type"
+    },
+    {
+      "name": "empty families",
+      "headers": [
+        "families=()"
+      ],
+      "accepted": false,
+      "reason": "empty_families"
+    },
+    {
+      "name": "unknown family",
+      "headers": [
+        "families=(openai mistral)"
+      ],
+      "accepted": false,
+      "reason": "unknown_family"
+    },
+    {
+      "name": "parameter on a boolean",
+      "headers": [
+        "local;strict"
+      ],
+      "accepted": false,
+      "reason": "parameters"
+    },
+    {
+      "name": "parameter on a value",
+      "headers": [
+        "fallback=?0;x"
+      ],
+      "accepted": false,
+      "reason": "parameters"
+    },
+    {
+      "name": "parameter on a family",
+      "headers": [
+        "families=(openai;x)"
+      ],
+      "accepted": false,
+      "reason": "parameters"
+    },
+    {
+      "name": "parameter on the inner list",
+      "headers": [
+        "families=(openai);x=1"
+      ],
+      "accepted": false,
+      "reason": "parameters"
+    },
+    {
+      "name": "trailing comma",
+      "headers": [
+        "local,"
+      ],
+      "accepted": false,
+      "reason": "syntax"
+    },
+    {
+      "name": "missing comma",
+      "headers": [
+        "local mode=strict"
+      ],
+      "accepted": false,
+      "reason": "syntax"
+    },
+    {
+      "name": "bad boolean",
+      "headers": [
+        "local=?2"
+      ],
+      "accepted": false,
+      "reason": "syntax"
+    },
+    {
+      "name": "inner list not closed",
+      "headers": [
+        "families=(openai"
+      ],
+      "accepted": false,
+      "reason": "syntax"
+    },
+    {
+      "name": "not ASCII",
+      "headers": [
+        "locàl"
+      ],
+      "accepted": false,
+      "reason": "syntax"
+    }
+  ]
+}

@@ -26,6 +26,9 @@ poi questi file, nello stesso commit.
 | [tools/validate_documents.py](tools/validate_documents.py) | Valida snapshot ed eventi di consumo, compresi gli eventi attesi dei casi canonici, apre `secrets` degli esempi, rifà la verifica dei casi di prova dei token della chat e controlla che gli esempi di `lgw` usino solo codici della sua specifica |
 | [tools/chat_token.py](tools/chat_token.py) | Implementazione di riferimento del token della chat (JWT EdDSA): firma, verifica con i motivi di rifiuto, e genera l'esempio dello snapshot 0.8 e i casi di prova con chiavi derivate da stringhe pubbliche, che non sono segreti |
 | [tools/snapshot_secrets.py](tools/snapshot_secrets.py) | Implementazione di riferimento di `secrets` (JWE per nodo, [ADR-0032](../docs/adr/0032-credenziali-dei-provider-iniettate-dal-nodo.md)): genera l'esempio 0.7 con i token finti dei nodi d'esempio |
+| [schemas/constraints/0.1/](schemas/constraints/0.1/vectors.schema.json), [fixtures/constraints/0.1/](fixtures/constraints/0.1/vectors.json) | Vettori di prova dell'header `x-gateway-constraints`, accettati con i vincoli normalizzati o rifiutati con il motivo, e `RequestConstraints`, la definizione di cui modello canonico, evento di consumo, anteprima e Admin API portano una copia ([prosa](../docs/spec/inference-api.md#vincoli-della-richiesta), fase 8.1) |
+| [tools/constraints.py](tools/constraints.py) | Lettore di riferimento dell'header `x-gateway-constraints`: la grammatica completa di RFC 9651, poi le regole del gateway, più strette della RFC |
+| [schemas/plan/0.1/](schemas/plan/0.1/plan.schema.json), [fixtures/plan/0.1/](fixtures/plan/0.1/) | Documento dell'anteprima (`x-gateway-dry-run`), con un esempio a deployment nascosti e uno a deployment mostrati ([prosa](../docs/spec/inference-api.md#anteprima), fase 8.1) |
 
 ## Schemi del modello canonico
 

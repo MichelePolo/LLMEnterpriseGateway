@@ -3,7 +3,7 @@
   "$id": "https://github.com/MichelePolo/LLMEnterpriseGateway/spec/schemas/canonical/0.2/canonical.schema.json",
   "title": "Modello canonico LLM Enterprise Gateway v0.2",
   "description": "Definizioni condivise del modello canonico. Specifica: docs/spec/canonical-model.md. Gli schemi di ingresso (request, response, stream-event, error) fanno riferimento a queste definizioni.",
-  "$comment": "schema_version 0.2.0. La 0.2 aggiunge gli embedding (EmbeddingRequest, EmbeddingResponse) e il dialetto embeddings; tutto ciò che è valido nella 0.1 lo è anche nella 0.2.",
+  "$comment": "schema_version 0.2.1. La 0.2 aggiunge gli embedding (EmbeddingRequest, EmbeddingResponse) e il dialetto embeddings; tutto ciò che è valido nella 0.1 lo è anche nella 0.2. La 0.2.1 aggiunge ClientContext.constraints, facoltativo (ADR-0054).",
   "$defs": {
     "Id": {
       "type": "string",
@@ -103,6 +103,53 @@
         "metadata": {
           "type": "object",
           "additionalProperties": { "type": "string" }
+        },
+        "constraints": { "$ref": "#/$defs/RequestConstraints" }
+      },
+      "additionalProperties": false
+    },
+    "RequestConstraints": {
+      "description": "Vincoli di una richiesta, normalizzati dall'header x-gateway-constraints (ADR-0054). Senza header non ci sono vincoli. families assente: ogni famiglia è ammessa.",
+      "type": "object",
+      "required": [
+        "local",
+        "fallback",
+        "mode"
+      ],
+      "properties": {
+        "local": {
+          "description": "Solo destinazioni ospitate in casa (regola di resource.local, ADR-0039).",
+          "type": "boolean"
+        },
+        "families": {
+          "description": "Solo destinazioni di queste famiglie di provider, in ordine alfabetico e senza ripetizioni.",
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "anthropic",
+              "openai",
+              "xai",
+              "google",
+              "openai_compatible",
+              "ollama",
+              "vllm",
+              "lmstudio"
+            ]
+          }
+        },
+        "fallback": {
+          "description": "Falso: solo la prima destinazione ammessa del piano.",
+          "type": "boolean"
+        },
+        "mode": {
+          "description": "Quanto il gateway può adattare la richiesta.",
+          "enum": [
+            "compatible",
+            "strict",
+            "native"
+          ]
         }
       },
       "additionalProperties": false

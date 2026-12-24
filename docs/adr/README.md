@@ -70,5 +70,5 @@ discussione.
 | [0051](0051-licenza-apache.md) | Licenza Apache-2.0 per tutto il progetto | Accettato |
 | [0052](0052-configurazione-iniziale-in-locale.md) | Configurazione iniziale in locale, con Ollama e le CLI di coding | Accettato, punto 2 superato da 0053 |
 | [0053](0053-ollama-sullo-stesso-computer-dal-loopback.md) | Ollama sullo stesso computer raggiunto dal loopback | Accettato |
-| [0054](0054-vincoli-della-richiesta-e-ricevuta.md) | Vincoli dichiarati dall'applicazione e ricevuta di ogni richiesta | Proposto |
-| [0055](0055-prova-di-confinamento.md) | Prova di confinamento di un'applicazione con `lgw confine` | Proposto |
+| [0054](0054-vincoli-della-richiesta-e-ricevuta.md) | Vincoli dichiarati dall'applicazione e ricevuta di ogni richiesta | Accettato |
+| [0055](0055-prova-di-confinamento.md) | Prova di confinamento di un'applicazione con `lgw confine` | Accettato |

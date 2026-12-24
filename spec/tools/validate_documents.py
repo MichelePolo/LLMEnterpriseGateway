@@ -25,6 +25,12 @@ tabella, e il codice d'uscita è quello della sua riga.
 Ripete i vettori di prova del token della chat (spec/fixtures/chat/0.1/tokens.json, ADR-0036)
 con l'implementazione di riferimento spec/tools/chat_token.py: ognuno deve essere accettato o
 rifiutato con il motivo scritto nel vettore.
+
+Ripete allo stesso modo i vettori dell'header x-gateway-constraints
+(spec/fixtures/constraints/0.1/vectors.json, ADR-0054) con spec/tools/constraints.py, valida
+gli esempi dell'anteprima (spec/fixtures/plan/0.1) e controlla che le copie di
+RequestConstraints nel modello canonico, nell'evento di consumo e nell'anteprima siano
+identiche a quella dei vettori, e quella dell'Admin API a meno delle descrizioni.
 Richiede `cryptography` e PyYAML.
 """
 import json, pathlib, re, sys
@@ -35,6 +41,7 @@ from jsonschema import Draft202012Validator
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from snapshot_secrets import FIXTURE_NODES, PROVIDER_TEST_TYP, open_secrets  # noqa: E402
 import chat_token  # noqa: E402
+import constraints  # noqa: E402
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 SETS = [
@@ -42,6 +49,8 @@ SETS = [
     ("spec/schemas/events/0.1/usage.schema.json", ["spec/fixtures/events/0.1/usage-*.json", "spec/fixtures/canonical/0.2/*/expected-usage-event.json"]),
     ("spec/schemas/events/0.1/payload.schema.json", ["spec/fixtures/events/0.1/payload-*.json"]),
     ("spec/schemas/lgw/0.1/output.schema.json", ["spec/fixtures/lgw/0.1/*.json"]),
+    ("spec/schemas/plan/0.1/plan.schema.json", ["spec/fixtures/plan/0.1/*.json"]),
+    ("spec/schemas/constraints/0.1/vectors.schema.json", ["spec/fixtures/constraints/0.1/vectors.json"]),
 ]
 
 # Schema di una minore, esempi della minore precedente e la versione che li sostituisce
@@ -54,6 +63,16 @@ SECRETS = [
     ("spec/schemas/snapshot/0.9/secrets.schema.json", "spec/fixtures/snapshot/0.9/*.json"),
 ]
 CHAT_TOKENS = "spec/fixtures/chat/0.1/tokens.json"
+CONSTRAINT_VECTORS = "spec/fixtures/constraints/0.1/vectors.json"
+# The reference RequestConstraints and the schemas that carry an identical copy of it.
+CONSTRAINTS_REFERENCE = "spec/schemas/constraints/0.1/vectors.schema.json"
+CONSTRAINTS_COPIES = [
+    "spec/schemas/canonical/0.2/canonical.schema.json",
+    "spec/schemas/events/0.1/usage.schema.json",
+    "spec/schemas/plan/0.1/plan.schema.json",
+]
+# The OpenAPI copy has English descriptions: it is compared without them.
+CONSTRAINTS_OPENAPI_COPY = "spec/openapi/admin.yaml"
 LGW_SPEC = "docs/spec/lgw.md"
 LGW_FIXTURES = "spec/fixtures/lgw/0.1/*.json"
 PROVIDER_TESTS = ("spec/schemas/distribution/0.1/provider-test-request.schema.json",
@@ -189,6 +208,50 @@ def chat_tokens():
     return checked, errors
 
 
+def constraint_vectors():
+    """Errori dei vettori dei vincoli: esito, vincoli normalizzati e motivo come li scrive il vettore."""
+    doc = json.loads((ROOT / CONSTRAINT_VECTORS).read_text())
+    checked = errors = 0
+    for v in doc["vectors"]:
+        checked += 1
+        got, reason = constraints.read(v["headers"])
+        if v["accepted"] != (reason is None) or (got if reason is None else reason) != (
+                v.get("constraints") if v["accepted"] else v.get("reason")):
+            errors += 1
+            print(f"{CONSTRAINT_VECTORS}: «{v['name']}»: il lettore di riferimento dice "
+                  f"{got if reason is None else reason!r}, il vettore {v.get('constraints') or v.get('reason')!r}")
+    for accepted in (True, False):
+        if not any(v["accepted"] is accepted for v in doc["vectors"]):
+            errors += 1
+            print(f"{CONSTRAINT_VECTORS}: nessun vettore {'accettato' if accepted else 'rifiutato'}")
+    return checked, errors
+
+
+def without_descriptions(node):
+    if isinstance(node, dict):
+        return {k: without_descriptions(v) for k, v in node.items() if k != "description"}
+    if isinstance(node, list):
+        return [without_descriptions(v) for v in node]
+    return node
+
+
+def constraint_definitions():
+    """Le copie di RequestConstraints devono restare identiche alla definizione dei vettori."""
+    reference = json.loads((ROOT / CONSTRAINTS_REFERENCE).read_text())["$defs"]["RequestConstraints"]
+    errors = 0
+    for path in CONSTRAINTS_COPIES:
+        copy = json.loads((ROOT / path).read_text()).get("$defs", {}).get("RequestConstraints")
+        if copy != reference:
+            errors += 1
+            print(f"{path}: RequestConstraints diversa da quella di {CONSTRAINTS_REFERENCE}")
+    openapi = yaml.safe_load((ROOT / CONSTRAINTS_OPENAPI_COPY).read_text())
+    copy = openapi.get("components", {}).get("schemas", {}).get("RequestConstraints")
+    if without_descriptions(copy) != without_descriptions(reference):
+        errors += 1
+        print(f"{CONSTRAINTS_OPENAPI_COPY}: RequestConstraints diversa da quella di {CONSTRAINTS_REFERENCE}")
+    return len(CONSTRAINTS_COPIES) + 1, errors
+
+
 def lgw_tables():
     """Le tabelle di docs/spec/lgw.md: uscite, errori con la loro uscita, avvisi."""
     sections, current = {}, None
@@ -251,7 +314,8 @@ def main():
                 for e in validator.iter_errors(json.loads(f.read_text())):
                     errors += 1
                     print(f"{f.relative_to(ROOT)}: {'/'.join(map(str, e.absolute_path))}: {e.message}")
-    for c, e in (previous_minor(), secrets(), provider_tests(), chat_tokens(), lgw_codes()):
+    for c, e in (previous_minor(), secrets(), provider_tests(), chat_tokens(), constraint_vectors(),
+                 constraint_definitions(), lgw_codes()):
         checked += c
         errors += e
     print(f"{checked} documenti controllati, {errors} errori")

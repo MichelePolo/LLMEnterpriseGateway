@@ -331,6 +331,10 @@ canonici.
 | `internal` | 500 | `server_error` | `api_error` | come Chat | `internal_error` |
 
 Un corpo oltre il limite di dimensione riceve `413` con il codice `request_too_large`.
+I vincoli della richiesta hanno due codici propri, nella categoria `invalid_request` con
+`400`: `constraints_invalid` per un header `x-gateway-constraints` che non si legge, e
+`constraints_unsatisfiable` quando i vincoli tolgono ogni destinazione
+([inference-api.md](inference-api.md#vincoli-della-richiesta), contratto della fase 8.1).
 Alcuni codici seguono quelli di OpenAI (`rate_limit_exceeded`, `context_length_exceeded`),
 così i client OpenAI li riconoscono.
 
