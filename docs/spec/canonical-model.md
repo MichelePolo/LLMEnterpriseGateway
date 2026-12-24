@@ -297,6 +297,7 @@ Invarianti verificate dalla suite di conformità:
 | `retryable` | Il router può passare al deployment successivo (solo prima del primo evento inviato al client) |
 | `retry_after` | Secondi, se noti |
 | `message` | Messaggio per il client |
+| `code` | Facoltativo (dalla 0.2.1): il codice `error.code` del gateway quando non è quello della categoria. Oggi `constraints_invalid` e `constraints_unsatisfiable`, entrambi in `invalid_request` ([mappature](canonical-mappings.md#errori)) |
 | `provider` | Codice, stato HTTP e corpo originale del provider, per l'inoltro fedele e l'audit. Se il provider non è stato raggiunto il codice lo mette il gateway: `connect_error` (connessione fallita), `egress_denied` (destinazione rifiutata dalle regole di uscita, [ADR-0038](../adr/0038-controlli-di-rete-a-ogni-connessione.md)), `provider_not_configured` (il nodo non legge la credenziale). `egress_denied` conta come `connect_error` per `fallback_on` |
 
 ### Più risposte (`n > 1`)
@@ -394,7 +395,7 @@ Regole:
 ### Versionamento
 
 Il modello canonico ha una versione semantica (`MAJOR.MINOR.PATCH`, ora `0.2.1`; la 0.2
-aggiunge gli embedding e il dialetto `embeddings`, la 0.2.1 `ClientContext.constraints`). Gli
+aggiunge gli embedding e il dialetto `embeddings`, la 0.2.1 `ClientContext.constraints` e `CanonicalError.code`). Gli
 oggetti in memoria non la portano. La versione si scrive solo dove il dato esce dalla
 memoria, sempre attraverso un'unica funzione di serializzazione verificata dai test:
 

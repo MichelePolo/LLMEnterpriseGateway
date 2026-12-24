@@ -3,7 +3,7 @@
   "$id": "https://github.com/MichelePolo/LLMEnterpriseGateway/spec/schemas/canonical/0.2/canonical.schema.json",
   "title": "Modello canonico LLM Enterprise Gateway v0.2",
   "description": "Definizioni condivise del modello canonico. Specifica: docs/spec/canonical-model.md. Gli schemi di ingresso (request, response, stream-event, error) fanno riferimento a queste definizioni.",
-  "$comment": "schema_version 0.2.1. La 0.2 aggiunge gli embedding (EmbeddingRequest, EmbeddingResponse) e il dialetto embeddings; tutto ciò che è valido nella 0.1 lo è anche nella 0.2. La 0.2.1 aggiunge ClientContext.constraints, facoltativo (ADR-0054).",
+  "$comment": "schema_version 0.2.1. La 0.2 aggiunge gli embedding (EmbeddingRequest, EmbeddingResponse) e il dialetto embeddings; tutto ciò che è valido nella 0.1 lo è anche nella 0.2. La 0.2.1 aggiunge ClientContext.constraints e CanonicalError.code, facoltativi (ADR-0054).",
   "$defs": {
     "Id": {
       "type": "string",
@@ -798,6 +798,10 @@
         "retry_after": { "type": "integer", "minimum": 0 },
         "message": { "type": "string" },
         "field": { "type": "string" },
+        "code": {
+          "description": "Il codice error.code del gateway quando non è quello della categoria (dalla 0.2.1, ADR-0054).",
+          "enum": ["constraints_invalid", "constraints_unsatisfiable"]
+        },
         "provider": {
           "type": "object",
           "properties": {

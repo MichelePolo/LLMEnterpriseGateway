@@ -8,12 +8,14 @@
 //! Open parts of the model (`ext`, hosted tool payloads, JSON Schemas supplied by
 //! clients) are kept as [`serde_json::Value`].
 
+mod constraints;
 mod embedding;
 mod error;
 mod request;
 mod response;
 mod stream;
 
+pub use constraints::*;
 pub use embedding::*;
 pub use error::*;
 pub use request::*;
@@ -21,7 +23,7 @@ pub use response::*;
 pub use stream::*;
 
 /// Version of the canonical model implemented by this crate.
-pub const SCHEMA_VERSION: &str = "0.2.0";
+pub const SCHEMA_VERSION: &str = "0.2.1";
 
 /// Free-form extension object (`ext`): vendor fields the canonical model does not name.
 pub type Extensions = serde_json::Map<String, serde_json::Value>;

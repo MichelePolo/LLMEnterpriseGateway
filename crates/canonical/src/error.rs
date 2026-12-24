@@ -17,8 +17,30 @@ pub struct CanonicalError {
     pub retry_after: Option<u64>,
     pub message: String,
     pub field: Option<String>,
+    /// The gateway's `error.code` when it is not the category's.
+    pub code: Option<GatewayCode>,
     /// Boxed: rarely set, and it keeps `CanonicalError` small on the `Err` path.
     pub provider: Option<Box<ProviderErrorDetail>>,
+}
+
+/// A gateway `error.code` more specific than its category's, which it overrides at the
+/// edge (docs/spec/canonical-mappings.md#errori).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GatewayCode {
+    /// The `x-gateway-constraints` header cannot be read.
+    ConstraintsInvalid,
+    /// The constraints removed every destination of the plan.
+    ConstraintsUnsatisfiable,
+}
+
+impl GatewayCode {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::ConstraintsInvalid => "constraints_invalid",
+            Self::ConstraintsUnsatisfiable => "constraints_unsatisfiable",
+        }
+    }
 }
 
 /// Error categories.

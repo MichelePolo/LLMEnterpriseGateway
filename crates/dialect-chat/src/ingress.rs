@@ -234,6 +234,7 @@ fn lgw_canonical_unsupported(message: &str, field: &str) -> CanonicalError {
         message: message.to_string(),
         field: Some(field.to_string()),
         provider: None,
+        code: None,
     }
 }
 
@@ -643,16 +644,20 @@ pub fn render_error(err: &CanonicalError) -> (u16, Value) {
     };
     (
         status,
-        json!({"error": {"message": err.message, "type": kind, "param": err.field, "code": error_code(err.category)}}),
+        json!({"error": {"message": err.message, "type": kind, "param": err.field, "code": error_code(err)}}),
     )
 }
 
-/// The gateway's `error.code` for a canonical category, the same in every dialect
-/// (`GatewayErrorCode` in inference.yaml, docs/spec/canonical-mappings.md#errori). Some
-/// are OpenAI's own codes, so OpenAI clients recognize them.
-pub fn error_code(category: ErrorCategory) -> &'static str {
+/// The gateway's `error.code` for a canonical error, the same in every dialect
+/// (`GatewayErrorCode` in inference.yaml, docs/spec/canonical-mappings.md#errori): the
+/// error's own `code` when it has one, otherwise the category's. Some are OpenAI's own
+/// codes, so OpenAI clients recognize them.
+pub fn error_code(err: &CanonicalError) -> &'static str {
     use ErrorCategory as C;
-    match category {
+    if let Some(code) = err.code {
+        return code.as_str();
+    }
+    match err.category {
         C::Authentication => "invalid_api_key",
         C::Permission => "permission_denied",
         C::NotFound => "model_not_found",

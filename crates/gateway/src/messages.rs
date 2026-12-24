@@ -63,7 +63,7 @@ pub fn error_response(request_id: &str, err: &CanonicalError) -> Response {
     }
     // `code` is the gateway's, as in the OpenAI dialects: this body is always the gateway's,
     // even when it reports Anthropic's error (inference.yaml, AnthropicErrorResponse).
-    let code = lgw_dialect_chat::ingress::error_code(err.category);
+    let code = lgw_dialect_chat::ingress::error_code(err);
     let body = serde_json::json!({"type": "error", "error": {"type": kind, "message": err.message, "code": code}, "request_id": request_id});
     let mut resp = (
         StatusCode::from_u16(status).unwrap_or(StatusCode::BAD_GATEWAY),
@@ -154,6 +154,7 @@ fn prepare(
             .map(str::to_string),
         forwardable_headers: (!forwardable_headers.is_empty()).then(|| forwardable_headers.clone()),
         metadata: None,
+        constraints: None,
     };
     let origin = reasoning_origin(
         &runtime,
@@ -171,9 +172,11 @@ fn prepare(
     if !parsed.dropped_fields.is_empty() {
         tracing::debug!(request_id, fields = ?parsed.dropped_fields, "fields outside the canonical model, forwarded unchanged");
     }
+    let mut request = parsed.request;
+    request.client.constraints = crate::constraints::from_headers(headers)?;
     Ok(Admitted {
         runtime,
-        request: parsed.request,
+        request,
         key,
         headers: forwardable_headers,
     })

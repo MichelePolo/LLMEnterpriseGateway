@@ -769,12 +769,13 @@ fn a_snapshot_without_bifrost_stays_without() {
 #[tokio::test]
 async fn messages_stream_is_relayed_byte_for_byte() {
     let (state, sink) = node(&fake_ollama().await).await;
+    // The constraints are the gateway's: they never reach the provider.
     let (status, headers, body) = call_at(
         &state,
         "/v1/messages",
         claude_code_body("Ciao", true),
         Some(KEY),
-        CLAUDE_CODE,
+        &claude_code_with("mode=native"),
     )
     .await;
     assert_eq!(status, StatusCode::OK);
@@ -792,6 +793,7 @@ async fn messages_stream_is_relayed_byte_for_byte() {
         "interleaved-thinking-2025-05-14,context-management-2025-06-27"
     );
     assert!(!up_headers.contains_key("x-claude-code-session-id"));
+    assert!(!up_headers.contains_key(CONSTRAINTS));
     assert!(
         !up_headers.contains_key("authorization"),
         "the client's gateway key is not forwarded"
@@ -2069,12 +2071,9 @@ async fn cors_answers_only_the_console_and_only_for_the_chat() {
     assert_eq!(h["access-control-allow-origin"], CONSOLE);
     assert_eq!(h["access-control-allow-methods"], "GET, POST");
     assert_eq!(h["access-control-max-age"], "600");
-    assert!(
-        h["access-control-allow-headers"]
-            .to_str()
-            .unwrap()
-            .contains("authorization")
-    );
+    let allowed = h["access-control-allow-headers"].to_str().unwrap();
+    assert!(allowed.contains("authorization"), "{allowed}");
+    assert!(allowed.contains(CONSTRAINTS), "{allowed}");
     assert!(!h.contains_key("access-control-allow-credentials"));
 
     let (_, h) = preflight("https://evil.example", "/v1/messages").await;
@@ -2153,4 +2152,230 @@ async fn bodies_over_32_mib_get_413_in_the_dialect() {
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{}", &body[..body.len().min(300)]);
+}
+
+// Request constraints (ADR-0054, docs/spec/inference-api.md#vincoli-della-richiesta).
+
+const CONSTRAINTS: &str = "x-gateway-constraints";
+
+/// Claude Code's headers plus the constraints.
+fn claude_code_with(constraints: &'static str) -> Vec<(&'static str, &'static str)> {
+    CLAUDE_CODE
+        .iter()
+        .copied()
+        .chain([(CONSTRAINTS, constraints)])
+        .collect()
+}
+
+async fn chat_with(
+    state: &Arc<AppState>,
+    body: Value,
+    constraints: &str,
+) -> (StatusCode, HeaderMap, String) {
+    call_at(
+        state,
+        "/v1/chat/completions",
+        body.to_string(),
+        Some(KEY),
+        &[(CONSTRAINTS, constraints)],
+    )
+    .await
+}
+
+fn attempted(ev: &CloudEvent) -> Vec<String> {
+    ev.data["attempts"]
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .map(|t| t["deployment_id"].as_str().unwrap().to_string())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// `local` keeps the request in house: with Ollama down there is no fallback to Anthropic.
+#[tokio::test]
+async fn the_local_constraint_never_falls_back_out_of_the_house() {
+    let (state, sink) = node("http://127.0.0.1:9").await;
+    let (status, _, body) = chat_with(&state, chat("local-chat", false), "local").await;
+    assert_eq!(status, StatusCode::BAD_GATEWAY, "{body}");
+    let ev = events(&sink, 1).await;
+    assert_eq!(attempted(&ev[0]), ["dep_ollamanimble"]);
+}
+
+/// `families` removes the other families, and `fallback=?0` leaves one attempt.
+#[tokio::test]
+async fn families_and_fallback_shape_the_plan() {
+    let (state, _) = node(&fake_ollama().await).await;
+    let (status, _, body) =
+        chat_with(&state, chat("local-chat", false), "families=(anthropic)").await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert!(body.contains("Da Claude"), "{body}");
+
+    let (down, sink) = node("http://127.0.0.1:9").await;
+    let (status, _, body) = chat_with(&down, chat("local-chat", false), "fallback=?0").await;
+    assert_eq!(status, StatusCode::BAD_GATEWAY, "{body}");
+    let ev = events(&sink, 1).await;
+    assert_eq!(attempted(&ev[0]), ["dep_ollamanimble"]);
+}
+
+/// Constraints that remove every destination answer 400 `constraints_unsatisfiable` in
+/// every dialect, without calling a provider and without naming the deployments.
+#[tokio::test]
+async fn unsatisfiable_constraints_answer_400_in_every_dialect() {
+    let (state, sink) = node_with(&fake_ollama().await, with_embeddings).await;
+    let (status, _, body) = chat_with(&state, chat("claude-fast", false), "local").await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    let v: Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(v["error"]["code"], "constraints_unsatisfiable");
+    assert_eq!(v["error"]["type"], "invalid_request_error");
+    assert_eq!(v["error"]["param"], CONSTRAINTS);
+    let message = v["error"]["message"].as_str().unwrap();
+    assert!(message.contains("local ne toglie 1"), "{message}");
+    assert!(
+        !message.contains("dep_"),
+        "deployments stay hidden: {message}"
+    );
+    let ev = events(&sink, 1).await;
+    assert!(attempted(&ev[0]).is_empty());
+    assert_eq!(ev[0].data["outcome"]["status"], "error");
+
+    let (status, headers, body) = call_at(
+        &state,
+        "/v1/messages",
+        claude_code_body("Ciao", false),
+        Some(KEY),
+        &claude_code_with("local"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    let v: Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(v["error"]["type"], "invalid_request_error");
+    assert_eq!(v["error"]["code"], "constraints_unsatisfiable");
+    assert_eq!(headers["x-should-retry"], "false");
+
+    for (uri, body) in [
+        ("/v1/responses", codex_body("codex-fast", false)),
+        ("/v1/messages/count_tokens", claude_code_body("Ciao", false)),
+        (
+            "/v1/embeddings",
+            json!({"model": "embed-local", "input": "Ciao"}).to_string(),
+        ),
+    ] {
+        let (status, _, out) = call_at(
+            &state,
+            uri,
+            body,
+            Some(KEY),
+            &[(CONSTRAINTS, "families=(xai)")],
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{uri}: {out}");
+        let v: Value = serde_json::from_str(&out).unwrap();
+        assert_eq!(v["error"]["code"], "constraints_unsatisfiable", "{uri}");
+    }
+}
+
+/// A header that cannot be read answers 400 `constraints_invalid` with the reason, after
+/// the body errors and before routing: no usage event.
+#[tokio::test]
+async fn unreadable_constraints_answer_constraints_invalid() {
+    let (state, sink) = node(&fake_ollama().await).await;
+    let (status, _, body) = chat_with(&state, chat("local-chat", false), "local, local=?0").await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    let v: Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(v["error"]["code"], "constraints_invalid");
+    let message = v["error"]["message"].as_str().unwrap();
+    assert!(message.contains("duplicate_key"), "{message}");
+
+    let (status, headers, body) = call_at(
+        &state,
+        "/v1/messages",
+        claude_code_body("Ciao", false),
+        Some(KEY),
+        &claude_code_with("mode=fast"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    let v: Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(v["error"]["code"], "constraints_invalid");
+    assert!(
+        v["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("unknown_mode")
+    );
+    assert_eq!(headers["x-should-retry"], "false");
+
+    let (status, _, body) = call_at(
+        &state,
+        "/v1/chat/completions",
+        "{".into(),
+        Some(KEY),
+        &[(CONSTRAINTS, "")],
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert!(
+        !body.contains("constraints_invalid"),
+        "the body comes first: {body}"
+    );
+
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    assert!(sink.0.lock().unwrap().is_empty(), "refused before the plan");
+}
+
+/// `mode=native` keeps the destinations that speak the client's dialect: Messages reach
+/// Anthropic unchanged and never Ollama; Chat Completions reach Ollama and never Anthropic.
+#[tokio::test]
+async fn native_mode_keeps_the_destinations_of_the_clients_dialect() {
+    let (state, _) = node(&fake_ollama().await).await;
+    let (status, headers, body) = call_at(
+        &state,
+        "/v1/messages",
+        local_body(false, false),
+        Some(KEY),
+        &claude_code_with("mode=native"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert!(body.contains("Da Claude"), "{body}");
+    assert!(!headers.contains_key(TRANSLATED_HEADER));
+
+    let (down, sink) = node("http://127.0.0.1:9").await;
+    let (status, _, body) = chat_with(&down, chat("local-chat", false), "mode=native").await;
+    assert_eq!(status, StatusCode::BAD_GATEWAY, "{body}");
+    let ev = events(&sink, 1).await;
+    assert_eq!(attempted(&ev[0]), ["dep_ollamanimble"]);
+}
+
+/// `mode=strict` removes the destinations where the request would get a warning:
+/// Anthropic drops `seed`, Ollama takes it.
+#[tokio::test]
+async fn strict_mode_removes_the_destinations_that_would_warn() {
+    let mut body = chat("local-chat", false);
+    body["seed"] = json!(7);
+    let (state, _) = node(&fake_ollama().await).await;
+    let (status, _, out) =
+        chat_with(&state, body.clone(), "families=(anthropic), mode=strict").await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{out}");
+    let v: Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(v["error"]["code"], "constraints_unsatisfiable");
+    let message = v["error"]["message"].as_str().unwrap();
+    assert!(message.contains("families ne toglie 1"), "{message}");
+    assert!(message.contains("strict ne toglie 1"), "{message}");
+    assert!(
+        message.contains("parameter_dropped:generation.seed"),
+        "{message}"
+    );
+
+    let (status, _, out) = chat_with(&state, body.clone(), "mode=strict").await;
+    assert_eq!(status, StatusCode::OK, "{out}");
+
+    // Without strict Anthropic would answer with the warning; with it, no fallback.
+    let (down, sink) = node("http://127.0.0.1:9").await;
+    let (status, _, out) = chat_with(&down, body, "mode=strict").await;
+    assert_eq!(status, StatusCode::BAD_GATEWAY, "{out}");
+    let ev = events(&sink, 1).await;
+    assert_eq!(attempted(&ev[0]), ["dep_ollamanimble"]);
 }

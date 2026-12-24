@@ -18,13 +18,13 @@ use std::collections::BTreeMap;
 use bytes::Bytes;
 use lgw_canonical::{
     CanonicalError, CanonicalRequest, CanonicalResponse, Dialect, EmbeddingRequest,
-    EmbeddingResponse, ErrorCategory, ProviderFamily, StreamEvent, Tenant,
+    EmbeddingResponse, ErrorCategory, ProviderFamily, StreamEvent, Tenant, Warning,
 };
 use serde::{Deserialize, Serialize};
 
 /// Version of the SPI. Bumped on any breaking change to these traits, so that a future
 /// WebAssembly host can declare which version it implements.
-pub const SPI_VERSION: &str = "0.4.0";
+pub const SPI_VERSION: &str = "0.5.0";
 
 /// Stream of canonical events returned by an adapter. Dropping it cancels the upstream
 /// request.
@@ -166,6 +166,20 @@ pub trait ProviderAdapter: Send + Sync {
         _request: EmbeddingRequest,
     ) -> Result<EmbeddingResponse, CanonicalError> {
         Err(unsupported("this adapter has no embeddings"))
+    }
+
+    /// The warnings `request` would get going to this deployment, computed without
+    /// calling it (since SPI 0.5, ADR-0054); empty when the translation loses nothing.
+    /// The modes `strict` and `native` keep a deployment in the plan only when this is
+    /// `Some` and empty. `None` means the adapter cannot tell, the default; a translation
+    /// that fails is `None` too, since the call would fail anyway. Only warnings born on
+    /// the request count: those born on the response are not known before the call.
+    fn request_warnings(
+        &self,
+        _deployment: &Deployment,
+        _request: &CanonicalRequest,
+    ) -> Option<Vec<Warning>> {
+        None
     }
 
     /// True if [`ProviderAdapter::forward`] can send requests of this client dialect to
@@ -361,5 +375,6 @@ pub fn unsupported(message: impl Into<String>) -> CanonicalError {
         message: message.into(),
         field: None,
         provider: None,
+        code: None,
     }
 }

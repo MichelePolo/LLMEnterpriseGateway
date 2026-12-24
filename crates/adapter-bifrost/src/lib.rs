@@ -338,6 +338,21 @@ impl ProviderAdapter for BifrostAdapter {
         Ok(parsed)
     }
 
+    /// The same choice of route as [`Self::complete`], with the translation of that route.
+    fn request_warnings(&self, d: &Deployment, request: &CanonicalRequest) -> Option<Vec<Warning>> {
+        Self::check_family(d).ok()?;
+        if let Some(model) = Self::unified_model(d) {
+            return chat::request_warnings(d, request, &model, d.family);
+        }
+        if d.family == ProviderFamily::Openai {
+            if Self::wants_responses(d, request) {
+                return responses::request_warnings(d, request);
+            }
+            return chat::request_warnings(d, request, &d.upstream_model, d.family);
+        }
+        Self::build(d, request).ok().map(|out| out.warnings)
+    }
+
     async fn stream(
         &self,
         d: &Deployment,
@@ -413,6 +428,7 @@ impl ProviderAdapter for BifrostAdapter {
                                 message: format!("invalid event from the provider: {e}"),
                                 field: None,
                                 provider: None,
+                                code: None,
                             })],
                         },
                         Some(Err(e)) => {
@@ -653,6 +669,7 @@ event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n";
                     .into(),
                 ),
                 metadata: None,
+                constraints: None,
             },
             ext: None,
         }

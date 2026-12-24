@@ -5,6 +5,7 @@
 mod browser;
 mod capture;
 mod chat;
+mod constraints;
 mod counters;
 mod embeddings;
 mod faithful;
@@ -127,6 +128,7 @@ pub fn authenticate<'a>(
         message: message.into(),
         field: None,
         provider: None,
+        code: None,
     };
     let Some(presented) = presented.filter(|k| !k.is_empty()) else {
         return Err(unauthorized(
@@ -334,6 +336,7 @@ async fn get_model(
                 message: format!("Il modello {model} non esiste"),
                 field: Some("model".into()),
                 provider: None,
+                code: None,
             },
         ),
     }

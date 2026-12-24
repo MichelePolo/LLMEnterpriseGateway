@@ -38,6 +38,7 @@ fn malformed(message: String) -> CanonicalError {
         message,
         field: None,
         provider: None,
+        code: None,
     }
 }
 

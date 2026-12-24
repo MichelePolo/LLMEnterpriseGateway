@@ -410,6 +410,94 @@
       ],
       "accepted": false,
       "reason": "syntax"
+    },
+    {
+      "name": "decimal instead of boolean",
+      "headers": [
+        "local=1.5"
+      ],
+      "accepted": false,
+      "reason": "type"
+    },
+    {
+      "name": "date instead of boolean",
+      "headers": [
+        "local=@1735000000"
+      ],
+      "accepted": false,
+      "reason": "type"
+    },
+    {
+      "name": "display string as mode",
+      "headers": [
+        "mode=%\"strict\""
+      ],
+      "accepted": false,
+      "reason": "type"
+    },
+    {
+      "name": "boolean as a family",
+      "headers": [
+        "families=(?1)"
+      ],
+      "accepted": false,
+      "reason": "type"
+    },
+    {
+      "name": "token with a colon is still an unknown family",
+      "headers": [
+        "families=(openai:x)"
+      ],
+      "accepted": false,
+      "reason": "unknown_family"
+    },
+    {
+      "name": "key starting with a star",
+      "headers": [
+        "*local"
+      ],
+      "accepted": false,
+      "reason": "unknown_key"
+    },
+    {
+      "name": "integer with 16 digits",
+      "headers": [
+        "local=1234567890123456"
+      ],
+      "accepted": false,
+      "reason": "syntax"
+    },
+    {
+      "name": "decimal with four fraction digits",
+      "headers": [
+        "local=1.2345"
+      ],
+      "accepted": false,
+      "reason": "syntax"
+    },
+    {
+      "name": "bad escape in a string",
+      "headers": [
+        "local=\"a\\b\""
+      ],
+      "accepted": false,
+      "reason": "syntax"
+    },
+    {
+      "name": "byte sequence with too much padding",
+      "headers": [
+        "local=:dHJ1ZQ===:"
+      ],
+      "accepted": false,
+      "reason": "syntax"
+    },
+    {
+      "name": "byte sequence with padding inside",
+      "headers": [
+        "local=:dH=J1ZQ==:"
+      ],
+      "accepted": false,
+      "reason": "syntax"
     }
   ]
 }

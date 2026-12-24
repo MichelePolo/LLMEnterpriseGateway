@@ -7,7 +7,8 @@ use std::time::Duration;
 use futures::StreamExt;
 use lgw_adapter_common::{HttpClients, Upstream, json_body, sse};
 use lgw_canonical::{
-    CanonicalError, CanonicalRequest, CanonicalResponse, ErrorCategory, ProviderFamily, StreamEvent,
+    CanonicalError, CanonicalRequest, CanonicalResponse, ErrorCategory, ProviderFamily,
+    StreamEvent, Warning,
 };
 use lgw_dialect_responses::egress::{self, StreamParser, Target};
 use lgw_spi::{Deployment, EventStream};
@@ -32,6 +33,14 @@ async fn post(
     let rb = clients.get(d.timeouts.connect_ms).post(url).json(body);
     up.send(rb, Duration::from_millis(d.timeouts.first_byte_ms), FAMILY)
         .await
+}
+
+/// The warnings `req` gets on Responses, without the call; `None` if the translation
+/// fails.
+pub(crate) fn request_warnings(d: &Deployment, req: &CanonicalRequest) -> Option<Vec<Warning>> {
+    egress::build_request(req, &d.upstream_model, target(d))
+        .ok()
+        .map(|out| out.warnings)
 }
 
 /// Non-streaming call.
@@ -97,6 +106,7 @@ pub(crate) async fn stream(
                                 message: format!("invalid event from the provider: {e}"),
                                 field: None,
                                 provider: None,
+                                code: None,
                             })]
                         }
                     },

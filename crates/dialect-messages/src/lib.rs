@@ -57,6 +57,7 @@ fn unsupported(message: impl Into<String>, field: &str) -> CanonicalError {
         message: message.into(),
         field: Some(field.to_string()),
         provider: None,
+        code: None,
     }
 }
 
@@ -911,6 +912,7 @@ impl StreamParser {
                             .unwrap_or("provider error")
                             .to_string(),
                         field: None,
+                        code: None,
                         provider: Some(Box::new(lgw_canonical::ProviderErrorDetail {
                             family: Some(ProviderFamily::Anthropic),
                             http_status: None,
@@ -947,6 +949,7 @@ impl StreamParser {
                 message: "the provider stream ended before message_stop".into(),
                 field: None,
                 provider: None,
+                code: None,
             },
         });
         out
