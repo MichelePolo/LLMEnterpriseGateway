@@ -135,10 +135,12 @@ Il nodo lo dà solo alla console, e solo dove serve alla chat:
 - la richiesta preliminare (`OPTIONS`) risponde `204` con `Access-Control-Allow-Origin`
   uguale all'origine della console, `Access-Control-Allow-Methods: GET, POST`,
   `Access-Control-Allow-Headers: authorization, content-type, anthropic-version,
-  anthropic-beta` e `Access-Control-Max-Age: 600`;
+  anthropic-beta, x-gateway-constraints` e `Access-Control-Max-Age: 600`;
 - le risposte portano `Access-Control-Allow-Origin` e `Access-Control-Expose-Headers:
-  x-gateway-request-id, request-id, retry-after`, e tutte quelle di questi percorsi
-  `Vary: Origin`;
+  x-gateway-request-id, request-id, retry-after, x-gateway-receipt`, e tutte quelle di
+  questi percorsi `Vary: Origin`;
+- i due header della fase 8.1, `x-gateway-constraints` e `x-gateway-receipt`, entrano
+  nelle liste con il codice della 8.1.
 - mai `Access-Control-Allow-Credentials`: il token viaggia in un header, mai in un cookie.
 
 Le altre origini e gli altri percorsi non ricevono intestazioni CORS: il browser blocca la
@@ -173,7 +175,8 @@ client devono tollerarne l'assenza.
 
 ## Conteggio dei token
 
-`/v1/messages/count_tokens` segue il primo deployment della rotta. Se è Anthropic la
+`/v1/messages/count_tokens` segue il primo deployment del piano, cioè della rotta dopo
+capacità, policy e [vincoli](#vincoli-della-richiesta). Se è Anthropic la
 richiesta è inoltrata fedelmente; altrimenti il gateway restituisce una stima del metering
 (circa quattro caratteri per token, sul corpo della richiesta) e lo dichiara con l'header
 `x-gateway-token-count: estimated`.
@@ -211,6 +214,9 @@ Anthropic), con codici HTTP coerenti:
 | Timeout verso il provider | 504 | |
 | Provider sovraccarico (dialetto Anthropic) | 529 | Come Anthropic |
 | `store: true` o `previous_response_id` su `/v1/responses` | 400 | `unsupported_feature`, solo senza stato nel primo rilascio |
+| Header `x-gateway-constraints` che non si legge (fase 8.1) | 400 | `constraints_invalid`, con il motivo nel messaggio ([sotto](#vincoli-della-richiesta)) |
+| Nessuna destinazione rispetta i vincoli (fase 8.1) | 400 | `constraints_unsatisfiable`, non ritentabile ([sotto](#vincoli-della-richiesta)) |
+| `x-gateway-dry-run` con un valore diverso da `?1` e `?0` (fase 8.1) | 400 | `invalid_request` |
 
 Il codice del gateway (`unsupported_feature`, `model_not_found`...) sta in `error.code` in
 ogni dialetto: nei dialetti OpenAI è il campo standard, nel dialetto Anthropic un campo in
@@ -229,11 +235,158 @@ un numero intero di secondi, mai una data, come richiesto da Claude Code.
 | `request-id` | Dialetto Anthropic (`/v1/messages` e `/v1/messages/count_tokens`) | Uguale a `x-gateway-request-id`; gli SDK Anthropic lo leggono come id della richiesta |
 | `retry-after` | Errori con un tempo d'attesa noto | Secondi interi |
 | `x-should-retry` | Ogni errore del dialetto Anthropic | `true` o `false`, deciso dal gateway dalla ritentabilità dell'errore |
+| `x-gateway-receipt` | Fase 8.1: ogni risposta per cui il gateway ha calcolato un piano, errori compresi | La [ricevuta](#ricevuta) |
 
 Gli header del provider non arrivano mai al client, nemmeno in inoltro fedele: niente
 `anthropic-ratelimit-*` né `x-ratelimit-*`. Il segnale per riprovare è `retry-after`. Un
 limite del gateway può stare su tre livelli e su metriche diverse (richieste, token,
 richieste contemporanee), che gli header in stile OpenAI non sanno descrivere.
+
+## Vincoli, ricevuta e anteprima
+
+**Contratto della fase 8.1, che il nodo non implementa ancora**
+([ADR-0054](../adr/0054-vincoli-della-richiesta-e-ricevuta.md)). Un'applicazione dichiara
+dove possono andare i dati di una richiesta, riceve la prova di dove sono andati e di che
+cosa il gateway ha adattato, e può vedere il piano senza chiamare provider. Gli header
+`x-gateway-*` della richiesta non arrivano mai al provider, nemmeno in inoltro fedele.
+
+### Vincoli della richiesta
+
+L'header `x-gateway-constraints` vale su Chat Completions, Responses, Messages,
+`count_tokens` ed embeddings; su `/v1/models` si ignora, perché nessun dato esce. È un
+dizionario di [RFC 9651](https://www.rfc-editor.org/rfc/rfc9651):
+
+| Chiave | Tipo RFC 9651 | Effetto |
+| --- | --- | --- |
+| `local` | Boolean | Solo destinazioni ospitate in casa: la regola di `resource.local` ([ADR-0039](../adr/0039-modelli-ospitati-in-casa.md)) |
+| `families` | Inner List di Token | Solo destinazioni di queste famiglie: `anthropic`, `openai`, `xai`, `google`, `openai_compatible`, `ollama`, `vllm`, `lmstudio` |
+| `fallback` | Boolean | Con `?0`, solo la prima destinazione del piano |
+| `mode` | Token | `compatible` (predefinito), `strict` o `native` ([sotto](#modalità)) |
+
+Esempi: `local, mode=strict`; `families=(anthropic openai), fallback=?0`. Una chiave
+senza valore vale vero.
+
+**Lettura stretta.** Il nodo rifiuta l'header con `400 constraints_invalid`, prima del
+routing, in questi casi, controllati in quest'ordine:
+
+| Motivo | Caso |
+| --- | --- |
+| `too_long` | Più di 1024 byte, righe unite |
+| `empty` | Valore vuoto o di soli spazi: di solito una variabile che non si è espansa |
+| `syntax` | Non è un dizionario RFC 9651 (chiavi solo minuscole) |
+| `duplicate_key` | Una chiave ripetuta. RFC 9651 terrebbe l'ultima: `local, local=?0` toglierebbe il vincolo |
+| `unknown_key` | Una chiave fuori tabella: un nodo vecchio non deve ignorare un vincolo nuovo |
+| `parameters` | Un parametro (`;x`) su un valore o su una famiglia |
+| `type` | Un tipo diverso da quello della tabella, per esempio `mode="strict"` (String invece di Token) |
+| `unknown_mode` | `mode` fuori dai tre valori |
+| `empty_families` | `families=()` |
+| `unknown_family` | Una famiglia fuori elenco |
+
+Più righe dello stesso header si uniscono con `, ` prima della lettura. Il messaggio
+dell'errore dice il motivo. Il lettore di riferimento è
+[constraints.py](../../spec/tools/constraints.py) e i
+[vettori di prova](../../spec/fixtures/constraints/0.1/vectors.json) fissano la risposta
+attesa: il nodo deve dare la stessa per ognuno. Il risultato normalizzato è
+`RequestConstraints`, lo stesso oggetto del modello canonico (`ClientContext.constraints`),
+dell'evento di consumo e dell'anteprima.
+
+**Il piano.** Il nodo toglie le destinazioni della rotta in quest'ordine; il primo passo
+che toglie una destinazione è il suo motivo:
+
+1. `capability`: le capacità che la richiesta chiede (strumenti, `n`, embedding...);
+2. `policy`: le policy Cedar ([ADR-0026](../adr/0026-policy-cedar-sulle-destinazioni.md));
+3. `local`;
+4. `families`;
+5. `native`: la destinazione non parla il dialetto del client;
+6. `strict`: la richiesta riceverebbe un avviso andando lì (anche con `native`);
+7. `circuit_open`: un interruttore aperto. Oggi il nodo non ha interruttori, e il motivo
+   non compare;
+8. poi la strategia della rotta ordina le destinazioni rimaste, e `fallback` (con `?0`
+   ne tiene una) e `max_attempts` le tagliano.
+
+Se il piano si svuota, l'errore dipende dal passo che ha tolto l'ultima destinazione:
+`unsupported_feature` dopo le capacità, `403 permission_denied` dopo le policy, come
+oggi; `400 constraints_unsatisfiable` dopo i vincoli, con `x-should-retry: false` nel
+dialetto Anthropic. Il messaggio di `constraints_unsatisfiable` dice quali vincoli hanno
+tolto destinazioni e, con `strict`, gli avvisi con codice e campo. Se il piano ha
+destinazioni ma falliscono tutte, l'errore è quello di oggi (`502` o `503`): nessun
+fallback esce dai vincoli.
+
+### Modalità
+
+| Modalità | Cosa può fare il gateway |
+| --- | --- |
+| `compatible` | Come oggi: tradurre fra dialetti, scartare parametri e approssimare funzioni, con un avviso per ognuno |
+| `strict` | Tradurre senza perdite. Il nodo calcola la traduzione verso ogni destinazione prima della chiamata: quelle per cui produce avvisi escono dal piano, compresi gli strumenti a testo libero tradotti in funzioni |
+| `native` | Come `strict`, e solo destinazioni che parlano il dialetto del client |
+
+Le destinazioni native per dialetto:
+
+| Dialetto del client | Famiglie native |
+| --- | --- |
+| Messages | `anthropic`, in inoltro fedele |
+| Responses | `openai`, in inoltro fedele |
+| Chat Completions | `openai`, `xai`, `openai_compatible`, `ollama`, `vllm`, `lmstudio` |
+| Embeddings | `openai`, `openai_compatible`, `ollama`, `vllm`, `lmstudio` |
+
+Gli avvisi che nascono solo sulla risposta non fermano niente, perché la risposta è già
+pagata e in streaming già partita. Vanno nella ricevuta o, se arrivano dopo gli header,
+nell'evento di consumo.
+
+### Ricevuta
+
+L'header `x-gateway-receipt` è un dizionario RFC 9651 su ogni risposta per cui il nodo ha
+calcolato un piano, errori compresi. Manca sugli errori che vengono prima: chiave, corpo,
+limite di dimensione, header dei vincoli, ammissione (rate limit e budget).
+
+| Chiave | Tipo RFC 9651 | Contenuto |
+| --- | --- | --- |
+| `attempts` | Integer | Destinazioni a cui il nodo ha mandato la richiesta, comprese quelle fallite |
+| `local` | Boolean | Vero solo se tutte quelle destinazioni sono ospitate in casa: anche un tentativo fallito ha ricevuto il prompt. Vero con zero tentativi |
+| `translated` | Boolean | La risposta è una traduzione da un altro dialetto, come `x-gateway-translated`, ma in tutti i dialetti |
+| `mode` | Token | La modalità applicata, `compatible` senza header |
+| `warnings` | Inner List di String | Gli avvisi nati sulla richiesta, come `codice:campo`, o `codice` senza campo; `()` se non ce ne sono |
+| `config` | Integer | La versione dello snapshot in vigore, che dice quali policy valevano |
+| `deployment` | String | Solo se l'organizzazione mostra il deployment (`disclose_deployment_header`): l'ultimo tentato |
+
+Un esempio:
+
+```http
+x-gateway-receipt: attempts=2, local=?1, translated=?0, mode=compatible, warnings=("parameter_dropped:generation.seed"), config=57
+```
+
+Il router fa fallback solo prima del primo token, quindi quando partono gli header le
+destinazioni tentate sono già note, anche in streaming. L'evento di consumo porta gli
+stessi fatti: `local` in ogni voce di `attempts`, i vincoli in `constraints` e tutti gli
+avvisi in `warnings`, anche quelli nati sulla risposta (schema
+[0.1.4](../../spec/schemas/events/0.1/usage.schema.json)). Le ricevute del ledger si leggono
+con `GET /usage/receipts` dell'[Admin API](admin-api.md). Lo span di ogni tentativo porta
+`lgw.attempt.local`, e quello della richiesta, quando ci sarà, gli attributi
+`lgw.receipt.*` ([observability.md](../observability.md#tracce-e-metriche)).
+
+### Anteprima
+
+Con `x-gateway-dry-run: ?1` la richiesta fa tutto il percorso fino al piano, compresa la
+traduzione verso ogni destinazione, e si ferma prima della chiamata. `?0` vale come
+l'assenza dell'header. La risposta è `200` con `Content-Type: application/json` e un
+documento uguale in tutti i dialetti, anche con `stream: true`
+([schema](../../spec/schemas/plan/0.1/plan.schema.json),
+[esempi](../../spec/fixtures/plan/0.1/)):
+
+- le destinazioni nell'ordine della rotta, ognuna con `local`, e:
+  - se è nel piano: il numero del tentativo, se la risposta sarebbe tradotta e gli avvisi
+    che la richiesta riceverebbe;
+  - se è tolta: il motivo, con le capacità che mancano, le policy o gli avvisi;
+- `deployment_id` e `provider_family` solo se l'organizzazione mostra il deployment;
+  altrimenti ogni destinazione ha solo la sua posizione;
+- i vincoli letti, la modalità, la strategia della rotta (con una rotta pesata l'ordine è
+  un'estrazione) e la versione dello snapshot;
+- in `error`, l'errore che la richiesta vera riceverebbe senza chiamare provider, oppure
+  `null`.
+
+Gli errori che vengono prima del piano rispondono come una richiesta vera. L'anteprima non
+chiama provider e non consuma token. Non ha costo e non produce eventi di consumo, ma
+conta nei rate limit di richieste.
 
 ## Matrice di compatibilità
 

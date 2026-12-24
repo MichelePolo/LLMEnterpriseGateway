@@ -1,0 +1,56 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/MichelePolo/LLMEnterpriseGateway/spec/schemas/constraints/0.1/vectors.schema.json",
+  "title": "Vettori di prova dell'header x-gateway-constraints v0.1",
+  "description": "Ogni vettore dà le righe dell'header e la risposta attesa: i vincoli normalizzati o il motivo del rifiuto. Specifica: docs/spec/inference-api.md#vincoli-della-richiesta (ADR-0054). RequestConstraints è la definizione di riferimento: il modello canonico, l'evento di consumo e l'anteprima ne portano una copia identica, controllata da spec/tools/validate_documents.py.",
+  "$comment": "schema_version 0.1.0.",
+  "type": "object",
+  "required": ["schema_version", "vectors"],
+  "properties": {
+    "$comment": { "type": "string" },
+    "schema_version": { "const": "0.1.0" },
+    "vectors": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["name", "headers", "accepted"],
+        "additionalProperties": false,
+        "properties": {
+          "name": { "type": "string", "minLength": 1 },
+          "headers": { "type": "array", "minItems": 1, "items": { "type": "string" } },
+          "accepted": { "type": "boolean" },
+          "constraints": { "$ref": "#/$defs/RequestConstraints" },
+          "reason": {
+            "enum": ["too_long", "empty", "syntax", "duplicate_key", "unknown_key", "parameters", "type", "unknown_mode", "empty_families", "unknown_family"]
+          }
+        },
+        "oneOf": [
+          { "properties": { "accepted": { "const": true } }, "required": ["constraints"], "not": { "required": ["reason"] } },
+          { "properties": { "accepted": { "const": false } }, "required": ["reason"], "not": { "required": ["constraints"] } }
+        ]
+      }
+    }
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "RequestConstraints": {
+      "description": "Vincoli di una richiesta, normalizzati dall'header x-gateway-constraints (ADR-0054). Senza header non ci sono vincoli. families assente: ogni famiglia è ammessa.",
+      "type": "object",
+      "required": ["local", "fallback", "mode"],
+      "properties": {
+        "local": { "description": "Solo destinazioni ospitate in casa (regola di resource.local, ADR-0039).", "type": "boolean" },
+        "families": {
+          "description": "Solo destinazioni di queste famiglie di provider, in ordine alfabetico e senza ripetizioni.",
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "enum": ["anthropic", "openai", "xai", "google", "openai_compatible", "ollama", "vllm", "lmstudio"] }
+        },
+        "fallback": { "description": "Falso: solo la prima destinazione ammessa del piano.", "type": "boolean" },
+        "mode": { "description": "Quanto il gateway può adattare la richiesta.", "enum": ["compatible", "strict", "native"] }
+      },
+      "additionalProperties": false
+    }
+  }
+}

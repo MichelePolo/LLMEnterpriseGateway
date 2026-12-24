@@ -1,0 +1,48 @@
+{
+  "object": "gateway.plan",
+  "request_id": "req_01J8ZQ3V6Y2K4M7N9P1R3S5T7W",
+  "model": "assistente-clinico",
+  "dialect": "chat_completions",
+  "config_version": 57,
+  "strategy": "ordered",
+  "max_attempts": 2,
+  "constraints": {
+    "local": true,
+    "fallback": true,
+    "mode": "strict"
+  },
+  "mode": "strict",
+  "destinations": [
+    {
+      "position": 1,
+      "local": true,
+      "planned": false,
+      "removed_by": {
+        "reason": "strict",
+        "warnings": [
+          {
+            "code": "parameter_dropped",
+            "field": "generation.seed"
+          }
+        ]
+      }
+    },
+    {
+      "position": 2,
+      "local": true,
+      "planned": true,
+      "attempt": 1,
+      "translated": false,
+      "warnings": []
+    },
+    {
+      "position": 3,
+      "local": false,
+      "planned": false,
+      "removed_by": {
+        "reason": "local"
+      }
+    }
+  ],
+  "error": null
+}

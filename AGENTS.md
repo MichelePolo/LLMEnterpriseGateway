@@ -13,9 +13,9 @@ osservabilità centralizzati. Tutto si configura da una dashboard web. Tra i cli
 classe ci sono le CLI di coding: Claude Code, Codex CLI e le CLI OpenAI-compatibili
 ([docs/clients.md](docs/clients.md)).
 
-**Fase attuale: la fase 8 (verificabilità), con gli ADR 0054 e 0055 da accettare; della
-fase 7, chiusa con la 0.5.0, restano due prove di Michele, Codex con un agente e xAI con la
-chiave vera ([roadmap](docs/roadmap.md)).** Chi installa è con ogni probabilità un agente:
+**Fase attuale: la fase 8 (verificabilità), con i contratti della 8.1 scritti e il codice
+da fare; della fase 7, chiusa con la 0.5.0, restano due prove di Michele, Codex con un
+agente e xAI con la chiave vera ([roadmap](docs/roadmap.md)).** Chi installa è con ogni probabilità un agente:
 installazione e gestione seguono una guida in Markdown a strati, di prima classe,
 pubblicata con ogni rilascio ([ADR-0030](docs/adr/0030-installazione-eseguibile-da-un-agente.md)).
 Il nodo `gateway` serve Chat Completions, Messages, Responses (inoltro fedele per Claude

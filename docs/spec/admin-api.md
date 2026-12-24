@@ -56,6 +56,7 @@ riga prima dell'update e avvisa se qualcun altro l'ha cambiata nel frattempo.
 | Export e import | `/organizations/{org}/config/export`, `/import` (anteprima di default); non ancora implementati | Admin di organizzazione |
 | Audit | `/audit-events` (JSON o NDJSON per l'export) | Sola lettura: admin, auditor |
 | Consumi | `/usage` (JSON o CSV) | Sola lettura, sul proprio perimetro (organizzazione intera per admin e auditor, altrimenti i progetti del proprio ruolo); periodi in UTC con `from` arrotondato all'unità, al massimo 31 giorni a granularità oraria e 1100 giorni nelle altre (`422 range_too_large`) |
+| Ricevute | `/usage/receipts` | Fase 8.1, non ancora nel piano di controllo ([ADR-0054](../adr/0054-vincoli-della-richiesta-e-ricevuta.md)): una ricevuta per richiesta dal ledger, la più recente prima, con lo stesso perimetro di `/usage`. Tentativi con `local`, traduzione, vincoli, modalità, avvisi e versione della configurazione; filtri per progetto, chiave, finestra di tempo (al massimo 31 giorni, `422 range_too_large`) e `local`. La usa `lgw confine` ([ADR-0055](../adr/0055-prova-di-confinamento.md)) |
 | Payload | `/organizations/{org}/payloads` (solo metadati), `/payloads/{request_id}` | Lettore di payload; ogni lettura di un contenuto è auditata, anche se rifiutata |
 | Token della chat | `/organizations/{org}/chat-tokens` ([sotto](#chat-della-console)) | Membro di progetto (non l'auditor); niente versione né audit |
 

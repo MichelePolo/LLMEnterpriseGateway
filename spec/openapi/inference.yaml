@@ -41,6 +41,25 @@ info:
       for every credential, as the Anthropic Messages API. A larger body gets `413` in
       the format of the called dialect, with `request_too_large`.
 
+    ## Request constraints, receipt and dry run (ADR-0054)
+
+    Contract of phase 8.1: the node does not implement it yet.
+
+    - `x-gateway-constraints` (request) declares constraints that can only remove
+      destinations from the plan: `local`, `families`, `fallback`, `mode`. It is an
+      RFC 9651 Dictionary, read strictly: an unknown key, a repeated key, a parameter or a
+      wrong type is `400 constraints_invalid` before routing. Reference reader and test
+      vectors: `spec/tools/constraints.py`, `spec/fixtures/constraints/0.1/vectors.json`.
+      If no destination is left, `400 constraints_unsatisfiable`.
+    - `x-gateway-receipt` (response) says what the gateway did, on every response for
+      which it computed a plan, errors included: attempts, whether every destination that
+      received the prompt is hosted on premises, translation, mode, warnings, snapshot
+      version.
+    - `x-gateway-dry-run: ?1` (request) stops before calling any provider and answers
+      `200` with a plan document instead of the dialect body, in every dialect:
+      `spec/schemas/plan/0.1/plan.schema.json`.
+    - `x-gateway-*` request headers are never forwarded to providers.
+
     ## Console chat (ADR-0036)
 
     The console chat calls the node directly from the browser, with a short-lived token
@@ -52,9 +71,10 @@ info:
     - the preflight (`OPTIONS`) answers `204` with `Access-Control-Allow-Origin` set to
       that origin, `Access-Control-Allow-Methods: GET, POST`,
       `Access-Control-Allow-Headers: authorization, content-type, anthropic-version,
-      anthropic-beta` and `Access-Control-Max-Age: 600`;
+      anthropic-beta, x-gateway-constraints` and `Access-Control-Max-Age: 600`;
     - responses carry `Access-Control-Allow-Origin` and `Access-Control-Expose-Headers:
-      x-gateway-request-id, request-id, retry-after`, and every response on those paths
+      x-gateway-request-id, request-id, retry-after, x-gateway-receipt`, and every response
+      on those paths
       carries `Vary: Origin`;
     - never `Access-Control-Allow-Credentials`: the token travels in a header, never in a
       cookie;
@@ -111,6 +131,8 @@ paths:
       parameters:
         - $ref: '#/components/parameters/OpenAIOrganization'
         - $ref: '#/components/parameters/OpenAIProject'
+        - $ref: '#/components/parameters/GatewayConstraints'
+        - $ref: '#/components/parameters/GatewayDryRun'
       requestBody:
         required: true
         content:
@@ -125,6 +147,8 @@ paths:
               $ref: '#/components/headers/GatewayRequestId'
             x-gateway-deployment:
               $ref: '#/components/headers/GatewayDeployment'
+            x-gateway-receipt:
+              $ref: '#/components/headers/GatewayReceipt'
           content:
             application/json:
               schema:
@@ -176,6 +200,8 @@ paths:
       parameters:
         - $ref: '#/components/parameters/OpenAIOrganization'
         - $ref: '#/components/parameters/OpenAIProject'
+        - $ref: '#/components/parameters/GatewayConstraints'
+        - $ref: '#/components/parameters/GatewayDryRun'
       requestBody:
         required: true
         content:
@@ -190,6 +216,8 @@ paths:
               $ref: '#/components/headers/GatewayRequestId'
             x-gateway-deployment:
               $ref: '#/components/headers/GatewayDeployment'
+            x-gateway-receipt:
+              $ref: '#/components/headers/GatewayReceipt'
           content:
             application/json:
               schema:
@@ -241,6 +269,8 @@ paths:
         - $ref: '#/components/parameters/AnthropicVersion'
         - $ref: '#/components/parameters/AnthropicBeta'
         - $ref: '#/components/parameters/BetaQuery'
+        - $ref: '#/components/parameters/GatewayConstraints'
+        - $ref: '#/components/parameters/GatewayDryRun'
       requestBody:
         required: true
         content:
@@ -255,6 +285,8 @@ paths:
               $ref: '#/components/headers/GatewayRequestId'
             x-gateway-deployment:
               $ref: '#/components/headers/GatewayDeployment'
+            x-gateway-receipt:
+              $ref: '#/components/headers/GatewayReceipt'
             request-id:
               $ref: '#/components/headers/AnthropicRequestId'
           content:
@@ -295,6 +327,8 @@ paths:
         - $ref: '#/components/parameters/AnthropicVersion'
         - $ref: '#/components/parameters/AnthropicBeta'
         - $ref: '#/components/parameters/BetaQuery'
+        - $ref: '#/components/parameters/GatewayConstraints'
+        - $ref: '#/components/parameters/GatewayDryRun'
       requestBody:
         required: true
         content:
@@ -307,6 +341,8 @@ paths:
           headers:
             x-gateway-request-id:
               $ref: '#/components/headers/GatewayRequestId'
+            x-gateway-receipt:
+              $ref: '#/components/headers/GatewayReceipt'
             x-gateway-token-count:
               description: '`exact` when computed by the provider, `estimated` otherwise.'
               schema:
@@ -424,6 +460,8 @@ paths:
       parameters:
         - $ref: '#/components/parameters/OpenAIOrganization'
         - $ref: '#/components/parameters/OpenAIProject'
+        - $ref: '#/components/parameters/GatewayConstraints'
+        - $ref: '#/components/parameters/GatewayDryRun'
       requestBody:
         required: true
         content:
@@ -438,6 +476,8 @@ paths:
               $ref: '#/components/headers/GatewayRequestId'
             x-gateway-deployment:
               $ref: '#/components/headers/GatewayDeployment'
+            x-gateway-receipt:
+              $ref: '#/components/headers/GatewayReceipt'
           content:
             application/json:
               schema:
@@ -522,6 +562,45 @@ components:
       description: Accepted and ignored. Tenancy comes from the gateway key.
       schema:
         type: string
+    GatewayConstraints:
+      name: x-gateway-constraints
+      in: header
+      required: false
+      description: |
+        Constraints of this request (ADR-0054), as an RFC 9651 Dictionary. They can only
+        remove destinations from the plan, after capabilities and access policies:
+
+        - `local` (Boolean): only destinations hosted on premises (`resource.local`);
+        - `families` (Inner List of Tokens): only destinations of these provider families;
+        - `fallback` (Boolean): with `?0`, only the first destination left in the plan;
+        - `mode` (Token): `compatible` (default, adapts with warnings), `strict` (a
+          destination for which the request would get a warning leaves the plan), `native`
+          (as `strict`, and only destinations speaking the client's dialect).
+
+        Read strictly: more than 1024 bytes, an empty value, a syntax error, a repeated key,
+        an unknown key, a parameter, a wrong type or an unknown value give `400` with
+        `constraints_invalid`. Several field lines are combined with `, `. Reference reader
+        and test vectors: `spec/tools/constraints.py`,
+        `spec/fixtures/constraints/0.1/vectors.json`. Never forwarded to providers.
+      schema:
+        type: string
+        maxLength: 1024
+        examples: ['local, mode=strict', 'families=(anthropic openai), fallback=?0']
+    GatewayDryRun:
+      name: x-gateway-dry-run
+      in: header
+      required: false
+      description: |
+        With `?1` the request goes through authentication, admission, capabilities, access
+        policies, constraints and the translation towards every destination, then stops
+        before calling any provider (ADR-0054). The answer is `200` with
+        `Content-Type: application/json` and a plan document, the same in every dialect:
+        `spec/schemas/plan/0.1/plan.schema.json`. No tokens, no cost, no usage event; it
+        counts in request rate limits. `?0` is the same as no header; any other value is
+        `400 invalid_request`.
+      schema:
+        type: string
+        enum: ['?1', '?0']
 
   headers:
     GatewayRequestId:
@@ -532,6 +611,26 @@ components:
       description: |
         Id of the deployment that served the request, after any fallback. Present only when
         the organization of the key enables `disclose_deployment_header` (off by default).
+      schema:
+        type: string
+    GatewayReceipt:
+      description: |
+        What the gateway did with the request (ADR-0054), as an RFC 9651 Dictionary. Present
+        on every response for which the gateway computed a plan, errors included; absent on
+        errors that come before it (key, body, constraints header, admission). Keys:
+
+        - `attempts` (Integer): destinations the request was sent to, failed ones included;
+        - `local` (Boolean): true only if every one of them is hosted on premises, true with
+          zero attempts;
+        - `translated` (Boolean): the response is a translation from another dialect;
+        - `mode` (Token): the mode applied;
+        - `warnings` (Inner List of Strings): request-side warnings, as `code:field` or
+          `code`; warnings born on a streamed response are only in the usage event;
+        - `config` (Integer): version of the configuration snapshot in force;
+        - `deployment` (String): only when the organization discloses the deployment.
+
+        Example: `attempts=2, local=?1, translated=?0, mode=compatible,
+        warnings=("parameter_dropped:generation.seed"), config=57`.
       schema:
         type: string
     AnthropicRequestId:
@@ -551,9 +650,10 @@ components:
 
   responses:
     OpenAIBadRequest:
-      description: Invalid body, or feature not supported by the selected deployment (`code` = `unsupported_feature`).
+      description: Invalid body, or feature not supported by the selected deployment (`code` = `unsupported_feature`), or constraints header unreadable (`constraints_invalid`) or leaving no destination (`constraints_unsatisfiable`).
       headers:
         x-gateway-request-id: {$ref: '#/components/headers/GatewayRequestId'}
+        x-gateway-receipt: {$ref: '#/components/headers/GatewayReceipt'}
       content:
         application/json:
           schema: {$ref: '#/components/schemas/OpenAIErrorResponse'}
@@ -568,6 +668,7 @@ components:
       description: Model or operation not allowed for the key (`type` = `permission_error`).
       headers:
         x-gateway-request-id: {$ref: '#/components/headers/GatewayRequestId'}
+        x-gateway-receipt: {$ref: '#/components/headers/GatewayReceipt'}
       content:
         application/json:
           schema: {$ref: '#/components/schemas/OpenAIErrorResponse'}
@@ -589,6 +690,7 @@ components:
       description: Rate limit (`type` = `rate_limit_error`) or quota exhausted (`code` = `insufficient_quota`).
       headers:
         x-gateway-request-id: {$ref: '#/components/headers/GatewayRequestId'}
+        x-gateway-receipt: {$ref: '#/components/headers/GatewayReceipt'}
         retry-after: {$ref: '#/components/headers/RetryAfter'}
       content:
         application/json:
@@ -599,14 +701,16 @@ components:
         504 on provider timeout, 500 for internal errors.
       headers:
         x-gateway-request-id: {$ref: '#/components/headers/GatewayRequestId'}
+        x-gateway-receipt: {$ref: '#/components/headers/GatewayReceipt'}
         retry-after: {$ref: '#/components/headers/RetryAfter'}
       content:
         application/json:
           schema: {$ref: '#/components/schemas/OpenAIErrorResponse'}
     AnthropicBadRequest:
-      description: Invalid body, or feature not supported by the selected deployment (`error.code` = `unsupported_feature`).
+      description: Invalid body, or feature not supported by the selected deployment (`error.code` = `unsupported_feature`), or constraints header unreadable (`constraints_invalid`) or leaving no destination (`constraints_unsatisfiable`, with `x-should-retry` false).
       headers:
         x-gateway-request-id: {$ref: '#/components/headers/GatewayRequestId'}
+        x-gateway-receipt: {$ref: '#/components/headers/GatewayReceipt'}
         request-id: {$ref: '#/components/headers/AnthropicRequestId'}
       content:
         application/json:
@@ -623,6 +727,7 @@ components:
       description: Model or operation not allowed for the key (`permission_error`).
       headers:
         x-gateway-request-id: {$ref: '#/components/headers/GatewayRequestId'}
+        x-gateway-receipt: {$ref: '#/components/headers/GatewayReceipt'}
         request-id: {$ref: '#/components/headers/AnthropicRequestId'}
       content:
         application/json:
@@ -639,6 +744,7 @@ components:
       description: Rate limit or quota exhausted (`rate_limit_error`). `retry-after` says when to try again; provider rate limit headers are not forwarded.
       headers:
         x-gateway-request-id: {$ref: '#/components/headers/GatewayRequestId'}
+        x-gateway-receipt: {$ref: '#/components/headers/GatewayReceipt'}
         request-id: {$ref: '#/components/headers/AnthropicRequestId'}
         retry-after: {$ref: '#/components/headers/RetryAfter'}
         x-should-retry: {$ref: '#/components/headers/ShouldRetry'}
@@ -653,6 +759,7 @@ components:
         unchanged.
       headers:
         x-gateway-request-id: {$ref: '#/components/headers/GatewayRequestId'}
+        x-gateway-receipt: {$ref: '#/components/headers/GatewayReceipt'}
         request-id: {$ref: '#/components/headers/AnthropicRequestId'}
         retry-after: {$ref: '#/components/headers/RetryAfter'}
         x-should-retry: {$ref: '#/components/headers/ShouldRetry'}
@@ -673,7 +780,8 @@ components:
       description: |
         Gateway error codes, one for each canonical error category (table in
         docs/spec/canonical-mappings.md#errori), plus `request_too_large` for a body over
-        the size limit. Some follow OpenAI's own codes (`rate_limit_exceeded`,
+        the size limit, and `constraints_invalid` and `constraints_unsatisfiable` for the
+        request constraints (category `invalid_request`, ADR-0054). Some follow OpenAI's own codes (`rate_limit_exceeded`,
         `context_length_exceeded`), so OpenAI clients recognize them.
       enum:
         - invalid_api_key
@@ -690,6 +798,8 @@ components:
         - timeout
         - internal_error
         - request_too_large
+        - constraints_invalid
+        - constraints_unsatisfiable
     OpenAIErrorResponse:
       type: object
       required: [error]

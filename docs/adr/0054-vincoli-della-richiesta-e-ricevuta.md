@@ -1,8 +1,8 @@
 # ADR-0054: Vincoli dichiarati dall'applicazione e ricevuta di ogni richiesta
 
-- **Stato:** Proposto
-- **Data:** 2026-12-23
-- **Decisori:** Michele Polo (direzione della fase 8 del 2026-12-23); da accettare
+- **Stato:** Accettato
+- **Data:** 2026-12-23 (accettato il 2026-12-24)
+- **Decisori:** Michele Polo (direzione della fase 8 del 2026-12-23, accettazione con «Procedi» del 2026-12-24)
 
 ## Contesto
 
@@ -130,9 +130,10 @@ Ogni risposta d'inferenza per cui il gateway ha calcolato un piano porta l'heade
   - l'evento riceve i vincoli, la modalità e i codici di tutti gli avvisi, compresi quelli
     nati sulla risposta.
 
-  Lo schema dell'evento passa a una versione minore con soli campi facoltativi, che il
-  piano di controllo legge accanto alla 0.1. Così le ricevute stanno nel ledger, e l'Admin
-  API le restituisce per chiave e finestra di tempo.
+  Lo schema dell'evento passa alla 0.1.4, con soli campi facoltativi: il piano di
+  controllo, che valida gli eventi con lo schema, li accetta dal rilascio che lo contiene,
+  e va aggiornato prima dei nodi. Così le ricevute stanno nel ledger, e l'Admin API le
+  restituisce per chiave e finestra di tempo.
 - **Tracce.** Lo span della richiesta porta gli stessi fatti come attributi `lgw.receipt.*`:
   le convenzioni GenAI di OpenTelemetry non li coprono.
 

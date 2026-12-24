@@ -15,7 +15,7 @@ lavoro esplorativo dichiarato.
 | 5b. CLI di coding | Claude Code via Messages con inoltro fedele, Codex CLI via Responses, una CLI Chat Completions | Sessioni reali registrate funzionanti ([clients.md](clients.md#criteri-di-accettazione)) | Fatto (Codex e Aider verificati in sessioni reali; la prova reale di Claude Code, rinviata per mancanza di credito API, è riuscita nella 6.5 il 2026-12-15) |
 | 6. MVP | Tutte le funzioni del perimetro del primo rilascio ([vision.md](vision.md#perimetro)), in sei sotto-fasi | Un criterio per sotto-fase (sotto) | Fatto il 2026-12-16 (6.3 provata con Google, 6.4 sul PC il 2026-12-14, 6.5 e 6.6 il 2026-12-16; xAI solo con un provider finto, la prova vera passa alla 7.6) |
 | 7. Primo rilascio | Aggiornamenti senza fermare il traffico, credenziali dall'Admin API, chat nella console, sicurezza, più nodi, pacchetto e guida d'installazione per agenti ([ADR-0030](adr/0030-installazione-eseguibile-da-un-agente.md)), misure finali, configurazione iniziale in locale con Ollama e le CLI di coding ([ADR-0052](adr/0052-configurazione-iniziale-in-locale.md)) | Un criterio per sotto-fase (sotto); il primo rilascio pubblico chiude la fase | Fatto il 2026-12-21 con la 0.5.0, il primo rilascio pubblico. Restano due prove di Michele: Codex nella prova con un agente (7.5), xAI con la chiave vera e le tracce verso Bifrost (7.6) |
-| 8. Verificabilità | Vincoli dichiarati dall'applicazione e ricevuta di ogni richiesta ([ADR-0054](adr/0054-vincoli-della-richiesta-e-ricevuta.md)), prova di confinamento con `lgw confine` ([ADR-0055](adr/0055-prova-di-confinamento.md)), prove di capacità, operazioni da agente | Un criterio per sotto-fase (sotto); un'applicazione reale usa vincoli e ricevute e passa la prova di confinamento nella sua CI | Da avviare: ADR 0054 e 0055 proposti il 2026-12-23 |
+| 8. Verificabilità | Vincoli dichiarati dall'applicazione e ricevuta di ogni richiesta ([ADR-0054](adr/0054-vincoli-della-richiesta-e-ricevuta.md)), prova di confinamento con `lgw confine` ([ADR-0055](adr/0055-prova-di-confinamento.md)), prove di capacità, operazioni da agente | Un criterio per sotto-fase (sotto); un'applicazione reale usa vincoli e ricevute e passa la prova di confinamento nella sua CI | In corso: ADR 0054 e 0055 accettati il 2026-12-24, contratti della 8.1 scritti lo stesso giorno |
 
 ## Prossimo passo consigliato
 
@@ -26,11 +26,11 @@ OpenAI, e xAI con una chiave vera, insieme alle tracce verso il sidecar Bifrost
 ([7.6](#fase-76-misure-e-prove-finali)). Le correzioni che ne escono vanno in rilasci
 0.5.x.
 
-**Poi la [fase 8](#fase-8-verificabilità)**, scelta di Michele del 2026-12-23. Si
-comincia dagli ADR proposti: Michele accetta o corregge
-l'[ADR-0054](adr/0054-vincoli-della-richiesta-e-ricevuta.md) (vincoli e ricevuta) e
-l'[ADR-0055](adr/0055-prova-di-confinamento.md) (prova di confinamento). Poi vengono i
-contratti della [8.1](#fase-81-contratto-verificabile-della-richiesta), prima del codice.
+**In parallelo, la [fase 8](#fase-8-verificabilità)**, scelta di Michele del 2026-12-23,
+con gli ADR [0054](adr/0054-vincoli-della-richiesta-e-ricevuta.md) e
+[0055](adr/0055-prova-di-confinamento.md) accettati il 2026-12-24. I contratti della
+[8.1](#fase-81-contratto-verificabile-della-richiesta) sono scritti: il prossimo passo è il
+codice del nodo, cioè vincoli e modalità nel router, poi la ricevuta.
 
 La fase 7 si è chiusa il 2026-12-21 con la 0.5.0, il primo rilascio pubblico, scelta di
 Michele dello stesso giorno. Versione 0.x: API e formati possono ancora cambiare da una
@@ -1522,6 +1522,21 @@ Il lavoro, in ordine:
    - lo schema dell'anteprima.
 
    Ogni contratto con i suoi casi validati.
+
+   Fatto il 2026-12-24 nella [specifica](spec/inference-api.md#vincoli-ricevuta-e-anteprima):
+   - il lettore di riferimento dell'header, [constraints.py](../spec/tools/constraints.py),
+     con 42 vettori di prova che il nodo dovrà ripetere;
+   - lo schema dell'anteprima, con due esempi;
+   - il modello canonico 0.2.1 e l'evento di consumo 0.1.4;
+   - `GET /usage/receipts` nell'Admin API, i codici d'errore e gli header in
+     `inference.yaml`.
+
+   `validate_documents.py` controlla anche che le copie di `RequestConstraints` (modello
+   canonico, evento, anteprima, Admin API) restino uguali. Due scelte prese scrivendo i
+   contratti:
+   - la lettura è più stretta di RFC 9651: una chiave ripetuta è un errore, perché la RFC
+     terrebbe l'ultima e `local, local=?0` toglierebbe il vincolo;
+   - un header vuoto è un errore: di solito è una variabile che non si è espansa.
 2. Nel nodo: vincoli e modalità nel router, poi la ricevuta.
 3. L'evento con i campi nuovi, il ledger e l'Admin API.
 4. L'anteprima.
