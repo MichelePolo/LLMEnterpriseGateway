@@ -596,21 +596,6 @@ pub async fn delete_project(
     Ok(no_content(Some(v)))
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn slugs_and_domains() {
-        assert_eq!(slugify("Acme  S.p.A."), "acme-s-p-a");
-        assert!(valid_slug(&slugify("Ünïcode Org")));
-        assert!(canonical_domain("example.it"));
-        assert!(!canonical_domain("Example.it"));
-        assert!(!canonical_domain("example.it."));
-        assert!(!canonical_domain("bücher.de"));
-    }
-}
-
 // ------------------------------------------------------------ email domains
 
 #[derive(Deserialize)]
@@ -710,4 +695,19 @@ pub async fn set_email_domains(
         None,
         org_json(&updated)?,
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn slugs_and_domains() {
+        assert_eq!(slugify("Acme  S.p.A."), "acme-s-p-a");
+        assert!(valid_slug(&slugify("Ünïcode Org")));
+        assert!(canonical_domain("example.it"));
+        assert!(!canonical_domain("Example.it"));
+        assert!(!canonical_domain("example.it."));
+        assert!(!canonical_domain("bücher.de"));
+    }
 }
