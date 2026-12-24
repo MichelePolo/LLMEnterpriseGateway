@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.6.0](https://github.com/MichelePolo/LLMEnterpriseGateway/compare/v0.5.2...v0.6.0) (2026-12-24)
+
+
+### Novità
+
+* anteprima del piano con x-gateway-dry-run (fase 8.1) ([#143](https://github.com/MichelePolo/LLMEnterpriseGateway/issues/143)) ([6562823](https://github.com/MichelePolo/LLMEnterpriseGateway/commit/65628237aad1d578b508dfbfa98ed944b254c46a))
+* avvisi per i campi sconosciuti, anche in strict (fase 8.1) ([#144](https://github.com/MichelePolo/LLMEnterpriseGateway/issues/144)) ([ba96975](https://github.com/MichelePolo/LLMEnterpriseGateway/commit/ba96975178f4ed38d044627dbc23ce8f51695aac))
+* ricevuta della richiesta in x-gateway-receipt (fase 8.1) ([#141](https://github.com/MichelePolo/LLMEnterpriseGateway/issues/141)) ([60175b7](https://github.com/MichelePolo/LLMEnterpriseGateway/commit/60175b71a382b3deaecc71272b41b469b1959cb2))
+* ricevute nel ledger e GET /usage/receipts (fase 8.1) ([#142](https://github.com/MichelePolo/LLMEnterpriseGateway/issues/142)) ([65cffe9](https://github.com/MichelePolo/LLMEnterpriseGateway/commit/65cffe962b98d6b2e4bde88ffda4c7102cf8420c))
+* sentinella e comando lgw confine, parte di rete (fase 8.2) ([#148](https://github.com/MichelePolo/LLMEnterpriseGateway/issues/148)) ([1e42638](https://github.com/MichelePolo/LLMEnterpriseGateway/commit/1e42638f143e6195d0a20444e19b941a13916428))
+* vincoli della richiesta e modalità nel router (fase 8.1) ([#139](https://github.com/MichelePolo/LLMEnterpriseGateway/issues/139)) ([ea0d7b6](https://github.com/MichelePolo/LLMEnterpriseGateway/commit/ea0d7b6bd67ee25618db9714812b9b9a05415f4d))
+
 ## [0.5.2](https://github.com/MichelePolo/LLMEnterpriseGateway/compare/v0.5.1...v0.5.2) (2026-12-22)
 
 
