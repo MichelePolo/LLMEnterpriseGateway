@@ -13,8 +13,8 @@ osservabilità centralizzati. Tutto si configura da una dashboard web. Tra i cli
 classe ci sono le CLI di coding: Claude Code, Codex CLI e le CLI OpenAI-compatibili
 ([docs/clients.md](docs/clients.md)).
 
-**Fase attuale: la fase 8 (verificabilità): la 8.1 (vincoli, ricevuta, anteprima) è
-fatta; della 8.2 (`lgw confine`) manca la prova nella CI di un'applicazione di Michele. Della fase 7, chiusa con la 0.5.0, restano due prove di Michele, Codex con un
+**Fase attuale: la fase 8 (verificabilità): la 8.1 (vincoli, ricevuta, anteprima) e la
+8.2 (`lgw confine`) sono fatte; prossima la 8.3 (prove di capacità). Della fase 7, chiusa con la 0.5.0, restano due prove di Michele, Codex con un
 agente e xAI con la chiave vera ([roadmap](docs/roadmap.md)).** Chi installa è con ogni probabilità un agente:
 installazione e gestione seguono una guida in Markdown a strati, di prima classe,
 pubblicata con ogni rilascio ([ADR-0030](docs/adr/0030-installazione-eseguibile-da-un-agente.md)).

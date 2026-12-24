@@ -13,13 +13,12 @@ immagini container, il comando `lgw` e la guida d'installazione.
 
 La prossima fase, la 8, punta sulla verificabilità: un'applicazione dichiara dove possono
 andare i suoi dati e riceve la prova di dove sono andati
-([roadmap](docs/roadmap.md#fase-8-verificabilità)). È in corso, e la 0.6.0 ne porta una
-parte: il nodo applica i vincoli della richiesta, scrive la ricevuta di ogni risposta, che
-l'Admin API rilegge dal ledger, e mostra in anteprima il piano di una richiesta senza
-chiamare nessun provider. `lgw confine` esegue i test di un'applicazione in un container
-dove l'unica strada è il gateway, e riporta ogni altro tentativo
-([applications.md](docs/applications.md)); la lettura delle ricevute nel suo rapporto
-arriva con la prossima versione.
+([roadmap](docs/roadmap.md#fase-8-verificabilità)). È in corso, e le prime due parti sono
+nella 0.7.0. Il nodo applica i vincoli della richiesta, scrive la ricevuta di ogni
+risposta, che l'Admin API rilegge dal ledger, e mostra in anteprima il piano di una
+richiesta senza chiamare nessun provider. `lgw confine` esegue i test di un'applicazione in
+un container dove l'unica strada è il gateway, riporta ogni altro tentativo e legge le
+ricevute delle sue richieste ([applications.md](docs/applications.md)).
 
 ## Cosa fa
 
