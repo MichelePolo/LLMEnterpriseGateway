@@ -219,6 +219,7 @@ fn error(
         retry_after: None,
         message: message.into(),
         field: None,
+        code: None,
         provider: Some(Box::new(ProviderErrorDetail {
             family: Some(family),
             http_status: None,
@@ -344,6 +345,7 @@ pub fn provider_error(
         retry_after,
         message,
         field: None,
+        code: None,
         provider: Some(Box::new(ProviderErrorDetail {
             family: Some(family),
             http_status: Some(status),

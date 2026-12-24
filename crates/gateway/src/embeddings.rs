@@ -62,9 +62,14 @@ pub async fn embeddings(
         session_hint: None,
         forwardable_headers: None,
         metadata: None,
+        constraints: None,
     };
-    let (request, dropped) = match ingress::parse_request(&json, request_id.clone(), client) {
+    let (mut request, dropped) = match ingress::parse_request(&json, request_id.clone(), client) {
         Ok(r) => r,
+        Err(e) => return ctx.reject(&e),
+    };
+    request.client.constraints = match crate::constraints::from_headers(&headers) {
+        Ok(c) => c,
         Err(e) => return ctx.reject(&e),
     };
     if !dropped.is_empty() {

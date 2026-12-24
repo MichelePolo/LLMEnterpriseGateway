@@ -86,6 +86,7 @@ pub async fn responses(
             .map(str::to_string),
         forwardable_headers: (!forwarded.is_empty()).then(|| forwarded.clone()),
         metadata: None,
+        constraints: None,
     };
     // Encrypted reasoning sent back by the client: only OpenAI can read it, and faithful
     // mode forwards it as it is. The origin matters for the canonical view only.
@@ -94,13 +95,17 @@ pub async fn responses(
         deployment: "unknown".into(),
         model: None,
     };
-    let parsed = match lgw_dialect_responses::ingress::parse_request(
+    let mut parsed = match lgw_dialect_responses::ingress::parse_request(
         &json,
         ctx.request_id.clone(),
         client,
         &origin,
     ) {
         Ok(p) => p,
+        Err(e) => return ctx.reject(&e),
+    };
+    parsed.request.client.constraints = match crate::constraints::from_headers(&headers) {
+        Ok(c) => c,
         Err(e) => return ctx.reject(&e),
     };
     if !parsed.dropped_fields.is_empty() {

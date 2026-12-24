@@ -29,11 +29,11 @@ interroghi solo `DBA_TABLES` o `DBA_INDEXES` a seconda di cosa cerchi.
 
 | Documento | Cosa contiene | Stato |
 | --- | --- | --- |
-| [spec/canonical-model.md](spec/canonical-model.md) | Il formato interno di richieste, risposte, stream, usage ed embedding | v0.2 (`0.2.0`) in uso: schema in `spec/schemas/canonical/0.2`, tipi nel crate `lgw-canonical` |
+| [spec/canonical-model.md](spec/canonical-model.md) | Il formato interno di richieste, risposte, stream, usage ed embedding | v0.2 (`0.2.1`) in uso: schema in `spec/schemas/canonical/0.2`, tipi nel crate `lgw-canonical` |
 | [spec/canonical-mappings.md](spec/canonical-mappings.md) | Traduzioni campo per campo verso Chat Completions, Messages, Responses ed Embeddings | v0.2, implementata nei crate dei dialetti e provata sui casi |
 | [spec/inference-api.md](spec/inference-api.md) | API pubblica: Chat Completions, Messages, Responses, models, embeddings | v0.1 (`inference.yaml` 0.1.0), implementata |
 | [spec/admin-api.md](spec/admin-api.md) | API di amministrazione: risorse, versioni, audit | v0.1 (`admin.yaml` 0.1.0), implementata tranne diff, rollback, export e import |
-| [spec/spi.md](spec/spi.md) | Interfacce di estensione: ProviderAdapter, Filter, RoutingStrategy, EventSink | SPI 0.4.0: due adattatori, strategia `priority`, sink `spool` e `stdout`, `Filter` non agganciata; manca la suite di conformità |
+| [spec/spi.md](spec/spi.md) | Interfacce di estensione: ProviderAdapter, Filter, RoutingStrategy, EventSink | SPI 0.5.0: due adattatori, strategia `priority`, sink `spool` e `stdout`, `Filter` non agganciata; manca la suite di conformità |
 | [spec/bifrost.md](spec/bifrost.md) | Cosa Bifrost lascia passare intatto, rotte e regole dell'adattatore | Verificato su v2.9.1; restano xAI con la chiave vera, vLLM e LM Studio |
 | [spec/configuration.md](spec/configuration.md) | Snapshot di configurazione, distribuzione ai nodi, versioni, export/import, primo avvio | Snapshot v0.9 e distribuzione 0.6.0; export previsto, non implementato |
 | [spec/lgw.md](spec/lgw.md) | Il comando `lgw`: opzioni, uscita `--json`, codici d'uscita e d'errore, segreti in `lgw api` | v0.1, realizzato nella fase 7.5; `lgw client` nella 7.7 |

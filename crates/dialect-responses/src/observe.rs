@@ -63,6 +63,7 @@ fn provider_error(message: String) -> CanonicalError {
         message,
         field: None,
         provider: None,
+        code: None,
     }
 }
 

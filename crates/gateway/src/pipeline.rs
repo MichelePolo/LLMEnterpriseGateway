@@ -43,6 +43,7 @@ pub fn simple(
         message: message.into(),
         field: field.map(str::to_string),
         provider: None,
+        code: None,
     }
 }
 

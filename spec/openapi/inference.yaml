@@ -43,7 +43,8 @@ info:
 
     ## Request constraints, receipt and dry run (ADR-0054)
 
-    Contract of phase 8.1: the node does not implement it yet.
+    Phase 8.1. The node applies the constraints and the modes since 0.6.0; the receipt
+    and the dry run are a contract the node does not implement yet.
 
     - `x-gateway-constraints` (request) declares constraints that can only remove
       destinations from the plan: `local`, `families`, `fallback`, `mode`. It is an

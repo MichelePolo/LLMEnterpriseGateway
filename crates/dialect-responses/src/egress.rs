@@ -413,6 +413,7 @@ pub fn build_request(
                 message: "Responses does not support n > 1".into(),
                 field: Some("n".into()),
                 provider: None,
+                code: None,
             });
         }
         if let Some(v) = &g.verbosity {
@@ -473,6 +474,7 @@ fn error_of(e: Option<&Value>) -> CanonicalError {
             .to_string(),
         field: None,
         provider: None,
+        code: None,
     }
 }
 

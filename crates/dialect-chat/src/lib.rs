@@ -99,6 +99,7 @@ pub(crate) fn invalid(message: impl Into<String>, field: &str) -> CanonicalError
         message: message.into(),
         field: Some(field.to_string()),
         provider: None,
+        code: None,
     }
 }
 
@@ -166,6 +167,7 @@ fn part_to_block(part: &Value, field: &str) -> Result<ContentBlock, CanonicalErr
             message: format!("content part {other:?} is not supported yet"),
             field: Some(field.to_string()),
             provider: None,
+            code: None,
         }),
     }
 }

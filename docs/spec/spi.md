@@ -1,6 +1,6 @@
 # Specifica: SPI di estensione
 
-**Stato: SPI 0.4.0** in [`crates/spi`](../../crates/spi/src/lib.rs).
+**Stato: SPI 0.5.0** in [`crates/spi`](../../crates/spi/src/lib.rs).
 
 - `ProviderAdapter`: due implementazioni, `bifrost` e `openai-compatible`.
 - `RoutingStrategy`: solo `priority`.
@@ -25,9 +25,10 @@ Traduce dal [modello canonico](canonical-model.md) a un provider (o a un proxy) 
 | Embedding | Opzionale: `embed` riceve una `EmbeddingRequest` canonica e restituisce una `EmbeddingResponse` ([modello canonico](canonical-model.md#embedding)). Default: errore `unsupported_feature` |
 | Errori | Restituisce sempre un errore canonico con flag di ritentabilità |
 | Salute | Sonda leggera per l'health checker; oggi nessuno la chiama, perché il router non usa lo stato di salute ([ADR-0028](../adr/0028-salute-dei-provider-dal-ledger.md)) |
+| Avvisi prima della chiamata | Opzionale (dalla 0.5.0, [ADR-0054](../adr/0054-vincoli-della-richiesta-e-ricevuta.md)): `request_warnings(deployment, richiesta)` calcola la traduzione verso il deployment senza chiamarlo e restituisce gli avvisi che la richiesta riceverebbe; vuoto se la traduzione è senza perdite. Serve alle modalità `strict` e `native` e all'anteprima. Default: `None`, «non lo so», e la modalità `strict` toglie il deployment dal piano. Una traduzione che fallisce vale `None`: la chiamata fallirebbe comunque |
 | Inoltro fedele | Opzionale ([ADR-0008](../adr/0008-client-cli-coding-e-responses.md)): `can_forward(deployment, dialetto)` dice se il deployment accetta il corpo del client senza traduzione; `forward` lo inoltra e restituisce il corpo del provider, intero o come flusso di byte. Default: non supportato |
 
-Versione dell'SPI: 0.4.0 (la 0.2 aggiunge l'inoltro fedele, con default che non rompono gli
+Versione dell'SPI: 0.5.0 (la 0.2 aggiunge l'inoltro fedele, con default che non rompono gli
 adattatori esistenti). La 0.3.0, con la 6.5e, aggiunge `embed`, anch'esso con un default, e passa alla
 `RoutingStrategy` una richiesta di chat o di embedding (`RouteRequest`) invece della sola
 richiesta canonica di chat: l'unico cambio non compatibile, accettabile finché i plugin
@@ -36,7 +37,10 @@ del provider (`credential`, mai serializzata e mai stampata) e i suoi header sta
 (`extra_headers`), presi dallo snapshot
 ([ADR-0032](../adr/0032-credenziali-dei-provider-iniettate-dal-nodo.md)): ogni adattatore
 la manda nella forma che il suo provider vuole, e un plugin compilato contro la 0.3 va
-ricompilato.
+ricompilato. La 0.5.0, con la 8.1, aggiunge `request_warnings`, con un default che non
+rompe gli adattatori esistenti: un adattatore che non lo implementa resta escluso solo dalle
+richieste in modalità `strict` o `native`. Lo implementano `bifrost` e `openai-compatible`,
+per tutte le loro famiglie.
 Implementano `embed`: `bifrost` per OpenAI e `openai-compatible` per Ollama, vLLM e LM
 Studio.
 

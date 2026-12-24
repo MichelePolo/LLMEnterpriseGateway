@@ -18,7 +18,8 @@ use crate::{AppState, REQUEST_ID_HEADER};
 pub const MAX_BODY_BYTES: usize = 32 * 1024 * 1024;
 
 const ALLOW_METHODS: &str = "GET, POST";
-const ALLOW_HEADERS: &str = "authorization, content-type, anthropic-version, anthropic-beta";
+const ALLOW_HEADERS: &str =
+    "authorization, content-type, anthropic-version, anthropic-beta, x-gateway-constraints";
 const EXPOSE_HEADERS: &str = "x-gateway-request-id, request-id, retry-after";
 const MAX_AGE_SECONDS: &str = "600";
 

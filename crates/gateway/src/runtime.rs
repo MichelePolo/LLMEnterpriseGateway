@@ -11,8 +11,9 @@ use lgw_adapter_bifrost::{BifrostAdapter, BifrostConfig};
 use lgw_adapter_common::{CONNECT_ERROR, EGRESS_DENIED};
 use lgw_adapter_openai_compatible::OpenAiCompatibleAdapter;
 use lgw_canonical::{
-    CanonicalError, CanonicalRequest, CanonicalResponse, Dialect, EmbeddingRequest,
-    EmbeddingResponse, ErrorCategory, ProviderErrorDetail, ProviderFamily as CanonicalFamily,
+    CanonicalError, CanonicalRequest, CanonicalResponse, ConstraintMode, DeploymentFamily, Dialect,
+    EmbeddingRequest, EmbeddingResponse, ErrorCategory, GatewayCode, ProviderErrorDetail,
+    ProviderFamily as CanonicalFamily, RequestConstraints, Warning,
 };
 use lgw_config::secrets::NodeKey;
 use lgw_config::{AdapterKind, FallbackOn, LogicalModel, ProviderFamily, RouteTarget, Snapshot};
@@ -148,6 +149,7 @@ fn no_target(message: impl Into<String>, field: Option<&str>) -> CanonicalError 
         message: message.into(),
         field: field.map(str::to_string),
         provider: None,
+        code: None,
     }
 }
 
@@ -204,6 +206,7 @@ impl Unconfigured {
                 self.provider_id
             ),
             field: None,
+            code: None,
             provider: Some(Box::new(ProviderErrorDetail {
                 family: Some(self.family),
                 http_status: None,
@@ -250,6 +253,10 @@ impl ProviderAdapter for Unconfigured {
 
     fn can_forward(&self, d: &Deployment, dialect: Dialect) -> bool {
         self.inner.can_forward(d, dialect)
+    }
+
+    fn request_warnings(&self, d: &Deployment, request: &CanonicalRequest) -> Option<Vec<Warning>> {
+        self.inner.request_warnings(d, request)
     }
 
     async fn forward(&self, _: &Deployment, _: RawRequest) -> Result<RawResponse, CanonicalError> {
@@ -353,7 +360,9 @@ impl Runtime {
 
     /// Targets able to serve `request`, best first, at most `route.max_attempts`. The
     /// targets an access policy forbids leave the plan; if none is left, the request gets
-    /// a permission error and `denied_by` the ids of the policies that forbade them.
+    /// a permission error and `denied_by` the ids of the policies that forbade them. Then
+    /// the request's constraints remove targets (ADR-0054); if none is left, the request
+    /// gets `constraints_unsatisfiable`. With `fallback=?0` the plan has one target.
     pub fn plan(
         &self,
         model: &LogicalModel,
@@ -384,6 +393,19 @@ impl Runtime {
                 None,
             ));
         }
+        let constraints = match request {
+            RouteRequest::Chat(r) => r.client.constraints.as_ref(),
+            RouteRequest::Embeddings(r) => r.client.constraints.as_ref(),
+        };
+        let candidates = match constraints {
+            Some(c) => self.constrained(model, request, c, candidates)?,
+            None => candidates,
+        };
+        let attempts = if constraints.is_some_and(|c| !c.fallback) {
+            1
+        } else {
+            model.route.max_attempts as usize
+        };
         let strategy = self
             .strategies
             .iter()
@@ -395,12 +417,13 @@ impl Runtime {
                 message: format!("unknown routing strategy {}", model.route.strategy),
                 field: None,
                 provider: None,
+                code: None,
             })?;
         Ok(strategy
             .rank(request, &candidates)
             .iter()
             .filter_map(|id| self.target(id))
-            .take(model.route.max_attempts as usize)
+            .take(attempts)
             .collect())
     }
 }
@@ -556,9 +579,180 @@ impl Runtime {
                 ),
                 field: Some("model".into()),
                 provider: None,
+                code: None,
             });
         }
         Ok(kept)
+    }
+}
+
+/// Why the constraints of a request remove a target, by stage of the plan
+/// (docs/spec/inference-api.md#vincoli-della-richiesta).
+#[derive(Debug, Clone, PartialEq)]
+pub enum Removal {
+    /// Not hosted in house (`local`).
+    Local,
+    /// Not of an allowed family (`families`).
+    Families,
+    /// It does not speak the client's dialect (`mode=native`).
+    Native,
+    /// The request would get warnings there (`mode=strict` or `native`); `None` when the
+    /// adapter cannot tell before the call.
+    Strict(Option<Vec<Warning>>),
+}
+
+impl Runtime {
+    /// The candidates that the constraints `c` keep, in their order. If none is left, the
+    /// error says how many targets each stage removed and, for `strict`, the warnings.
+    fn constrained(
+        &self,
+        model: &LogicalModel,
+        request: RouteRequest<'_>,
+        c: &RequestConstraints,
+        candidates: Vec<Candidate>,
+    ) -> Result<Vec<Candidate>, CanonicalError> {
+        let mut removed = Vec::new();
+        let kept: Vec<Candidate> = candidates
+            .into_iter()
+            .filter(|cand| match self.removal(request, c, &cand.deployment_id) {
+                Some(r) => {
+                    removed.push(r);
+                    false
+                }
+                None => true,
+            })
+            .collect();
+        if kept.is_empty() {
+            return Err(unsatisfiable(model, &removed));
+        }
+        Ok(kept)
+    }
+
+    /// The first stage of the constraints that removes this target, or `None` if it stays.
+    pub fn removal(
+        &self,
+        request: RouteRequest<'_>,
+        c: &RequestConstraints,
+        deployment_id: &str,
+    ) -> Option<Removal> {
+        let d = self.snapshot.deployment(deployment_id)?;
+        let p = self.snapshot.provider(&d.provider_id)?;
+        if c.local && !lgw_config::is_local(p, d) {
+            return Some(Removal::Local);
+        }
+        if c.families
+            .as_ref()
+            .is_some_and(|f| !f.contains(&deployment_family(p.family)))
+        {
+            return Some(Removal::Families);
+        }
+        if !c.mode.lossless() {
+            return None;
+        }
+        let Some(t) = self.target(deployment_id) else {
+            return Some(Removal::Strict(None));
+        };
+        let (dialect, chat) = match request {
+            RouteRequest::Chat(r) => (r.client.dialect, Some(r)),
+            RouteRequest::Embeddings(r) => (r.client.dialect, None),
+        };
+        // The dialects with faithful mode send the client's body unchanged.
+        let forwarded = matches!(dialect, Dialect::Messages | Dialect::Responses)
+            && t.adapter.can_forward(&t.deployment, dialect);
+        if c.mode == ConstraintMode::Native && !speaks(dialect, p.family, forwarded) {
+            return Some(Removal::Native);
+        }
+        // Embeddings have no request-side warnings, and a forwarded body is not translated.
+        let req = chat.filter(|_| !forwarded)?;
+        match t.adapter.request_warnings(&t.deployment, req) {
+            Some(w) if w.is_empty() => None,
+            w => Some(Removal::Strict(w)),
+        }
+    }
+}
+
+/// True if a target of `family` speaks the client's `dialect`
+/// (docs/spec/inference-api.md#modalità): Messages and Responses only in faithful mode.
+fn speaks(dialect: Dialect, family: ProviderFamily, forwarded: bool) -> bool {
+    use ProviderFamily as F;
+    match dialect {
+        Dialect::Messages => family == F::Anthropic && forwarded,
+        Dialect::Responses => family == F::Openai && forwarded,
+        Dialect::ChatCompletions => matches!(
+            family,
+            F::Openai | F::Xai | F::OpenaiCompatible | F::Ollama | F::Vllm | F::Lmstudio
+        ),
+        Dialect::Embeddings => matches!(
+            family,
+            F::Openai | F::OpenaiCompatible | F::Ollama | F::Vllm | F::Lmstudio
+        ),
+    }
+}
+
+/// The family of the constraints for a family of the snapshot: the same names.
+fn deployment_family(f: ProviderFamily) -> DeploymentFamily {
+    match f {
+        ProviderFamily::Anthropic => DeploymentFamily::Anthropic,
+        ProviderFamily::Openai => DeploymentFamily::Openai,
+        ProviderFamily::Xai => DeploymentFamily::Xai,
+        ProviderFamily::Google => DeploymentFamily::Google,
+        ProviderFamily::OpenaiCompatible => DeploymentFamily::OpenaiCompatible,
+        ProviderFamily::Ollama => DeploymentFamily::Ollama,
+        ProviderFamily::Vllm => DeploymentFamily::Vllm,
+        ProviderFamily::Lmstudio => DeploymentFamily::Lmstudio,
+    }
+}
+
+/// `400 constraints_unsatisfiable`: how many targets each stage removed, without naming
+/// them (the deployment is disclosed only by the organization's choice), and for `strict`
+/// the warnings as `code:field`.
+fn unsatisfiable(model: &LogicalModel, removed: &[Removal]) -> CanonicalError {
+    let count = |stage: fn(&Removal) -> bool| removed.iter().filter(|r| stage(r)).count();
+    let mut parts = Vec::new();
+    for (name, n) in [
+        ("local", count(|r| *r == Removal::Local)),
+        ("families", count(|r| *r == Removal::Families)),
+        ("native", count(|r| *r == Removal::Native)),
+        ("strict", count(|r| matches!(r, Removal::Strict(_)))),
+    ] {
+        if n > 0 {
+            parts.push(format!("{name} ne toglie {n}"));
+        }
+    }
+    let mut warnings: Vec<String> = Vec::new();
+    let mut unknown = false;
+    for r in removed {
+        match r {
+            Removal::Strict(Some(w)) => {
+                for label in w.iter().map(Warning::label) {
+                    if !warnings.contains(&label) {
+                        warnings.push(label);
+                    }
+                }
+            }
+            Removal::Strict(None) => unknown = true,
+            _ => {}
+        }
+    }
+    let mut message = format!(
+        "Nessuna destinazione del modello {} rispetta i vincoli della richiesta: {}",
+        model.name,
+        parts.join(", ")
+    );
+    if !warnings.is_empty() {
+        message.push_str(&format!(" (avvisi: {})", warnings.join(", ")));
+    }
+    if unknown {
+        message.push_str(" (traduzione non verificabile prima della chiamata)");
+    }
+    CanonicalError {
+        category: ErrorCategory::InvalidRequest,
+        retryable: false,
+        retry_after: None,
+        message,
+        field: Some(crate::constraints::HEADER.into()),
+        code: Some(GatewayCode::ConstraintsUnsatisfiable),
+        provider: None,
     }
 }
 
@@ -652,6 +846,7 @@ mod tests {
             retry_after: None,
             message: String::new(),
             field: None,
+            code: None,
             provider: Some(Box::new(ProviderErrorDetail {
                 family: None,
                 http_status: None,

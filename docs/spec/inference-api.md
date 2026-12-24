@@ -139,8 +139,8 @@ Il nodo lo dà solo alla console, e solo dove serve alla chat:
 - le risposte portano `Access-Control-Allow-Origin` e `Access-Control-Expose-Headers:
   x-gateway-request-id, request-id, retry-after, x-gateway-receipt`, e tutte quelle di
   questi percorsi `Vary: Origin`;
-- i due header della fase 8.1, `x-gateway-constraints` e `x-gateway-receipt`, entrano
-  nelle liste con il codice della 8.1.
+- `x-gateway-constraints` è nella lista dalla 0.6.0; `x-gateway-receipt` entra con il
+  codice della ricevuta.
 - mai `Access-Control-Allow-Credentials`: il token viaggia in un header, mai in un cookie.
 
 Le altre origini e gli altri percorsi non ricevono intestazioni CORS: il browser blocca la
@@ -214,8 +214,8 @@ Anthropic), con codici HTTP coerenti:
 | Timeout verso il provider | 504 | |
 | Provider sovraccarico (dialetto Anthropic) | 529 | Come Anthropic |
 | `store: true` o `previous_response_id` su `/v1/responses` | 400 | `unsupported_feature`, solo senza stato nel primo rilascio |
-| Header `x-gateway-constraints` che non si legge (fase 8.1) | 400 | `constraints_invalid`, con il motivo nel messaggio ([sotto](#vincoli-della-richiesta)) |
-| Nessuna destinazione rispetta i vincoli (fase 8.1) | 400 | `constraints_unsatisfiable`, non ritentabile ([sotto](#vincoli-della-richiesta)) |
+| Header `x-gateway-constraints` che non si legge | 400 | `constraints_invalid`, con il motivo nel messaggio ([sotto](#vincoli-della-richiesta)) |
+| Nessuna destinazione rispetta i vincoli | 400 | `constraints_unsatisfiable`, non ritentabile ([sotto](#vincoli-della-richiesta)) |
 | `x-gateway-dry-run` con un valore diverso da `?1` e `?0` (fase 8.1) | 400 | `invalid_request` |
 
 Il codice del gateway (`unsupported_feature`, `model_not_found`...) sta in `error.code` in
@@ -244,8 +244,9 @@ richieste contemporanee), che gli header in stile OpenAI non sanno descrivere.
 
 ## Vincoli, ricevuta e anteprima
 
-**Contratto della fase 8.1, che il nodo non implementa ancora**
-([ADR-0054](../adr/0054-vincoli-della-richiesta-e-ricevuta.md)). Un'applicazione dichiara
+**Fase 8.1** ([ADR-0054](../adr/0054-vincoli-della-richiesta-e-ricevuta.md)). Il nodo
+applica vincoli e modalità dalla 0.6.0; ricevuta e anteprima sono contratto, non ancora
+nel nodo. Un'applicazione dichiara
 dove possono andare i dati di una richiesta, riceve la prova di dove sono andati e di che
 cosa il gateway ha adattato, e può vedere il piano senza chiamare provider. Gli header
 `x-gateway-*` della richiesta non arrivano mai al provider, nemmeno in inoltro fedele.
@@ -286,7 +287,8 @@ Più righe dello stesso header si uniscono con `, ` prima della lettura. Il mess
 dell'errore dice il motivo. Il lettore di riferimento è
 [constraints.py](../../spec/tools/constraints.py) e i
 [vettori di prova](../../spec/fixtures/constraints/0.1/vectors.json) fissano la risposta
-attesa: il nodo deve dare la stessa per ognuno. Il risultato normalizzato è
+attesa: il nodo deve dare la stessa per ognuno, e un suo test li ripete
+([constraints.rs](../../crates/gateway/src/constraints.rs)). Il risultato normalizzato è
 `RequestConstraints`, lo stesso oggetto del modello canonico (`ClientContext.constraints`),
 dell'evento di consumo e dell'anteprima.
 
@@ -328,6 +330,13 @@ Le destinazioni native per dialetto:
 | Responses | `openai`, in inoltro fedele |
 | Chat Completions | `openai`, `xai`, `openai_compatible`, `ollama`, `vllm`, `lmstudio` |
 | Embeddings | `openai`, `openai_compatible`, `ollama`, `vllm`, `lmstudio` |
+
+Gli avvisi li calcola l'adattatore della destinazione, con la stessa traduzione della
+chiamata (`request_warnings` dell'[SPI](spi.md)). Se l'adattatore non li sa dire prima della
+chiamata, la destinazione esce dal piano: nel dubbio la modalità chiude. Un corpo inoltrato
+senza traduzione non ha avvisi. I campi che il modello canonico non conosce oggi si perdono
+traducendo senza avviso, e `strict` non li vede
+([domanda aperta](../open-questions.md#verificabilità)).
 
 Gli avvisi che nascono solo sulla risposta non fermano niente, perché la risposta è già
 pagata e in streaming già partita. Vanno nella ricevuta o, se arrivano dopo gli header,

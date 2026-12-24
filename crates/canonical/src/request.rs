@@ -92,6 +92,8 @@ pub struct ClientContext {
     pub session_hint: Option<String>,
     pub forwardable_headers: Option<BTreeMap<String, String>>,
     pub metadata: Option<BTreeMap<String, String>>,
+    /// Read from `x-gateway-constraints`; `None` without the header (ADR-0054).
+    pub constraints: Option<crate::RequestConstraints>,
 }
 
 /// Tenant of the calling key.

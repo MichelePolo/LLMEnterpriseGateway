@@ -16,6 +16,7 @@ use lgw_spi::EventStream;
 use serde_json::Value;
 use tracing::Instrument;
 
+use crate::constraints;
 use crate::metering::Status;
 use crate::pipeline::{
     Ctx, StreamMeter, admit, begin_attempt, disclose_deployment, invalid, limit, new_record,
@@ -80,9 +81,14 @@ pub async fn chat_completions(
         session_hint: None,
         forwardable_headers: None,
         metadata: None,
+        constraints: None,
     };
-    let (request, options) = match ingress::parse_request(&json, request_id.clone(), client) {
+    let (mut request, options) = match ingress::parse_request(&json, request_id.clone(), client) {
         Ok(r) => r,
+        Err(e) => return ctx.reject(&e),
+    };
+    request.client.constraints = match constraints::from_headers(&headers) {
+        Ok(c) => c,
         Err(e) => return ctx.reject(&e),
     };
     if !options.dropped_fields.is_empty() {

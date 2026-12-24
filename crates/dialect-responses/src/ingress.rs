@@ -44,6 +44,7 @@ fn invalid(message: impl Into<String>, field: &str) -> CanonicalError {
         message: message.into(),
         field: Some(field.to_string()),
         provider: None,
+        code: None,
     }
 }
 

@@ -123,6 +123,15 @@ impl ProviderAdapter for OpenAiCompatibleAdapter {
         .await
     }
 
+    fn request_warnings(&self, d: &Deployment, request: &CanonicalRequest) -> Option<Vec<Warning>> {
+        chat::request_warnings(
+            d,
+            request,
+            &d.upstream_model,
+            ProviderFamily::OpenaiCompatible,
+        )
+    }
+
     async fn embed(
         &self,
         d: &Deployment,
@@ -221,6 +230,20 @@ pub mod chat {
             no_stop_with_reasoning: family == Xai,
             no_seed_or_parallel: family == Google,
         }
+    }
+
+    /// The warnings `request` gets on Chat Completions for `model`, from the same
+    /// translation as [`complete`] and [`stream`], without the call (SPI
+    /// `request_warnings`); `None` if the translation fails.
+    pub fn request_warnings(
+        d: &Deployment,
+        request: &CanonicalRequest,
+        model: &str,
+        family: ProviderFamily,
+    ) -> Option<Vec<Warning>> {
+        egress::build_request(request, model, target(d, family))
+            .ok()
+            .map(|out| out.warnings)
     }
 
     /// True when Chat Completions would lose the reasoning of `req` to rule 11 on this
@@ -338,6 +361,7 @@ pub mod chat {
                                     message: format!("invalid chunk from the provider: {e}"),
                                     field: None,
                                     provider: None,
+                                    code: None,
                                 })]
                             }
                         },
@@ -449,6 +473,7 @@ mod tests {
                 session_hint: None,
                 forwardable_headers: None,
                 metadata: None,
+                constraints: None,
             },
             ext: None,
         }

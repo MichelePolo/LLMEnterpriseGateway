@@ -251,11 +251,15 @@ def _parse_bytes(inp):
     chunk = inp.text[inp.pos:end]
     if any(c not in BASE64_CHARS for c in chunk):
         raise ParseError("bad base64")
+    # RFC 4648 with the padding synthesized when missing (RFC 9651 section 4.2.7): "="
+    # only at the end and never more than the last group needs, and no lone character
+    # in the last group. Spelled out instead of left to a decoder, whose leniency
+    # changes between libraries: the gateway applies the same rule.
+    data = chunk.rstrip("=")
+    if "=" in data or len(data) % 4 == 1 or len(chunk) - len(data) > -len(data) % 4:
+        raise ParseError("bad base64")
     inp.pos = end + 1
-    try:
-        return base64.b64decode(chunk + "=" * (-len(chunk) % 4))
-    except ValueError as e:
-        raise ParseError("bad base64") from e
+    return base64.b64decode(data + "=" * (-len(data) % 4))
 
 
 def _parse_boolean(inp):

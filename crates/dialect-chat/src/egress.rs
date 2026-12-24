@@ -64,6 +64,7 @@ fn unsupported(message: impl Into<String>, field: &str) -> CanonicalError {
         message: message.into(),
         field: Some(field.to_string()),
         provider: None,
+        code: None,
     }
 }
 
@@ -471,6 +472,7 @@ pub fn parse_response(
             message: "provider response has no choices".into(),
             field: None,
             provider: None,
+            code: None,
         })?;
     let choices = list
         .iter()
@@ -848,6 +850,7 @@ impl StreamParser {
                     message: "the provider stream ended before finish_reason".into(),
                     field: None,
                     provider: None,
+                    code: None,
                 },
             });
             return out;

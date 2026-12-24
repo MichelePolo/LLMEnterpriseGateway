@@ -47,6 +47,7 @@ fn invalid(message: impl Into<String>, field: &str) -> CanonicalError {
         message: message.into(),
         field: Some(field.to_string()),
         provider: None,
+        code: None,
     }
 }
 
@@ -824,6 +825,7 @@ mod tests {
             session_hint: None,
             forwardable_headers: None,
             metadata: None,
+            constraints: None,
         };
         let origin = ProviderOrigin {
             family: ProviderFamily::Anthropic,
@@ -1079,6 +1081,7 @@ mod tests {
             message: "busy".into(),
             field: None,
             provider: None,
+            code: None,
         };
         let out = r.on_event(&StreamEvent::Error { error });
         assert_eq!(out[0].event, "error");

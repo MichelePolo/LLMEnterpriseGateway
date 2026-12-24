@@ -208,6 +208,7 @@ fn refused(category: ErrorCategory, retry_after: i64, message: String) -> Canoni
         message,
         field: None,
         provider: None,
+        code: None,
     }
 }
 

@@ -91,6 +91,7 @@ pub fn check_dimensions(
             ),
             field: Some("dimensions".into()),
             provider: None,
+            code: None,
         }),
     }
 }
@@ -103,5 +104,6 @@ pub(crate) fn invalid(message: impl Into<String>, field: &str) -> CanonicalError
         message: message.into(),
         field: Some(field.to_string()),
         provider: None,
+        code: None,
     }
 }
