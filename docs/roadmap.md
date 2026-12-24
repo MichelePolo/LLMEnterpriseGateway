@@ -35,7 +35,8 @@ conserva le ricevute, che l'Admin API legge con `GET /usage/receipts`. Anche la 
 è fatta, con un esempio per SDK nella console. La 8.1 si è chiusa lo stesso giorno con una
 sessione reale da un'applicazione di Michele. Della [8.2](#fase-82-prova-di-confinamento)
 sono fatti i contratti, la sentinella e il comando `lgw confine` con la sola parte di rete;
-il prossimo passo sono le ricevute lette dal ledger, con `--require-local`.
+il prossimo passo sono le ricevute lette dal ledger, con `--require-local`. La 0.6.0, uscita
+il 2026-12-24 per scelta di Michele, porta la 8.1 e questa parte della 8.2.
 
 La fase 7 si è chiusa il 2026-12-21 con la 0.5.0, il primo rilascio pubblico, scelta di
 Michele dello stesso giorno. Versione 0.x: API e formati possono ancora cambiare da una
