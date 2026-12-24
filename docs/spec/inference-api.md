@@ -452,6 +452,10 @@ provider** che l'Admin API assegna ai nuovi deployment (`Capabilities` in
 deployment. Le celle "?" si verificano con le prove di
 [bifrost.md](bifrost.md#ripetere-la-verifica) prima di dichiararle (xAI con la chiave vera
 è una prova di Michele dopo la 0.5.0); fino ad allora valgono come "non supportato".
+Dalla fase 8.3 una cella cambia anche con una [prova di capacità](capability-tests.md#la-matrice)
+su un deployment di riferimento, citando data, versione del gateway e suite. Gli esiti delle
+prove sui deployment di un'installazione restano capacità osservate di quei deployment: non
+cambiano questa matrice né i valori di partenza.
 
 Legenda: **N** nativo · **T** tradotto o approssimato dal gateway · **✗** non supportato
 (parametro scartato con avviso o errore `unsupported_feature`, secondo le regole del
@@ -521,7 +525,11 @@ dipendono dal modello caricato (strumenti, immagini, ragionamento): quelle le co
 | `embeddings` | no | no | no | no | no | no | no | no |
 
 `hosted_tools`, `context_window` e `max_output_tokens` non hanno un valore di partenza:
-dipendono dal modello. Un deployment di embedding dichiara `embeddings: sì` e di solito
+dipendono dal modello. `streaming_tools` (dallo snapshot 0.10,
+[ADR-0056](../adr/0056-prove-di-capacita.md)) non ne ha uno suo: lasciata su «Predefinito»
+vale come `tools`, anche dove la matrice dice **?** per gli strumenti in streaming; la
+[prova di capacità](capability-tests.md) `streaming_tools` serve a scoprire se un modello li
+perde con lo streaming. Un deployment di embedding dichiara `embeddings: sì` e di solito
 `chat: no`; per Ollama la prova di connessione le compila dalle capacità del modello
 (`embedding`, `completion`). I valori di xAI e Google vengono dalla documentazione dei due fornitori e dalla
 verifica di Bifrost della fase 6.5d ([bifrost.md](bifrost.md#xai-e-google)): Google provato

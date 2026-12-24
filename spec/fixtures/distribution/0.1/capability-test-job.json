@@ -1,0 +1,14 @@
+{
+  "kind": "capability",
+  "id": "ctest_9f2b7c41de",
+  "organization_id": "org_default01",
+  "project_id": "prj_default01",
+  "user_id": "usr_admin00001",
+  "deployment_id": "dep_sonnet0001",
+  "snapshot_version": 61,
+  "suite_version": "0.1",
+  "probes": ["tools", "streaming_tools", "structured_output", "vision", "reasoning"],
+  "colors": ["green", "red"],
+  "max_cost": { "amount": "0.12", "currency": "USD" },
+  "expires_at": "2026-12-25T10:17:05Z"
+}

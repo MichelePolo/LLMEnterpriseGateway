@@ -1,9 +1,12 @@
 # Specifica: configurazione, snapshot e primo avvio
 
 **Stato: snapshot v0.9 e protocollo di distribuzione implementati; il nodo legge la v0.9 e,
-dalla sua copia su disco, la v0.8**
+dalla sua copia su disco, la v0.8. La v0.10 e le prove di capacità della distribuzione 0.7
+(fase 8.3) sono contratti, con il codice da scrivere**
 ([JSON Schema](../../spec/schemas/snapshot/0.9/snapshot.schema.json),
-[esempio](../../spec/fixtures/snapshot/0.9/example.json),
+[esempio](../../spec/fixtures/snapshot/0.9/example.json); v0.10:
+[JSON Schema](../../spec/schemas/snapshot/0.10/snapshot.schema.json),
+[esempio](../../spec/fixtures/snapshot/0.10/example.json);
 [contratto della distribuzione](../../spec/openapi/distribution.yaml)). Da specificare:
 schema dell'export della configurazione.
 
@@ -231,6 +234,16 @@ le connessioni (una lista vuota invece le controlla, e non ammette indirizzi pri
 `on_premises` vale la regola per famiglia, vero per `openai_compatible`, `ollama`, `vllm` e
 `lmstudio`; `remote_execution` assente vale falso.
 
+La versione 0.10 aggiunge, facoltativa, la capacità `streaming_tools` dei deployment
+([ADR-0056](../adr/0056-prove-di-capacita.md)): strumenti nelle richieste in streaming.
+Serve ai deployment che usano bene gli strumenti senza streaming e li perdono con lo
+streaming, come capita ad alcuni modelli serviti da Ollama. Per una richiesta in streaming
+con strumenti il router toglie dalla rotta i deployment che la hanno falsa, come fa con
+`tools`.
+
+Assente vale come `tools`, il comportamento della 0.9, in cui il router non distingueva lo
+streaming. Il piano di controllo la mette solo quando è impostata.
+
 ### Compatibilità tra versioni
 
 Regole di [ADR-0031](../adr/0031-compatibilita-snapshot-ed-eta-massima.md):
@@ -370,6 +383,32 @@ Bifrost del nodo.
 Le prove in attesa stanno nella memoria del piano di controllo, come il long poll degli
 snapshot. Un nodo che riceve `404` parla con un piano di controllo più vecchio: riprova ogni
 5 minuti.
+
+### Prove di capacità dai nodi
+
+Dalla distribuzione 0.7 ([ADR-0056](../adr/0056-prove-di-capacita.md)), lo stesso long poll
+porta anche le prove di capacità ([specifica](capability-tests.md)). Le esegue sempre un
+nodo, con l'adattatore vero: il piano di controllo non le fa mai.
+
+1. Il nodo le chiede aggiungendo `capability_suite`, la versione della suite compilata
+   dentro di sé. Il piano di controllo gli affida una prova di capacità solo se la suite è
+   quella della prova, con le stesse regole di scelta del nodo, oppure al nodo scelto
+   dall'admin d'installazione. Una prova che nessun nodo prende entro 30 secondi finisce con
+   `node_unavailable`.
+2. Il lavoro (`CapabilityTestJob`, `kind: capability`) non è cifrato, perché non porta
+   segreti: il deployment, l'organizzazione, il progetto predefinito e l'admin per gli
+   eventi, la versione dello snapshot, le prove, i colori delle immagini e l'importo
+   confermato. Prompt, schemi e immagini stanno nella suite del nodo.
+3. Il nodo usa il deployment del suo snapshot, con la credenziale e il Bifrost di quello
+   snapshot. Se lo snapshot è più vecchio di quello della prova, aspetta fino a 30 secondi
+   il nuovo. Esegue una prova di capacità alla volta: intanto chiede senza
+   `capability_suite` e riceve solo prove di connessione.
+4. Ogni richiesta manda un evento di consumo con il segno `capability_test`, come le altre
+   per ledger e budget.
+5. Il nodo manda gli esiti con `POST /distribution/v1/capability-tests/{id}/result`
+   (`CapabilityTestOutcome`): esiti, codici e numeri, mai il testo delle risposte. Ha 15
+   minuti dalla presa (`expires_at`); il piano di controllo accetta il risultato fino a 60
+   secondi dopo e tiene il primo.
 
 ### Snapshot compilato
 

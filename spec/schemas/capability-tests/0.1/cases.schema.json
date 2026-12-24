@@ -1,0 +1,116 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/MichelePolo/LLMEnterpriseGateway/spec/schemas/capability-tests/0.1/cases.schema.json",
+  "title": "Casi di valutazione delle prove di capacità v0.1",
+  "description": "Casi che il nodo deve valutare come l'implementazione di riferimento (spec/tools/capability_tests.py): ciò che il nodo ha visto per ogni richiesta di una prova e l'esito atteso; stime del costo; vettori del tetto di spesa. Specifica: docs/spec/capability-tests.md (ADR-0056). Risposte, eventi di stream ed errori seguono il modello canonico 0.2.",
+  "$comment": "schema_version 0.1.0.",
+  "type": "object",
+  "required": ["suite_version", "cases", "estimates", "caps"],
+  "additionalProperties": false,
+  "properties": {
+    "$comment": { "type": "string" },
+    "suite_version": { "const": "0.1.0" },
+    "cases": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["name", "probe", "observations", "outcome", "code"],
+        "additionalProperties": false,
+        "properties": {
+          "name": { "type": "string", "minLength": 1 },
+          "probe": { "enum": ["tools", "streaming_tools", "structured_output", "vision", "reasoning"] },
+          "colors": {
+            "description": "Solo vision: i due colori estratti.",
+            "type": "array",
+            "minItems": 2,
+            "maxItems": 2,
+            "items": { "enum": ["red", "green", "blue", "yellow"] }
+          },
+          "observations": {
+            "description": "Una per richiesta della prova, in ordine.",
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 2,
+            "items": { "$ref": "#/$defs/Observation" }
+          },
+          "outcome": { "enum": ["passed", "failed", "inconclusive"] },
+          "code": { "type": "string" }
+        }
+      }
+    },
+    "estimates": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["name", "probes", "local", "confirmation"],
+        "additionalProperties": false,
+        "properties": {
+          "name": { "type": "string", "minLength": 1 },
+          "probes": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "enum": ["tools", "streaming_tools", "structured_output", "vision", "reasoning"] } },
+          "local": { "type": "boolean" },
+          "price": { "$ref": "#/$defs/Price" },
+          "amount": {
+            "description": "La stima: per ogni richiesta, token d'ingresso stimati per il prezzo d'ingresso, più max_output_tokens per il prezzo d'uscita, più il prezzo per richiesta; arrotondata per eccesso a 10 decimali. Assente senza prezzo.",
+            "type": "string",
+            "pattern": "^[0-9]+(\\.[0-9]{1,10})?$"
+          },
+          "confirmation": {
+            "description": "none: nessuna conferma (deployment locale); max_cost: serve max_cost_per_deployment non minore di amount; accept_unknown_cost: serve accept_unknown_cost.",
+            "enum": ["none", "max_cost", "accept_unknown_cost"]
+          }
+        }
+      }
+    },
+    "caps": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["name", "probe", "request", "price", "spent", "max_cost", "allowed"],
+        "additionalProperties": false,
+        "properties": {
+          "name": { "type": "string", "minLength": 1 },
+          "probe": { "enum": ["tools", "streaming_tools", "structured_output", "vision", "reasoning"] },
+          "request": { "description": "Indice della richiesta nella prova.", "type": "integer", "minimum": 0, "maximum": 1 },
+          "price": { "$ref": "#/$defs/Price" },
+          "spent": { "type": "string", "pattern": "^[0-9]+(\\.[0-9]{1,10})?$" },
+          "max_cost": { "type": "string", "pattern": "^[0-9]+(\\.[0-9]{1,10})?$" },
+          "allowed": { "description": "Vero se spent più il caso peggiore della richiesta non supera max_cost.", "type": "boolean" }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "Price": {
+      "description": "Una voce di listino, con i nomi dello snapshot; un prezzo assente vale zero.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "input_per_mtok": { "type": "string", "pattern": "^[0-9]+(\\.[0-9]{1,10})?$" },
+        "output_per_mtok": { "type": "string", "pattern": "^[0-9]+(\\.[0-9]{1,10})?$" },
+        "per_request": { "type": "string", "pattern": "^[0-9]+(\\.[0-9]{1,10})?$" }
+      }
+    },
+    "Observation": {
+      "description": "Ciò che il nodo ha visto per una richiesta: gli avvisi dell'adattatore prima dell'invio (null: l'adattatore non sa dirlo), e poi una risposta, uno stream o un errore canonici; oppure una condizione del nodo che ferma la richiesta.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "request_warnings": { "type": ["array", "null"], "items": { "type": "object" } },
+        "response": { "type": "object" },
+        "stream": { "type": "array", "minItems": 1, "items": { "type": "object" } },
+        "error": { "type": "object" },
+        "node": { "enum": ["budget_exceeded", "cost_cap", "snapshot_behind", "deployment_missing", "expired", "node_unavailable"] }
+      },
+      "oneOf": [
+        { "required": ["response"], "not": { "anyOf": [{ "required": ["stream"] }, { "required": ["error"] }, { "required": ["node"] }] } },
+        { "required": ["stream"], "not": { "anyOf": [{ "required": ["response"] }, { "required": ["error"] }, { "required": ["node"] }] } },
+        { "required": ["error"], "not": { "anyOf": [{ "required": ["response"] }, { "required": ["stream"] }, { "required": ["node"] }] } },
+        { "required": ["node"], "maxProperties": 1 },
+        { "required": ["request_warnings"], "maxProperties": 1, "properties": { "request_warnings": { "type": "array", "minItems": 1 } } }
+      ]
+    }
+  }
+}

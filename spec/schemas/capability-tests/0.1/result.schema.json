@@ -1,0 +1,95 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/MichelePolo/LLMEnterpriseGateway/spec/schemas/capability-tests/0.1/result.schema.json",
+  "title": "Esito di una prova di capacità v0.1",
+  "description": "L'esito di una prova della suite, come lo manda il nodo e come lo mostra l'Admin API. Specifica: docs/spec/capability-tests.md (ADR-0056). ProbeResult è la definizione di riferimento: distribution.yaml e admin.yaml ne portano una copia identica, controllata da spec/tools/validate_documents.py.",
+  "$comment": "schema_version 0.1.0.",
+  "$ref": "#/$defs/ProbeResult",
+  "$defs": {
+    "ProbeResult": {
+      "type": "object",
+      "required": ["name", "outcome", "code", "requests", "duration_ms"],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "description": "La prova della suite.",
+          "enum": ["tools", "streaming_tools", "structured_output", "vision", "reasoning"]
+        },
+        "outcome": {
+          "description": "passed: la capacità c'è; failed: la capacità manca, o il gateway la toglie; inconclusive: l'esito non dice niente sulla capacità.",
+          "enum": ["passed", "failed", "inconclusive"]
+        },
+        "code": {
+          "enum": [
+            "ok",
+            "dropped_by_adapter", "rejected_by_provider", "no_tool_call", "extra_tool_calls", "wrong_tool", "invalid_arguments", "wrong_value", "stream_mismatch", "invalid_json", "schema_mismatch", "wrong_color", "no_reasoning",
+            "truncated", "refused", "credentials", "model_not_found", "rate_limited", "timeout", "provider_error", "context_exceeded", "stream_interrupted", "budget_exceeded", "cost_cap", "snapshot_behind", "deployment_missing", "expired", "node_unavailable"
+          ]
+        },
+        "requests": {
+          "description": "Richieste mandate al provider, compreso il secondo invio senza temperatura.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4
+        },
+        "duration_ms": { "type": "integer", "minimum": 0 },
+        "warnings": {
+          "description": "Gli avvisi del modello canonico, sulla richiesta e sulla risposta, con il campo senza indici, ogni coppia una volta sola.",
+          "type": "array",
+          "maxItems": 32,
+          "uniqueItems": true,
+          "items": {
+            "type": "object",
+            "required": ["code"],
+            "additionalProperties": false,
+            "properties": {
+              "code": { "enum": ["parameter_dropped", "feature_approximated", "opaque_reasoning_dropped", "hosted_tool_removed"] },
+              "field": { "type": "string", "maxLength": 200 }
+            }
+          }
+        },
+        "usage": {
+          "description": "La somma dell'uso delle richieste mandate; assente se nessuna ha raggiunto il provider.",
+          "type": "object",
+          "required": ["input_tokens", "output_tokens"],
+          "additionalProperties": false,
+          "properties": {
+            "input_tokens": { "type": "integer", "minimum": 0 },
+            "output_tokens": { "type": "integer", "minimum": 0 },
+            "reasoning_tokens": { "type": "integer", "minimum": 0 }
+          }
+        },
+        "cost": {
+          "description": "La somma dei costi degli eventi della prova; assente senza prezzo o senza uso.",
+          "type": "object",
+          "required": ["amount", "currency"],
+          "additionalProperties": false,
+          "properties": {
+            "amount": { "type": "string", "pattern": "^[0-9]+(\\.[0-9]{1,10})?$" },
+            "currency": { "type": "string", "pattern": "^[A-Z]{3}$" }
+          }
+        },
+        "request_ids": {
+          "description": "Gli id delle richieste mandate, gli stessi degli eventi di consumo.",
+          "type": "array",
+          "maxItems": 4,
+          "items": { "type": "string", "minLength": 1, "maxLength": 256 }
+        }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "outcome": { "const": "passed" } } },
+          "then": { "properties": { "code": { "const": "ok" } } }
+        },
+        {
+          "if": { "properties": { "outcome": { "const": "failed" } } },
+          "then": { "properties": { "code": { "enum": ["dropped_by_adapter", "rejected_by_provider", "no_tool_call", "extra_tool_calls", "wrong_tool", "invalid_arguments", "wrong_value", "stream_mismatch", "invalid_json", "schema_mismatch", "wrong_color", "no_reasoning"] } } }
+        },
+        {
+          "if": { "properties": { "outcome": { "const": "inconclusive" } } },
+          "then": { "properties": { "code": { "enum": ["truncated", "refused", "credentials", "model_not_found", "rate_limited", "timeout", "provider_error", "context_exceeded", "stream_interrupted", "budget_exceeded", "cost_cap", "snapshot_behind", "deployment_missing", "expired", "node_unavailable"] } } }
+        }
+      ]
+    }
+  }
+}

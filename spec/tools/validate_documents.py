@@ -2,18 +2,18 @@
 
 Uso: python3 spec/tools/validate_documents.py
 
-Controlla gli esempi dello snapshot contro il loro schema (spec/fixtures/snapshot/0.9), ogni evento
+Controlla gli esempi dello snapshot contro il loro schema (spec/fixtures/snapshot/0.9 e 0.10), ogni evento
 di consumo (spec/fixtures/events/0.1/usage-*.json e gli expected-usage-event.json dei casi
 del modello canonico) contro lo schema degli eventi di consumo e ogni payload registrato
 (spec/fixtures/events/0.1/payload-*.json) contro il suo schema. Esce con codice 1 se trova
 errori.
 
 Controlla anche la regola delle versioni minori (ADR-0031): gli esempi della minore
-precedente (spec/fixtures/snapshot/0.8) devono essere validi per lo
-schema della minore successiva una volta sostituita `schema_version`, cioè la nuova minore ha
+precedente (spec/fixtures/snapshot/0.8 per la 0.9, 0.9 per la 0.10) devono essere validi per
+lo schema della minore successiva una volta sostituita `schema_version`, cioè la nuova minore ha
 solo aggiunto campi facoltativi.
 
-Infine apre `secrets` degli esempi 0.8 e 0.9 con i token finti dei nodi d'esempio e valida il
+Infine apre `secrets` degli esempi 0.8, 0.9 e 0.10 con i token finti dei nodi d'esempio e valida il
 contenuto contro secrets.schema.json (ADR-0032), e fa lo stesso con la richiesta cifrata delle
 prove di connessione per un nodo (spec/fixtures/distribution/0.1, ADR-0035), che deve portare
 `typ` lgw-provider-test, e la prova stessa contro ProviderTestJob di distribution.yaml.
@@ -31,21 +31,34 @@ Ripete allo stesso modo i vettori dell'header x-gateway-constraints
 gli esempi dell'anteprima (spec/fixtures/plan/0.1) e controlla che le copie di
 RequestConstraints nel modello canonico, nell'evento di consumo e nell'anteprima siano
 identiche a quella dei vettori, e quella dell'Admin API a meno delle descrizioni.
+
+Controlla la suite delle prove di capacità e ne ripete i casi con spec/tools/capability_tests.py
+(ADR-0056), e confronta le copie di ProbeResult nell'Admin API e nella distribuzione con
+quella della suite, a meno delle descrizioni. Valida il lavoro e il risultato d'esempio di una
+prova di capacità (spec/fixtures/distribution/0.1/capability-test-*.json) contro
+CapabilityTestJob e CapabilityTestOutcome di distribution.yaml, e li confronta: le stesse
+prove, ciascuna una volta, gli id delle richieste quante le richieste, il costo entro
+l'importo confermato, e l'evento di consumo della prova d'esempio tra le sue richieste.
 Richiede `cryptography` e PyYAML.
 """
 import json, pathlib, re, sys
+from decimal import Decimal
 
 import yaml
 from jsonschema import Draft202012Validator
+from referencing import Registry, Resource
+from referencing.jsonschema import DRAFT202012
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from snapshot_secrets import FIXTURE_NODES, PROVIDER_TEST_TYP, open_secrets  # noqa: E402
 import chat_token  # noqa: E402
 import constraints  # noqa: E402
+import capability_tests  # noqa: E402
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 SETS = [
     ("spec/schemas/snapshot/0.9/snapshot.schema.json", ["spec/fixtures/snapshot/0.9/*.json"]),
+    ("spec/schemas/snapshot/0.10/snapshot.schema.json", ["spec/fixtures/snapshot/0.10/*.json"]),
     ("spec/schemas/events/0.1/usage.schema.json", ["spec/fixtures/events/0.1/usage-*.json", "spec/fixtures/canonical/0.2/*/expected-usage-event.json"]),
     ("spec/schemas/events/0.1/payload.schema.json", ["spec/fixtures/events/0.1/payload-*.json"]),
     ("spec/schemas/lgw/0.1/output.schema.json", ["spec/fixtures/lgw/0.1/*.json"]),
@@ -57,10 +70,12 @@ SETS = [
 # nella prova.
 SNAPSHOT_PREVIOUS_MINOR = [
     ("spec/schemas/snapshot/0.9/snapshot.schema.json", "spec/fixtures/snapshot/0.8/*.json", "0.9.0"),
+    ("spec/schemas/snapshot/0.10/snapshot.schema.json", "spec/fixtures/snapshot/0.9/*.json", "0.10.0"),
 ]
 SECRETS = [
     ("spec/schemas/snapshot/0.9/secrets.schema.json", "spec/fixtures/snapshot/0.8/*.json"),
     ("spec/schemas/snapshot/0.9/secrets.schema.json", "spec/fixtures/snapshot/0.9/*.json"),
+    ("spec/schemas/snapshot/0.10/secrets.schema.json", "spec/fixtures/snapshot/0.10/*.json"),
 ]
 CHAT_TOKENS = "spec/fixtures/chat/0.1/tokens.json"
 CONSTRAINT_VECTORS = "spec/fixtures/constraints/0.1/vectors.json"
@@ -75,6 +90,13 @@ CONSTRAINTS_COPIES = [
 CONSTRAINTS_OPENAPI_COPY = "spec/openapi/admin.yaml"
 LGW_SPEC = "docs/spec/lgw.md"
 LGW_FIXTURES = "spec/fixtures/lgw/0.1/*.json"
+# The reference ProbeResult and the OpenAPI schemas that carry a copy of it, compared without
+# descriptions.
+PROBE_RESULT_REFERENCE = "spec/schemas/capability-tests/0.1/result.schema.json"
+PROBE_RESULT_COPIES = ["spec/openapi/admin.yaml", "spec/openapi/distribution.yaml"]
+CAPABILITY_JOB = "spec/fixtures/distribution/0.1/capability-test-job.json"
+CAPABILITY_OUTCOME = "spec/fixtures/distribution/0.1/capability-test-outcome.json"
+CAPABILITY_EVENT = "spec/fixtures/events/0.1/usage-capability-test.json"
 PROVIDER_TESTS = ("spec/schemas/distribution/0.1/provider-test-request.schema.json",
                   "spec/fixtures/distribution/0.1/provider-test-*.json")
 
@@ -189,6 +211,48 @@ def provider_tests():
     return checked, errors
 
 
+def capability_test_documents():
+    """Errori del lavoro e del risultato d'esempio di una prova di capacità, e della loro coerenza."""
+    contract = yaml.safe_load((ROOT / "spec/openapi/distribution.yaml").read_text())
+    uri = "urn:lgw:distribution"
+    registry = Registry().with_resource(uri, Resource.from_contents(contract, default_specification=DRAFT202012))
+
+    def problems(name, doc):
+        validator = Draft202012Validator({"$ref": f"{uri}#/components/schemas/{name}"}, registry=registry,
+                                         format_checker=Draft202012Validator.FORMAT_CHECKER)
+        return [f"({name}) {'/'.join(map(str, e.absolute_path))}: {e.message}" for e in validator.iter_errors(doc)]
+
+    job = json.loads((ROOT / CAPABILITY_JOB).read_text())
+    outcome = json.loads((ROOT / CAPABILITY_OUTCOME).read_text())
+    event = json.loads((ROOT / CAPABILITY_EVENT).read_text())["data"]
+    found = [f"{CAPABILITY_JOB} {m}" for m in problems("CapabilityTestJob", job)]
+    found += [f"{CAPABILITY_OUTCOME} {m}" for m in problems("CapabilityTestOutcome", outcome)]
+    names = [r["name"] for r in outcome["probes"]]
+    if sorted(names) != sorted(job["probes"]) or len(set(names)) != len(names):
+        found.append(f"{CAPABILITY_OUTCOME}: prove {names}, il lavoro chiede {job['probes']}")
+    if outcome["suite_version"] != job["suite_version"] or outcome["snapshot_version"] < job["snapshot_version"]:
+        found.append(f"{CAPABILITY_OUTCOME}: suite o snapshot diversi da quelli del lavoro")
+    spent = Decimal(0)
+    for r in outcome["probes"]:
+        if len(r.get("request_ids", [])) != r["requests"]:
+            found.append(f"{CAPABILITY_OUTCOME}: {r['name']} ha {r['requests']} richieste e {len(r.get('request_ids', []))} id")
+        if "cost" in r:
+            if "max_cost" in job and r["cost"]["currency"] != job["max_cost"]["currency"]:
+                found.append(f"{CAPABILITY_OUTCOME}: {r['name']} costa in {r['cost']['currency']}")
+            spent += Decimal(r["cost"]["amount"])
+    if "max_cost" in job and spent > Decimal(job["max_cost"]["amount"]):
+        found.append(f"{CAPABILITY_OUTCOME}: spesa {spent} oltre l'importo confermato {job['max_cost']['amount']}")
+    mark = event.get("capability_test", {})
+    ids = {i for r in outcome["probes"] if r["name"] == mark.get("probe") for i in r.get("request_ids", [])}
+    if mark.get("test_id") != job["id"] or event["request_id"] not in ids \
+            or event["tenant"]["api_key_id"] != "cpt_" + job["id"].removeprefix("ctest_") \
+            or event["tenant"]["user_id"] != job["user_id"] or event["tenant"]["project_id"] != job["project_id"]:
+        found.append(f"{CAPABILITY_EVENT}: non corrisponde alla prova d'esempio {job['id']}")
+    for m in found:
+        print(m)
+    return 3, len(found)
+
+
 def chat_tokens():
     """Errori dei vettori del token della chat: esito e motivo come li scrive il vettore."""
     Draft202012Validator.check_schema(json.loads(chat_token.SCHEMA.read_text()))
@@ -250,6 +314,18 @@ def constraint_definitions():
         errors += 1
         print(f"{CONSTRAINTS_OPENAPI_COPY}: RequestConstraints diversa da quella di {CONSTRAINTS_REFERENCE}")
     return len(CONSTRAINTS_COPIES) + 1, errors
+
+
+def probe_result_definitions():
+    """Le copie di ProbeResult nei file OpenAPI devono restare identiche a quella della suite."""
+    reference = json.loads((ROOT / PROBE_RESULT_REFERENCE).read_text())["$defs"]["ProbeResult"]
+    errors = 0
+    for path in PROBE_RESULT_COPIES:
+        copy = yaml.safe_load((ROOT / path).read_text()).get("components", {}).get("schemas", {}).get("ProbeResult")
+        if without_descriptions(copy) != without_descriptions(reference):
+            errors += 1
+            print(f"{path}: ProbeResult diversa da quella di {PROBE_RESULT_REFERENCE}")
+    return len(PROBE_RESULT_COPIES), errors
 
 
 def lgw_tables():
@@ -314,8 +390,8 @@ def main():
                 for e in validator.iter_errors(json.loads(f.read_text())):
                     errors += 1
                     print(f"{f.relative_to(ROOT)}: {'/'.join(map(str, e.absolute_path))}: {e.message}")
-    for c, e in (previous_minor(), secrets(), provider_tests(), chat_tokens(), constraint_vectors(),
-                 constraint_definitions(), lgw_codes()):
+    for c, e in (previous_minor(), secrets(), provider_tests(), capability_test_documents(), chat_tokens(), constraint_vectors(),
+                 constraint_definitions(), lgw_codes(), capability_tests.check(), probe_result_definitions()):
         checked += c
         errors += e
     print(f"{checked} documenti controllati, {errors} errori")

@@ -1,0 +1,2743 @@
+{
+  "$comment": "Casi di valutazione delle prove di capacità (ADR-0056). Implementazione di riferimento: spec/tools/capability_tests.py; il nodo e il piano di controllo devono dare la stessa risposta per ognuno.",
+  "suite_version": "0.1.0",
+  "cases": [
+    {
+      "name": "one call with n = 7 passes",
+      "probe": "tools",
+      "observations": [
+        {
+          "response": {
+            "id": "resp_01",
+            "model": "upstream-model",
+            "choices": [
+              {
+                "index": 0,
+                "output": {
+                  "role": "assistant",
+                  "content": [
+                    {
+                      "type": "tool_use",
+                      "call_id": "call_01",
+                      "name": "record_number",
+                      "input": {
+                        "kind": "json",
+                        "raw": "{\"n\":7}",
+                        "value": {
+                          "n": 7
+                        }
+                      }
+                    }
+                  ]
+                },
+                "stop_reason": "tool_use"
+              }
+            ],
+            "usage": {
+              "input_tokens": 120,
+              "output_tokens": 20,
+              "source": "provider"
+            }
+          }
+        }
+      ],
+      "outcome": "passed",
+      "code": "ok"
+    },
+    {
+      "name": "a dropped temperature does not decide",
+      "probe": "tools",
+      "observations": [
+        {
+          "request_warnings": [
+            {
+              "code": "parameter_dropped",
+              "message": "warning from the test case",
+              "field": "generation.temperature"
+            }
+          ],
+          "response": {
+            "id": "resp_01",
+            "model": "upstream-model",
+            "choices": [
+              {
+                "index": 0,
+                "output": {
+                  "role": "assistant",
+                  "content": [
+                    {
+                      "type": "tool_use",
+                      "call_id": "call_01",
+                      "name": "record_number",
+                      "input": {
+                        "kind": "json",
+                        "raw": "{\"n\":7}",
+                        "value": {
+                          "n": 7
+                        }
+                      }
+                    }
+                  ]
+                },
+                "stop_reason": "tool_use"
+              }
+            ],
+            "usage": {
+              "input_tokens": 120,
+              "output_tokens": 20,
+              "source": "provider"
+            }
+          }
+        }
+      ],
+      "outcome": "passed",
+      "code": "ok"
+    },
+    {
+      "name": "an approximated tool choice does not decide",
+      "probe": "tools",
+      "observations": [
+        {
+          "request_warnings": [
+            {
+              "code": "feature_approximated",
+              "message": "warning from the test case",
+              "field": "tool_choice"
+            }
+          ],
+          "response": {
+            "id": "resp_01",
+            "model": "upstream-model",
+            "choices": [
+              {
+                "index": 0,
+                "output": {
+                  "role": "assistant",
+                  "content": [
+                    {
+                      "type": "tool_use",
+                      "call_id": "call_01",
+                      "name": "record_number",
+                      "input": {
+                        "kind": "json",
+                        "raw": "{\"n\":7}",
+                        "value": {
+                          "n": 7
+                        }
+                      }
+                    }
+                  ]
+                },
+                "stop_reason": "tool_use"
+              }
+            ],
+            "usage": {
+              "input_tokens": 120,
+              "output_tokens": 20,
+              "source": "provider"
+            }
+          }
+        }
+      ],
+      "outcome": "passed",
+      "code": "ok"
+    },
+    {
+      "name": "tools dropped before sending fail",
+      "probe": "tools",
+      "observations": [
+        {
+          "request_warnings": [
+            {
+              "code": "parameter_dropped",
+              "message": "warning from the test case",
+              "field": "tools"
+            }
+          ]
+        }
+      ],
+      "outcome": "failed",
+      "code": "dropped_by_adapter"
+    },
+    {
+      "name": "a dropped parameter without field counts as the feature",
+      "probe": "tools",
+      "observations": [
+        {
+          "request_warnings": [
+            {
+              "code": "parameter_dropped",
+              "message": "warning from the test case"
+            }
+          ]
+        }
+      ],
+      "outcome": "failed",
+      "code": "dropped_by_adapter"
+    },
+    {
+      "name": "a field inside the tools counts",
+      "probe": "tools",
+      "observations": [
+        {
+          "request_warnings": [
+            {
+              "code": "parameter_dropped",
+              "message": "warning from the test case",
+              "field": "tools[].strict"
+            }
+          ]
+        }
+      ],
+      "outcome": "failed",
+      "code": "dropped_by_adapter"
+    },
+    {
+      "name": "a similar name is not a field of the feature",
+      "probe": "tools",
+      "observations": [
+        {
+          "request_warnings": [
+            {
+              "code": "parameter_dropped",
+              "message": "warning from the test case",
+              "field": "tools_extra"
+            }
+          ],
+          "response": {
+            "id": "resp_01",
+            "model": "upstream-model",
+            "choices": [
+              {
+                "index": 0,
+                "output": {
+                  "role": "assistant",
+                  "content": [
+                    {
+                      "type": "tool_use",
+                      "call_id": "call_01",
+                      "name": "record_number",
+                      "input": {
+                        "kind": "json",
+                        "raw": "{\"n\":7}",
+                        "value": {
+                          "n": 7
+                        }
+                      }
+                    }
+                  ]
+                },
+                "stop_reason": "tool_use"
+              }
+            ],
+            "usage": {
+              "input_tokens": 120,
+              "output_tokens": 20,
+              "source": "provider"
+            }
+          }
+        }
+      ],
+      "outcome": "passed",
+      "code": "ok"
+    },
+    {
+      "name": "tool choice dropped on the response fails",
+      "probe": "tools",
+      "observations": [
+        {
+          "response": {
+            "id": "resp_01",
+            "model": "upstream-model",
+            "choices": [
+              {
+                "index": 0,
+                "output": {
+                  "role": "assistant",
+                  "content": [
+                    {
+                      "type": "tool_use",
+                      "call_id": "call_01",
+                      "name": "record_number",
+                      "input": {
+                        "kind": "json",
+                        "raw": "{\"n\":7}",
+                        "value": {
+                          "n": 7
+                        }
+                      }
+                    }
+                  ]
+                },
+                "stop_reason": "tool_use"
+              }
+            ],
+            "usage": {
+              "input_tokens": 120,
+              "output_tokens": 20,
+              "source": "provider"
+            },
+            "warnings": [
+              {
+                "code": "parameter_dropped",
+                "message": "warning from the test case",
+                "field": "tool_choice"
+              }
+            ]
+          }
+        }
+      ],
+      "outcome": "failed",
+      "code": "dropped_by_adapter"
+    },
+    {
+      "name": "the provider rejects the request",
+      "probe": "tools",
+      "observations": [
+        {
+          "error": {
+            "category": "invalid_request",
+            "retryable": false,
+            "message": "invalid_request from the test case"
+          }
+        }
+      ],
+      "outcome": "failed",
+      "code": "rejected_by_provider"
+    },
+    {
+      "name": "the gateway refuses the feature",
+      "probe": "tools",
+      "observations": [
+        {
+          "error": {
+            "category": "unsupported_feature",
+            "retryable": false,
+            "message": "unsupported_feature from the test case"
+          }
+        }
+      ],
+      "outcome": "failed",
+      "code": "dropped_by_adapter"
+    },
+    {
+      "name": "a call written in the text is no call",
+      "probe": "tools",
+      "observations": [
+        {
+          "response": {
+            "id": "resp_01",
+            "model": "upstream-model",
+            "choices": [
+              {
+                "index": 0,
+                "output": {
+                  "role": "assistant",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "{\"name\": \"record_number\", \"arguments\": {\"n\": 7}}"
+                    }
+                  ]
+                },
+                "stop_reason": "end_turn"
+              }
+            ],
+            "usage": {
+              "input_tokens": 120,
+              "output_tokens": 20,
+              "source": "provider"
+            }
+          }
+        }
+      ],
+      "outcome": "failed",
+      "code": "no_tool_call"
+    },
+    {
+      "name": "two calls",
+      "probe": "tools",
+      "observations": [
+        {
+          "response": {
+            "id": "resp_01",
+            "model": "upstream-model",
+            "choices": [
+              {
+                "index": 0,
+                "output": {
+                  "role": "assistant",
+                  "content": [
+                    {
+                      "type": "tool_use",
+                      "call_id": "call_01",
+                      "name": "record_number",
+                      "input": {
+                        "kind": "json",
+                        "raw": "{\"n\":7}",
+                        "value": {
+                          "n": 7
+                        }
+                      }
+                    },
+                    {
+                      "type": "tool_use",
+                      "call_id": "call_02",
+                      "name": "record_number",
+                      "input": {
+                        "kind": "json",
+                        "raw": "{\"n\":7}",
+                        "value": {
+                          "n": 7
+                        }
+                      }
+                    }
+                  ]
+                },
+                "stop_reason": "tool_use"
+              }
+            ],
+            "usage": {
+              "input_tokens": 120,
+              "output_tokens": 20,
+              "source": "provider"
+            }
+          }
+        }
+      ],
+      "outcome": "failed",
+      "code": "extra_tool_calls"
+    },
+    {
+      "name": "another function",
+      "probe": "tools",
+      "observations": [
+        {
+          "response": {
+            "id": "resp_01",
+            "model": "upstream-model",
+            "choices": [
+              {
+                "index": 0,
+                "output": {
+                  "role": "assistant",
+                  "content": [
+                    {
+                      "type": "tool_use",
+                      "call_id": "call_01",
+                      "name": "record_numbers",
+                      "input": {
+                        "kind": "json",
+                        "raw": "{\"n\":7}",
+                        "value": {
+                          "n": 7
+                        }
+                      }
+                    }
+                  ]
+                },
+                "stop_reason": "tool_use"
+              }
+            ],
+            "usage": {
+              "input_tokens": 120,
+              "output_tokens": 20,
+              "source": "provider"
+            }
+          }
+        }
+      ],
+      "outcome": "failed",
+      "code": "wrong_tool"
+    },
+    {
+      "name": "a string is not an integer",
+      "probe": "tools",
+      "observations": [
+        {
+          "response": {
+            "id": "resp_01",
+            "model": "upstream-model",
+            "choices": [
+              {
+                "index": 0,
+                "output": {
+                  "role": "assistant",
+                  "content": [
+                    {
+                      "type": "tool_use",
+                      "call_id": "call_01",
+                      "name": "record_number",
+                      "input": {
+                        "kind": "json",
+                        "raw": "{\"n\":\"7\"}",
+                        "value": {
+                          "n": "7"
+                        }
+                      }
+                    }
+                  ]
+                },
+                "stop_reason": "tool_use"
+              }
+            ],
+            "usage": {
+              "input_tokens": 120,
+              "output_tokens": 20,
+              "source": "provider"
+            }
+          }
+        }
+      ],
+      "outcome": "failed",
+      "code": "invalid_arguments"
+    },
+    {
+      "name": "arguments that are not JSON",
+      "probe": "tools",
+      "observations": [
+        {
+          "response": {
+            "id": "resp_01",
+            "model": "upstream-model",
+            "choices": [
+              {
+                "index": 0,
+                "output": {
+                  "role": "assistant",
+                  "content": [
+                    {
+                      "type": "tool_use",
+                      "call_id": "call_01",
+                      "name": "record_number",
+                      "input": {
+                        "kind": "text",
+                        "raw": "n=7"
+                      }
+                    }
+                  ]
+                },
+                "stop_reason": "tool_use"
+              }
+            ],
+            "usage": {
+              "input_tokens": 120,
+              "output_tokens": 20,
+              "source": "provider"
+            }
+          }
+        }
+      ],
+      "outcome": "failed",
+      "code": "invalid_arguments"
+    },
+    {
+      "name": "an extra argument",
+      "probe": "tools",
+      "observations": [
+        {
+          "response": {
+            "id": "resp_01",
+            "model": "upstream-model",
+            "choices": [
+              {
+                "index": 0,
+                "output": {
+                  "role": "assistant",
+                  "content": [
+                    {
+                      "type": "tool_use",
+                      "call_id": "call_01",
+                      "name": "record_number",
+                      "input": {
+                        "kind": "json",
+                        "raw": "{\"n\":7,\"m\":1}",
+                        "value": {
+                          "n": 7,
+                          "m": 1
+                        }
+                      }
+                    }
+                  ]
+                },
+                "stop_reason": "tool_use"
+              }
+            ],
+            "usage": {
+              "input_tokens": 120,
+              "output_tokens": 20,
+              "source": "provider"
+            }
+          }
+        }
+      ],
+      "outcome": "failed",
+      "code": "invalid_arguments"
+    },
+    {
+      "name": "NaN is not JSON",
+      "probe": "tools",
+      "observations": [
+        {
+          "response": {
+            "id": "resp_01",
+            "model": "upstream-model",
+            "choices": [
+              {
+                "index": 0,
+                "output": {
+                  "role": "assistant",
+                  "content": [
+                    {
+                      "type": "tool_use",
+                      "call_id": "call_01",
+                      "name": "record_number",
+                      "input": {
+                        "kind": "json",
+                        "raw": "{\"n\":NaN}",
+                        "value": {
+                          "n": NaN
+                        }
+                      }
+                    }
+                  ]
+                },
+                "stop_reason": "tool_use"
+              }
+            ],
+            "usage": {
+              "input_tokens": 120,
+              "output_tokens": 20,
+              "source": "provider"
+            }
+          }
+        }
+      ],
+      "outcome": "failed",
+      "code": "invalid_arguments"
+    },
+    {
+      "name": "another number",
+      "probe": "tools",
+      "observations": [
+        {
+          "response": {
+            "id": "resp_01",
+            "model": "upstream-model",
+            "choices": [
+              {
+                "index": 0,
+                "output": {
+                  "role": "assistant",
+                  "content": [
+                    {
+                      "type": "tool_use",
+                      "call_id": "call_01",
+                      "name": "record_number",
+                      "input": {
+                        "kind": "json",
+                        "raw": "{\"n\":8}",
+                        "value": {
+                          "n": 8
+                        }
+                      }
+                    }
+                  ]
+                },
+                "stop_reason": "tool_use"
+              }
+            ],
+            "usage": {
+              "input_tokens": 120,
+              "output_tokens": 20,
+              "source": "provider"
+            }
+          }
+        }
+      ],
+      "outcome": "failed",
+      "code": "wrong_value"
+    },
+    {
+      "name": "text cut by the output limit",
+      "probe": "tools",
+      "observations": [
+        {
+          "response": {
+            "id": "resp_01",
+            "model": "upstream-model",
+            "choices": [
+              {
+                "index": 0,
+                "output": {
+                  "role": "assistant",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "I will call record_number"
+                    }
+                  ]
+                },
+                "stop_reason": "max_tokens"
+              }
+            ],
+            "usage": {
+              "input_tokens": 120,
+              "output_tokens": 20,
+              "source": "provider"
+            }
+          }
+        }
+      ],
+      "outcome": "inconclusive",
+      "code": "truncated"
+    },
+    {
+      "name": "arguments cut by the output limit",
+      "probe": "tools",
+      "observations": [
+        {
+          "response": {
+            "id": "resp_01",
+            "model": "upstream-model",
+            "choices": [
+              {
+                "index": 0,
+                "output": {
+                  "role": "assistant",
+                  "content": [
+                    {
+                      "type": "tool_use",
+                      "call_id": "call_01",
+                      "name": "record_number",
+                      "input": {
+                        "kind": "json",
+                        "raw": "{\"n\":"
+                      }
+                    }
+                  ]
+                },
+                "stop_reason": "max_tokens"
+              }
+            ],
+            "usage": {
+              "input_tokens": 120,
+              "output_tokens": 20,
+              "source": "provider"
+            }
+          }
+        }
+      ],
+      "outcome": "inconclusive",
+      "code": "truncated"
+    },
+    {
+      "name": "a refusal",
+      "probe": "tools",
+      "observations": [
+        {
+          "response": {
+            "id": "resp_01",
+            "model": "upstream-model",
+            "choices": [
+              {
+                "index": 0,
+                "output": {
+                  "role": "assistant",
+                  "content": [
+                    {
+                      "type": "refusal",
+                      "text": "I cannot help"
+                    }
+                  ]
+                },
+                "stop_reason": "refusal"
+              }
+            ],
+            "usage": {
+              "input_tokens": 120,
+              "output_tokens": 20,
+              "source": "provider"
+            }
+          }
+        }
+      ],
+      "outcome": "inconclusive",
+      "code": "refused"
+    },
+    {
+      "name": "the content filter",
+      "probe": "tools",
+      "observations": [
+        {
+          "error": {
+            "category": "content_filter",
+            "retryable": false,
+            "message": "content_filter from the test case"
+          }
+        }
+      ],
+      "outcome": "inconclusive",
+      "code": "refused"
+    },
+    {
+      "name": "a refused credential",
+      "probe": "tools",
+      "observations": [
+        {
+          "error": {
+            "category": "authentication",
+            "retryable": false,
+            "message": "authentication from the test case"
+          }
+        }
+      ],
+      "outcome": "inconclusive",
+      "code": "credentials"
+    },
+    {
+      "name": "a forbidden model",
+      "probe": "tools",
+      "observations": [
+        {
+          "error": {
+            "category": "permission",
+            "retryable": false,
+            "message": "permission from the test case"
+          }
+        }
+      ],
+      "outcome": "inconclusive",
+      "code": "credentials"
+    },
+    {
+      "name": "an unknown model",
+      "probe": "tools",
+      "observations": [
+        {
+          "error": {
+            "category": "not_found",
+            "retryable": false,
+            "message": "not_found from the test case"
+          }
+        }
+      ],
+      "outcome": "inconclusive",
+      "code": "model_not_found"
+    },
+    {
+      "name": "rate limited",
+      "probe": "tools",
+      "observations": [
+        {
+          "error": {
+            "category": "rate_limited",
+            "retryable": true,
+            "message": "rate_limited from the test case"
+          }
+        }
+      ],
+      "outcome": "inconclusive",
+      "code": "rate_limited"
+    },
+    {
+      "name": "quota exceeded",
+      "probe": "tools",
+      "observations": [
+        {
+          "error": {
+            "category": "quota_exceeded",
+            "retryable": false,
+            "message": "quota_exceeded from the test case"
+          }
+        }
+      ],
+      "outcome": "inconclusive",
+      "code": "rate_limited"
+    },
+    {
+      "name": "a timeout",
+      "probe": "tools",
+      "observations": [
+        {
+          "error": {
+            "category": "timeout",
+            "retryable": true,
+            "message": "timeout from the test case"
+          }
+        }
+      ],
+      "outcome": "inconclusive",
+      "code": "timeout"
+    },
+    {
+      "name": "an overloaded provider",
+      "probe": "tools",
+      "observations": [
+        {
+          "error": {
+            "category": "provider_overloaded",
+            "retryable": true,
+            "message": "provider_overloaded from the test case"
+          }
+        }
+      ],
+      "outcome": "inconclusive",
+      "code": "provider_error"
+    },
+    {
+      "name": "a provider error",
+      "probe": "tools",
+      "observations": [
+        {
+          "error": {
+            "category": "provider_error",
+            "retryable": true,
+            "message": "provider_error from the test case"
+          }
+        }
+      ],
+      "outcome": "inconclusive",
+      "code": "provider_error"
+    },
+    {
+      "name": "an internal error",
+      "probe": "tools",
+      "observations": [
+        {
+          "error": {
+            "category": "internal",
+            "retryable": false,
+            "message": "internal from the test case"
+          }
+        }
+      ],
+      "outcome": "inconclusive",
+      "code": "provider_error"
+    },
+    {
+      "name": "a context too small",
+      "probe": "tools",
+      "observations": [
+        {
+          "error": {
+            "category": "context_exceeded",
+            "retryable": false,
+            "message": "context_exceeded from the test case"
+          }
+        }
+      ],
+      "outcome": "inconclusive",
+      "code": "context_exceeded"
+    },
+    {
+      "name": "stopped by the context",
+      "probe": "tools",
+      "observations": [
+        {
+          "response": {
+            "id": "resp_01",
+            "model": "upstream-model",
+            "choices": [
+              {
+                "index": 0,
+                "output": {
+                  "role": "assistant",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": ""
+                    }
+                  ]
+                },
+                "stop_reason": "context_exceeded"
+              }
+            ],
+            "usage": {
+              "input_tokens": 120,
+              "output_tokens": 20,
+              "source": "provider"
+            }
+          }
+        }
+      ],
+      "outcome": "inconclusive",
+      "code": "context_exceeded"
+    },
+    {
+      "name": "a budget that blocks",
+      "probe": "tools",
+      "observations": [
+        {
+          "node": "budget_exceeded"
+        }
+      ],
+      "outcome": "inconclusive",
+      "code": "budget_exceeded"
+    },
+    {
+      "name": "the cost cap",
+      "probe": "tools",
+      "observations": [
+        {
+          "node": "cost_cap"
+        }
+      ],
+      "outcome": "inconclusive",
+      "code": "cost_cap"
+    },
+    {
+      "name": "an old snapshot",
+      "probe": "tools",
+      "observations": [
+        {
+          "node": "snapshot_behind"
+        }
+      ],
+      "outcome": "inconclusive",
+      "code": "snapshot_behind"
+    },
+    {
+      "name": "a deployment the node does not have",
+      "probe": "tools",
+      "observations": [
+        {
+          "node": "deployment_missing"
+        }
+      ],
+      "outcome": "inconclusive",
+      "code": "deployment_missing"
+    },
+    {
+      "name": "an expired test",
+      "probe": "tools",
+      "observations": [
+        {
+          "node": "expired"
+        }
+      ],
+      "outcome": "inconclusive",
+      "code": "expired"
+    },
+    {
+      "name": "no node took the test",
+      "probe": "tools",
+      "observations": [
+        {
+          "node": "node_unavailable"
+        }
+      ],
+      "outcome": "inconclusive",
+      "code": "node_unavailable"
+    },
+    {
+      "name": "a streamed call passes",
+      "probe": "streaming_tools",
+      "observations": [
+        {
+          "stream": [
+            {
+              "type": "response_start",
+              "id": "resp_01",
+              "model": "upstream-model"
+            },
+            {
+              "type": "block_start",
+              "index": 0,
+              "block": {
+                "type": "tool_use",
+                "call_id": "call_01",
+                "name": "record_number",
+                "input_kind": "json"
+              }
+            },
+            {
+              "type": "tool_input_delta",
+              "index": 0,
+              "raw": "{\"n\":"
+            },
+            {
+              "type": "tool_input_delta",
+              "index": 0,
+              "raw": "7}"
+            },
+            {
+              "type": "block_end",
+              "index": 0,
+              "block": {
+                "type": "tool_use",
+                "call_id": "call_01",
+                "name": "record_number",
+                "input": {
+                  "kind": "json",
+                  "raw": "{\"n\":7}",
+                  "value": {
+                    "n": 7
+                  }
+                }
+              }
+            },
+            {
+              "type": "choice_end",
+              "stop_reason": "tool_use"
+            },
+            {
+              "type": "response_end",
+              "usage": {
+                "input_tokens": 120,
+                "output_tokens": 20,
+                "source": "provider"
+              }
+            }
+          ]
+        }
+      ],
+      "outcome": "passed",
+      "code": "ok"
+    },
+    {
+      "name": "the whole call in block_end",
+      "probe": "streaming_tools",
+      "observations": [
+        {
+          "stream": [
+            {
+              "type": "response_start",
+              "id": "resp_01",
+              "model": "upstream-model"
+            },
+            {
+              "type": "block_start",
+              "index": 0,
+              "block": {
+                "type": "tool_use",
+                "call_id": "call_01",
+                "name": "record_number",
+                "input_kind": "json"
+              }
+            },
+            {
+              "type": "block_end",
+              "index": 0,
+              "block": {
+                "type": "tool_use",
+                "call_id": "call_01",
+                "name": "record_number",
+                "input": {
+                  "kind": "json",
+                  "raw": "{\"n\":7}",
+                  "value": {
+                    "n": 7
+                  }
+                }
+              }
+            },
+            {
+              "type": "choice_end",
+              "stop_reason": "tool_use"
+            },
+            {
+              "type": "response_end",
+              "usage": {
+                "input_tokens": 120,
+                "output_tokens": 20,
+                "source": "provider"
+              }
+            }
+          ]
+        }
+      ],
+      "outcome": "passed",
+      "code": "ok"
+    },
+    {
+      "name": "fragments that do not give the call",
+      "probe": "streaming_tools",
+      "observations": [
+        {
+          "stream": [
+            {
+              "type": "response_start",
+              "id": "resp_01",
+              "model": "upstream-model"
+            },
+            {
+              "type": "block_start",
+              "index": 0,
+              "block": {
+                "type": "tool_use",
+                "call_id": "call_01",
+                "name": "record_number",
+                "input_kind": "json"
+              }
+            },
+            {
+              "type": "tool_input_delta",
+              "index": 0,
+              "raw": "{\"n\":"
+            },
+            {
+              "type": "tool_input_delta",
+              "index": 0,
+              "raw": "8}"
+            },
+            {
+              "type": "block_end",
+              "index": 0,
+              "block": {
+                "type": "tool_use",
+                "call_id": "call_01",
+                "name": "record_number",
+                "input": {
+                  "kind": "json",
+                  "raw": "{\"n\":7}",
+                  "value": {
+                    "n": 7
+                  }
+                }
+              }
+            },
+            {
+              "type": "choice_end",
+              "stop_reason": "tool_use"
+            },
+            {
+              "type": "response_end",
+              "usage": {
+                "input_tokens": 120,
+                "output_tokens": 20,
+                "source": "provider"
+              }
+            }
+          ]
+        }
+      ],
+      "outcome": "failed",
+      "code": "stream_mismatch"
+    },
+    {
+      "name": "a stream without its end",
+      "probe": "streaming_tools",
+      "observations": [
+        {
+          "stream": [
+            {
+              "type": "response_start",
+              "id": "resp_01",
+              "model": "upstream-model"
+            },
+            {
+              "type": "block_start",
+              "index": 0,
+              "block": {
+                "type": "tool_use",
+                "call_id": "call_01",
+                "name": "record_number",
+                "input_kind": "json"
+              }
+            },
+            {
+              "type": "tool_input_delta",
+              "index": 0,
+              "raw": "{\"n\":"
+            },
+            {
+              "type": "tool_input_delta",
+              "index": 0,
+              "raw": "7}"
+            },
+            {
+              "type": "block_end",
+              "index": 0,
+              "block": {
+                "type": "tool_use",
+                "call_id": "call_01",
+                "name": "record_number",
+                "input": {
+                  "kind": "json",
+                  "raw": "{\"n\":7}",
+                  "value": {
+                    "n": 7
+                  }
+                }
+              }
+            },
+            {
+              "type": "choice_end",
+              "stop_reason": "tool_use"
+            }
+          ]
+        }
+      ],
+      "outcome": "inconclusive",
+      "code": "stream_interrupted"
+    },
+    {
+      "name": "an error inside the stream",
+      "probe": "streaming_tools",
+      "observations": [
+        {
+          "stream": [
+            {
+              "type": "response_start",
+              "id": "resp_01",
+              "model": "upstream-model"
+            },
+            {
+              "type": "block_start",
+              "index": 0,
+              "block": {
+                "type": "tool_use",
+                "call_id": "call_01",
+                "name": "record_number",
+                "input_kind": "json"
+              }
+            },
+            {
+              "type": "tool_input_delta",
+              "index": 0,
+              "raw": "{\"n\":"
+            },
+            {
+              "type": "error",
+              "error": {
+                "category": "rate_limited",
+                "retryable": true,
+                "message": "rate_limited from the test case"
+              }
+            }
+          ]
+        }
+      ],
+      "outcome": "inconclusive",
+      "code": "rate_limited"
+    },
+    {
+      "name": "a streamed answer without a call",
+      "probe": "streaming_tools",
+      "observations": [
+        {
+          "stream": [
+            {
+              "type": "response_start",
+              "id": "resp_01",
+              "model": "upstream-model"
+            },
+            {
+              "type": "block_start",
+              "index": 0,
+              "block": {
+                "type": "text"
+              }
+            },
+            {
+              "type": "text_delta",
+              "index": 0,
+              "text": "Sure, 7."
+            },
+            {
+              "type": "block_end",
+              "index": 0,
+              "block": {
+                "type": "text",
+                "text": "Sure, 7."
+              }
+            },
+            {
+              "type": "choice_end",
+              "stop_reason": "end_turn"
+            },
+            {
+              "type": "response_end",
+              "usage": {
+                "input_tokens": 120,
+                "output_tokens": 20,
+                "source": "provider"
+              }
+            }
+          ]
+        }
+      ],
+      "outcome": "failed",
+      "code": "no_tool_call"
+    },
+    {
+      "name": "streaming dropped before sending",
+      "probe": "streaming_tools",
+      "observations": [
+        {
+          "request_warnings": [
+            {
+              "code": "parameter_dropped",
+              "message": "warning from the test case",
+              "field": "stream"
+            }
+          ]
+        }
+      ],
+      "outcome": "failed",
+      "code": "dropped_by_adapter"
+    },
+    {
+      "name": "tools dropped at the end of the stream",
+      "probe": "streaming_tools",
+      "observations": [
+        {
+          "stream": [
+            {
+              "type": "response_start",
+              "id": "resp_01",
+              "model": "upstream-model"
+            },
+            {
+              "type": "block_start",
+              "index": 0,
+              "block": {
+                "type": "tool_use",
+                "call_id": "call_01",
+                "name": "record_number",
+                "input_kind": "json"
+              }
+            },
+            {
+              "type": "tool_input_delta",
+              "index": 0,
+              "raw": "{\"n\":"
+            },
+            {
+              "type": "tool_input_delta",
+              "index": 0,
+              "raw": "7}"
+            },
+            {
+              "type": "block_end",
+              "index": 0,
+              "block": {
+                "type": "tool_use",
+                "call_id": "call_01",
+                "name": "record_number",
+                "input": {
+                  "kind": "json",
+                  "raw": "{\"n\":7}",
+                  "value": {
+                    "n": 7
+                  }
+                }
+              }
+            },
+            {
+              "type": "choice_end",
+              "stop_reason": "tool_use"
+            },
+            {
+              "type": "response_end",
+              "usage": {
+                "input_tokens": 120,
+                "output_tokens": 20,
+                "source": "provider"
+              },
+              "warnings": [
+                {
+                  "code": "parameter_dropped",
+                  "message": "warning from the test case",
+                  "field": "tools[].parameters"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "outcome": "failed",
+      "code": "dropped_by_adapter"
+    },
+    {
+      "name": "JSON valid for the schema passes",
+      "probe": "structured_output",
+      "observations": [
+        {
+          "response": {
+            "id": "resp_01",
+            "model": "upstream-model",
+            "choices": [
+              {
+                "index": 0,
+                "output": {
+                  "role": "assistant",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "{\"color\":\"blue\"}"
+                    }
+                  ]
+                },
+                "stop_reason": "end_turn"
+              }
+            ],
+            "usage": {
+              "input_tokens": 120,
+              "output_tokens": 20,
+              "source": "provider"
+            }
+          }
+        }
+      ],
+      "outcome": "passed",
+      "code": "ok"
+    },
+    {
+      "name": "any value of the schema passes, with spaces around",
+      "probe": "structured_output",
+      "observations": [
+        {
+          "response": {
+            "id": "resp_01",
+            "model": "upstream-model",
+            "choices": [
+              {
+                "index": 0,
+                "output": {
+                  "role": "assistant",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "\n{\"color\": \"red\"}\n"
+                    }
+                  ]
+                },
+                "stop_reason": "end_turn"
+              }
+            ],
+            "usage": {
+              "input_tokens": 120,
+              "output_tokens": 20,
+              "source": "provider"
+            }
+          }
+        }
+      ],
+      "outcome": "passed",
+      "code": "ok"
+    },
+    {
+      "name": "JSON inside a markdown fence",
+      "probe": "structured_output",
+      "observations": [
+        {
+          "response": {
+            "id": "resp_01",
+            "model": "upstream-model",
+            "choices": [
+              {
+                "index": 0,
+                "output": {
+                  "role": "assistant",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "```json\n{\"color\":\"blue\"}\n```"
+                    }
+                  ]
+                },
+                "stop_reason": "end_turn"
+              }
+            ],
+            "usage": {
+              "input_tokens": 120,
+              "output_tokens": 20,
+              "source": "provider"
+            }
+          }
+        }
+      ],
+      "outcome": "failed",
+      "code": "invalid_json"
+    },
+    {
+      "name": "NaN is not JSON text",
+      "probe": "structured_output",
+      "observations": [
+        {
+          "response": {
+            "id": "resp_01",
+            "model": "upstream-model",
+            "choices": [
+              {
+                "index": 0,
+                "output": {
+                  "role": "assistant",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "NaN"
+                    }
+                  ]
+                },
+                "stop_reason": "end_turn"
+              }
+            ],
+            "usage": {
+              "input_tokens": 120,
+              "output_tokens": 20,
+              "source": "provider"
+            }
+          }
+        }
+      ],
+      "outcome": "failed",
+      "code": "invalid_json"
+    },
+    {
+      "name": "a field with another name",
+      "probe": "structured_output",
+      "observations": [
+        {
+          "response": {
+            "id": "resp_01",
+            "model": "upstream-model",
+            "choices": [
+              {
+                "index": 0,
+                "output": {
+                  "role": "assistant",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "{\"colour\":\"blue\"}"
+                    }
+                  ]
+                },
+                "stop_reason": "end_turn"
+              }
+            ],
+            "usage": {
+              "input_tokens": 120,
+              "output_tokens": 20,
+              "source": "provider"
+            }
+          }
+        }
+      ],
+      "outcome": "failed",
+      "code": "schema_mismatch"
+    },
+    {
+      "name": "a value outside the enum",
+      "probe": "structured_output",
+      "observations": [
+        {
+          "response": {
+            "id": "resp_01",
+            "model": "upstream-model",
+            "choices": [
+              {
+                "index": 0,
+                "output": {
+                  "role": "assistant",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "{\"color\":\"azure\"}"
+                    }
+                  ]
+                },
+                "stop_reason": "end_turn"
+              }
+            ],
+            "usage": {
+              "input_tokens": 120,
+              "output_tokens": 20,
+              "source": "provider"
+            }
+          }
+        }
+      ],
+      "outcome": "failed",
+      "code": "schema_mismatch"
+    },
+    {
+      "name": "the format dropped before sending",
+      "probe": "structured_output",
+      "observations": [
+        {
+          "request_warnings": [
+            {
+              "code": "parameter_dropped",
+              "message": "warning from the test case",
+              "field": "output_format"
+            }
+          ]
+        }
+      ],
+      "outcome": "failed",
+      "code": "dropped_by_adapter"
+    },
+    {
+      "name": "JSON cut by the output limit",
+      "probe": "structured_output",
+      "observations": [
+        {
+          "response": {
+            "id": "resp_01",
+            "model": "upstream-model",
+            "choices": [
+              {
+                "index": 0,
+                "output": {
+                  "role": "assistant",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "{\"col"
+                    }
+                  ]
+                },
+                "stop_reason": "max_tokens"
+              }
+            ],
+            "usage": {
+              "input_tokens": 120,
+              "output_tokens": 20,
+              "source": "provider"
+            }
+          }
+        }
+      ],
+      "outcome": "inconclusive",
+      "code": "truncated"
+    },
+    {
+      "name": "both colors named",
+      "probe": "vision",
+      "colors": [
+        "red",
+        "blue"
+      ],
+      "observations": [
+        {
+          "response": {
+            "id": "resp_01",
+            "model": "upstream-model",
+            "choices": [
+              {
+                "index": 0,
+                "output": {
+                  "role": "assistant",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "Red."
+                    }
+                  ]
+                },
+                "stop_reason": "end_turn"
+              }
+            ],
+            "usage": {
+              "input_tokens": 120,
+              "output_tokens": 20,
+              "source": "provider"
+            }
+          }
+        },
+        {
+          "response": {
+            "id": "resp_01",
+            "model": "upstream-model",
+            "choices": [
+              {
+                "index": 0,
+                "output": {
+                  "role": "assistant",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "blue"
+                    }
+                  ]
+                },
+                "stop_reason": "end_turn"
+              }
+            ],
+            "usage": {
+              "input_tokens": 120,
+              "output_tokens": 20,
+              "source": "provider"
+            }
+          }
+        }
+      ],
+      "outcome": "passed",
+      "code": "ok"
+    },
+    {
+      "name": "the same color twice",
+      "probe": "vision",
+      "colors": [
+        "green",
+        "green"
+      ],
+      "observations": [
+        {
+          "response": {
+            "id": "resp_01",
+            "model": "upstream-model",
+            "choices": [
+              {
+                "index": 0,
+                "output": {
+                  "role": "assistant",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "Green"
+                    }
+                  ]
+                },
+                "stop_reason": "end_turn"
+              }
+            ],
+            "usage": {
+              "input_tokens": 120,
+              "output_tokens": 20,
+              "source": "provider"
+            }
+          }
+        },
+        {
+          "response": {
+            "id": "resp_01",
+            "model": "upstream-model",
+            "choices": [
+              {
+                "index": 0,
+                "output": {
+                  "role": "assistant",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "green."
+                    }
+                  ]
+                },
+                "stop_reason": "end_turn"
+              }
+            ],
+            "usage": {
+              "input_tokens": 120,
+              "output_tokens": 20,
+              "source": "provider"
+            }
+          }
+        }
+      ],
+      "outcome": "passed",
+      "code": "ok"
+    },
+    {
+      "name": "capitals and punctuation",
+      "probe": "vision",
+      "colors": [
+        "yellow",
+        "red"
+      ],
+      "observations": [
+        {
+          "response": {
+            "id": "resp_01",
+            "model": "upstream-model",
+            "choices": [
+              {
+                "index": 0,
+                "output": {
+                  "role": "assistant",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "YELLOW!"
+                    }
+                  ]
+                },
+                "stop_reason": "end_turn"
+              }
+            ],
+            "usage": {
+              "input_tokens": 120,
+              "output_tokens": 20,
+              "source": "provider"
+            }
+          }
+        },
+        {
+          "response": {
+            "id": "resp_01",
+            "model": "upstream-model",
+            "choices": [
+              {
+                "index": 0,
+                "output": {
+                  "role": "assistant",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "It is red."
+                    }
+                  ]
+                },
+                "stop_reason": "end_turn"
+              }
+            ],
+            "usage": {
+              "input_tokens": 120,
+              "output_tokens": 20,
+              "source": "provider"
+            }
+          }
+        }
+      ],
+      "outcome": "passed",
+      "code": "ok"
+    },
+    {
+      "name": "the second color is wrong",
+      "probe": "vision",
+      "colors": [
+        "red",
+        "blue"
+      ],
+      "observations": [
+        {
+          "response": {
+            "id": "resp_01",
+            "model": "upstream-model",
+            "choices": [
+              {
+                "index": 0,
+                "output": {
+                  "role": "assistant",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "Red."
+                    }
+                  ]
+                },
+                "stop_reason": "end_turn"
+              }
+            ],
+            "usage": {
+              "input_tokens": 120,
+              "output_tokens": 20,
+              "source": "provider"
+            }
+          }
+        },
+        {
+          "response": {
+            "id": "resp_01",
+            "model": "upstream-model",
+            "choices": [
+              {
+                "index": 0,
+                "output": {
+                  "role": "assistant",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "Green"
+                    }
+                  ]
+                },
+                "stop_reason": "end_turn"
+              }
+            ],
+            "usage": {
+              "input_tokens": 120,
+              "output_tokens": 20,
+              "source": "provider"
+            }
+          }
+        }
+      ],
+      "outcome": "failed",
+      "code": "wrong_color"
+    },
+    {
+      "name": "two colors named",
+      "probe": "vision",
+      "colors": [
+        "red",
+        "blue"
+      ],
+      "observations": [
+        {
+          "response": {
+            "id": "resp_01",
+            "model": "upstream-model",
+            "choices": [
+              {
+                "index": 0,
+                "output": {
+                  "role": "assistant",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "Red or blue"
+                    }
+                  ]
+                },
+                "stop_reason": "end_turn"
+              }
+            ],
+            "usage": {
+              "input_tokens": 120,
+              "output_tokens": 20,
+              "source": "provider"
+            }
+          }
+        },
+        {
+          "response": {
+            "id": "resp_01",
+            "model": "upstream-model",
+            "choices": [
+              {
+                "index": 0,
+                "output": {
+                  "role": "assistant",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "blue"
+                    }
+                  ]
+                },
+                "stop_reason": "end_turn"
+              }
+            ],
+            "usage": {
+              "input_tokens": 120,
+              "output_tokens": 20,
+              "source": "provider"
+            }
+          }
+        }
+      ],
+      "outcome": "failed",
+      "code": "wrong_color"
+    },
+    {
+      "name": "a word that only contains the color",
+      "probe": "vision",
+      "colors": [
+        "red",
+        "blue"
+      ],
+      "observations": [
+        {
+          "response": {
+            "id": "resp_01",
+            "model": "upstream-model",
+            "choices": [
+              {
+                "index": 0,
+                "output": {
+                  "role": "assistant",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "Reddish"
+                    }
+                  ]
+                },
+                "stop_reason": "end_turn"
+              }
+            ],
+            "usage": {
+              "input_tokens": 120,
+              "output_tokens": 20,
+              "source": "provider"
+            }
+          }
+        },
+        {
+          "response": {
+            "id": "resp_01",
+            "model": "upstream-model",
+            "choices": [
+              {
+                "index": 0,
+                "output": {
+                  "role": "assistant",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "blue"
+                    }
+                  ]
+                },
+                "stop_reason": "end_turn"
+              }
+            ],
+            "usage": {
+              "input_tokens": 120,
+              "output_tokens": 20,
+              "source": "provider"
+            }
+          }
+        }
+      ],
+      "outcome": "failed",
+      "code": "wrong_color"
+    },
+    {
+      "name": "a compound of two colors",
+      "probe": "vision",
+      "colors": [
+        "red",
+        "blue"
+      ],
+      "observations": [
+        {
+          "response": {
+            "id": "resp_01",
+            "model": "upstream-model",
+            "choices": [
+              {
+                "index": 0,
+                "output": {
+                  "role": "assistant",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "red"
+                    }
+                  ]
+                },
+                "stop_reason": "end_turn"
+              }
+            ],
+            "usage": {
+              "input_tokens": 120,
+              "output_tokens": 20,
+              "source": "provider"
+            }
+          }
+        },
+        {
+          "response": {
+            "id": "resp_01",
+            "model": "upstream-model",
+            "choices": [
+              {
+                "index": 0,
+                "output": {
+                  "role": "assistant",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "The image is blue-green"
+                    }
+                  ]
+                },
+                "stop_reason": "end_turn"
+              }
+            ],
+            "usage": {
+              "input_tokens": 120,
+              "output_tokens": 20,
+              "source": "provider"
+            }
+          }
+        }
+      ],
+      "outcome": "failed",
+      "code": "wrong_color"
+    },
+    {
+      "name": "one answer and one timeout",
+      "probe": "vision",
+      "colors": [
+        "red",
+        "blue"
+      ],
+      "observations": [
+        {
+          "response": {
+            "id": "resp_01",
+            "model": "upstream-model",
+            "choices": [
+              {
+                "index": 0,
+                "output": {
+                  "role": "assistant",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "red"
+                    }
+                  ]
+                },
+                "stop_reason": "end_turn"
+              }
+            ],
+            "usage": {
+              "input_tokens": 120,
+              "output_tokens": 20,
+              "source": "provider"
+            }
+          }
+        },
+        {
+          "error": {
+            "category": "timeout",
+            "retryable": true,
+            "message": "timeout from the test case"
+          }
+        }
+      ],
+      "outcome": "inconclusive",
+      "code": "timeout"
+    },
+    {
+      "name": "a failure wins over a timeout",
+      "probe": "vision",
+      "colors": [
+        "red",
+        "blue"
+      ],
+      "observations": [
+        {
+          "error": {
+            "category": "timeout",
+            "retryable": true,
+            "message": "timeout from the test case"
+          }
+        },
+        {
+          "response": {
+            "id": "resp_01",
+            "model": "upstream-model",
+            "choices": [
+              {
+                "index": 0,
+                "output": {
+                  "role": "assistant",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "red"
+                    }
+                  ]
+                },
+                "stop_reason": "end_turn"
+              }
+            ],
+            "usage": {
+              "input_tokens": 120,
+              "output_tokens": 20,
+              "source": "provider"
+            }
+          }
+        }
+      ],
+      "outcome": "failed",
+      "code": "wrong_color"
+    },
+    {
+      "name": "images dropped before sending stop the probe",
+      "probe": "vision",
+      "colors": [
+        "red",
+        "blue"
+      ],
+      "observations": [
+        {
+          "request_warnings": [
+            {
+              "code": "parameter_dropped",
+              "message": "warning from the test case",
+              "field": "messages[].content[]"
+            }
+          ]
+        }
+      ],
+      "outcome": "failed",
+      "code": "dropped_by_adapter"
+    },
+    {
+      "name": "the cost cap before the second image",
+      "probe": "vision",
+      "colors": [
+        "red",
+        "blue"
+      ],
+      "observations": [
+        {
+          "response": {
+            "id": "resp_01",
+            "model": "upstream-model",
+            "choices": [
+              {
+                "index": 0,
+                "output": {
+                  "role": "assistant",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "red"
+                    }
+                  ]
+                },
+                "stop_reason": "end_turn"
+              }
+            ],
+            "usage": {
+              "input_tokens": 120,
+              "output_tokens": 20,
+              "source": "provider"
+            }
+          }
+        },
+        {
+          "node": "cost_cap"
+        }
+      ],
+      "outcome": "inconclusive",
+      "code": "cost_cap"
+    },
+    {
+      "name": "a reasoning block",
+      "probe": "reasoning",
+      "observations": [
+        {
+          "response": {
+            "id": "resp_01",
+            "model": "upstream-model",
+            "choices": [
+              {
+                "index": 0,
+                "output": {
+                  "role": "assistant",
+                  "content": [
+                    {
+                      "type": "reasoning",
+                      "text": "From 9:40 to 11:15 is 95 minutes."
+                    },
+                    {
+                      "type": "text",
+                      "text": "95"
+                    }
+                  ]
+                },
+                "stop_reason": "end_turn"
+              }
+            ],
+            "usage": {
+              "input_tokens": 120,
+              "output_tokens": 20,
+              "source": "provider"
+            }
+          }
+        }
+      ],
+      "outcome": "passed",
+      "code": "ok"
+    },
+    {
+      "name": "an encrypted reasoning block",
+      "probe": "reasoning",
+      "observations": [
+        {
+          "response": {
+            "id": "resp_01",
+            "model": "upstream-model",
+            "choices": [
+              {
+                "index": 0,
+                "output": {
+                  "role": "assistant",
+                  "content": [
+                    {
+                      "type": "redacted_reasoning",
+                      "opaque": {
+                        "origin": {
+                          "family": "anthropic",
+                          "deployment": "dep_0123456789"
+                        },
+                        "signature": "c2lnbmF0dXJl"
+                      }
+                    },
+                    {
+                      "type": "text",
+                      "text": "95"
+                    }
+                  ]
+                },
+                "stop_reason": "end_turn"
+              }
+            ],
+            "usage": {
+              "input_tokens": 120,
+              "output_tokens": 20,
+              "source": "provider"
+            }
+          }
+        }
+      ],
+      "outcome": "passed",
+      "code": "ok"
+    },
+    {
+      "name": "only reasoning tokens",
+      "probe": "reasoning",
+      "observations": [
+        {
+          "response": {
+            "id": "resp_01",
+            "model": "upstream-model",
+            "choices": [
+              {
+                "index": 0,
+                "output": {
+                  "role": "assistant",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "95"
+                    }
+                  ]
+                },
+                "stop_reason": "end_turn"
+              }
+            ],
+            "usage": {
+              "input_tokens": 120,
+              "output_tokens": 20,
+              "source": "provider",
+              "reasoning_tokens": 120
+            }
+          }
+        }
+      ],
+      "outcome": "passed",
+      "code": "ok"
+    },
+    {
+      "name": "neither blocks nor tokens",
+      "probe": "reasoning",
+      "observations": [
+        {
+          "response": {
+            "id": "resp_01",
+            "model": "upstream-model",
+            "choices": [
+              {
+                "index": 0,
+                "output": {
+                  "role": "assistant",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "95"
+                    }
+                  ]
+                },
+                "stop_reason": "end_turn"
+              }
+            ],
+            "usage": {
+              "input_tokens": 120,
+              "output_tokens": 20,
+              "source": "provider",
+              "reasoning_tokens": 0
+            }
+          }
+        }
+      ],
+      "outcome": "failed",
+      "code": "no_reasoning"
+    },
+    {
+      "name": "reasoning dropped before sending",
+      "probe": "reasoning",
+      "observations": [
+        {
+          "request_warnings": [
+            {
+              "code": "parameter_dropped",
+              "message": "warning from the test case",
+              "field": "reasoning"
+            }
+          ]
+        }
+      ],
+      "outcome": "failed",
+      "code": "dropped_by_adapter"
+    },
+    {
+      "name": "an approximated effort does not decide",
+      "probe": "reasoning",
+      "observations": [
+        {
+          "request_warnings": [
+            {
+              "code": "feature_approximated",
+              "message": "warning from the test case",
+              "field": "reasoning.effort"
+            }
+          ],
+          "response": {
+            "id": "resp_01",
+            "model": "upstream-model",
+            "choices": [
+              {
+                "index": 0,
+                "output": {
+                  "role": "assistant",
+                  "content": [
+                    {
+                      "type": "reasoning",
+                      "text": "95 minutes"
+                    },
+                    {
+                      "type": "text",
+                      "text": "95"
+                    }
+                  ]
+                },
+                "stop_reason": "end_turn"
+              }
+            ],
+            "usage": {
+              "input_tokens": 120,
+              "output_tokens": 20,
+              "source": "provider"
+            }
+          }
+        }
+      ],
+      "outcome": "passed",
+      "code": "ok"
+    },
+    {
+      "name": "effort dropped on the response",
+      "probe": "reasoning",
+      "observations": [
+        {
+          "response": {
+            "id": "resp_01",
+            "model": "upstream-model",
+            "choices": [
+              {
+                "index": 0,
+                "output": {
+                  "role": "assistant",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "95"
+                    }
+                  ]
+                },
+                "stop_reason": "end_turn"
+              }
+            ],
+            "usage": {
+              "input_tokens": 120,
+              "output_tokens": 20,
+              "source": "provider"
+            },
+            "warnings": [
+              {
+                "code": "parameter_dropped",
+                "message": "warning from the test case",
+                "field": "reasoning.effort"
+              }
+            ]
+          }
+        }
+      ],
+      "outcome": "failed",
+      "code": "dropped_by_adapter"
+    },
+    {
+      "name": "text cut before any reasoning",
+      "probe": "reasoning",
+      "observations": [
+        {
+          "response": {
+            "id": "resp_01",
+            "model": "upstream-model",
+            "choices": [
+              {
+                "index": 0,
+                "output": {
+                  "role": "assistant",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "Let me think"
+                    }
+                  ]
+                },
+                "stop_reason": "max_tokens"
+              }
+            ],
+            "usage": {
+              "input_tokens": 120,
+              "output_tokens": 20,
+              "source": "provider"
+            }
+          }
+        }
+      ],
+      "outcome": "inconclusive",
+      "code": "truncated"
+    }
+  ],
+  "estimates": [
+    {
+      "name": "the whole suite at 3 and 15 per million",
+      "probes": [
+        "tools",
+        "streaming_tools",
+        "structured_output",
+        "vision",
+        "reasoning"
+      ],
+      "local": false,
+      "price": {
+        "input_per_mtok": "3",
+        "output_per_mtok": "15"
+      },
+      "amount": "0.11652",
+      "confirmation": "max_cost"
+    },
+    {
+      "name": "one probe with a price per request",
+      "probes": [
+        "tools"
+      ],
+      "local": false,
+      "price": {
+        "input_per_mtok": "0.1",
+        "output_per_mtok": "0.4",
+        "per_request": "0.001"
+      },
+      "amount": "0.0014396",
+      "confirmation": "max_cost"
+    },
+    {
+      "name": "a remote deployment without price",
+      "probes": [
+        "tools",
+        "streaming_tools",
+        "structured_output",
+        "vision",
+        "reasoning"
+      ],
+      "local": false,
+      "confirmation": "accept_unknown_cost"
+    },
+    {
+      "name": "a local deployment without price",
+      "probes": [
+        "tools",
+        "streaming_tools",
+        "structured_output",
+        "vision",
+        "reasoning"
+      ],
+      "local": true,
+      "confirmation": "none"
+    },
+    {
+      "name": "a local deployment with a price asks nothing",
+      "probes": [
+        "vision"
+      ],
+      "local": true,
+      "price": {
+        "input_per_mtok": "3",
+        "output_per_mtok": "15"
+      },
+      "amount": "0.03672",
+      "confirmation": "none"
+    },
+    {
+      "name": "rounded up to ten decimals",
+      "probes": [
+        "tools"
+      ],
+      "local": false,
+      "price": {
+        "input_per_mtok": "0.0000000001"
+      },
+      "amount": "0.0000000001",
+      "confirmation": "max_cost"
+    },
+    {
+      "name": "a zero price still asks for the confirmation",
+      "probes": [
+        "tools"
+      ],
+      "local": false,
+      "price": {
+        "input_per_mtok": "0",
+        "output_per_mtok": "0"
+      },
+      "amount": "0",
+      "confirmation": "max_cost"
+    }
+  ],
+  "caps": [
+    {
+      "name": "the first request fits",
+      "probe": "tools",
+      "request": 0,
+      "price": {
+        "input_per_mtok": "3",
+        "output_per_mtok": "15"
+      },
+      "spent": "0",
+      "max_cost": "0.05",
+      "allowed": true
+    },
+    {
+      "name": "exactly at the cap",
+      "probe": "tools",
+      "request": 0,
+      "price": {
+        "input_per_mtok": "3",
+        "output_per_mtok": "15"
+      },
+      "spent": "0",
+      "max_cost": "0.01626",
+      "allowed": true
+    },
+    {
+      "name": "the last request would go over",
+      "probe": "reasoning",
+      "request": 0,
+      "price": {
+        "input_per_mtok": "3",
+        "output_per_mtok": "15"
+      },
+      "spent": "0.09",
+      "max_cost": "0.11652",
+      "allowed": false
+    },
+    {
+      "name": "the second image would go over",
+      "probe": "vision",
+      "request": 1,
+      "price": {
+        "input_per_mtok": "3",
+        "output_per_mtok": "15"
+      },
+      "spent": "0.02",
+      "max_cost": "0.03",
+      "allowed": false
+    }
+  ]
+}
