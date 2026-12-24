@@ -359,14 +359,14 @@
         "names_omitted": {"type": "integer", "minimum": 0, "description": "Names beyond the first 200."},
         "receipts": {
           "type": ["object", "null"],
-          "description": "The receipts of the key in the window of the proof (ADR-0054). Null without --token-file, or when they did not settle in time.",
+          "description": "The receipts of the key in the window of the proof (ADR-0054). Null without --token-file, or when they could not be read or did not settle in time.",
           "required": ["key_id", "from", "to", "requests", "not_local", "warnings"],
           "properties": {
             "key_id": {"type": "string", "pattern": "^key_"},
             "from": {"type": "string", "format": "date-time", "description": "60 seconds before the command started."},
             "to": {"type": "string", "format": "date-time", "description": "The last reading."},
             "requests": {"type": "integer", "minimum": 0},
-            "not_local": {"type": "integer", "minimum": 0, "description": "Receipts with local false."},
+            "not_local": {"type": "integer", "minimum": 0, "description": "Receipts without local true: local false, or absent on a node before 0.6.0."},
             "warnings": {
               "type": "array",
               "description": "Warning codes of the receipts, with how many times each.",

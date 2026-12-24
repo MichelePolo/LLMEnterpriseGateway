@@ -86,14 +86,11 @@ codes! {
     ClientFileConflict = "client.file_conflict" => 6,
     ConfineEscaped = "confine.escaped" => 7,
     ConfineNotLocal = "confine.not_local" => 7,
+    ConfineNoReceipts = "confine.no_receipts" => 7,
 }
 
 /// A warning: the command succeeds anyway (docs/spec/lgw.md, "Codici degli avvisi").
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[allow(
-    dead_code,
-    reason = "install, upgrade and confine, still to come, raise them"
-)]
 pub enum WarningCode {
     TlsOff,
     LimitsPerNodeDuringUpgrade,

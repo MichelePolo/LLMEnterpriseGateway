@@ -20,6 +20,9 @@ const SCHEMA: &str = include_str!("../../../spec/schemas/lgw/0.1/output.schema.j
 const APP: &str = "busybox:1.37";
 /// Not a real key: the fake gateway accepts anything.
 const KEY: &str = "lgw-confine-test-key-0123456789abcdef";
+/// Not a real token: the fake Admin API accepts only this one.
+const TOKEN: &str = "lgw-confine-test-admin-token-0123456789";
+const KEY_ID: &str = "key_0193f2a8c1d47e6b9a05f3c2d8e1b4a7";
 
 /// The object on stdout, checked against the schema and the exit code.
 fn object(out: &Output) -> Value {
@@ -51,8 +54,19 @@ fn temp(name: &str) -> PathBuf {
 }
 
 fn key_file(dir: &Path) -> PathBuf {
-    let path = dir.join("key");
-    std::fs::write(&path, format!("{KEY}\n")).unwrap();
+    secret_file(dir, "key", KEY)
+}
+
+/// The token in a folder of its own: in the folder of the run, which the container sees,
+/// `lgw` refuses it.
+fn token_file(name: &str) -> (PathBuf, PathBuf) {
+    let dir = temp(&format!("{name}-secrets"));
+    (secret_file(&dir, "token", TOKEN), dir)
+}
+
+fn secret_file(dir: &Path, name: &str, value: &str) -> PathBuf {
+    let path = dir.join(name);
+    std::fs::write(&path, format!("{value}\n")).unwrap();
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
     path
 }
@@ -76,7 +90,8 @@ fn confine(dir: &Path, base: Option<&str>, args: &[&str]) -> (Output, u32) {
 }
 
 /// An HTTP server on the loopback that answers every request like `/v1/models` of an
-/// empty gateway, and counts them.
+/// empty gateway, and counts them; and under `/admin/v1/usage/receipts` like the Admin
+/// API, with one receipt of `KEY_ID` for `TOKEN` and a 401 for anything else.
 fn fake_gateway() -> (u16, Arc<AtomicUsize>) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
@@ -87,16 +102,38 @@ fn fake_gateway() -> (u16, Arc<AtomicUsize>) {
             let seen = Arc::clone(&seen);
             thread::spawn(move || {
                 let mut reader = BufReader::new(stream.try_clone().unwrap());
+                let mut head = Vec::new();
                 let mut line = String::new();
                 while reader.read_line(&mut line).is_ok_and(|n| n > 2) {
+                    head.push(line.trim_end().to_string());
                     line.clear();
                 }
-                seen.fetch_add(1, Ordering::SeqCst);
-                let body = r#"{"object":"list","data":[]}"#;
+                let request = head.first().cloned().unwrap_or_default();
+                let bearer = format!("authorization: bearer {TOKEN}");
+                let (status, body) = if !request.contains("/admin/v1/usage/receipts?") {
+                    seen.fetch_add(1, Ordering::SeqCst);
+                    ("200 OK", r#"{"object":"list","data":[]}"#.to_string())
+                } else if head.iter().any(|h| h.to_lowercase() == bearer)
+                    && request.contains(&format!("key_id={KEY_ID}&"))
+                {
+                    let receipt = serde_json::json!({
+                        "request_id": "req_confine_1", "key_id": KEY_ID, "local": true,
+                        "warnings": [{"code": "parameter_dropped", "field": "seed"}],
+                    });
+                    (
+                        "200 OK",
+                        serde_json::json!({"data": [receipt], "next_cursor": null}).to_string(),
+                    )
+                } else {
+                    (
+                        "401 Unauthorized",
+                        r#"{"type":"about:blank","title":"Unauthorized","status":401}"#.to_string(),
+                    )
+                };
                 let mut stream = stream;
                 let _ = write!(
                     stream,
-                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
                     body.len()
                 );
             });
@@ -147,10 +184,9 @@ fn nothing_left(pid: u32) {
 
 fn no_key_anywhere(out: &Output) {
     for stream in [&out.stdout, &out.stderr] {
-        assert!(
-            !String::from_utf8_lossy(stream).contains(KEY),
-            "the key is in the output"
-        );
+        let text = String::from_utf8_lossy(stream);
+        assert!(!text.contains(KEY), "the key is in the output");
+        assert!(!text.contains(TOKEN), "the token is in the output");
     }
 }
 
@@ -240,10 +276,57 @@ fn an_unreachable_gateway_stops_before_docker() {
 }
 
 #[test]
+fn receipt_options_and_a_refused_token_stop_before_docker() {
+    let dir = temp("receipts");
+    let key = key_file(&dir);
+    let (token, secrets) = token_file("receipts");
+    let (port, _) = fake_gateway();
+    let url = format!("http://127.0.0.1:{port}");
+    let run = |extra: &[&str]| {
+        let mut args = vec![
+            "--image",
+            APP,
+            "--key-file",
+            key.to_str().unwrap(),
+            "--url",
+            &url,
+        ];
+        args.extend_from_slice(extra);
+        args.extend_from_slice(&["--", "true"]);
+        let (out, _) = confine(&dir, None, &args);
+        no_key_anywhere(&out);
+        object(&out)
+    };
+
+    let v = run(&["--require-local"]);
+    assert_eq!(v["error"]["code"], "usage.option_missing");
+    assert_eq!(v["error"]["details"]["option"], "--token-file");
+
+    // In the folder the container sees as /work.
+    let inside = secret_file(&dir, "token", TOKEN);
+    let v = run(&["--token-file", inside.to_str().unwrap(), "--key-id", KEY_ID]);
+    assert_eq!(v["error"]["code"], "usage.invalid", "{v}");
+
+    // Another key's id: the fake Admin API refuses it, as it does a wrong token.
+    let other = secret_file(&secrets, "other", "lgw-another-token");
+    let v = run(&["--token-file", other.to_str().unwrap(), "--key-id", KEY_ID]);
+    assert_eq!(v["error"]["code"], "api.request_refused", "{v}");
+    assert_eq!(v["error"]["details"]["status"], 401);
+    assert!(v.get("result").is_none(), "{v}");
+
+    std::fs::set_permissions(&token, std::fs::Permissions::from_mode(0o644)).unwrap();
+    let v = run(&["--token-file", token.to_str().unwrap(), "--key-id", KEY_ID]);
+    assert_eq!(v["error"]["code"], "secret.file_exposed", "{v}");
+    let _ = std::fs::remove_dir_all(&dir);
+    let _ = std::fs::remove_dir_all(&secrets);
+}
+
+#[test]
 fn a_run_that_stays_on_the_gateway_passes_with_the_commands_exit_code() {
     let Some(base) = docker_base() else { return };
     let dir = temp("pass");
     let key = key_file(&dir);
+    let (token, secrets) = token_file("pass");
     let (port, requests) = fake_gateway();
     let db = fake_service();
     let url = format!("http://127.0.0.1:{port}");
@@ -268,6 +351,11 @@ exit 3"#;
             "KEY={key}",
             "--allow",
             &allow,
+            "--token-file",
+            token.to_str().unwrap(),
+            "--key-id",
+            KEY_ID,
+            "--require-local",
             "--",
             "sh",
             "-c",
@@ -293,11 +381,21 @@ exit 3"#;
     assert_eq!(r["allowed"][0]["connections"], 1);
     assert_eq!(r["blocked"], serde_json::json!([]));
     assert_eq!(r["names"], serde_json::json!(["db", "lgw-gateway"]));
+    let receipts = &r["receipts"];
+    assert_eq!(receipts["key_id"], KEY_ID);
+    assert_eq!(receipts["requests"], 1);
+    assert_eq!(receipts["not_local"], 0);
+    assert_eq!(
+        receipts["warnings"],
+        serde_json::json!([{"code": "parameter_dropped", "count": 1}])
+    );
+    assert!(v.get("warnings").is_none(), "{v}");
     // The check before the run, and the application's request through the relay.
     assert!(requests.load(Ordering::SeqCst) >= 2);
     no_key_anywhere(&out);
     nothing_left(pid);
     let _ = std::fs::remove_dir_all(&dir);
+    let _ = std::fs::remove_dir_all(&secrets);
 }
 
 #[test]

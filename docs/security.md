@@ -204,6 +204,17 @@ provare che parla solo con il gateway ([ADR-0055](adr/0055-prova-di-confinamento
   container con un file d'ambiente temporaneo, in una cartella leggibile solo dalla
   persona, tolto appena Docker l'ha letto, prima che il comando parta: nemmeno un `lgw`
   interrotto lo lascia sul disco. Il rapporto non le riporta.
+- **Il token delle ricevute resta a `lgw`.** Il token dell'Admin API di `--token-file`
+  si legge da un file con le regole della chiave (leggibile solo dalla persona), che non
+  può stare nella cartella che il container vede in `/work`, link risolti; va solo
+  all'Admin API, mai al container, e non compare nel rapporto né nei messaggi; con un URL
+  `http://` verso un altro host c'è l'avviso `client.plain_http`. Basta un token di sola
+  lettura (`project_viewer`). Un `--key-id` che non ha la forma di un id non si ripete nel
+  messaggio d'errore: potrebbe essere la chiave, incollata al posto sbagliato.
+- **`--require-local` fallisce chiuso.** Una ricevuta senza `local` vero conta come non
+  locale; nessuna ricevuta è un errore (`confine.no_receipts`), non un avviso; l'elenco
+  deve restare uguale per più dell'attesa massima del nodo fra due consegne, così una
+  ricevuta in ritardo non lascia passare la prova.
 - **Rete interna.** Il container dell'applicazione sta su una rete Docker `--internal`,
   senza rotta verso fuori, e il bridge non ha un indirizzo dell'host
   (`gateway_mode_ipv4=isolated`): da lì non si raggiungono nemmeno i servizi dell'host.
@@ -279,3 +290,5 @@ tabella non torna vera.
 | Il container sotto `lgw confine` raggiunge un servizio dell'host attraverso il bridge della rete della prova | Rete con `gateway_mode_ipv4=isolated`, senza indirizzo dell'host sul bridge; dopo averla creata `lgw` controlla che Docker non le abbia dato un gateway e che l'host non abbia una rotta verso la sottorete, e se una delle due risposte manca o dice altro toglie la rete e si ferma (`confine.network_unavailable`) | `crates/lgw-cli/tests/confine.rs::attempts_elsewhere_fail_with_7_and_are_named`<br>`crates/lgw-cli/src/confine.rs::a_network_with_a_gateway_is_not_isolated`<br>`crates/lgw-cli/src/confine.rs::a_route_of_the_host_to_the_subnet_means_the_bridge_has_its_address` |
 | Un processo usa il relay di `lgw confine` per aprire connessioni dall'host | Socket in una cartella temporanea della persona (`700`); token casuale per prova, confrontato in tempo costante; il relay apre solo il gateway e le destinazioni di `--allow`, scelte per nome e porta, mai un indirizzo arrivato dal socket | `crates/lgw-cli/src/confine/relay.rs::a_wrong_token_or_an_unknown_target_opens_nothing`<br>`crates/lgw-cli/src/confine/relay.rs::the_relay_opens_the_gateway_and_the_allowed_destinations` |
 | La chiave della prova finisce nella riga di comando di `docker`, in un'uscita o in un file rimasto | File d'ambiente `600` in una cartella `700`, tolto appena Docker l'ha letto; il rapporto non riporta la chiave né i valori di `--env`; alla fine `lgw` toglie container, rete e cartella | `crates/lgw-cli/tests/confine.rs::a_run_that_stays_on_the_gateway_passes_with_the_commands_exit_code` |
+| Il token dell'Admin API di `lgw confine` finisce in un'uscita o al container | Token letto da un file `600` (`secret.file_exposed` altrimenti) fuori dalla cartella montata in `/work`, link risolti; mandato solo all'Admin API, mai nel file d'ambiente del container né nel rapporto; un `--key-id` non valido non si ripete nel messaggio | `crates/lgw-cli/tests/confine.rs::receipt_options_and_a_refused_token_stop_before_docker`<br>`crates/lgw-cli/tests/confine.rs::a_run_that_stays_on_the_gateway_passes_with_the_commands_exit_code`<br>`crates/lgw-cli/src/confine.rs::receipt_options_need_a_token_and_the_token_a_key_id`<br>`crates/lgw-cli/src/confine.rs::a_token_in_the_folder_the_container_sees_is_refused`<br>`crates/lgw-cli/src/confine/receipts.rs::a_refused_token_ends_the_wait_and_a_dead_api_is_unavailable` |
+| Con `--require-local` la prova passa senza aver provato che le richieste siano rimaste in locale | Una ricevuta senza `local` vero conta come non locale; nessuna ricevuta è `confine.no_receipts` (uscita `7`); l'elenco deve restare uguale per 65 secondi, più dell'attesa massima del nodo fra due consegne, senza letture fallite in mezzo | `crates/lgw-cli/src/confine/receipts.rs::the_summary_counts_requests_not_local_and_warnings`<br>`crates/lgw-cli/src/confine/receipts.rs::a_list_must_stay_the_same_for_the_whole_stable_time`<br>`crates/lgw-cli/src/confine/receipts.rs::a_failed_reading_starts_the_stable_time_over`<br>`crates/lgw-cli/src/confine.rs::the_text_says_why_the_proof_did_not_pass` |

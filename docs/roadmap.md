@@ -15,7 +15,7 @@ lavoro esplorativo dichiarato.
 | 5b. CLI di coding | Claude Code via Messages con inoltro fedele, Codex CLI via Responses, una CLI Chat Completions | Sessioni reali registrate funzionanti ([clients.md](clients.md#criteri-di-accettazione)) | Fatto (Codex e Aider verificati in sessioni reali; la prova reale di Claude Code, rinviata per mancanza di credito API, è riuscita nella 6.5 il 2026-12-15) |
 | 6. MVP | Tutte le funzioni del perimetro del primo rilascio ([vision.md](vision.md#perimetro)), in sei sotto-fasi | Un criterio per sotto-fase (sotto) | Fatto il 2026-12-16 (6.3 provata con Google, 6.4 sul PC il 2026-12-14, 6.5 e 6.6 il 2026-12-16; xAI solo con un provider finto, la prova vera passa alla 7.6) |
 | 7. Primo rilascio | Aggiornamenti senza fermare il traffico, credenziali dall'Admin API, chat nella console, sicurezza, più nodi, pacchetto e guida d'installazione per agenti ([ADR-0030](adr/0030-installazione-eseguibile-da-un-agente.md)), misure finali, configurazione iniziale in locale con Ollama e le CLI di coding ([ADR-0052](adr/0052-configurazione-iniziale-in-locale.md)) | Un criterio per sotto-fase (sotto); il primo rilascio pubblico chiude la fase | Fatto il 2026-12-21 con la 0.5.0, il primo rilascio pubblico. Restano due prove di Michele: Codex nella prova con un agente (7.5), xAI con la chiave vera e le tracce verso Bifrost (7.6) |
-| 8. Verificabilità | Vincoli dichiarati dall'applicazione e ricevuta di ogni richiesta ([ADR-0054](adr/0054-vincoli-della-richiesta-e-ricevuta.md)), prova di confinamento con `lgw confine` ([ADR-0055](adr/0055-prova-di-confinamento.md)), prove di capacità, operazioni da agente, inoltro dei campi sconosciuti | Un criterio per sotto-fase (sotto); un'applicazione reale usa vincoli e ricevute e passa la prova di confinamento nella sua CI | In corso: ADR 0054 e 0055 accettati il 2026-12-24; la 8.1 fatta lo stesso giorno, chiusa con una sessione reale da un'applicazione di Michele; della 8.2 i contratti di `lgw confine` |
+| 8. Verificabilità | Vincoli dichiarati dall'applicazione e ricevuta di ogni richiesta ([ADR-0054](adr/0054-vincoli-della-richiesta-e-ricevuta.md)), prova di confinamento con `lgw confine` ([ADR-0055](adr/0055-prova-di-confinamento.md)), prove di capacità, operazioni da agente, inoltro dei campi sconosciuti | Un criterio per sotto-fase (sotto); un'applicazione reale usa vincoli e ricevute e passa la prova di confinamento nella sua CI | In corso: ADR 0054 e 0055 accettati il 2026-12-24; la 8.1 fatta lo stesso giorno, chiusa con una sessione reale da un'applicazione di Michele; della 8.2 `lgw confine` con rete e ricevute, manca l'esempio in CI |
 
 ## Prossimo passo consigliato
 
@@ -34,9 +34,10 @@ e modalità, scrive la ricevuta e risponde all'anteprima (`x-gateway-dry-run`), 
 conserva le ricevute, che l'Admin API legge con `GET /usage/receipts`. Anche la guida d'uso
 è fatta, con un esempio per SDK nella console. La 8.1 si è chiusa lo stesso giorno con una
 sessione reale da un'applicazione di Michele. Della [8.2](#fase-82-prova-di-confinamento)
-sono fatti i contratti, la sentinella e il comando `lgw confine` con la sola parte di rete;
-il prossimo passo sono le ricevute lette dal ledger, con `--require-local`. La 0.6.0, uscita
-il 2026-12-24 per scelta di Michele, porta la 8.1 e questa parte della 8.2.
+sono fatti i contratti, la sentinella e il comando `lgw confine` con la parte di rete; la
+0.6.0, uscita il 2026-12-24 per scelta di Michele, porta la 8.1 e questa parte della 8.2.
+Dopo, lo stesso giorno, le ricevute lette dal ledger, con `--require-local`; il prossimo
+passo è l'applicazione d'esempio in CI.
 
 La fase 7 si è chiusa il 2026-12-21 con la 0.5.0, il primo rilascio pubblico, scelta di
 Michele dello stesso giorno. Versione 0.x: API e formati possono ancora cambiare da una
@@ -1687,8 +1688,30 @@ Il lavoro, in ordine:
      `LGW_TEST_CONFINE_BASE`: una prova che passa con `--allow` e il codice del comando, e
      una che fallisce con TCP, UDP e lo SNI di `api.openai.com`.
 4. Le ricevute dal ledger e `--require-local`, con `--token-file`, `--key-id` e
-   `--admin-url`: fino ad allora `lgw confine` non conosce queste opzioni, e
-   `result.receipts` è `null`.
+   `--admin-url`.
+
+   Fatto il 2026-12-24, dopo la 0.6.0:
+   - alla fine `lgw` legge `GET /usage/receipts` della chiave, con tutte le pagine, ogni 5
+     secondi finché due letture danno lo stesso elenco; un'Admin API che non risponde per
+     un momento si rilegge, un `4xx` ferma l'attesa; `confine.escaped` vince sugli altri
+     esiti, ma le ricevute si leggono lo stesso;
+   - in più rispetto ai contratti, scritte in [lgw.md](spec/lgw.md#lgw-confine): prima dei
+     test `lgw` legge una pagina di ricevute, così un token sbagliato si scopre subito e
+     non dopo i test; il file del token ha le regole di quello della chiave; un `--key-id`
+     non valido non si ripete nel messaggio, perché potrebbe essere la chiave;
+     `confine.no_requests` non c'è con `--gateway-unavailable`, dove nessuna richiesta è
+     attesa;
+   - dalla revisione di sicurezza automatica della PR, `--require-local` fallisce chiuso:
+     una ricevuta senza `local` vero conta come non locale; nessuna ricevuta è l'errore
+     nuovo `confine.no_receipts`, perché con un `--key-id` sbagliato la prova passava con
+     un avviso; l'elenco deve restare uguale per 65 secondi, più dell'attesa massima del
+     nodo fra due consegne (30 secondi di timeout e 30 di pausa), e una lettura fallita
+     fa ricominciare il conto; e il file del token non
+     può stare nella cartella che il container vede in `/work`. Un segnale positivo di
+     consegna dal piano di controllo, per esempio l'ultimo evento ricevuto da ogni nodo,
+     toglierebbe il minuto d'attesa: da valutare se l'attesa pesa in CI;
+   - i test: le letture contro un'Admin API finta (pagine, stabilità, errori), e nei test
+     con Docker la prova che passa legge le ricevute con `--require-local`.
 5. L'applicazione d'esempio in CI, per il criterio d'uscita.
 
 **Criterio di uscita:** in CI, un'applicazione d'esempio che ripiega direttamente su un
