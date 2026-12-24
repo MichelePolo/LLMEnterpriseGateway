@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.7.0](https://github.com/MichelePolo/LLMEnterpriseGateway/compare/v0.6.0...v0.7.0) (2026-12-24)
+
+
+### Novità
+
+* ricevute dal ledger in lgw confine, con --require-local (fase 8.2) ([#151](https://github.com/MichelePolo/LLMEnterpriseGateway/issues/151)) ([18b0305](https://github.com/MichelePolo/LLMEnterpriseGateway/commit/18b0305867224107b19533b0f71fdad235555d08))
+
 ## [0.6.0](https://github.com/MichelePolo/LLMEnterpriseGateway/compare/v0.5.2...v0.6.0) (2026-12-24)
 
 
