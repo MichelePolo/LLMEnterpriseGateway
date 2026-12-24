@@ -13,6 +13,7 @@ identificatori. Se un concetto non è qui, aggiungilo prima di usarlo.
 | Bifrost | - | Proxy LLM open source (Go, Apache 2.0) usato come sidecar dietro un `ProviderAdapter` |
 | Budget | `Budget` | Limite di spesa su un periodo, impostabile su organizzazione, progetto o chiave, valido a cascata |
 | Capacità | `Capability` | Funzione che un deployment supporta: tool, vision, thinking, prompt caching, lunghezza di contesto, più risposte (`supports_n`), strumenti a testo libero (`supports_freeform_tools`) |
+| Capacità osservata | `observed_capabilities` | Esito di una prova di capacità su un deployment (`passed`, `failed`, `inconclusive`), con data, versione e nodo; entra nel piano solo quando l'admin lo applica ([ADR-0056](adr/0056-prove-di-capacita.md)) |
 | Catalogo | `Catalog` | Registro di provider, deployment, modelli logici, capacità, listini e stato di salute |
 | Chiave (API key) | `ApiKey` | Credenziale di un software esterno; appartiene sempre a un progetto, mai a una persona |
 | Circuit breaker | `CircuitBreaker` | Interruttore che esclude temporaneamente un deployment dopo errori ripetuti. Non ancora nel nodo ([ADR-0028](adr/0028-salute-dei-provider-dal-ledger.md)) |
@@ -37,6 +38,7 @@ identificatori. Se un concetto non è qui, aggiungilo prima di usarlo.
 | PEP | `PolicyEnforcementPoint` | Punto del piano dati che autentica e applica la decisione del PDP |
 | Piano | - | Uno dei quattro gruppi di componenti: dati, identità, controllo, osservabilità |
 | Progetto | `Project` | Tenant di secondo livello dentro un'organizzazione; possiede le chiavi |
+| Prova di capacità | `CapabilityTest` | Serie fissa di richieste brevi che un nodo manda a un deployment per misurare strumenti, output strutturato, immagini e ragionamento ([ADR-0056](adr/0056-prove-di-capacita.md)) |
 | Prova di confinamento | `lgw confine` | Esecuzione dei test di un'applicazione su una rete dove l'unica strada è il gateway, per scoprire le chiamate dirette ai provider ([ADR-0055](adr/0055-prova-di-confinamento.md)) |
 | Prova di confinamento | `lgw confine` | Esecuzione dei test di un'applicazione in un container dove l'unica strada è il gateway: fallisce se l'applicazione ne cerca un'altra ([ADR-0055](adr/0055-prova-di-confinamento.md)) |
 | Provider | `Provider` | Fornitore o endpoint di modelli: Anthropic, OpenAI, xAI, Google, vLLM, Ollama, LM Studio |
