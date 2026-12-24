@@ -298,9 +298,9 @@ impl Reader {
     }
 
     /// Readings from `polling.first` on, one every `polling.every`, until the list has
-    /// stayed the same for `polling.stable`. `None` if that does not happen by `deadline`.
-    /// An Admin API that does not answer for a moment is read again; a refusal ends the
-    /// wait.
+    /// stayed the same for `polling.stable`, without failed readings in between. `None`
+    /// if that does not happen by `deadline`. An Admin API that does not answer for a
+    /// moment is read again, and the stable time starts over; a refusal ends the wait.
     pub fn settle(
         &self,
         from: OffsetDateTime,
@@ -327,7 +327,12 @@ impl Reader {
                     }
                     None
                 }
-                Err(f) if f.code == Code::ApiUnavailable => Some(f),
+                // Time without a reading is not time the list stayed the same: during
+                // an outage of the control plane the node cannot deliver either.
+                Err(f) if f.code == Code::ApiUnavailable => {
+                    last = None;
+                    Some(f)
+                }
                 Err(f) => return Err(f),
             };
             if Instant::now() + polling.every > deadline {
@@ -546,6 +551,31 @@ mod tests {
             None,
             "not stable long enough before the deadline"
         );
+    }
+
+    #[test]
+    fn a_failed_reading_starts_the_stable_time_over() {
+        let a = receipt("req_a", Some(true), &[]);
+        let mut replies = vec![page(std::slice::from_ref(&a), None)];
+        replies.extend((0..5).map(|_| Reply::status(503)));
+        replies.extend((0..30).map(|_| page(std::slice::from_ref(&a), None)));
+        let (port, seen) = serve(replies);
+        let polling = Polling {
+            stable: Duration::from_millis(30),
+            ..FAST
+        };
+        let s = reader(port)
+            .settle(
+                OffsetDateTime::now_utc(),
+                &polling,
+                Instant::now() + Duration::from_secs(10),
+            )
+            .unwrap()
+            .expect("settled");
+        assert_eq!(s.requests, 1);
+        // The first reading after the outage starts over: at least three more, 10 ms
+        // apart, to cover 30 ms.
+        assert!(seen.try_iter().count() >= 10);
     }
 
     #[test]

@@ -534,7 +534,8 @@ l'orologio del gateway) al momento della lettura
   pausa): una ricevuta in ritardo per un guasto momentaneo fra nodo e piano di controllo
   non sfugge alla prova. La lettura dura così almeno 70 secondi, e `--timeout` deve
   lasciarli.
-- Un'Admin API che non risponde, o risponde con un `5xx`, si rilegge alla volta dopo; se
+- Un'Admin API che non risponde, o risponde con un `5xx`, si rilegge alla volta dopo, e
+  la stabilità si conta da capo: in quel tempo nemmeno il nodo riesce a consegnare. Se
   alla scadenza è ancora così, è `api.unavailable`. Un `4xx` ferma subito l'attesa
   (`api.request_refused`). In tutti e due i casi `result` c'è, con `receipts` nullo.
 - Dalle ricevute ricava quante richieste ci sono state, quante senza `local` vero e gli

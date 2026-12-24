@@ -1705,7 +1705,8 @@ Il lavoro, in ordine:
      una ricevuta senza `local` vero conta come non locale; nessuna ricevuta è l'errore
      nuovo `confine.no_receipts`, perché con un `--key-id` sbagliato la prova passava con
      un avviso; l'elenco deve restare uguale per 65 secondi, più dell'attesa massima del
-     nodo fra due consegne (30 secondi di timeout e 30 di pausa); e il file del token non
+     nodo fra due consegne (30 secondi di timeout e 30 di pausa), e una lettura fallita
+     fa ricominciare il conto; e il file del token non
      può stare nella cartella che il container vede in `/work`. Un segnale positivo di
      consegna dal piano di controllo, per esempio l'ultimo evento ricevuto da ogni nodo,
      toglierebbe il minuto d'attesa: da valutare se l'attesa pesa in CI;
