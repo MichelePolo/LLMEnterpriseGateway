@@ -19,7 +19,7 @@ L'header `x-gateway-constraints` è un dizionario
 | `local` | Solo destinazioni ospitate in casa, anche per i ripieghi |
 | `families=(anthropic openai)` | Solo destinazioni di queste famiglie: `anthropic`, `openai`, `xai`, `google`, `openai_compatible`, `ollama`, `vllm`, `lmstudio` |
 | `fallback=?0` | Un solo tentativo, senza ripiego su un altro deployment |
-| `mode=strict` | Solo destinazioni dove la richiesta arriva senza perdite ([sotto](#modalità)) |
+| `mode=strict` | Solo destinazioni dove la richiesta arriva senza perdite ([sotto](#doc-modalità)) |
 
 ```http
 x-gateway-constraints: local, mode=strict

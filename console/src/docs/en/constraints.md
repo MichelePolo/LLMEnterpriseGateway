@@ -20,7 +20,7 @@ The `x-gateway-constraints` header is an
 | `local` | Only destinations hosted on premises, fallbacks included |
 | `families=(anthropic openai)` | Only destinations of these families: `anthropic`, `openai`, `xai`, `google`, `openai_compatible`, `ollama`, `vllm`, `lmstudio` |
 | `fallback=?0` | One attempt only, no fallback to another deployment |
-| `mode=strict` | Only destinations the request reaches without losses ([below](#modes)) |
+| `mode=strict` | Only destinations the request reaches without losses ([below](#doc-modes)) |
 
 ```http
 x-gateway-constraints: local, mode=strict

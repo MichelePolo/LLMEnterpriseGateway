@@ -1,4 +1,5 @@
 import { visit } from 'mdlib-pure'
+import { toc } from 'mdlib-pure/headings'
 import { describe, expect, it } from 'vitest'
 
 import { NAV_SECTIONS } from '@/components/app/navigation'
@@ -29,12 +30,15 @@ describe('usage guides', () => {
     }
   })
 
-  it('link only to guides and console pages that exist', () => {
+  it('link only to guides, console pages and sections that exist', () => {
     for (const [file, source] of Object.entries(GUIDE_SOURCES)) {
+      // A section of the same guide goes by the id of its heading, with the prefix.
+      const sections = new Set(toc(md.parse(source)).map((e) => e.id))
       visit(md.parse(source), (node) => {
         if (node.type !== 'link') return
         const url = String(node.url)
-        if (url.startsWith('/docs/')) expect(isDocSlug(url.slice('/docs/'.length)), `${file}: ${url}`).toBe(true)
+        if (url.startsWith('#')) expect(sections.has(decodeURIComponent(url.slice(1))), `${file}: ${url}`).toBe(true)
+        else if (url.startsWith('/docs/')) expect(isDocSlug(url.slice('/docs/'.length)), `${file}: ${url}`).toBe(true)
         else if (url.startsWith('/')) expect(url === '/docs' || PAGES.has(url), `${file}: ${url}`).toBe(true)
       })
     }
