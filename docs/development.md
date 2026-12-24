@@ -652,7 +652,7 @@ della guida va aggiunta a `PAGES`, con i suoi controlli. In CI gira in
 [images.yml](../.github/workflows/images.yml), dopo le altre due prove.
 
 **La prova di confinamento.** Il criterio d'uscita della 8.2
-([roadmap](roadmap.md#fase-82-prova-di-confinamento)): l'applicazione d'esempio di
+([roadmap](roadmap.md#fase-82-prova-di-confinamento-fatta)): l'applicazione d'esempio di
 [examples/confine/](../examples/confine/README.md) contro un gateway vero.
 
 ```bash

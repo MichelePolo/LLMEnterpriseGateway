@@ -50,6 +50,9 @@ lgw confine --image node:22 --key-file ~/.config/lgw/keys/app-ci \
   ammesso con `--allow registry.npmjs.org:443`.
 - `{gateway}` e `{key}` diventano l'indirizzo del gateway visto dal container e la chiave.
   La chiave arriva al container con un file temporaneo, mai sulla riga di comando.
+- Se l'applicazione legge `OPENAI_API_KEY` anche per un suo provider diretto, la variabile
+  accende pure quello. In quel caso passa indirizzo e chiave con nomi tuoi, per esempio
+  `--env LGW_API_KEY={key}`, e configura con quelli l'endpoint del gateway.
 - Un database o un altro servizio che i test usano si ammette con `--allow`, per esempio
   `--allow db:5432=127.0.0.1:5432`: il nome `db` dentro il container, la porta 5432 del
   computer fuori.
@@ -72,14 +75,20 @@ segreti del repository.
 ```yaml
 confinement:
   runs-on: ubuntu-24.04
+  permissions:
+    contents: read
+  env:
+    LGW_VERSION: <versione>
+    LGW_SHA256: <la riga di lgw nel SHA256SUMS di quel rilascio>
   steps:
     - uses: actions/checkout@<commit>
+      with:
+        persist-credentials: false
     - run: npm ci
     - name: lgw
       run: |
-        curl -fsSLo lgw https://github.com/MichelePolo/LLMEnterpriseGateway/releases/download/v<versione>/lgw
-        curl -fsSLo SHA256SUMS https://github.com/MichelePolo/LLMEnterpriseGateway/releases/download/v<versione>/SHA256SUMS
-        sha256sum --check --ignore-missing SHA256SUMS && chmod +x lgw
+        curl -fsSLo lgw "https://github.com/MichelePolo/LLMEnterpriseGateway/releases/download/v$LGW_VERSION/lgw"
+        echo "$LGW_SHA256  lgw" | sha256sum --check && chmod +x lgw
     - name: Segreti in file
       env:
         LGW_KEY: ${{ secrets.LGW_CI_KEY }}
@@ -114,6 +123,18 @@ confinement:
 - Nella seconda, con il gateway chiuso, i test di solito falliscono. Lì conta solo che non
   ci siano fughe: il job si ferma solo con l'uscita `7`.
 - Le azioni vanno fissate a un commit, come nella CI del gateway.
+- L'hash di `lgw` si fissa nel workflow insieme alla versione, e si aggiornano insieme. Un
+  `SHA256SUMS` scaricato dallo stesso rilascio protegge solo da un download rotto. `lgw`, a
+  sua volta, fissa per digest le immagini che scarica.
+- Il job non ha bisogno di scrivere nel repository: token in sola lettura, e un checkout
+  che non conserva le credenziali, perché il job esegue un binario scaricato.
+
+Se il runner non raggiunge un gateway, la CI può installarne uno usa e getta, con i comandi
+della [guida](install/installazione.md) e un modello finto dietro, per esempio un Ollama
+finto come provider. Il gateway vive pochi minuti e sparisce con il runner. Chiave e token
+si creano nel job, come in [Una chiave per la prova](#una-chiave-per-la-prova), quindi non
+servono segreti nel repository. La CI del gateway e quella di un'applicazione di Michele
+fanno così.
 
 ## Leggere il rapporto
 
@@ -133,7 +154,10 @@ Un tentativo in `blocked` di solito è uno di questi:
 - un ripiego verso il provider, nel codice o in una libreria;
 - un SDK che prende l'URL da un'altra variabile, per esempio `OPENAI_BASE_URL` contro
   `OPENAI_API_BASE`;
-- telemetria di una libreria, che di solito si spegne con una variabile d'ambiente.
+- telemetria di una libreria, che di solito si spegne con una variabile d'ambiente;
+- un controllo che l'applicazione fa da sola all'avvio, per esempio se il login di un
+  provider funziona: è una richiesta al provider anche quando i modelli passano tutti dal
+  gateway.
 
 ## Cosa la prova non vede
 

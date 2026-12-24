@@ -15,7 +15,7 @@ lavoro esplorativo dichiarato.
 | 5b. CLI di coding | Claude Code via Messages con inoltro fedele, Codex CLI via Responses, una CLI Chat Completions | Sessioni reali registrate funzionanti ([clients.md](clients.md#criteri-di-accettazione)) | Fatto (Codex e Aider verificati in sessioni reali; la prova reale di Claude Code, rinviata per mancanza di credito API, è riuscita nella 6.5 il 2026-12-15) |
 | 6. MVP | Tutte le funzioni del perimetro del primo rilascio ([vision.md](vision.md#perimetro)), in sei sotto-fasi | Un criterio per sotto-fase (sotto) | Fatto il 2026-12-16 (6.3 provata con Google, 6.4 sul PC il 2026-12-14, 6.5 e 6.6 il 2026-12-16; xAI solo con un provider finto, la prova vera passa alla 7.6) |
 | 7. Primo rilascio | Aggiornamenti senza fermare il traffico, credenziali dall'Admin API, chat nella console, sicurezza, più nodi, pacchetto e guida d'installazione per agenti ([ADR-0030](adr/0030-installazione-eseguibile-da-un-agente.md)), misure finali, configurazione iniziale in locale con Ollama e le CLI di coding ([ADR-0052](adr/0052-configurazione-iniziale-in-locale.md)) | Un criterio per sotto-fase (sotto); il primo rilascio pubblico chiude la fase | Fatto il 2026-12-21 con la 0.5.0, il primo rilascio pubblico. Restano due prove di Michele: Codex nella prova con un agente (7.5), xAI con la chiave vera e le tracce verso Bifrost (7.6) |
-| 8. Verificabilità | Vincoli dichiarati dall'applicazione e ricevuta di ogni richiesta ([ADR-0054](adr/0054-vincoli-della-richiesta-e-ricevuta.md)), prova di confinamento con `lgw confine` ([ADR-0055](adr/0055-prova-di-confinamento.md)), prove di capacità, operazioni da agente, inoltro dei campi sconosciuti | Un criterio per sotto-fase (sotto); un'applicazione reale usa vincoli e ricevute e passa la prova di confinamento nella sua CI | In corso: ADR 0054 e 0055 accettati il 2026-12-24; la 8.1 fatta lo stesso giorno, chiusa con una sessione reale da un'applicazione di Michele; della 8.2 `lgw confine` con rete, ricevute ed esempio in CI, manca la prova nella CI di un'applicazione di Michele |
+| 8. Verificabilità | Vincoli dichiarati dall'applicazione e ricevuta di ogni richiesta ([ADR-0054](adr/0054-vincoli-della-richiesta-e-ricevuta.md)), prova di confinamento con `lgw confine` ([ADR-0055](adr/0055-prova-di-confinamento.md)), prove di capacità, operazioni da agente, inoltro dei campi sconosciuti | Un criterio per sotto-fase (sotto); un'applicazione reale usa vincoli e ricevute e passa la prova di confinamento nella sua CI | In corso: ADR 0054 e 0055 accettati il 2026-12-24; la 8.1 e la 8.2 fatte lo stesso giorno, chiuse con un'applicazione di Michele: una sessione reale per la 8.1, la prova di confinamento nella sua CI per la 8.2; prossima la 8.3 |
 
 ## Prossimo passo consigliato
 
@@ -33,12 +33,13 @@ con gli ADR [0054](adr/0054-vincoli-della-richiesta-e-ricevuta.md) e
 e modalità, scrive la ricevuta e risponde all'anteprima (`x-gateway-dry-run`), e il ledger
 conserva le ricevute, che l'Admin API legge con `GET /usage/receipts`. Anche la guida d'uso
 è fatta, con un esempio per SDK nella console. La 8.1 si è chiusa lo stesso giorno con una
-sessione reale da un'applicazione di Michele. Della [8.2](#fase-82-prova-di-confinamento)
+sessione reale da un'applicazione di Michele. Della [8.2](#fase-82-prova-di-confinamento-fatta)
 sono fatti i contratti, la sentinella e il comando `lgw confine` con la parte di rete; la
 0.6.0, uscita il 2026-12-24 per scelta di Michele, porta la 8.1 e questa parte della 8.2.
-Dopo, lo stesso giorno, le ricevute lette dal ledger, con `--require-local`, e
-l'applicazione d'esempio in CI; per chiudere la 8.2 manca la prova nella CI di
-un'applicazione di Michele.
+Dopo, lo stesso giorno, le ricevute lette dal ledger, con `--require-local`,
+l'applicazione d'esempio in CI e la 0.7.0, che porta le ricevute in `lgw confine`. La 8.2
+si è chiusa con la prova nella CI di un'applicazione di Michele, con il `lgw` della 0.7.0.
+Prossima la [8.3](#fase-83-prove-di-capacità), che parte dal suo ADR.
 
 La fase 7 si è chiusa il 2026-12-21 con la 0.5.0, il primo rilascio pubblico, scelta di
 Michele dello stesso giorno. Versione 0.x: API e formati possono ancora cambiare da una
@@ -1634,7 +1635,7 @@ sessione ha trovato un errore di configurazione vero: l'applicazione aveva salva
 nodo precedente, senza la 8.1, ignorava l'header: poco prima, richieste agli stessi modelli
 remoti erano arrivate ai provider.
 
-### Fase 8.2: prova di confinamento
+### Fase 8.2: prova di confinamento (fatta)
 
 **Dentro** ([ADR-0055](adr/0055-prova-di-confinamento.md)):
 
@@ -1726,10 +1727,33 @@ Il lavoro, in ordine:
    senza ripiego passa, con il codice d'uscita dell'applicazione.
 6. La prova nella CI di un'applicazione di Michele, che chiude la 8.2.
 
+   Fatto il 2026-12-24, nel repository dell'applicazione, in un job che non blocca il merge.
+   Il job scarica il `lgw` della 0.7.0 e lo controlla con l'hash fissato nel workflow. Poi
+   installa sul runner un gateway usa e getta con le immagini pubblicate e i comandi della
+   guida, con un Ollama finto dietro, e crea la chiave e il token. Nessun segreto del
+   repository serve.
+   L'applicazione gira in `lgw confine` con la sua CLI e un endpoint OpenAI-compatibile
+   verso il gateway, con il vincolo `local`. Con `--require-local` la prova passa: nessun
+   altro tentativo, e la ricevuta della richiesta dice che l'ha servita un modello locale.
+   Un controllo con un endpoint verso un provider diretto fallisce con `7` e nomina
+   `api.provider.example:443`.
+
+   La prima esecuzione ha trovato una fuga vera: all'avvio, e a ogni aggiornamento dei
+   provider, l'applicazione controllava da sola il login di un provider con una richiesta
+   al provider stesso, 12 tentativi verso `api.anthropic.com:443` prima della prima
+   domanda. L'applicazione ha ora un'opzione che spegne quel controllo, e la prova la usa.
+   Tre indicazioni per chi sviluppa sono finite in [applications.md](applications.md):
+   - una variabile come `OPENAI_API_KEY` può accendere anche il provider diretto
+     dell'applicazione;
+   - un gateway usa e getta sul runner basta per la prova;
+   - l'hash di `lgw` va fissato nel workflow. Lo ha chiesto la revisione di sicurezza
+     automatica: il `SHA256SUMS` dello stesso rilascio non basta.
+
 **Criterio di uscita:** in CI, un'applicazione d'esempio che ripiega direttamente su un
 provider (finto) fa fallire la prova, e il rapporto nomina il nome e la porta cercati. La
 stessa applicazione senza il ripiego passa la prova, con le ricevute lette dal ledger
-(fatto con il passo 5). Poi la prova gira nella CI di un'applicazione di Michele.
+(fatto con il passo 5). Poi la prova gira nella CI di un'applicazione di Michele (fatto
+con il passo 6).
 
 ### Fase 8.3: prove di capacità
 
