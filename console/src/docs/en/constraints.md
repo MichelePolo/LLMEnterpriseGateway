@@ -29,7 +29,8 @@ x-gateway-constraints: local, mode=strict
 - Constraints can only remove destinations, never add any: the organization's policies
   still apply.
 - A malformed header is not ignored: the request gets `400` with the code
-  `constraints_invalid`.
+  `constraints_invalid`, and the message gives the reason. An empty header counts too:
+  usually an application that saved its name without the value.
 - When no destination is left, the request gets `400` with the code
   `constraints_unsatisfiable`, and the message says how many destinations each constraint
   removed.

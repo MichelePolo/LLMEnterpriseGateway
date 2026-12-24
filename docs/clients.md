@@ -355,6 +355,15 @@ finto: `openai` 3.76.1 e `anthropic` 2.25.0 per Python, `openai` 7.82.1 e
 --strict`. Con un errore, come `constraints_unsatisfiable`, l'SDK OpenAI per Python solleva
 `BadRequestError`: il codice è in `e.code` e la ricevuta in `e.response.headers`.
 
+Un'applicazione che non si può modificare usa i vincoli se permette header personalizzati
+sull'endpoint: il vincolo sta nella configurazione, non nel codice. La sessione reale della
+8.1 è andata così, con un client OpenAI-compatibile
+([roadmap](roadmap.md#fase-81-contratto-verificabile-della-richiesta-fatta)). Se
+l'applicazione non legge gli header di risposta, le ricevute si leggono dal ledger:
+`GET /usage/receipts?from=…&local=false` elenca le richieste arrivate a una destinazione non
+locale, e con il vincolo `local` deve restare vuoto. Un header salvato senza valore dà
+`constraints_invalid`: il nodo non lo tratta come «nessun vincolo».
+
 ## Criteri di accettazione
 
 Per ogni client del primo rilascio, una sessione reale registrata deve funzionare

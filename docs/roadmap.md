@@ -15,7 +15,7 @@ lavoro esplorativo dichiarato.
 | 5b. CLI di coding | Claude Code via Messages con inoltro fedele, Codex CLI via Responses, una CLI Chat Completions | Sessioni reali registrate funzionanti ([clients.md](clients.md#criteri-di-accettazione)) | Fatto (Codex e Aider verificati in sessioni reali; la prova reale di Claude Code, rinviata per mancanza di credito API, è riuscita nella 6.5 il 2026-12-15) |
 | 6. MVP | Tutte le funzioni del perimetro del primo rilascio ([vision.md](vision.md#perimetro)), in sei sotto-fasi | Un criterio per sotto-fase (sotto) | Fatto il 2026-12-16 (6.3 provata con Google, 6.4 sul PC il 2026-12-14, 6.5 e 6.6 il 2026-12-16; xAI solo con un provider finto, la prova vera passa alla 7.6) |
 | 7. Primo rilascio | Aggiornamenti senza fermare il traffico, credenziali dall'Admin API, chat nella console, sicurezza, più nodi, pacchetto e guida d'installazione per agenti ([ADR-0030](adr/0030-installazione-eseguibile-da-un-agente.md)), misure finali, configurazione iniziale in locale con Ollama e le CLI di coding ([ADR-0052](adr/0052-configurazione-iniziale-in-locale.md)) | Un criterio per sotto-fase (sotto); il primo rilascio pubblico chiude la fase | Fatto il 2026-12-21 con la 0.5.0, il primo rilascio pubblico. Restano due prove di Michele: Codex nella prova con un agente (7.5), xAI con la chiave vera e le tracce verso Bifrost (7.6) |
-| 8. Verificabilità | Vincoli dichiarati dall'applicazione e ricevuta di ogni richiesta ([ADR-0054](adr/0054-vincoli-della-richiesta-e-ricevuta.md)), prova di confinamento con `lgw confine` ([ADR-0055](adr/0055-prova-di-confinamento.md)), prove di capacità, operazioni da agente, inoltro dei campi sconosciuti | Un criterio per sotto-fase (sotto); un'applicazione reale usa vincoli e ricevute e passa la prova di confinamento nella sua CI | In corso: ADR 0054 e 0055 accettati il 2026-12-24; lo stesso giorno la 8.1 nei contratti, nel nodo, nel ledger e nella guida d'uso, con la prova automatica del criterio d'uscita; manca una sessione reale da un'applicazione di Michele |
+| 8. Verificabilità | Vincoli dichiarati dall'applicazione e ricevuta di ogni richiesta ([ADR-0054](adr/0054-vincoli-della-richiesta-e-ricevuta.md)), prova di confinamento con `lgw confine` ([ADR-0055](adr/0055-prova-di-confinamento.md)), prove di capacità, operazioni da agente, inoltro dei campi sconosciuti | Un criterio per sotto-fase (sotto); un'applicazione reale usa vincoli e ricevute e passa la prova di confinamento nella sua CI | In corso: ADR 0054 e 0055 accettati il 2026-12-24; la 8.1 fatta lo stesso giorno, chiusa con una sessione reale da un'applicazione di Michele; prossima la 8.2 |
 
 ## Prossimo passo consigliato
 
@@ -29,11 +29,11 @@ OpenAI, e xAI con una chiave vera, insieme alle tracce verso il sidecar Bifrost
 **In parallelo, la [fase 8](#fase-8-verificabilità)**, scelta di Michele del 2026-12-23,
 con gli ADR [0054](adr/0054-vincoli-della-richiesta-e-ricevuta.md) e
 [0055](adr/0055-prova-di-confinamento.md) accettati il 2026-12-24. I contratti della
-[8.1](#fase-81-contratto-verificabile-della-richiesta) sono scritti, il nodo applica vincoli
+[8.1](#fase-81-contratto-verificabile-della-richiesta-fatta) sono scritti, il nodo applica vincoli
 e modalità, scrive la ricevuta e risponde all'anteprima (`x-gateway-dry-run`), e il ledger
 conserva le ricevute, che l'Admin API legge con `GET /usage/receipts`. Anche la guida d'uso
-è fatta, con un esempio per SDK nella console. Della 8.1 resta una sessione reale da
-un'applicazione di Michele. Il prossimo passo è la
+è fatta, con un esempio per SDK nella console. La 8.1 si è chiusa lo stesso giorno con una
+sessione reale da un'applicazione di Michele. Il prossimo passo è la
 [8.2](#fase-82-prova-di-confinamento), che parte dai contratti di `lgw confine`.
 
 La fase 7 si è chiusa il 2026-12-21 con la 0.5.0, il primo rilascio pubblico, scelta di
@@ -1505,7 +1505,7 @@ Fuori dalla fase:
 - **Promozione e sito.** Arrivano quando la fase ha un'applicazione reale e una
   dimostrazione ripetibile. Fino ad allora bastano il README e la dimostrazione.
 
-### Fase 8.1: contratto verificabile della richiesta
+### Fase 8.1: contratto verificabile della richiesta (fatta)
 
 **Dentro** ([ADR-0054](adr/0054-vincoli-della-richiesta-e-ricevuta.md)):
 
@@ -1610,7 +1610,25 @@ In più, una sessione reale da un'applicazione di Michele.
 La prova automatica c'è dal 2026-12-24:
 `crates/gateway/src/tests.rs::constraints_keep_requests_away_from_the_remote_provider`. Conta
 le richieste che arrivano ai due provider finti, e ogni caso ha la sua controprova: senza il
-vincolo la stessa richiesta raggiunge il provider remoto. Resta la sessione reale.
+vincolo la stessa richiesta raggiunge il provider remoto.
+
+La sessione reale è del 2026-12-24, scelta di Michele dello stesso giorno: un'applicazione di
+Michele, client OpenAI-compatibile con header personalizzati, contro il nodo quotidiano
+aggiornato a `main`, con `x-gateway-constraints: local` sull'endpoint:
+
+- due modelli solo remoti, `gpt-5.4-nano` e `claude-opus-5-5`: `400
+  constraints_unsatisfiable` («local ne toglie 1») senza nessuna chiamata al provider;
+- due modelli su Ollama, `local-chat` e `qwen4-locale`: risposta, ricevuta con un solo
+  tentativo e `local: true`; per `local-chat` la riserva Claude Haiku è rimasta fuori;
+- nel ledger, `GET /usage/receipts?local=false` sullo stesso intervallo è vuoto, e ogni
+  ricevuta riporta il vincolo.
+
+L'applicazione non legge gli header di risposta: la ricevuta l'ha letta il ledger. La stessa
+sessione ha trovato un errore di configurazione vero: l'applicazione aveva salvato
+`x-gateway-constraints` con il valore vuoto, e il nodo l'ha rifiutato con
+`constraints_invalid` (`empty`) invece di lasciar passare la richiesta senza vincoli. Il
+nodo precedente, senza la 8.1, ignorava l'header: poco prima, richieste agli stessi modelli
+remoti erano arrivate ai provider.
 
 ### Fase 8.2: prova di confinamento
 
@@ -1620,8 +1638,7 @@ vincolo la stessa richiesta raggiunge il provider remoto. Resta la sessione real
   dal ledger e l'uscita JSON;
 - una pagina per chi sviluppa applicazioni, con l'esempio in CI.
 
-La parte di rete può cominciare prima della fine della 8.1. La lettura delle ricevute
-arriva dopo.
+Le ricevute da leggere ci sono dalla 8.1: `GET /usage/receipts`.
 
 **Criterio di uscita:** in CI, un'applicazione d'esempio che ripiega direttamente su un
 provider (finto) fa fallire la prova, e il rapporto nomina il nome e la porta cercati. La
