@@ -436,19 +436,22 @@ massimo: in CI lo dà il job.
 
 - La cartella corrente è montata in `/work`, che è anche la cartella di lavoro. Il
   container gira con l'utente dell'immagine e si toglie alla fine.
+- L'uscita del comando, stdout e stderr, va sullo stderr di `lgw`: lo stdout resta al
+  rapporto, che con `--json` è l'oggetto JSON.
 - Sta su una rete Docker interna (`--internal`), creata per la prova: nessuna rotta verso
   fuori. Il suo resolver DNS è la sentinella.
 - Riceve `LGW_CONFINE_GATEWAY_URL`, l'indirizzo del gateway visto dal container, e le
   variabili di `--env`. I nomi seguono `^[A-Za-z_][A-Za-z0-9_]*$`; quelli che cominciano
   con `LGW_CONFINE_` sono riservati (`usage.invalid`).
 - Le variabili arrivano al container con un file d'ambiente temporaneo, leggibile solo
-  dalla persona e tolto alla fine: chiave e valori non passano mai dalla riga di comando
-  di `docker`, dove `ps` li mostrerebbe.
+  dalla persona e tolto appena Docker l'ha letto, prima che il comando parta: chiave e
+  valori non passano mai dalla riga di comando di `docker`, dove `ps` li mostrerebbe.
 - `{gateway}` è l'URL di `--url` normalizzato, senza `/v1` e senza la barra finale, come in
   `lgw client`: per l'SDK OpenAI si scrive `{gateway}/v1`. Con un nome di host l'URL resta
   uguale, e il TLS funziona come fuori, perché la sentinella inoltra il traffico senza
-  aprirlo. Con un indirizzo IP, di loopback compreso, l'host diventa `lgw-gateway`, con
-  schema e porta di prima. Un URL `https://` con un indirizzo IP è `usage.invalid`: il
+  aprirlo. Con un indirizzo IP, di loopback compreso, o con `localhost`, che nel
+  container sarebbe il container stesso, l'host diventa `lgw-gateway`, con schema e porta
+  di prima. Un URL `https://` con un indirizzo IP o `localhost` è `usage.invalid`: il
   certificato non varrebbe per il nome nuovo.
 - `{key}` è la chiave di `--key-file`.
 
@@ -457,13 +460,20 @@ massimo: in CI lo dà il job.
 - È il DNS della rete interna e l'unica altra macchina che ci sta. È un sottocomando
   nascosto di `lgw`: gira con lo stesso eseguibile, montato in sola lettura in un'immagine
   minima di terzi fissata per digest in `deploy/images/third-party.json`, come le altre
-  ([ADR-0045](../adr/0045-rilasci-release-please-e-immagini.md)).
+  ([ADR-0045](../adr/0045-rilasci-release-please-e-immagini.md)). Il `lgw` delle release
+  è statico; una build di sviluppo, collegata alla glibc, non gira in quell'immagine, e
+  la variabile `LGW_CONFINE_SENTINEL_BASE` ne indica un'altra, con una glibc recente
+  almeno quanto quella dell'host ([development.md](../development.md#verifiche)).
 - Risponde a ogni nome con un indirizzo suo, diverso per ogni nome, preso da una parte
   della rete interna che Docker non assegna. Così ogni connessione dice a quale nome era
   diretta, qualunque sia il protocollo. Alle richieste `AAAA` risponde senza indirizzi,
   perché la rete è solo IPv4. Le query non escono dalla rete interna.
 - Riceve le connessioni verso ogni suo indirizzo e ogni porta, TCP e UDP. Per questo, e
-  solo lei, ha la capability `NET_ADMIN`, che vale dentro la sua rete e non tocca l'host.
+  solo lei, ha tre capability, che valgono dentro la sua rete e non toccano l'host:
+  `NET_ADMIN` per la rotta locale dei suoi indirizzi, `NET_RAW` per vedere i tentativi
+  verso le porte su cui non ascolta, `NET_BIND_SERVICE` per il DNS e le porte 80 e 443,
+  dove legge il nome del server. Le altre le sono tolte, il suo file system è in sola
+  lettura e non può acquisire privilegi (`no-new-privileges`).
 - Una connessione verso il gateway, o verso una destinazione di `--allow`, la passa a
   `lgw` sull'host attraverso un socket Unix montato nel container. `lgw` apre la
   connessione vera e copia i byte nei due sensi. La sentinella non ha uscita nemmeno lei:
@@ -519,10 +529,13 @@ l'orologio del gateway) al momento della lettura
   comando dell'applicazione, che c'è anche in `result.command.exit_code`. È l'unico
   comando con `ok: true` e un'uscita diversa da `0`: la prova è riuscita, i test no.
 - Con un errore, dopo l'avvio del comando, `result` c'è lo stesso, con quello che la prova
-  ha visto. Senza `--json`, un'uscita `7` può venire anche dal comando: il rapporto su
-  stderr lo dice.
-- In ogni caso, anche se interrotto, `lgw` toglie container, rete, file d'ambiente e
-  socket.
+  ha visto. Senza `--json`, un'uscita `7` può venire anche dal comando: il rapporto lo
+  dice.
+- Alla fine, anche dopo un errore, `lgw` toglie container, rete e cartella temporanea,
+  con il socket. Se `lgw` viene interrotto, la sentinella si accorge che il socket si è
+  chiuso e si ferma da sola, e i file d'ambiente non ci sono già più; container, rete e
+  cartella rimasti li toglie la prossima esecuzione di `lgw confine` sullo stesso host,
+  che riconosce dall'etichetta `org.lgw.confine.owner` quelli di un `lgw` che non c'è più.
 
 ### Cosa non copre
 
@@ -608,8 +621,8 @@ significato cambia, si crea un codice nuovo.
 | `database.unreachable` | 4 | Il database esterno non risponde, o rifiuta le credenziali |
 | `client.unreachable` | 4 | Il gateway non risponde all'URL di `lgw client`, o non risponde come un gateway. `details.url` lo nomina |
 | `client.unauthorized` | 4 | Il gateway rifiuta la chiave di `--key-file`: sbagliata, revocata o scaduta |
-| `confine.image_unavailable` | 4 | L'immagine di `--image` non c'è in locale e non si scarica. `details.image` la nomina |
-| `confine.network_unavailable` | 4 | Docker non crea la rete interna della prova, per esempio perché non resta una sottorete privata libera. `details.docker` riporta la sua risposta |
+| `confine.image_unavailable` | 4 | L'immagine di `--image`, o quella della sentinella, non c'è in locale e non si scarica, o Docker non ne crea il container. `details.image` la nomina |
+| `confine.network_unavailable` | 4 | Docker non crea la rete interna della prova, per esempio perché non resta una sottorete privata libera, o la sentinella non parte. `details.docker` riporta la risposta di Docker; `details.sentinel`, quando c'è, perché la sentinella non è partita |
 | `confine.gateway_unreachable` | 4 | Prima della prova, il gateway non risponde all'URL di `confine` dall'host, o non risponde come un gateway. `details.url` lo nomina |
 | `confine.key_refused` | 4 | Prima della prova, il gateway rifiuta la chiave di `--key-file`: sbagliata, revocata, scaduta o non ancora arrivata ai nodi |
 | `client.no_models` | 4 | La chiave non vede nessun modello che sappia fare chat e usare strumenti |

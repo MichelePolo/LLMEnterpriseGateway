@@ -689,7 +689,7 @@ pub fn choose(
 
 /// The gateway's URL without `/v1` and without a final slash, and whether it is plain
 /// HTTP towards another host.
-fn gateway_url(raw: &str) -> Result<(String, bool), Failure> {
+pub fn gateway_url(raw: &str) -> Result<(String, bool), Failure> {
     let invalid = || {
         Failure::new(
             Code::UsageInvalid,
@@ -724,7 +724,7 @@ fn gateway_url(raw: &str) -> Result<(String, bool), Failure> {
 }
 
 /// `GET <url>/v1/models` with the key.
-fn fetch_models(url: &str, key: &Secret) -> Result<Vec<Model>, Failure> {
+pub fn fetch_models(url: &str, key: &Secret) -> Result<Vec<Model>, Failure> {
     let unreachable = |why: String| {
         Failure::new(
             Code::ClientUnreachable,
@@ -770,7 +770,7 @@ fn fetch_models(url: &str, key: &Secret) -> Result<Vec<Model>, Failure> {
 }
 
 /// The key file: present, not empty, readable by its owner only.
-fn key_file(path: &Path) -> Result<(PathBuf, Secret), Failure> {
+pub fn key_file(path: &Path) -> Result<(PathBuf, Secret), Failure> {
     let path = std::path::absolute(path).map_err(Failure::internal)?;
     let key = read_secret_file(&path, "--key-file")?;
     let mode = fs::metadata(&path)

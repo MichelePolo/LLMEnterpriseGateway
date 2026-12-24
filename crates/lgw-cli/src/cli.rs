@@ -95,8 +95,15 @@ pub enum Cmd {
         about = "Configura una CLI di coding perché usi il gateway, con un lanciatore suo, senza toccare la configurazione della persona"
     )]
     Client(ClientArgs),
+    #[command(
+        about = "Esegue un comando in un container senza uscita, dove l'unica strada è il gateway, e riporta ogni altro tentativo"
+    )]
+    Confine(ConfineArgs),
     #[command(about = "Versione di lgw e delle immagini che installa")]
     Version,
+    /// The sentinel of `lgw confine`, inside its container: not for people.
+    #[command(hide = true)]
+    Sentinel(crate::confine::sentinel::SentinelArgs),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum, Serialize, Deserialize)]
@@ -422,4 +429,57 @@ pub struct FieldArgs {
         help = "Il puntatore JSON del valore, per esempio /catalog/0/id"
     )]
     pub pointer: String,
+}
+
+/// `lgw confine` (ADR-0055). The options about receipts come with step 4 of phase 8.2.
+#[derive(Clone, Debug, Args)]
+pub struct ConfineArgs {
+    #[arg(
+        long,
+        value_name = "IMMAGINE",
+        help = "L'immagine in cui gira il comando; se non c'è, lgw la scarica"
+    )]
+    pub image: String,
+
+    #[arg(
+        long,
+        value_name = "FILE",
+        help = "Il file con una chiave del gateway, con permessi 600"
+    )]
+    pub key_file: PathBuf,
+
+    #[arg(
+        long,
+        value_name = "URL",
+        help = "L'URL del gateway, senza /v1; predefinito quello dell'installazione di --dir"
+    )]
+    pub url: Option<String>,
+
+    #[arg(
+        long = "env",
+        value_name = "NOME=VALORE",
+        help = "Una variabile del comando (ripetibile); {gateway} e {key} diventano l'indirizzo del gateway e la chiave"
+    )]
+    pub env: Vec<String>,
+
+    #[arg(
+        long = "allow",
+        value_name = "NOME:PORTA[=HOST:PORTA]",
+        help = "Una destinazione ammessa oltre al gateway (ripetibile), per esempio db:5432=127.0.0.1:5432"
+    )]
+    pub allow: Vec<String>,
+
+    #[arg(
+        long,
+        help = "Chiude anche le connessioni al gateway, per vedere dove vanno i ripieghi"
+    )]
+    pub gateway_unavailable: bool,
+
+    #[arg(
+        last = true,
+        required = true,
+        value_name = "COMANDO",
+        help = "Dopo --, il comando da eseguire nel container, senza shell"
+    )]
+    pub command: Vec<String>,
 }

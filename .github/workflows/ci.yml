@@ -61,6 +61,10 @@ jobs:
       LGW_TEST_DATABASE_URL: postgres://gateway:gateway-ci@127.0.0.1:5432/gateway
       # The scripts of the counter store run on a real Valkey (ADR-0042).
       LGW_TEST_COUNTER_STORE_URL: redis://127.0.0.1:6379
+      # lgw confine runs with Docker for real; the test build of lgw is linked to the
+      # glibc, so its sentinel needs an image with a glibc as recent as the runner's
+      # (26.04 serves runners on Ubuntu 24.04 and 26.04).
+      LGW_TEST_CONFINE_BASE: ubuntu:26.04
       # Every file in tests/ links into a whole executable: with full debug info the build
       # fills the disk of the runner. Line tables keep file and line in the backtraces.
       CARGO_PROFILE_DEV_DEBUG: line-tables-only

@@ -354,7 +354,8 @@ cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
 LGW_TEST_DATABASE_URL=postgres://gateway:gateway-dev@127.0.0.1:5432/gateway \
 LGW_TEST_COUNTER_STORE_URL=redis://127.0.0.1:6379 \
-  cargo test --workspace                           # con PostgreSQL e Valkey veri
+LGW_TEST_CONFINE_BASE=ubuntu:26.04 \
+  cargo test --workspace                           # con PostgreSQL, Valkey e Docker veri
 python3 spec/tools/validate_documents.py          # snapshot ed eventi di consumo
 cd console && npm run lint && npm run typecheck && npm test && npm run build
 cargo clippy -p lgw-control-plane --all-targets --features console -- -D warnings
@@ -375,6 +376,22 @@ di un database.
 vero quando c'è `LGW_TEST_COUNTER_STORE_URL` (in CI c'è un servizio Valkey): ogni
 esecuzione usa chiavi sue, `lgw:test:<uuid>:*`, che scadono da sole. Lo stesso contratto
 gira sempre sullo store in memoria che usano gli altri test del limiter.
+
+`crates/lgw-cli/tests/confine.rs` prova `lgw confine` con Docker vero quando c'è
+`LGW_TEST_CONFINE_BASE`: un finto gateway sul loopback, l'applicazione in `busybox`, la
+sentinella nell'immagine della variabile. Il `lgw` dei test è collegato alla glibc e non
+gira nell'immagine minima delle release, che vuole un eseguibile statico: la variabile
+nomina un'immagine con una glibc recente almeno quanto quella dell'host (`ubuntu:26.04`,
+in CI e per un host con Ubuntu 24.04 o 26.04; su un host più nuovo serve un'immagine più
+nuova). Il test
+la passa a `lgw` come `LGW_CONFINE_SENTINEL_BASE`, la stessa variabile che serve per
+provare a mano una build di sviluppo:
+
+```bash
+cargo build -p lgw-cli
+LGW_CONFINE_SENTINEL_BASE=ubuntu:26.04 target/debug/lgw confine --image busybox:1.37 \
+  --key-file <chiave> --url http://127.0.0.1:9088 -- wget -qO- http://lgw-gateway:9088/v1/models
+```
 
 Ogni file in `tests/` diventa un eseguibile intero, con dentro tutto il crate: con le
 informazioni di debug complete la build riempie il disco del runner. Per questo la CI

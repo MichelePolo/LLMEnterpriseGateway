@@ -1,5 +1,5 @@
 {
-  "description": "Third-party images of an installation, pinned by digest (ADR-0045). lgw installs exactly these; update them with a pull request, like the CI actions.",
+  "description": "Third-party images of an installation, pinned by digest (ADR-0045). lgw installs exactly these; update them with a pull request, like the CI actions. sentinel is not installed: it is the minimal image where lgw confine runs its sentinel, the static lgw mounted read-only.",
   "images": {
     "caddy": {
       "image": "docker.io/library/caddy",
@@ -20,6 +20,11 @@
       "image": "docker.io/valkey/valkey",
       "tag": "8.1.13-alpine",
       "digest": "sha256:bed06242130285d540e3ab29a3a4128b72a05aeef0753d89320d5c1bd9a3998f"
+    },
+    "sentinel": {
+      "image": "gcr.io/distroless/static-debian12",
+      "tag": "latest",
+      "digest": "sha256:d75cdd72874d4790092fcb1b058493ecf6bb5bf2b2b897045b00ff01d91843f2"
     }
   }
 }

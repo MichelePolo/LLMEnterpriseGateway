@@ -202,25 +202,31 @@ provare che parla solo con il gateway ([ADR-0055](adr/0055-prova-di-confinamento
 
 - **La chiave non passa dalla riga di comando.** Chiave e variabili di `--env` arrivano al
   container con un file d'ambiente temporaneo, in una cartella leggibile solo dalla
-  persona, tolto alla fine anche dopo un errore o un'interruzione. Il rapporto non le
-  riporta.
+  persona, tolto appena Docker l'ha letto, prima che il comando parta: nemmeno un `lgw`
+  interrotto lo lascia sul disco. Il rapporto non le riporta.
 - **Rete interna.** Il container dell'applicazione sta su una rete Docker `--internal`,
   senza rotta verso fuori. Le sue query DNS arrivano solo alla sentinella e non escono.
 - **La sentinella non esce.** Anche lei sta solo sulla rete interna. Le connessioni verso
   il gateway e verso le destinazioni di `--allow` le apre `lgw` sull'host, attraverso un
   socket Unix in una cartella temporanea della persona: dall'host partono solo quelle.
-- **`NET_ADMIN` solo alla sentinella.** Le serve per ricevere connessioni verso ogni
-  indirizzo e porta della rete interna, e vale nel suo spazio di rete, non sull'host. Il
-  container dell'applicazione non riceve capability in più, e nessuno dei due monta il
-  socket di Docker.
+- **Il relay apre solo quello che la prova ammette.** Ogni connessione al socket porta un
+  token casuale della prova, confrontato in tempo costante. La sentinella nomina il
+  gateway, o una destinazione di `--allow` per nome e porta, mai un indirizzo: chi
+  riuscisse a parlare con il socket non potrebbe aprire altro.
+- **Tre capability, solo alla sentinella.** `NET_ADMIN` per la rotta locale dei suoi
+  indirizzi, `NET_RAW` per vedere i tentativi verso le porte su cui non ascolta,
+  `NET_BIND_SERVICE` per il DNS e le porte 80 e 443. Valgono nel suo spazio di rete, non
+  sull'host; le altre le sono tolte (`--cap-drop ALL`), il file system è in sola lettura
+  e `no-new-privileges` le impedisce di acquisirne. Il container dell'applicazione non
+  riceve capability in più, e nessuno dei due monta il socket di Docker.
+- **Niente resta acceso.** Se `lgw` viene interrotto, la sentinella vede chiudersi il
+  socket e si ferma; container e rete rimasti, con l'etichetta di un `lgw` che non c'è
+  più, li toglie l'esecuzione successiva.
 - **Immagine fissata.** La sentinella gira con l'eseguibile di `lgw` montato in sola
   lettura in un'immagine minima fissata per digest
   ([ADR-0045](adr/0045-rilasci-release-please-e-immagini.md)).
 - **Limite dichiarato.** È una prova per un'applicazione distratta, non per una ostile: un
   indirizzo IP scritto nel codice non esce, ma il rapporto non lo nomina.
-
-Le righe della tabella delle minacce, con i loro test, arrivano con il codice della fase
-8.2.
 
 ## Minacce principali (prima lista)
 
@@ -263,3 +269,6 @@ tabella non torna vera.
 | Un'azione della CI cambia codice sotto lo stesso tag | Ogni azione fissata al suo commit; `cargo-deny` e gitleaks scaricati e confrontati con il loro hash; permessi in sola lettura, salvo il workflow del rilascio | `spec/tools/check_security.py` rifiuta un'azione fissata a un tag |
 | Un rilascio pubblica immagini o un `lgw` diversi da quelli costruiti e provati, o il permesso di pubblicare finisce in mano al codice di una pull request | Solo `release.yml` ha permessi di scrittura, un job alla volta: release-please scrive tag e pull request di rilascio, il job del rilascio le immagini e gli allegati. Parte solo dai push su `main`, mai da una pull request. Le immagini si pubblicano dopo la prova di fumo; `lgw` si compila con i digest che il registro riporta, e prima dell'upload si controlla che sia statico e che dica la versione e le immagini giuste. Un'installazione chiede le immagini per digest, quindi un tag spostato dopo il rilascio non cambia cosa installa ([ADR-0045](adr/0045-rilasci-release-please-e-immagini.md)) | `spec/tools/check_security.py` rifiuta permessi di scrittura fuori da `release.yml`, e `release.yml` avviato da una pull request; `deploy/images/publish.py` ferma il rilascio se `lgw` non è statico o non dice versione e immagini del rilascio, e `images.yml` lo prova su ogni pull request che tocca immagini o `lgw` |
 | Un'immagine di base o di terzi cambia sotto lo stesso tag | Immagini fissate al loro digest nel Dockerfile e in `deploy/images/third-party.json`; le nostre girano come utente non root | `spec/tools/check_security.py` rifiuta un'immagine senza digest; `deploy/images/smoke.py` rifiuta un'immagine che gira come root |
+| Un'applicazione sotto `lgw confine` raggiunge un provider o un altro servizio senza che la prova lo veda | Rete Docker interna; la sentinella è il DNS e dà a ogni nome un indirizzo suo, riceve ogni connessione TCP e ogni pacchetto UDP verso quegli indirizzi, inoltra solo il gateway e le destinazioni di `--allow`; ogni altro tentativo, con il nome del server TLS, è nel rapporto ed esce con `7` ([ADR-0055](adr/0055-prova-di-confinamento.md)) | `crates/lgw-cli/tests/confine.rs::attempts_elsewhere_fail_with_7_and_are_named`<br>`crates/lgw-cli/src/confine/dns.rs::every_name_gets_an_address_of_its_own`<br>`crates/lgw-cli/src/confine/wire.rs::only_an_opening_segment_is_an_attempt`<br>`crates/lgw-cli/src/confine/wire.rs::the_server_name_comes_from_the_client_hello` |
+| Un processo usa il relay di `lgw confine` per aprire connessioni dall'host | Socket in una cartella temporanea della persona (`700`); token casuale per prova, confrontato in tempo costante; il relay apre solo il gateway e le destinazioni di `--allow`, scelte per nome e porta, mai un indirizzo arrivato dal socket | `crates/lgw-cli/src/confine/relay.rs::a_wrong_token_or_an_unknown_target_opens_nothing`<br>`crates/lgw-cli/src/confine/relay.rs::the_relay_opens_the_gateway_and_the_allowed_destinations` |
+| La chiave della prova finisce nella riga di comando di `docker`, in un'uscita o in un file rimasto | File d'ambiente `600` in una cartella `700`, tolto appena Docker l'ha letto; il rapporto non riporta la chiave né i valori di `--env`; alla fine `lgw` toglie container, rete e cartella | `crates/lgw-cli/tests/confine.rs::a_run_that_stays_on_the_gateway_passes_with_the_commands_exit_code` |
