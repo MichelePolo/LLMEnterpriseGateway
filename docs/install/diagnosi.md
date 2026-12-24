@@ -45,11 +45,16 @@ controlla che i due elenchi coincidano.
 | `client.unreachable` | 4 | Il gateway di `error.details.url` non risponde: controlla l'URL con `lgw status --json` se è l'installazione di questo computer, altrimenti con la persona |
 | `client.unauthorized` | 4 | Il gateway rifiuta la chiave. Appena creata, non è ancora arrivata ai nodi: aspetta la propagazione e ripeti ([cli.md](cli.md#una-chiave-per-la-cli)). Altrimenti è sbagliata, revocata o scaduta: creane un'altra |
 | `client.no_models` | 4 | La chiave non vede modelli che sanno usare strumenti: aggiungine uno con [provider.md](provider.md), o controlla i modelli ammessi della chiave |
+| `confine.image_unavailable` | 4 | L'immagine di `error.details.image` non si scarica: controlla nome e tag con la persona, e l'accesso al registro (`docker pull`) |
+| `confine.network_unavailable` | 4 | Docker non crea la rete della prova: riporta `error.details.docker` alla persona. Se mancano sottoreti libere, le reti Docker inutilizzate si tolgono con `docker network prune`, ma è una scelta sua |
+| `confine.gateway_unreachable` | 4 | Il gateway di `error.details.url` non risponde dall'host: controlla l'URL, e che da qui si raggiunga (in CI, dal runner) |
+| `confine.key_refused` | 4 | Il gateway rifiuta la chiave. Appena creata, non è ancora arrivata ai nodi: aspetta la propagazione e ripeti. Altrimenti è sbagliata, revocata o scaduta: creane un'altra |
 | `control_plane.not_ready` | 5 | Il piano di controllo non è pronto in tempo: guarda i log di `control-plane`, poi ripeti, anche con un `--timeout` più lungo |
 | `node.not_ready` | 5 | Il nodo nuovo non è pronto in tempo; lo slot vecchio resta in servizio. Guarda i log di `gateway-a` o `gateway-b` (`error.details.slot`), poi ripeti lo stesso comando |
 | `caddy.not_ready` | 5 | Caddy non è in esecuzione o rifiuta la configurazione nuova (`error.details.caddy`): `lgw status`, poi i log di `caddy`; `lgw install` riavvia i servizi fermi. Dopo `reconfigure` l'installazione resta com'era |
 | `database.not_ready` | 5 | Il PostgreSQL della compose non è pronto in tempo: guarda i log di `postgres`, poi ripeti |
 | `api.unavailable` | 5 | L'Admin API non risponde: guarda `lgw status --json` e i log di `control-plane` |
+| `confine.receipts_not_ready` | 5 | Il nodo non ha consegnato gli eventi in tempo, di solito perché non raggiunge il piano di controllo: ripeti con un `--timeout` più alto, o controlla il nodo con la persona. La parte di rete di `result` vale comunque |
 | `install.not_found` | 6 | Nella cartella non c'è un'installazione: controlla `LGW_DIR` in `~/lgw-guida/scelte.env` |
 | `install.options_differ` | 6 | C'è già un'installazione con opzioni diverse (`error.details.options`): non cambiarle per farlo passare, chiedi alla persona. Per cambiare URL pubblico o TLS c'è `reconfigure` ([url-pubblico-e-tls.md](url-pubblico-e-tls.md#cambiare-url-pubblico-o-tls)) |
 | `install.foreign_files` | 6 | La cartella contiene altri file: chiedi alla persona un'altra cartella o di svuotarla |
@@ -58,6 +63,8 @@ controlla che i due elenchi coincidano.
 | `upgrade.older_version` | 6 | La versione chiesta è più vecchia di quella installata: per tornare indietro si usa `rollback` ([aggiornamento.md](aggiornamento.md#tornare-indietro)) |
 | `rollback.no_previous` | 6 | Non c'è una versione precedente a cui tornare: nulla da fare |
 | `client.file_conflict` | 6 | Il file di `error.details.file` esiste e non è di `lgw`: non toccarlo. Riporta il percorso alla persona, che decide se toglierlo o se usare un'altra `--bin-dir` o `--config-dir` |
+| `confine.escaped` | 7 | La prova è fallita: l'applicazione ha cercato altre strade, elencate in `result.blocked`. Non è un errore da aggirare: riporta i tentativi alla persona. Se uno è una destinazione voluta (un database, un registro), è lei che decide se ammetterla con `--allow` |
+| `confine.not_local` | 7 | Con `--require-local`, una richiesta di `error.details.request_ids` è arrivata a una destinazione non locale: riportalo alla persona. Le ricevute dicono quale deployment ([GET /usage/receipts](../spec/admin-api.md)) |
 
 ## Avvisi
 
@@ -72,6 +79,7 @@ Gli avvisi (`warnings`) non fanno fallire il comando.
 | `client.bin_dir_not_in_path` | La cartella del lanciatore non è nel `PATH`: usa il percorso intero di `result.run`, o la persona aggiunge la cartella al suo `PATH` |
 | `client.small_context` | Un modello ha poco contesto per una CLI di coding, o uno che il gateway non conosce: proponi alla persona di alzarlo; per Ollama, [in-locale.md](in-locale.md#il-contesto) |
 | `client.plain_http` | La chiave viaggia in chiaro verso un altro host: va bene solo in una rete fidata, altrimenti serve un URL `https://` |
+| `confine.no_requests` | Nessuna ricevuta della chiave: l'applicazione non ha usato il gateway con quella chiave, o `--key-id` è sbagliato. Controlla l'id con la persona prima di fidarti della parte delle ricevute |
 
 ## Richieste lente
 

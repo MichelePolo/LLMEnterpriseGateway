@@ -15,7 +15,7 @@ lavoro esplorativo dichiarato.
 | 5b. CLI di coding | Claude Code via Messages con inoltro fedele, Codex CLI via Responses, una CLI Chat Completions | Sessioni reali registrate funzionanti ([clients.md](clients.md#criteri-di-accettazione)) | Fatto (Codex e Aider verificati in sessioni reali; la prova reale di Claude Code, rinviata per mancanza di credito API, è riuscita nella 6.5 il 2026-12-15) |
 | 6. MVP | Tutte le funzioni del perimetro del primo rilascio ([vision.md](vision.md#perimetro)), in sei sotto-fasi | Un criterio per sotto-fase (sotto) | Fatto il 2026-12-16 (6.3 provata con Google, 6.4 sul PC il 2026-12-14, 6.5 e 6.6 il 2026-12-16; xAI solo con un provider finto, la prova vera passa alla 7.6) |
 | 7. Primo rilascio | Aggiornamenti senza fermare il traffico, credenziali dall'Admin API, chat nella console, sicurezza, più nodi, pacchetto e guida d'installazione per agenti ([ADR-0030](adr/0030-installazione-eseguibile-da-un-agente.md)), misure finali, configurazione iniziale in locale con Ollama e le CLI di coding ([ADR-0052](adr/0052-configurazione-iniziale-in-locale.md)) | Un criterio per sotto-fase (sotto); il primo rilascio pubblico chiude la fase | Fatto il 2026-12-21 con la 0.5.0, il primo rilascio pubblico. Restano due prove di Michele: Codex nella prova con un agente (7.5), xAI con la chiave vera e le tracce verso Bifrost (7.6) |
-| 8. Verificabilità | Vincoli dichiarati dall'applicazione e ricevuta di ogni richiesta ([ADR-0054](adr/0054-vincoli-della-richiesta-e-ricevuta.md)), prova di confinamento con `lgw confine` ([ADR-0055](adr/0055-prova-di-confinamento.md)), prove di capacità, operazioni da agente, inoltro dei campi sconosciuti | Un criterio per sotto-fase (sotto); un'applicazione reale usa vincoli e ricevute e passa la prova di confinamento nella sua CI | In corso: ADR 0054 e 0055 accettati il 2026-12-24; la 8.1 fatta lo stesso giorno, chiusa con una sessione reale da un'applicazione di Michele; prossima la 8.2 |
+| 8. Verificabilità | Vincoli dichiarati dall'applicazione e ricevuta di ogni richiesta ([ADR-0054](adr/0054-vincoli-della-richiesta-e-ricevuta.md)), prova di confinamento con `lgw confine` ([ADR-0055](adr/0055-prova-di-confinamento.md)), prove di capacità, operazioni da agente, inoltro dei campi sconosciuti | Un criterio per sotto-fase (sotto); un'applicazione reale usa vincoli e ricevute e passa la prova di confinamento nella sua CI | In corso: ADR 0054 e 0055 accettati il 2026-12-24; la 8.1 fatta lo stesso giorno, chiusa con una sessione reale da un'applicazione di Michele; della 8.2 i contratti di `lgw confine` |
 
 ## Prossimo passo consigliato
 
@@ -33,8 +33,8 @@ con gli ADR [0054](adr/0054-vincoli-della-richiesta-e-ricevuta.md) e
 e modalità, scrive la ricevuta e risponde all'anteprima (`x-gateway-dry-run`), e il ledger
 conserva le ricevute, che l'Admin API legge con `GET /usage/receipts`. Anche la guida d'uso
 è fatta, con un esempio per SDK nella console. La 8.1 si è chiusa lo stesso giorno con una
-sessione reale da un'applicazione di Michele. Il prossimo passo è la
-[8.2](#fase-82-prova-di-confinamento), che parte dai contratti di `lgw confine`.
+sessione reale da un'applicazione di Michele. Della [8.2](#fase-82-prova-di-confinamento)
+sono scritti i contratti di `lgw confine`; il prossimo passo è la sentinella.
 
 La fase 7 si è chiusa il 2026-12-21 con la 0.5.0, il primo rilascio pubblico, scelta di
 Michele dello stesso giorno. Versione 0.x: API e formati possono ancora cambiare da una
@@ -1639,6 +1639,25 @@ remoti erano arrivate ai provider.
 - una pagina per chi sviluppa applicazioni, con l'esempio in CI.
 
 Le ricevute da leggere ci sono dalla 8.1: `GET /usage/receipts`.
+
+Il lavoro, in ordine:
+
+1. I contratti.
+
+   Fatto il 2026-12-24:
+   - il comando in [lgw.md](spec/lgw.md#lgw-confine), con opzioni, sentinella, ricevute ed
+     esito; i codici `confine.*` e l'uscita `7`, anche nella pagina di diagnosi della
+     guida; il risultato nello schema dell'uscita di `lgw` (0.1.4), con tre esempi;
+   - la pagina [applications.md](applications.md) per chi sviluppa applicazioni, con
+     l'esempio per GitHub Actions;
+   - le regole in [security.md](security.md#prova-di-confinamento);
+   - tre precisazioni dell'ADR: le connessioni ammesse le apre `lgw` sull'host, attraverso
+     un socket Unix, e la sentinella non ha uscita; ogni nome ha un indirizzo suo, perciò
+     la sentinella ha `NET_ADMIN`; per ora solo Linux su amd64, come il resto di `lgw`.
+2. La sentinella e la rete: DNS, registrazione dei tentativi, inoltro attraverso l'host.
+3. `lgw confine`: container, variabili, `--allow`, `--gateway-unavailable`, rapporto.
+4. Le ricevute dal ledger e `--require-local`.
+5. L'applicazione d'esempio in CI, per il criterio d'uscita.
 
 **Criterio di uscita:** in CI, un'applicazione d'esempio che ripiega direttamente su un
 provider (finto) fa fallire la prova, e il rapporto nomina il nome e la porta cercati. La

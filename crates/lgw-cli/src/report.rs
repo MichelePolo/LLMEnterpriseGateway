@@ -5,7 +5,7 @@
 use serde_json::{Map, Value, json};
 
 /// Version of the output schema, spec/schemas/lgw/0.1.
-pub const SCHEMA_VERSION: &str = "0.1.3";
+pub const SCHEMA_VERSION: &str = "0.1.4";
 /// Version of this `lgw`: the one of the workspace, which release-please moves. The test
 /// of `upgrade` builds two versions from the same sources with `LGW_BUILD_VERSION`.
 pub const LGW_VERSION: &str = match option_env!("LGW_BUILD_VERSION") {
@@ -66,11 +66,16 @@ codes! {
     ClientUnreachable = "client.unreachable" => 4,
     ClientUnauthorized = "client.unauthorized" => 4,
     ClientNoModels = "client.no_models" => 4,
+    ConfineImageUnavailable = "confine.image_unavailable" => 4,
+    ConfineNetworkUnavailable = "confine.network_unavailable" => 4,
+    ConfineGatewayUnreachable = "confine.gateway_unreachable" => 4,
+    ConfineKeyRefused = "confine.key_refused" => 4,
     ControlPlaneNotReady = "control_plane.not_ready" => 5,
     NodeNotReady = "node.not_ready" => 5,
     CaddyNotReady = "caddy.not_ready" => 5,
     DatabaseNotReady = "database.not_ready" => 5,
     ApiUnavailable = "api.unavailable" => 5,
+    ConfineReceiptsNotReady = "confine.receipts_not_ready" => 5,
     InstallNotFound = "install.not_found" => 6,
     InstallOptionsDiffer = "install.options_differ" => 6,
     InstallForeignFiles = "install.foreign_files" => 6,
@@ -79,11 +84,16 @@ codes! {
     UpgradeOlderVersion = "upgrade.older_version" => 6,
     RollbackNoPrevious = "rollback.no_previous" => 6,
     ClientFileConflict = "client.file_conflict" => 6,
+    ConfineEscaped = "confine.escaped" => 7,
+    ConfineNotLocal = "confine.not_local" => 7,
 }
 
 /// A warning: the command succeeds anyway (docs/spec/lgw.md, "Codici degli avvisi").
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[allow(dead_code, reason = "install and upgrade, still to come, raise them")]
+#[allow(
+    dead_code,
+    reason = "install, upgrade and confine, still to come, raise them"
+)]
 pub enum WarningCode {
     TlsOff,
     LimitsPerNodeDuringUpgrade,
@@ -92,6 +102,7 @@ pub enum WarningCode {
     ClientBinDirNotInPath,
     ClientSmallContext,
     ClientPlainHttp,
+    ConfineNoRequests,
 }
 
 impl WarningCode {
@@ -104,6 +115,7 @@ impl WarningCode {
         WarningCode::ClientBinDirNotInPath,
         WarningCode::ClientSmallContext,
         WarningCode::ClientPlainHttp,
+        WarningCode::ConfineNoRequests,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -115,6 +127,7 @@ impl WarningCode {
             WarningCode::ClientBinDirNotInPath => "client.bin_dir_not_in_path",
             WarningCode::ClientSmallContext => "client.small_context",
             WarningCode::ClientPlainHttp => "client.plain_http",
+            WarningCode::ConfineNoRequests => "confine.no_requests",
         }
     }
 }
@@ -403,9 +416,9 @@ mod tests {
             .keys()
             .map(|k| k.parse().unwrap())
             .collect();
-        assert_eq!(classes, (0..=6).collect::<Vec<u8>>());
+        assert_eq!(classes, (0..=7).collect::<Vec<u8>>());
         for code in Code::ALL {
-            assert!((1..=6).contains(&code.exit()), "{}", code.as_str());
+            assert!((1..=7).contains(&code.exit()), "{}", code.as_str());
         }
     }
 

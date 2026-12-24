@@ -1,0 +1,33 @@
+{
+  "schema_version": "0.1.4",
+  "ok": true,
+  "command": "confine",
+  "lgw_version": "0.7.0",
+  "changed": false,
+  "exit_code": 0,
+  "result": {
+    "image": "node:22",
+    "command": {"exit_code": 0, "duration_ms": 48210},
+    "gateway": {
+      "url": "https://gateway.example.com",
+      "container_url": "https://gateway.example.com",
+      "connections": 9,
+      "unavailable": false
+    },
+    "allowed": [
+      {"name": "db", "port": 5432, "destination": "127.0.0.1:5432", "connections": 3}
+    ],
+    "blocked": [],
+    "blocked_omitted": 0,
+    "names": ["db", "gateway.example.com"],
+    "names_omitted": 0,
+    "receipts": {
+      "key_id": "key_01a2b3c4d5e6f708192a3b4c5d6e7f80",
+      "from": "2026-12-28T09:14:02Z",
+      "to": "2026-12-28T09:15:57Z",
+      "requests": 7,
+      "not_local": 0,
+      "warnings": [{"code": "parameter_dropped", "count": 2}]
+    }
+  }
+}
