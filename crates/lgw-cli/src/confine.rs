@@ -29,7 +29,7 @@ use serde_json::{Value, json};
 use time::OffsetDateTime;
 use url::{Host, Url};
 
-use self::receipts::{POLLING, Reader, Summary};
+use self::receipts::{POLLING, REQUIRE_LOCAL, Reader, Summary};
 use self::relay::{Allowed, Observed, Plan, Relay, TOKEN_ENV};
 use self::wire::Net;
 use crate::cli::ConfineArgs;
@@ -205,10 +205,18 @@ fn prove(
     let mut result = result(&setup, &observed, exit, duration);
     let mut read = None;
     if let Some((reader, r)) = &reader {
-        progress("Lettura delle ricevute dal ledger.");
+        let polling = if r.require_local {
+            progress(
+                "Lettura delle ricevute dal ledger: con --require-local, fino a che l'elenco resta uguale per un minuto.",
+            );
+            &REQUIRE_LOCAL
+        } else {
+            progress("Lettura delle ricevute dal ledger.");
+            &POLLING
+        };
         read = Some(
             reader
-                .settle(from, &POLLING, Instant::now() + timeout)
+                .settle(from, polling, Instant::now() + timeout)
                 .and_then(|settled| settled.ok_or_else(|| not_ready(&r.key_id, timeout))),
         );
     }
@@ -217,10 +225,14 @@ fn prove(
         match read {
             Ok(summary) => {
                 result["receipts"] = summary.to_json(&r.key_id);
+                // With --gateway-unavailable no request reaches the gateway.
                 if summary.requests == 0 && !setup.unavailable {
-                    warnings.push(no_requests(&r.key_id, summary));
-                }
-                if r.require_local {
+                    if r.require_local {
+                        failure = Some(no_receipts(&r.key_id, summary));
+                    } else {
+                        warnings.push(no_requests(&r.key_id, summary));
+                    }
+                } else if r.require_local {
                     failure = summary.not_local_failure();
                 }
             }
@@ -290,6 +302,19 @@ fn not_ready(key_id: &str, timeout: Duration) -> Failure {
             timeout.as_secs()
         ),
         "Ripeti la prova con un --timeout più lungo; se si ripete, controlla che il nodo del gateway consegni gli eventi al piano di controllo.",
+    )
+}
+
+/// With `--require-local`, a proof without receipts proves nothing: most often `--key-id`
+/// is another key's.
+fn no_receipts(key_id: &str, summary: &Summary) -> Failure {
+    Failure::new(
+        Code::ConfineNoReceipts,
+        format!(
+            "Nessuna ricevuta della chiave {key_id} da {}: la prova non può dire dove sono andate le richieste.",
+            receipts::rfc3339(summary.from)
+        ),
+        "Controlla che --key-id sia l'id della chiave di --key-file e che l'applicazione usi quella chiave ({key} in --env). Un'applicazione che non chiede inferenze al gateway non ha bisogno di --require-local.",
     )
 }
 
@@ -484,6 +509,16 @@ fn receipt_setup(args: &ConfineArgs, gateway: &str) -> Result<Option<ReceiptSetu
             "Aggiungi --key-id con l'id della chiave (key_…), che l'Admin API dà quando la crea.",
         ));
     };
+    let cwd = std::env::current_dir().map_err(Failure::internal)?;
+    if inside(token_file, &cwd) {
+        return Err(invalid(
+            format!(
+                "Il file di --token-file è nella cartella corrente, {}, che il container vede in /work: l'applicazione potrebbe leggere il token.",
+                cwd.display()
+            ),
+            "Tieni il token fuori dalla cartella corrente, per esempio in ~/.config/lgw/ o, in CI, in $RUNNER_TEMP.",
+        ));
+    }
     // Not repeated in the message: it could be the key itself, pasted in the wrong place.
     if !valid_key_id(key_id) {
         return Err(invalid(
@@ -502,6 +537,15 @@ fn receipt_setup(args: &ConfineArgs, gateway: &str) -> Result<Option<ReceiptSetu
         plain,
         require_local: args.require_local,
     }))
+}
+
+/// Whether `file`, links resolved, is in `dir`: the container sees `dir`. A file that does
+/// not exist is not inside; reading it fails later.
+fn inside(file: &Path, dir: &Path) -> bool {
+    match (fs::canonicalize(file), fs::canonicalize(dir)) {
+        (Ok(file), Ok(dir)) => file.starts_with(dir),
+        _ => false,
+    }
 }
 
 /// `key_` and the rest of an id of the Admin API (`Id` in admin.yaml).
@@ -1230,7 +1274,10 @@ fn text(
             "Prova di confinamento fallita: l'applicazione ha cercato altre strade (il comando è uscito con {exit})."
         ),
         Some(Code::ConfineNotLocal) => format!(
-            "Prova di confinamento fallita: non tutte le richieste sono rimaste in locale (il comando è uscito con {exit})."
+            "Prova di confinamento fallita: non tutte le richieste risultano rimaste in locale (il comando è uscito con {exit})."
+        ),
+        Some(Code::ConfineNoReceipts) => format!(
+            "Prova di confinamento fallita: nessuna ricevuta prova che le richieste siano rimaste in locale (il comando è uscito con {exit})."
         ),
         Some(_) => format!(
             "Prova di confinamento non conclusa: nessun'altra strada in rete, ma le ricevute non si sono lette (il comando è uscito con {exit})."
@@ -1561,6 +1608,29 @@ mod tests {
     }
 
     #[test]
+    fn a_token_in_the_folder_the_container_sees_is_refused() {
+        let root = std::env::temp_dir().join(format!("lgw-confine-inside-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let work = root.join("work");
+        fs::create_dir_all(work.join("sub")).unwrap();
+        fs::write(work.join("sub/token"), "t").unwrap();
+        fs::write(root.join("token"), "t").unwrap();
+        std::os::unix::fs::symlink(work.join("sub/token"), root.join("link")).unwrap();
+        assert!(inside(&work.join("sub/token"), &work));
+        assert!(
+            inside(&root.join("link"), &work),
+            "a link outside to a file inside"
+        );
+        assert!(!inside(&root.join("token"), &work));
+        assert!(!inside(&root.join("missing"), &work));
+        // `work2` starts like `work`, and is another folder.
+        fs::create_dir_all(root.join("work2")).unwrap();
+        fs::write(root.join("work2/token"), "t").unwrap();
+        assert!(!inside(&root.join("work2/token"), &work));
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
     fn plain_http_warns_for_the_key_and_for_the_token() {
         let codes = |line: &str| -> Vec<String> {
             plain_http(&setup_of(line).unwrap())
@@ -1624,6 +1694,23 @@ mod tests {
         assert!(t.contains("uscito con 4"), "{t}");
         assert!(
             t.contains(&format!("Ricevute della chiave {KEY_ID} non lette")),
+            "{t}"
+        );
+
+        let empty = Summary::of(now, now, &[]);
+        let failure = no_receipts(KEY_ID, &empty);
+        assert_eq!(failure.code, Code::ConfineNoReceipts);
+        assert_eq!(failure.code.exit(), 7);
+        let t = text(
+            &setup,
+            &Observed::default(),
+            0,
+            Some(KEY_ID),
+            Some(&Ok(empty)),
+            Some(&failure),
+        );
+        assert!(
+            t.starts_with("Prova di confinamento fallita: nessuna ricevuta"),
             "{t}"
         );
     }

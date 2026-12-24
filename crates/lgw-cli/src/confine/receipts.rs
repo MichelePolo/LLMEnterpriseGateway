@@ -26,15 +26,27 @@ const PAGE: &str = "200";
 const MAX_IDS: usize = 20;
 
 /// When the readings happen: the first one `first` after the end of the command, then one
-/// every `every`.
+/// every `every`, until the list has stayed the same for `stable`.
 pub struct Polling {
     pub first: Duration,
     pub every: Duration,
+    pub stable: Duration,
 }
 
+/// Two equal readings in a row: the node hands its events over within a second or two.
 pub const POLLING: Polling = Polling {
     first: Duration::from_secs(5),
     every: Duration::from_secs(5),
+    stable: Duration::from_secs(5),
+};
+
+/// With `--require-local`: the list stays the same for longer than the node waits between
+/// two attempts to deliver (a 30 second timeout, then at most 30 seconds of backoff), so
+/// that a receipt late for a moment of trouble does not slip past the proof.
+pub const REQUIRE_LOCAL: Polling = Polling {
+    first: Duration::from_secs(5),
+    every: Duration::from_secs(5),
+    stable: Duration::from_secs(65),
 };
 
 /// What the receipts of the run say.
@@ -44,7 +56,7 @@ pub struct Summary {
     /// When the last reading started.
     pub to: OffsetDateTime,
     pub requests: usize,
-    /// The request ids of the receipts with `local` false, newest first.
+    /// The request ids of the receipts without `local` true, newest first.
     pub not_local: Vec<String>,
     /// The warning codes of the receipts, with how many times each.
     pub warnings: BTreeMap<String, u64>,
@@ -73,10 +85,10 @@ impl Summary {
             from,
             to,
             requests: receipts.len(),
-            // Absent `local` is a request recorded before the receipts said it: not false.
+            // An absent `local`, from a node before 0.6.0, does not prove anything.
             not_local: receipts
                 .iter()
-                .filter(|r| r["local"] == Value::Bool(false))
+                .filter(|r| r["local"] != Value::Bool(true))
                 .map(|r| r["request_id"].as_str().unwrap_or("?").to_string())
                 .collect(),
             warnings,
@@ -129,7 +141,7 @@ impl Summary {
         format!("Ricevute della chiave {key_id}: {requests}{not_local}{warnings}.")
     }
 
-    /// `confine.not_local`, when some receipt has `local` false.
+    /// `confine.not_local`, when some receipt does not have `local` true.
     pub fn not_local_failure(&self) -> Option<Failure> {
         let n = self.not_local.len();
         if n == 0 {
@@ -137,12 +149,12 @@ impl Summary {
         }
         let message = if n == 1 {
             format!(
-                "1 richiesta su {} non è rimasta in locale: è arrivata a una destinazione che non è ospitata in casa.",
+                "1 richiesta su {} non risulta rimasta in locale: la sua ricevuta ha local falso, o non lo dice.",
                 self.requests
             )
         } else {
             format!(
-                "{n} richieste su {} non sono rimaste in locale: sono arrivate a destinazioni che non sono ospitate in casa.",
+                "{n} richieste su {} non risultano rimaste in locale: le loro ricevute hanno local falso, o non lo dicono.",
                 self.requests
             )
         };
@@ -150,7 +162,7 @@ impl Summary {
             Failure::new(
                 Code::ConfineNotLocal,
                 message,
-                "Guarda le ricevute di quelle richieste, nella console o con GET /usage/receipts: di solito il routing del gateway ha ripiegato su un provider. L'applicazione può chiedere che una richiesta resti in casa con il vincolo local di x-gateway-constraints.",
+                "Guarda le ricevute di quelle richieste, nella console o con GET /usage/receipts: con local falso di solito il routing del gateway ha ripiegato su un provider, e l'applicazione può chiedere che una richiesta resti in casa con il vincolo local di x-gateway-constraints; senza local, il nodo è precedente alla 0.6.0 e va aggiornato.",
             )
             .with_details(json!({
                 "request_ids": self.not_local.iter().take(MAX_IDS).collect::<Vec<_>>(),
@@ -285,9 +297,10 @@ impl Reader {
         }
     }
 
-    /// Readings from `polling.first` on, one every `polling.every`, until two in a row
-    /// give the same list. `None` if that does not happen by `deadline`. An Admin API that
-    /// does not answer for a moment is read again; a refusal ends the wait.
+    /// Readings from `polling.first` on, one every `polling.every`, until the list has
+    /// stayed the same for `polling.stable`. `None` if that does not happen by `deadline`.
+    /// An Admin API that does not answer for a moment is read again; a refusal ends the
+    /// wait.
     pub fn settle(
         &self,
         from: OffsetDateTime,
@@ -296,16 +309,22 @@ impl Reader {
     ) -> Result<Option<Summary>, Failure> {
         let first = (Instant::now() + polling.first).min(deadline);
         thread::sleep(first.saturating_duration_since(Instant::now()));
-        let mut last: Option<Vec<String>> = None;
+        // The list of the last reading, and when a reading first gave it.
+        let mut last: Option<(Vec<String>, Instant)> = None;
         loop {
             let at = OffsetDateTime::now_utc();
+            let seen = Instant::now();
             let error = match self.read(from) {
                 Ok(receipts) => {
                     let ids = ids(&receipts);
-                    if last.as_ref() == Some(&ids) {
-                        return Ok(Some(Summary::of(from, at, &receipts)));
+                    match &last {
+                        Some((same, since)) if *same == ids => {
+                            if seen.duration_since(*since) >= polling.stable {
+                                return Ok(Some(Summary::of(from, at, &receipts)));
+                            }
+                        }
+                        _ => last = Some((ids, seen)),
                     }
-                    last = Some(ids);
                     None
                 }
                 Err(f) if f.code == Code::ApiUnavailable => Some(f),
@@ -369,6 +388,7 @@ mod tests {
     const FAST: Polling = Polling {
         first: Duration::from_millis(10),
         every: Duration::from_millis(10),
+        stable: Duration::from_millis(10),
     };
 
     #[test]
@@ -388,7 +408,11 @@ mod tests {
             &receipts,
         );
         assert_eq!(s.requests, 3);
-        assert_eq!(s.not_local, ["req_c"], "an absent local is not false");
+        assert_eq!(
+            s.not_local,
+            ["req_c", "req_b"],
+            "an absent local does not prove anything"
+        );
         assert_eq!(
             s.to_json(KEY),
             json!({
@@ -396,7 +420,7 @@ mod tests {
                 "from": "2026-12-28T09:14:02Z",
                 "to": "2026-12-28T09:15:57Z",
                 "requests": 3,
-                "not_local": 1,
+                "not_local": 2,
                 "warnings": [
                     {"code": "feature_approximated", "count": 1},
                     {"code": "parameter_dropped", "count": 2}
@@ -406,12 +430,12 @@ mod tests {
         assert_eq!(
             s.text(KEY),
             format!(
-                "Ricevute della chiave {KEY}: 3 richieste, 1 non locale; avvisi: feature_approximated ×1, parameter_dropped ×2."
+                "Ricevute della chiave {KEY}: 3 richieste, 2 non locali; avvisi: feature_approximated ×1, parameter_dropped ×2."
             )
         );
         let f = s.not_local_failure().unwrap();
         assert_eq!(f.code, Code::ConfineNotLocal);
-        assert_eq!(f.details.unwrap()["request_ids"], json!(["req_c"]));
+        assert_eq!(f.details.unwrap()["request_ids"], json!(["req_c", "req_b"]));
 
         let none = Summary::of(at("2026-12-28T09:14:02Z"), at("2026-12-28T09:15:57Z"), &[]);
         assert_eq!(none.not_local_failure(), None);
@@ -487,6 +511,41 @@ mod tests {
         assert_eq!(s.requests, 2);
         assert_eq!(s.not_local, ["req_b"]);
         assert_eq!(seen.try_iter().count(), 4, "a 502 is read again");
+    }
+
+    #[test]
+    fn a_list_must_stay_the_same_for_the_whole_stable_time() {
+        let a = receipt("req_a", Some(true), &[]);
+        let replies = (0..100)
+            .map(|_| page(std::slice::from_ref(&a), None))
+            .collect();
+        let (port, seen) = serve(replies);
+        let slow = Polling {
+            stable: Duration::from_millis(100),
+            ..FAST
+        };
+        let started = Instant::now();
+        let s = reader(port)
+            .settle(
+                OffsetDateTime::now_utc(),
+                &slow,
+                Instant::now() + Duration::from_secs(10),
+            )
+            .unwrap()
+            .expect("settled");
+        assert_eq!(s.requests, 1);
+        assert!(started.elapsed() >= Duration::from_millis(110));
+        assert!(seen.try_iter().count() > 2, "more than two readings");
+
+        let (port, _) = serve((0..100).map(|_| page(&[], None)).collect());
+        let deadline = Instant::now() + Duration::from_millis(60);
+        assert_eq!(
+            reader(port)
+                .settle(OffsetDateTime::now_utc(), &slow, deadline)
+                .unwrap(),
+            None,
+            "not stable long enough before the deadline"
+        );
     }
 
     #[test]

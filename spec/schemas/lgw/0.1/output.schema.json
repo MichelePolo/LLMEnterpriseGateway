@@ -366,7 +366,7 @@
             "from": {"type": "string", "format": "date-time", "description": "60 seconds before the command started."},
             "to": {"type": "string", "format": "date-time", "description": "The last reading."},
             "requests": {"type": "integer", "minimum": 0},
-            "not_local": {"type": "integer", "minimum": 0, "description": "Receipts with local false."},
+            "not_local": {"type": "integer", "minimum": 0, "description": "Receipts without local true: local false, or absent on a node before 0.6.0."},
             "warnings": {
               "type": "array",
               "description": "Warning codes of the receipts, with how many times each.",

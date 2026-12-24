@@ -64,7 +64,8 @@ controlla che i due elenchi coincidano.
 | `rollback.no_previous` | 6 | Non c'è una versione precedente a cui tornare: nulla da fare |
 | `client.file_conflict` | 6 | Il file di `error.details.file` esiste e non è di `lgw`: non toccarlo. Riporta il percorso alla persona, che decide se toglierlo o se usare un'altra `--bin-dir` o `--config-dir` |
 | `confine.escaped` | 7 | La prova è fallita: l'applicazione ha cercato altre strade, elencate in `result.blocked`. Non è un errore da aggirare: riporta i tentativi alla persona. Se uno è una destinazione voluta (un database, un registro), è lei che decide se ammetterla con `--allow` |
-| `confine.not_local` | 7 | Con `--require-local`, una richiesta di `error.details.request_ids` è arrivata a una destinazione non locale: riportalo alla persona. Le ricevute dicono quale deployment ([GET /usage/receipts](../spec/admin-api.md)) |
+| `confine.not_local` | 7 | Con `--require-local`, una richiesta di `error.details.request_ids` è arrivata a una destinazione non locale, o la sua ricevuta non lo dice perché il nodo è precedente alla 0.6.0: riportalo alla persona. Le ricevute dicono quale deployment ([GET /usage/receipts](../spec/admin-api.md)) |
+| `confine.no_receipts` | 7 | Con `--require-local`, nessuna ricevuta della chiave: la prova non dice nulla. Controlla con la persona che `--key-id` sia l'id della chiave di `--key-file` e che l'applicazione la usi (`{key}` in `--env`). Non è da aggirare togliendo `--require-local` |
 
 ## Avvisi
 

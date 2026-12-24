@@ -31,8 +31,9 @@ lgw api POST "/organizations/$ORG/projects/$PRJ/keys" --set '/name="app-ci"' \
 Il comando stampa l'id della chiave, che serve a `--key-id`; il segreto va solo nel file,
 con permessi `600` ([lgw api e i segreti](spec/lgw.md#lgw-api-e-i-segreti)).
 Per leggere le ricevute serve anche un token dell'Admin API con il ruolo `project_viewer`
-sul progetto, in un file suo, anche lui con permessi `600`. `lgw confine` prova token e
-Admin API prima di far girare i test: un token sbagliato ferma la prova subito.
+sul progetto, in un file suo, anche lui con permessi `600` e fuori dalla cartella del
+progetto, che il container vede. `lgw confine` prova token e Admin API prima di far girare
+i test: un token sbagliato ferma la prova subito.
 
 ## Sul proprio computer
 
@@ -103,8 +104,9 @@ confinement:
 ```
 
 - La prima prova fallisce il job se l'applicazione cerca un'altra strada (uscita `7`), se
-  una richiesta arriva a una destinazione non locale (`--require-local`) o se i test
-  falliscono: con la prova passata, `lgw` esce con il loro codice.
+  una richiesta arriva a una destinazione non locale o nessuna ricevuta lo prova
+  (`--require-local`), o se i test falliscono: con la prova passata, `lgw` esce con il
+  loro codice. Con `--require-local` la lettura delle ricevute dura almeno 70 secondi.
 - Nella seconda, con il gateway chiuso, i test di solito falliscono. Lì conta solo che non
   ci siano fughe: il job si ferma solo con l'uscita `7`.
 - Le azioni vanno fissate a un commit, come nella CI del gateway.

@@ -57,8 +57,11 @@ fn key_file(dir: &Path) -> PathBuf {
     secret_file(dir, "key", KEY)
 }
 
-fn token_file(dir: &Path) -> PathBuf {
-    secret_file(dir, "token", TOKEN)
+/// The token in a folder of its own: in the folder of the run, which the container sees,
+/// `lgw` refuses it.
+fn token_file(name: &str) -> (PathBuf, PathBuf) {
+    let dir = temp(&format!("{name}-secrets"));
+    (secret_file(&dir, "token", TOKEN), dir)
 }
 
 fn secret_file(dir: &Path, name: &str, value: &str) -> PathBuf {
@@ -276,7 +279,7 @@ fn an_unreachable_gateway_stops_before_docker() {
 fn receipt_options_and_a_refused_token_stop_before_docker() {
     let dir = temp("receipts");
     let key = key_file(&dir);
-    let token = token_file(&dir);
+    let (token, secrets) = token_file("receipts");
     let (port, _) = fake_gateway();
     let url = format!("http://127.0.0.1:{port}");
     let run = |extra: &[&str]| {
@@ -299,8 +302,13 @@ fn receipt_options_and_a_refused_token_stop_before_docker() {
     assert_eq!(v["error"]["code"], "usage.option_missing");
     assert_eq!(v["error"]["details"]["option"], "--token-file");
 
+    // In the folder the container sees as /work.
+    let inside = secret_file(&dir, "token", TOKEN);
+    let v = run(&["--token-file", inside.to_str().unwrap(), "--key-id", KEY_ID]);
+    assert_eq!(v["error"]["code"], "usage.invalid", "{v}");
+
     // Another key's id: the fake Admin API refuses it, as it does a wrong token.
-    let other = secret_file(&dir, "other", "lgw-another-token");
+    let other = secret_file(&secrets, "other", "lgw-another-token");
     let v = run(&["--token-file", other.to_str().unwrap(), "--key-id", KEY_ID]);
     assert_eq!(v["error"]["code"], "api.request_refused", "{v}");
     assert_eq!(v["error"]["details"]["status"], 401);
@@ -310,6 +318,7 @@ fn receipt_options_and_a_refused_token_stop_before_docker() {
     let v = run(&["--token-file", token.to_str().unwrap(), "--key-id", KEY_ID]);
     assert_eq!(v["error"]["code"], "secret.file_exposed", "{v}");
     let _ = std::fs::remove_dir_all(&dir);
+    let _ = std::fs::remove_dir_all(&secrets);
 }
 
 #[test]
@@ -317,7 +326,7 @@ fn a_run_that_stays_on_the_gateway_passes_with_the_commands_exit_code() {
     let Some(base) = docker_base() else { return };
     let dir = temp("pass");
     let key = key_file(&dir);
-    let token = token_file(&dir);
+    let (token, secrets) = token_file("pass");
     let (port, requests) = fake_gateway();
     let db = fake_service();
     let url = format!("http://127.0.0.1:{port}");
@@ -386,6 +395,7 @@ exit 3"#;
     no_key_anywhere(&out);
     nothing_left(pid);
     let _ = std::fs::remove_dir_all(&dir);
+    let _ = std::fs::remove_dir_all(&secrets);
 }
 
 #[test]

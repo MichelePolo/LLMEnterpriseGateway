@@ -1701,6 +1701,14 @@ Il lavoro, in ordine:
      non valido non si ripete nel messaggio, perché potrebbe essere la chiave;
      `confine.no_requests` non c'è con `--gateway-unavailable`, dove nessuna richiesta è
      attesa;
+   - dalla revisione di sicurezza automatica della PR, `--require-local` fallisce chiuso:
+     una ricevuta senza `local` vero conta come non locale; nessuna ricevuta è l'errore
+     nuovo `confine.no_receipts`, perché con un `--key-id` sbagliato la prova passava con
+     un avviso; l'elenco deve restare uguale per 65 secondi, più dell'attesa massima del
+     nodo fra due consegne (30 secondi di timeout e 30 di pausa); e il file del token non
+     può stare nella cartella che il container vede in `/work`. Un segnale positivo di
+     consegna dal piano di controllo, per esempio l'ultimo evento ricevuto da ogni nodo,
+     toglierebbe il minuto d'attesa: da valutare se l'attesa pesa in CI;
    - i test: le letture contro un'Admin API finta (pagine, stabilità, errori), e nei test
      con Docker la prova che passa legge le ricevute con `--require-local`.
 5. L'applicazione d'esempio in CI, per il criterio d'uscita.
