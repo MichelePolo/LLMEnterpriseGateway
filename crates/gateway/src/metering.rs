@@ -10,7 +10,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
-use lgw_canonical::{Dialect, StopReason, Usage, UsageSource};
+use lgw_canonical::{Dialect, RequestConstraints, StopReason, Usage, UsageSource};
 use lgw_spi::{CloudEvent, EventSink, SinkError};
 use serde_json::{Value, json};
 use tokio::sync::{mpsc, oneshot};
@@ -37,6 +37,8 @@ pub struct Attempt {
     pub upstream_model: String,
     /// How long a failed attempt took. The attempt that answered ends with the request.
     pub duration: Option<Duration>,
+    /// The deployment is hosted in house (ADR-0039).
+    pub local: bool,
 }
 
 /// Everything known about a finished request.
@@ -80,6 +82,12 @@ pub struct UsageRecord {
     /// stream, for the metrics.
     pub attempt_started: Option<Instant>,
     pub first_chunk: Option<Instant>,
+    /// The constraints the request declared (ADR-0054).
+    pub constraints: Option<RequestConstraints>,
+    /// The warnings of the response that answered, born on the request or on the response.
+    pub warnings: crate::receipt::Warnings,
+    /// What the receipt needs, from the plan on (`x-gateway-receipt`).
+    pub receipt: Option<crate::receipt::Receipt>,
 }
 
 fn snake<T: serde::Serialize>(v: T) -> Value {
@@ -87,6 +95,22 @@ fn snake<T: serde::Serialize>(v: T) -> Value {
 }
 
 impl UsageRecord {
+    /// Every warning of the request for the event, as code and field without the message:
+    /// those of the response that answered and those born on the request in the last
+    /// attempt, each pair once (`receipt::Warnings`).
+    fn all_warnings(&self) -> Vec<Value> {
+        let mut all = self.warnings.clone();
+        if let Some(r) = &self.receipt {
+            all.merge(&r.warnings);
+        }
+        all.iter()
+            .map(|(code, field)| match field {
+                Some(f) => json!({"code": code, "field": f}),
+                None => json!({"code": code}),
+            })
+            .collect()
+    }
+
     /// Cost and currency from the price and the usage; none without either.
     pub fn cost_amount(&self) -> Option<(lgw_config::money::Amount, &str)> {
         let (price, u) = (self.price.as_ref()?, self.usage.as_ref()?);
@@ -119,7 +143,7 @@ impl UsageRecord {
             "stream": self.stream,
             "outcome": {"status": match self.status { Status::Success => "success", Status::Error => "error", Status::ClientAborted => "client_aborted" }},
             "attempts": self.attempts.iter().map(|a| {
-                let mut v = json!({"deployment_id": a.deployment_id, "status": if a.error_category.is_some() { "error" } else { "success" }});
+                let mut v = json!({"deployment_id": a.deployment_id, "status": if a.error_category.is_some() { "error" } else { "success" }, "local": a.local});
                 if let Some(c) = &a.error_category { v["error_category"] = json!(c); }
                 v
             }).collect::<Vec<_>>(),
@@ -130,6 +154,13 @@ impl UsageRecord {
         }
         if self.translated {
             data["translated"] = json!(true);
+        }
+        if let Some(c) = &self.constraints {
+            data["constraints"] = snake(c);
+        }
+        let warnings = self.all_warnings();
+        if !warnings.is_empty() {
+            data["warnings"] = json!(warnings);
         }
         if let Some((id, family, model)) = &self.deployment {
             data["deployment"] =
@@ -382,6 +413,7 @@ pub(crate) mod tests {
                 provider: "ollama",
                 upstream_model: "nimble:latest".into(),
                 duration: None,
+                local: true,
             }],
             time_to_first_token_ms: Some(10),
             duration_ms: 20,
@@ -392,6 +424,9 @@ pub(crate) mod tests {
             logical_model: None,
             attempt_started: None,
             first_chunk: None,
+            constraints: None,
+            warnings: Default::default(),
+            receipt: None,
         }
     }
 

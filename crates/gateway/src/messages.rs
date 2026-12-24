@@ -25,7 +25,7 @@ use lgw_canonical::{
 };
 use lgw_dialect_messages::StreamParser;
 use lgw_dialect_messages::ingress::{StreamRenderer, error_type, render_response};
-use lgw_spi::{RawBody, RawRequest};
+use lgw_spi::{RawBody, RawRequest, RouteRequest};
 use serde_json::Value;
 
 use crate::faithful::{
@@ -33,7 +33,8 @@ use crate::faithful::{
     with_model,
 };
 use crate::metering::estimate_tokens;
-use crate::pipeline::{Ctx, admit, invalid, new_record, simple};
+use crate::pipeline::{Ctx, admit, begin_attempt, invalid, new_record, simple};
+use crate::receipt;
 use crate::runtime::Runtime;
 use crate::translated::{Renderer, Translated};
 use crate::{AppState, REQUEST_ID_HEADER, authenticate, authenticate_chat};
@@ -290,15 +291,22 @@ pub async fn count_tokens(
         .and_then(|()| admit(&a.runtime, &a.key, &a.request, &mut record))
     {
         Ok((t, _)) => t,
-        Err(e) => return error_response(&request_id, &e),
+        Err(e) => {
+            let receipt = receipt::header(&record, None);
+            return with_receipt(error_response(&request_id, &e), receipt);
+        }
     };
     let Some(t) = targets.first() else {
-        return error_response(
-            &request_id,
-            &simple(ErrorCategory::Internal, "no deployment to count with", None),
+        return with_receipt(
+            error_response(
+                &request_id,
+                &simple(ErrorCategory::Internal, "no deployment to count with", None),
+            ),
+            receipt::header(&record, None),
         );
     };
     if !t.adapter.can_forward(&t.deployment, Dialect::Messages) {
+        // An estimate: no provider sees the prompt.
         let mut out = axum::Json(serde_json::json!({"input_tokens": estimate_tokens(body.len())}))
             .into_response();
         let h = out.headers_mut();
@@ -309,8 +317,9 @@ pub async fn count_tokens(
         if let Ok(v) = HeaderValue::from_str(&request_id) {
             h.insert(REQUEST_ID_HEADER, v);
         }
-        return out;
+        return with_receipt(out, receipt::header(&record, None));
     }
+    let receipt = begin_attempt(&mut record, t, RouteRequest::Chat(&a.request));
     let raw = match with_model(&body, &t.deployment.upstream_model, &[]) {
         Ok(b) => RawRequest {
             dialect: Dialect::Messages,
@@ -320,7 +329,7 @@ pub async fn count_tokens(
         },
         Err(e) => return error_response(&request_id, &e),
     };
-    match t.adapter.forward(&t.deployment, raw).await {
+    let out = match t.adapter.forward(&t.deployment, raw).await {
         Ok(resp) => match resp.body {
             RawBody::Full(b) => full_response(&request_id, &resp.content_type, b),
             RawBody::Stream(_) => error_response(
@@ -333,7 +342,15 @@ pub async fn count_tokens(
             ),
         },
         Err(e) => error_response(&request_id, &e),
+    };
+    with_receipt(out, receipt)
+}
+
+fn with_receipt(mut resp: Response, receipt: Option<HeaderValue>) -> Response {
+    if let Some(v) = receipt {
+        resp.headers_mut().insert(receipt::HEADER, v);
     }
+    resp
 }
 
 /// Anthropic's SSE error event, sent when the stream breaks after the first byte (the

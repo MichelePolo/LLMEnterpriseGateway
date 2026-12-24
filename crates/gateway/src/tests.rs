@@ -1335,6 +1335,10 @@ async fn limits_refuse_with_429() {
     let (status, headers, body) = call(&state, chat("local-chat", false), Some(KEY)).await;
     assert_eq!(status, StatusCode::TOO_MANY_REQUESTS, "{body}");
     assert!(headers.contains_key(header::RETRY_AFTER));
+    assert!(
+        !headers.contains_key(RECEIPT),
+        "an admission refusal has no receipt"
+    );
     let v: Value = serde_json::from_str(&body).unwrap();
     assert_eq!(v["error"]["code"], "rate_limit_exceeded", "{body}");
     // The refused request has its usage event too, with the 429.
@@ -1725,8 +1729,8 @@ async fn embedding_fallback_stays_in_one_vector_space() {
     assert_eq!(
         ev[0].data["attempts"],
         json!([
-            {"deployment_id": "dep_nomicdown01", "status": "error", "error_category": "provider_error"},
-            {"deployment_id": "dep_ollamanomic", "status": "success"},
+            {"deployment_id": "dep_nomicdown01", "status": "error", "error_category": "provider_error", "local": true},
+            {"deployment_id": "dep_ollamanomic", "status": "success", "local": true},
         ])
     );
 }
@@ -2089,12 +2093,9 @@ async fn cors_answers_only_the_console_and_only_for_the_chat() {
     .await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(h["access-control-allow-origin"], CONSOLE);
-    assert!(
-        h["access-control-expose-headers"]
-            .to_str()
-            .unwrap()
-            .contains("x-gateway-request-id")
-    );
+    let exposed = h["access-control-expose-headers"].to_str().unwrap();
+    assert!(exposed.contains("x-gateway-request-id"), "{exposed}");
+    assert!(exposed.contains(RECEIPT), "{exposed}");
     assert_eq!(h["vary"], "origin");
     // Errors too, or the console could not read why it was refused.
     let (status, h, _) = get_with(&state, "/v1/models", &[("origin", CONSOLE)]).await;
@@ -2378,4 +2379,255 @@ async fn strict_mode_removes_the_destinations_that_would_warn() {
     assert_eq!(status, StatusCode::BAD_GATEWAY, "{out}");
     let ev = events(&sink, 1).await;
     assert_eq!(attempted(&ev[0]), ["dep_ollamanimble"]);
+}
+
+// The receipt (ADR-0054, docs/spec/inference-api.md#ricevuta).
+
+const RECEIPT: &str = "x-gateway-receipt";
+
+/// The receipt as key and value, as written.
+fn receipt(h: &HeaderMap) -> std::collections::BTreeMap<String, String> {
+    let value = h
+        .get(RECEIPT)
+        .unwrap_or_else(|| panic!("no receipt in {h:?}"))
+        .to_str()
+        .unwrap();
+    value
+        .split(", ")
+        .map(|member| {
+            let (k, v) = member.split_once('=').unwrap();
+            (k.to_string(), v.to_string())
+        })
+        .collect()
+}
+
+fn config_version(state: &Arc<AppState>) -> String {
+    state.current().unwrap().snapshot.version().to_string()
+}
+
+/// A successful answer says how many destinations saw the prompt, whether all were in
+/// house and whether the answer is a translation; after a fallback, all of them count.
+#[tokio::test]
+async fn the_receipt_follows_the_attempts() {
+    let (state, sink) = node(&fake_ollama().await).await;
+    for stream in [false, true] {
+        let (status, h, body) = call(&state, chat("local-chat", stream), Some(KEY)).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let r = receipt(&h);
+        assert_eq!(r["attempts"], "1");
+        assert_eq!(r["local"], "?1");
+        assert_eq!(r["translated"], "?0");
+        assert_eq!(r["mode"], "compatible");
+        assert_eq!(r["warnings"], "()");
+        assert_eq!(r["config"], config_version(&state));
+        assert!(!r.contains_key("deployment"), "not disclosed");
+    }
+    let ev = events(&sink, 1).await;
+    assert_eq!(ev[0].data["attempts"][0]["local"], true);
+    assert!(ev[0].data.get("constraints").is_none());
+
+    // Ollama down: Anthropic answers, outside the house and in another dialect.
+    let disclose =
+        |doc: &mut Value| doc["organizations"][0]["disclose_deployment_header"] = json!(true);
+    let (down, sink) = node_with("http://127.0.0.1:9", disclose).await;
+    let (status, h, body) = call(&down, chat("local-chat", false), Some(KEY)).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let r = receipt(&h);
+    assert_eq!(r["attempts"], "2");
+    assert_eq!(r["local"], "?0");
+    assert_eq!(r["translated"], "?1");
+    assert_eq!(r["deployment"], "\"dep_claudehaiku\"");
+    let ev = events(&sink, 1).await;
+    let local: Vec<&Value> = ev[0].data["attempts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|a| &a["local"])
+        .collect();
+    assert_eq!(local, [&json!(true), &json!(false)]);
+}
+
+/// Messages forwarded unchanged are not a translation; Messages served by Ollama are, in
+/// house. Responses and embeddings carry the receipt too.
+#[tokio::test]
+async fn every_dialect_carries_the_receipt() {
+    let (state, _) = node_with(&fake_ollama().await, with_embeddings).await;
+    let (status, h, body) = call_at(
+        &state,
+        "/v1/messages",
+        claude_code_body("Ciao", false),
+        Some(KEY),
+        CLAUDE_CODE,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let r = receipt(&h);
+    assert_eq!(
+        (r["local"].as_str(), r["translated"].as_str()),
+        ("?0", "?0")
+    );
+
+    let (status, h, body) = call_at(
+        &state,
+        "/v1/messages",
+        local_body(true, false),
+        Some(KEY),
+        CLAUDE_CODE,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let r = receipt(&h);
+    assert_eq!(
+        (r["local"].as_str(), r["translated"].as_str()),
+        ("?1", "?1")
+    );
+
+    let (status, h, body) = call_at(
+        &state,
+        "/v1/responses",
+        codex_body("codex-fast", false),
+        Some(KEY),
+        &[],
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(receipt(&h)["translated"], "?0");
+
+    let (status, h, _) = embed(&state, json!({"model": "embed-local", "input": "Ciao"})).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(receipt(&h)["local"], "?1");
+
+    // count_tokens: an estimate reaches no provider, a forwarded count does.
+    let (_, h, _) = call_at(
+        &state,
+        "/v1/messages/count_tokens",
+        local_body(false, false),
+        Some(KEY),
+        CLAUDE_CODE,
+    )
+    .await;
+    assert_eq!(
+        (
+            receipt(&h)["attempts"].as_str(),
+            receipt(&h)["local"].as_str()
+        ),
+        ("0", "?1")
+    );
+    let (_, h, _) = call_at(
+        &state,
+        "/v1/messages/count_tokens",
+        claude_code_body("Ciao", false),
+        Some(KEY),
+        CLAUDE_CODE,
+    )
+    .await;
+    assert_eq!(receipt(&h)["attempts"], "1");
+}
+
+/// The warnings born on the request are in the receipt as `code:field`, and in the usage
+/// event with the constraints; the event stays valid against its schema.
+#[tokio::test]
+async fn the_receipt_and_the_event_carry_the_warnings() {
+    let (state, sink) = node(&fake_ollama().await).await;
+    let mut body = chat("claude-fast", false);
+    body["seed"] = json!(7);
+    let (status, h, out) = chat_with(&state, body, "fallback").await;
+    assert_eq!(status, StatusCode::OK, "{out}");
+    let r = receipt(&h);
+    assert_eq!(r["warnings"], r#"("parameter_dropped:generation.seed")"#);
+    assert_eq!(r["translated"], "?1");
+
+    let ev = events(&sink, 1).await;
+    let data = &ev[0].data;
+    assert_eq!(
+        data["constraints"],
+        json!({"local": false, "fallback": true, "mode": "compatible"})
+    );
+    assert_eq!(
+        data["warnings"],
+        json!([{"code": "parameter_dropped", "field": "generation.seed"}])
+    );
+    let schema: Value = serde_json::from_str(include_str!(
+        "../../../spec/schemas/events/0.1/usage.schema.json"
+    ))
+    .unwrap();
+    let doc = serde_json::to_value(&ev[0]).unwrap();
+    let validator = jsonschema::validator_for(&schema).unwrap();
+    let errors: Vec<String> = validator.iter_errors(&doc).map(|e| e.to_string()).collect();
+    assert!(errors.is_empty(), "{errors:?}");
+}
+
+/// A warning per turn of a long conversation is one pair: the field loses its indices, so
+/// the receipt stays short whatever the request carries (docs/security.md).
+#[tokio::test]
+async fn warnings_are_counted_once_without_indices() {
+    let (state, sink) = node(&fake_ollama().await).await;
+    let mut body: Value = serde_json::from_str(&codex_body("local-chat", false)).unwrap();
+    let input = body["input"].as_array_mut().unwrap();
+    for i in 0..500 {
+        input.push(json!({"type": "message", "role": "user", "content": [{"type": "input_text", "text": "Ancora"}]}));
+        input.push(json!({"type": "reasoning", "id": format!("rs_x{i}"), "summary": [], "encrypted_content": "gAAAAABo..."}));
+    }
+    input.push(json!({"type": "message", "role": "user", "content": [{"type": "input_text", "text": "Fine"}]}));
+    let tools = body["tools"].as_array_mut().unwrap();
+    for _ in 0..200 {
+        tools.push(json!({"type": "web_search"}));
+    }
+    let (status, h, out) = call_at(&state, "/v1/responses", body.to_string(), Some(KEY), &[]).await;
+    assert_eq!(status, StatusCode::OK, "{out}");
+    let raw = h[RECEIPT].to_str().unwrap();
+    assert!(raw.len() < 512, "{raw}");
+    assert!(!raw.contains("warnings_omitted"), "{raw}");
+    let r = receipt(&h);
+    assert_eq!(
+        r["warnings"],
+        r#"("feature_approximated:tools[]" "hosted_tool_removed:tools[]" "opaque_reasoning_dropped:messages[].content[]")"#
+    );
+
+    let ev = events(&sink, 1).await;
+    assert_eq!(
+        ev[0].data["warnings"],
+        json!([
+            {"code": "feature_approximated", "field": "tools[]"},
+            {"code": "hosted_tool_removed", "field": "tools[]"},
+            {"code": "opaque_reasoning_dropped", "field": "messages[].content[]"}
+        ])
+    );
+    let schema: Value = serde_json::from_str(include_str!(
+        "../../../spec/schemas/events/0.1/usage.schema.json"
+    ))
+    .unwrap();
+    let doc = serde_json::to_value(&ev[0]).unwrap();
+    let validator = jsonschema::validator_for(&schema).unwrap();
+    let errors: Vec<String> = validator.iter_errors(&doc).map(|e| e.to_string()).collect();
+    assert!(errors.is_empty(), "{errors:?}");
+}
+
+/// The errors after the plan carry the receipt, those before do not.
+#[tokio::test]
+async fn errors_carry_the_receipt_only_after_the_plan() {
+    let (state, _) = node(&fake_ollama().await).await;
+    let (status, h, _) = chat_with(&state, chat("claude-fast", false), "local").await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let r = receipt(&h);
+    assert_eq!((r["attempts"].as_str(), r["local"].as_str()), ("0", "?1"));
+    assert_eq!(r["mode"], "compatible");
+
+    let (status, h, _) = chat_with(&state, chat("local-chat", false), "mode=fast").await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert!(
+        !h.contains_key(RECEIPT),
+        "the constraints header comes first"
+    );
+    let (status, h, _) = call(&state, json!({"model": 1}), Some(KEY)).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert!(!h.contains_key(RECEIPT), "the body comes first");
+
+    // A provider failure after the plan: one attempt, in house, refused.
+    let (down, _) = node("http://127.0.0.1:9").await;
+    let (status, h, _) = chat_with(&down, chat("local-chat", false), "local, mode=strict").await;
+    assert_eq!(status, StatusCode::BAD_GATEWAY);
+    let r = receipt(&h);
+    assert_eq!((r["attempts"].as_str(), r["local"].as_str()), ("1", "?1"));
+    assert_eq!(r["mode"], "strict");
 }

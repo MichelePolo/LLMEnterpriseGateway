@@ -20,7 +20,7 @@ use lgw_canonical::{
     StreamEvent, Usage,
 };
 use lgw_config::ApiKey;
-use lgw_spi::{ByteStream, RawBody, RawRequest};
+use lgw_spi::{ByteStream, RawBody, RawRequest, RouteRequest};
 use serde_json::Value;
 use serde_json::value::RawValue;
 use tracing::Instrument;
@@ -28,7 +28,7 @@ use tracing::Instrument;
 use crate::chat::sse_response;
 use crate::metering::{Status, UsageRecord};
 use crate::pipeline::{
-    Ctx, StreamMeter, admit, begin_attempt, disclose_deployment, invalid, limit, new_record,
+    Ctx, StreamMeter, admit, begin_attempt, gateway_headers, invalid, limit, new_record,
     provider_span, record_failure, record_success, simple, span_error, span_success,
 };
 use crate::runtime::{Runtime, Target, should_fall_back};
@@ -332,7 +332,7 @@ pub async fn serve(
     };
     for (i, t) in targets.iter().enumerate() {
         let span = provider_span(t, request);
-        begin_attempt(&mut record);
+        let receipt = begin_attempt(&mut record, t, RouteRequest::Chat(request));
         let last = i + 1 == targets.len();
         let translate = d
             .translated
@@ -349,7 +349,7 @@ pub async fn serve(
         };
         let e = match outcome {
             Ok(mut out) => {
-                disclose_deployment(runtime, key, t, &mut out);
+                gateway_headers(runtime, key, t, receipt, &mut out);
                 if translate.is_some() {
                     out.headers_mut()
                         .insert(TRANSLATED_HEADER, HeaderValue::from_static("true"));

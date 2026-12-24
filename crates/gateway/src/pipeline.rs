@@ -16,6 +16,7 @@ use tracing::{Span, field};
 
 use crate::capture::Capture;
 use crate::metering::{Attempt, Metering, Status, UsageRecord, estimated_usage};
+use crate::receipt::{self, Receipt};
 use crate::runtime::{Gate, Runtime, Target};
 use crate::{AppState, DEPLOYMENT_HEADER};
 
@@ -104,7 +105,10 @@ impl Ctx<'_> {
     /// Records the failure and renders it.
     pub fn fail(&self, mut record: UsageRecord, err: &CanonicalError) -> Response {
         tracing::info!(request_id = %self.request_id, category = %category_name(err.category), message = %err.message, "request failed");
-        let resp = (self.render)(&self.request_id, err);
+        let mut resp = (self.render)(&self.request_id, err);
+        if let Some(v) = receipt::header(&record, None) {
+            resp.headers_mut().insert(receipt::HEADER, v);
+        }
         record.error_category = Some(category_name(err.category));
         record.http_status = Some(resp.status().as_u16());
         record.duration_ms = self.started.elapsed().as_millis() as u64;
@@ -120,14 +124,16 @@ pub fn new_record(
     request: &CanonicalRequest,
     dialect: Dialect,
 ) -> UsageRecord {
-    blank_record(
+    let mut record = blank_record(
         runtime,
         key,
         &request.id,
         &request.model,
         dialect,
         request.stream,
-    )
+    );
+    record.constraints = request.client.constraints.clone();
+    record
 }
 
 /// The same for an embedding request, which never streams.
@@ -136,14 +142,16 @@ pub fn new_embedding_record(
     key: &ApiKey,
     request: &EmbeddingRequest,
 ) -> UsageRecord {
-    blank_record(
+    let mut record = blank_record(
         runtime,
         key,
         &request.id,
         &request.model,
         Dialect::Embeddings,
         false,
-    )
+    );
+    record.constraints = request.client.constraints.clone();
+    record
 }
 
 fn blank_record(
@@ -181,6 +189,9 @@ fn blank_record(
         logical_model: None,
         attempt_started: None,
         first_chunk: None,
+        constraints: None,
+        warnings: Default::default(),
+        receipt: None,
     }
 }
 
@@ -283,6 +294,16 @@ fn admit_route(
         },
         context,
     };
+    // From here on every response carries a receipt (docs/spec/inference-api.md#ricevuta).
+    let constraints = match request {
+        RouteRequest::Chat(r) => r.client.constraints.as_ref(),
+        RouteRequest::Embeddings(r) => r.client.constraints.as_ref(),
+    };
+    record.receipt = Some(Receipt {
+        mode: constraints.map(|c| c.mode).unwrap_or_default(),
+        disclose: runtime.snapshot.discloses_deployment(&key.organization_id),
+        ..Receipt::default()
+    });
     Ok((
         runtime.plan(model, request, &gate, &mut record.denied_by)?,
         model.route.fallback_on.clone(),
@@ -299,19 +320,19 @@ pub async fn limit(
     record: &mut UsageRecord,
     body: &Bytes,
 ) -> Result<(), CanonicalError> {
-    record.admission = Some(
-        state
-            .limiter
-            .admit(&runtime.snapshot, key, crate::unix_now_i64())
-            .await?,
-    );
+    let admission = state
+        .limiter
+        .admit(&runtime.snapshot, key, crate::unix_now_i64())
+        .await;
+    // An admission refusal comes before the plan for the client: no receipt.
+    record.admission = Some(admission.inspect_err(|_| record.receipt = None)?);
     record.capture = Capture::decide(key.logging.as_ref(), body);
     Ok(())
 }
 
 /// Adds `x-gateway-deployment` to a successful response when the key's organization
 /// discloses it. The value is the deployment that answered, after any fallback.
-pub fn disclose_deployment(runtime: &Runtime, key: &ApiKey, t: &Target, resp: &mut Response) {
+fn disclose_deployment(runtime: &Runtime, key: &ApiKey, t: &Target, resp: &mut Response) {
     if runtime.snapshot.discloses_deployment(&key.organization_id)
         && let Ok(v) = HeaderValue::from_str(&t.deployment.id)
     {
@@ -319,10 +340,43 @@ pub fn disclose_deployment(runtime: &Runtime, key: &ApiKey, t: &Target, resp: &m
     }
 }
 
-/// Starts the clock of an attempt on a provider; call it right before the call.
-pub fn begin_attempt(record: &mut UsageRecord) {
+/// Starts the clock of an attempt on `t`; call it right before the call. Returns the
+/// receipt of the response if this attempt answers.
+///
+/// The warnings born on the request come from the adapter's translation, computed once
+/// more without the call: the response brings them only at the end of a stream, after the
+/// headers. In `strict` and `native` the plan already checked that there are none.
+pub fn begin_attempt(
+    record: &mut UsageRecord,
+    t: &Target,
+    request: RouteRequest<'_>,
+) -> Option<HeaderValue> {
     record.attempt_started = Some(Instant::now());
     record.first_chunk = None;
+    let dialect = record.dialect;
+    let r = record.receipt.as_mut()?;
+    r.translated = !t.speaks(dialect);
+    r.warnings = if r.mode.lossless() {
+        Default::default()
+    } else {
+        t.request_warnings(request).iter().flatten().collect()
+    };
+    receipt::header(record, Some(t))
+}
+
+/// Adds the gateway's headers to a successful response: the receipt, and the deployment
+/// that answered when the organization discloses it.
+pub fn gateway_headers(
+    runtime: &Runtime,
+    key: &ApiKey,
+    t: &Target,
+    receipt: Option<HeaderValue>,
+    resp: &mut Response,
+) {
+    disclose_deployment(runtime, key, t, resp);
+    if let Some(v) = receipt {
+        resp.headers_mut().insert(receipt::HEADER, v);
+    }
 }
 
 fn attempt(record: &UsageRecord, t: &Target, error_category: Option<String>) -> Attempt {
@@ -337,6 +391,7 @@ fn attempt(record: &UsageRecord, t: &Target, error_category: Option<String>) -> 
             None
         },
         error_category,
+        local: t.local,
     }
 }
 
@@ -381,6 +436,7 @@ pub fn provider_span(t: &Target, req: &CanonicalRequest) -> Span {
         lgw.deployment.id = %t.deployment.id,
         lgw.model = %req.model,
         lgw.faithful = field::Empty,
+        lgw.attempt.local = t.local,
     )
 }
 
@@ -401,6 +457,7 @@ pub fn embedding_span(t: &Target, req: &EmbeddingRequest) -> Span {
         lgw.request.id = %req.id,
         lgw.deployment.id = %t.deployment.id,
         lgw.model = %req.model,
+        lgw.attempt.local = t.local,
     )
 }
 
@@ -512,6 +569,7 @@ impl StreamMeter {
             StreamEvent::ResponseEnd { usage, warnings } => {
                 if let Some(w) = warnings {
                     tracing::info!(request_id = %record.request_id, warnings = ?w, "translation warnings");
+                    record.warnings.extend(w);
                 }
                 let usage = usage.clone();
                 self.finish(Status::Success, usage, None);

@@ -4981,7 +4981,11 @@ components:
           description: Mode applied; `compatible` without constraints.
         warnings:
           type: array
-          description: Warnings of the canonical model, request and response side.
+          description: |
+            Warnings of the canonical model, request and response side, without the
+            message and with the field without indices (`messages[].content[]`): each pair
+            once.
+          uniqueItems: true
           items:
             type: object
             required: [code]

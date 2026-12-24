@@ -15,8 +15,8 @@ a qualunque backend. Niente di tutto questo sta nel percorso sincrono della rich
   `gen_ai.usage.output_tokens` ed `error.type` con la categoria canonica. Attributi nostri:
   `lgw.request.id`, `lgw.deployment.id`, `lgw.model`. Un fallback produce due span, il primo
   in errore.
-- Con la fase 8.1 (contratto, non ancora nel nodo) lo span di ogni tentativo porta
-  `lgw.attempt.local`, vero se la destinazione è ospitata in casa. Lo span dell'intera
+- Dalla 0.6.0 (fase 8.1) lo span di ogni tentativo porta `lgw.attempt.local`, vero se la
+  destinazione è ospitata in casa. Lo span dell'intera
   richiesta, quando ci sarà, porterà la [ricevuta](spec/inference-api.md#ricevuta) come
   attributi `lgw.receipt.attempts`, `lgw.receipt.local`, `lgw.receipt.translated`,
   `lgw.receipt.mode` e `lgw.receipt.warnings`. Le convenzioni GenAI non hanno attributi
@@ -105,7 +105,7 @@ ledger: `local` di un tentativo segue la regola di `resource.local`
 ([ADR-0039](adr/0039-modelli-ospitati-in-casa.md)), e un tentativo fallito conta, perché
 ha ricevuto il prompt. `constraints` c'è solo se il client ha mandato
 `x-gateway-constraints`; `warnings` comprende anche gli avvisi nati sulla risposta, che in
-streaming arrivano dopo gli header.
+streaming arrivano dopo gli header. Il nodo li scrive dalla 0.6.0.
 
 Un evento di embedding (dialetto `embeddings`, dalla 0.1.3) ha `stream` falso, nessun
 motivo di arresto e solo token di ingresso: il costo usa il prezzo di ingresso del listino.

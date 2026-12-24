@@ -43,8 +43,8 @@ info:
 
     ## Request constraints, receipt and dry run (ADR-0054)
 
-    Phase 8.1. The node applies the constraints and the modes since 0.6.0; the receipt
-    and the dry run are a contract the node does not implement yet.
+    Phase 8.1. The node applies the constraints and the modes and writes the receipt
+    since 0.6.0; the dry run is a contract the node does not implement yet.
 
     - `x-gateway-constraints` (request) declares constraints that can only remove
       destinations from the plan: `local`, `families`, `fallback`, `mode`. It is an
@@ -618,15 +618,20 @@ components:
       description: |
         What the gateway did with the request (ADR-0054), as an RFC 9651 Dictionary. Present
         on every response for which the gateway computed a plan, errors included; absent on
-        errors that come before it (key, body, constraints header, admission). Keys:
+        errors that come before it (key, body, size, constraints header, a model that does
+        not exist or that the key may not use, admission). Keys:
 
         - `attempts` (Integer): destinations the request was sent to, failed ones included;
         - `local` (Boolean): true only if every one of them is hosted on premises, true with
           zero attempts;
         - `translated` (Boolean): the response is a translation from another dialect;
         - `mode` (Token): the mode applied;
-        - `warnings` (Inner List of Strings): request-side warnings, as `code:field` or
-          `code`; warnings born on a streamed response are only in the usage event;
+        - `warnings` (Inner List of Strings): request-side warnings of the last attempt, as
+          `code:field` or `code`, the field without indices (`messages[].content[]`) and
+          each pair once; warnings born on a streamed response are only in the usage
+          event;
+        - `warnings_omitted` (Integer): only with more than 32 warnings, how many are not
+          listed in `warnings`, which lists 32;
         - `config` (Integer): version of the configuration snapshot in force;
         - `deployment` (String): only when the organization discloses the deployment.
 

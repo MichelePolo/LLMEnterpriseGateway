@@ -16,6 +16,7 @@ mod metrics;
 mod pipeline;
 mod provider_tests;
 mod reassemble;
+mod receipt;
 mod redact;
 mod responses;
 mod retire;

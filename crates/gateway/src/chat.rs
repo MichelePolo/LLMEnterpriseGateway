@@ -12,14 +12,14 @@ use bytes::Bytes;
 use futures::StreamExt;
 use lgw_canonical::{CanonicalError, ClientContext, Dialect, ErrorCategory, StreamEvent, Tenant};
 use lgw_dialect_chat::ingress::{self, SseOut, StreamRenderer};
-use lgw_spi::EventStream;
+use lgw_spi::{EventStream, RouteRequest};
 use serde_json::Value;
 use tracing::Instrument;
 
 use crate::constraints;
 use crate::metering::Status;
 use crate::pipeline::{
-    Ctx, StreamMeter, admit, begin_attempt, disclose_deployment, invalid, limit, new_record,
+    Ctx, StreamMeter, admit, begin_attempt, gateway_headers, invalid, limit, new_record,
     provider_span, record_failure, record_success, simple, span_error, span_success,
 };
 use crate::runtime::should_fall_back;
@@ -106,7 +106,7 @@ pub async fn chat_completions(
 
     for (i, t) in targets.iter().enumerate() {
         let span = provider_span(t, &request);
-        begin_attempt(&mut record);
+        let receipt = begin_attempt(&mut record, t, RouteRequest::Chat(&request));
         let last = i + 1 == targets.len();
         let e: CanonicalError = if request.stream {
             match t
@@ -132,7 +132,7 @@ pub async fn chat_completions(
                         &request.model,
                         options.include_usage,
                     );
-                    disclose_deployment(&runtime, &key, t, &mut out);
+                    gateway_headers(&runtime, &key, t, receipt, &mut out);
                     return out;
                 }
                 Err(e) => e,
@@ -152,6 +152,7 @@ pub async fn chat_completions(
                     }
                     if let Some(w) = &resp.warnings {
                         tracing::info!(request_id, warnings = ?w, "translation warnings");
+                        record.warnings.extend(w);
                     }
                     record_success(&mut record, t);
                     record.usage = Some(resp.usage.clone());
@@ -168,7 +169,7 @@ pub async fn chat_completions(
                     if let Ok(v) = HeaderValue::from_str(&request_id) {
                         out.headers_mut().insert(REQUEST_ID_HEADER, v);
                     }
-                    disclose_deployment(&runtime, &key, t, &mut out);
+                    gateway_headers(&runtime, &key, t, receipt, &mut out);
                     return out;
                 }
                 Err(e) => e,
