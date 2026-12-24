@@ -1,10 +1,10 @@
 # ADR-0056: Prove di capacità eseguite da un nodo, applicate dall'admin
 
-- **Stato:** Proposto
-- **Data:** 2026-12-24
+- **Stato:** Accettato
+- **Data:** 2026-12-24 (accettato il 2026-12-25)
 - **Decisori:** Michele Polo (scelte del 2026-12-24: i risultati si mostrano e li applica
-  l'admin; le prove partono solo su richiesta; misurano il percorso del gateway); dettagli
-  proposti dall'agente
+  l'admin; le prove partono solo su richiesta; misurano il percorso del gateway;
+  accettazione con «Accetto» del 2026-12-25); dettagli proposti dall'agente
 
 ## Contesto
 

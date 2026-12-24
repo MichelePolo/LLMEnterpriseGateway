@@ -15,7 +15,7 @@ lavoro esplorativo dichiarato.
 | 5b. CLI di coding | Claude Code via Messages con inoltro fedele, Codex CLI via Responses, una CLI Chat Completions | Sessioni reali registrate funzionanti ([clients.md](clients.md#criteri-di-accettazione)) | Fatto (Codex e Aider verificati in sessioni reali; la prova reale di Claude Code, rinviata per mancanza di credito API, è riuscita nella 6.5 il 2026-12-15) |
 | 6. MVP | Tutte le funzioni del perimetro del primo rilascio ([vision.md](vision.md#perimetro)), in sei sotto-fasi | Un criterio per sotto-fase (sotto) | Fatto il 2026-12-16 (6.3 provata con Google, 6.4 sul PC il 2026-12-14, 6.5 e 6.6 il 2026-12-16; xAI solo con un provider finto, la prova vera passa alla 7.6) |
 | 7. Primo rilascio | Aggiornamenti senza fermare il traffico, credenziali dall'Admin API, chat nella console, sicurezza, più nodi, pacchetto e guida d'installazione per agenti ([ADR-0030](adr/0030-installazione-eseguibile-da-un-agente.md)), misure finali, configurazione iniziale in locale con Ollama e le CLI di coding ([ADR-0052](adr/0052-configurazione-iniziale-in-locale.md)) | Un criterio per sotto-fase (sotto); il primo rilascio pubblico chiude la fase | Fatto il 2026-12-21 con la 0.5.0, il primo rilascio pubblico. Restano due prove di Michele: Codex nella prova con un agente (7.5), xAI con la chiave vera e le tracce verso Bifrost (7.6) |
-| 8. Verificabilità | Vincoli dichiarati dall'applicazione e ricevuta di ogni richiesta ([ADR-0054](adr/0054-vincoli-della-richiesta-e-ricevuta.md)), prova di confinamento con `lgw confine` ([ADR-0055](adr/0055-prova-di-confinamento.md)), prove di capacità, operazioni da agente, inoltro dei campi sconosciuti | Un criterio per sotto-fase (sotto); un'applicazione reale usa vincoli e ricevute e passa la prova di confinamento nella sua CI | In corso: ADR 0054 e 0055 accettati il 2026-12-24; la 8.1 e la 8.2 fatte lo stesso giorno, chiuse con un'applicazione di Michele: una sessione reale per la 8.1, la prova di confinamento nella sua CI per la 8.2; la 8.3 parte dall'ADR 0056, proposto |
+| 8. Verificabilità | Vincoli dichiarati dall'applicazione e ricevuta di ogni richiesta ([ADR-0054](adr/0054-vincoli-della-richiesta-e-ricevuta.md)), prova di confinamento con `lgw confine` ([ADR-0055](adr/0055-prova-di-confinamento.md)), prove di capacità, operazioni da agente, inoltro dei campi sconosciuti | Un criterio per sotto-fase (sotto); un'applicazione reale usa vincoli e ricevute e passa la prova di confinamento nella sua CI | In corso: ADR 0054 e 0055 accettati il 2026-12-24; la 8.1 e la 8.2 fatte lo stesso giorno, chiuse con un'applicazione di Michele: una sessione reale per la 8.1, la prova di confinamento nella sua CI per la 8.2; la 8.3 è partita con l'ADR 0056, accettato il 2026-12-25 |
 
 ## Prossimo passo consigliato
 
@@ -39,8 +39,8 @@ sono fatti i contratti, la sentinella e il comando `lgw confine` con la parte di
 Dopo, lo stesso giorno, le ricevute lette dal ledger, con `--require-local`,
 l'applicazione d'esempio in CI e la 0.7.0, che porta le ricevute in `lgw confine`. La 8.2
 si è chiusa con la prova nella CI di un'applicazione di Michele, con il `lgw` della 0.7.0.
-La [8.3](#fase-83-prove-di-capacità) è partita dal suo ADR, proposto il 2026-12-24 con le
-scelte di Michele.
+La [8.3](#fase-83-prove-di-capacità) è partita dal suo ADR, scritto il 2026-12-24 con le
+scelte di Michele e accettato il 2026-12-25.
 
 La fase 7 si è chiusa il 2026-12-21 con la 0.5.0, il primo rilascio pubblico, scelta di
 Michele dello stesso giorno. Versione 0.x: API e formati possono ancora cambiare da una
@@ -1771,7 +1771,7 @@ misura:
 - **I risultati.** Diventano capacità **osservate**, con data e versione, accanto a quelle
   dichiarate, nell'Admin API e nella console. La matrice pubblicata nasce da qui.
 
-**Dentro** ([ADR-0056](adr/0056-prove-di-capacita.md), proposto il 2026-12-24). Le scelte di
+**Dentro** ([ADR-0056](adr/0056-prove-di-capacita.md), accettato il 2026-12-25). Le scelte di
 Michele del 2026-12-24, tutte quelle raccomandate:
 
 - gli esiti si mostrano accanto alle capacità dichiarate, e un pulsante «Applica» li scrive
@@ -1786,7 +1786,7 @@ come `tools`), `structured_output`, `vision`, `reasoning`. Tre esiti: `passed`, 
 
 Il lavoro, in ordine:
 
-1. L'ADR (questa voce).
+1. L'ADR, accettato il 2026-12-25.
 2. I contratti:
    - la suite in `spec/`: prompt, schemi, immagini, regole di valutazione e casi
      d'esempio per ogni esito, con un controllo in `spec/tools/`;
