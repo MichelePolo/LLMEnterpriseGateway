@@ -3146,3 +3146,113 @@ async fn a_thousand_unknown_fields_are_sixteen_names_and_a_star() {
     let errors: Vec<String> = validator.iter_errors(&doc).map(|e| e.to_string()).collect();
     assert!(errors.is_empty(), "{errors:?}");
 }
+
+/// A provider that counts the requests it receives: with `ok` it answers each with a short
+/// chat completion, otherwise with a 503.
+async fn counting(ok: bool) -> (String, Arc<std::sync::atomic::AtomicUsize>) {
+    let seen = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let count = seen.clone();
+    let url = serve(Router::new().fallback(move || {
+        let count = count.clone();
+        async move {
+            count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            if !ok {
+                return StatusCode::SERVICE_UNAVAILABLE.into_response();
+            }
+            Json(json!({"id": "c1", "object": "chat.completion", "created": 1, "model": "m",
+                "choices": [{"index": 0, "message": {"role": "assistant", "content": "Da casa"}, "finish_reason": "stop"}],
+                "usage": {"prompt_tokens": 3, "completion_tokens": 2, "total_tokens": 5}}))
+            .into_response()
+        }
+    }))
+    .await;
+    (url, seen)
+}
+
+/// The exit criterion of phase 8.1 (docs/roadmap.md): on a mixed route, counted at the
+/// providers, `local` and `strict` keep requests away from the remote one, and a dry run
+/// reaches neither. Each case has its control, which shows the counters count.
+#[tokio::test]
+async fn constraints_keep_requests_away_from_the_remote_provider() {
+    use std::sync::atomic::Ordering::SeqCst;
+    // The remote provider is Anthropic, behind the Bifrost sidecar.
+    let remote_at =
+        |url: String| move |doc: &mut Value| doc["sidecars"]["bifrost"]["base_url"] = json!(url);
+
+    // local: the local provider is down (the route falls back on connect errors), and the
+    // remote one still receives nothing.
+    let (remote_url, remote) = counting(false).await;
+    let (state, _) = node_with("http://127.0.0.1:9", remote_at(remote_url)).await;
+    let (status, h, _) = chat_with(&state, chat("local-chat", false), "local").await;
+    assert_ne!(status, StatusCode::OK);
+    let r = receipt(&h);
+    assert_eq!((r["attempts"].as_str(), r["local"].as_str()), ("1", "?1"));
+    assert_eq!(remote.load(SeqCst), 0);
+    let (_, h, _) = call(&state, chat("local-chat", false), Some(KEY)).await;
+    assert_eq!(
+        remote.load(SeqCst),
+        1,
+        "control: without local the request falls back"
+    );
+    assert_eq!(receipt(&h)["local"], "?0");
+
+    // strict: the first deployment, Anthropic, would drop the seed, so the second answers.
+    let (local_url, local) = counting(true).await;
+    let (remote_url, remote) = counting(false).await;
+    let remote_first = remote_at(remote_url);
+    let (state, _) = node_with(&local_url, |doc| {
+        remote_first(doc);
+        let model = doc["models"]
+            .as_array_mut()
+            .unwrap()
+            .iter_mut()
+            .find(|m| m["name"] == "local-chat")
+            .unwrap();
+        for t in model["route"]["targets"].as_array_mut().unwrap() {
+            t["priority"] = json!(if t["deployment_id"] == "dep_claudehaiku" {
+                0
+            } else {
+                1
+            });
+        }
+    })
+    .await;
+    let mut seeded = chat("local-chat", false);
+    seeded["seed"] = json!(7);
+    let (status, h, out) = chat_with(&state, seeded.clone(), "mode=strict").await;
+    assert_eq!(status, StatusCode::OK, "{out}");
+    assert_eq!(receipt(&h)["attempts"], "1");
+    assert_eq!((local.load(SeqCst), remote.load(SeqCst)), (1, 0));
+    call(&state, seeded, Some(KEY)).await;
+    assert_eq!(
+        remote.load(SeqCst),
+        1,
+        "control: in compatible mode Anthropic comes first"
+    );
+
+    // A dry run in every dialect reaches neither provider.
+    let (local_url, local) = counting(true).await;
+    let (remote_url, remote) = counting(true).await;
+    let (state, _) = node_with(&local_url, remote_at(remote_url)).await;
+    let messages = json!({"model": "local-chat", "max_tokens": 10, "messages": [{"role": "user", "content": "Ciao"}]}).to_string();
+    for (uri, body) in [
+        (
+            "/v1/chat/completions",
+            chat("local-chat", false).to_string(),
+        ),
+        ("/v1/messages", messages.clone()),
+        ("/v1/messages/count_tokens", messages),
+        ("/v1/responses", codex_body("local-chat", false)),
+    ] {
+        let (status, _, out) = dry_run(&state, uri, body, None).await;
+        assert_eq!(plan(status, &out)["destinations"][1]["attempt"], 2, "{uri}");
+    }
+    assert_eq!((local.load(SeqCst), remote.load(SeqCst)), (0, 0));
+    let (status, _, _) = call(&state, chat("local-chat", false), Some(KEY)).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        local.load(SeqCst),
+        1,
+        "control: the real request reaches the provider"
+    );
+}

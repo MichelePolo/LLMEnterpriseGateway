@@ -46,3 +46,9 @@ The `model` field of each request names a **logical model** of the gateway, not 
 model: the gateway routes it to one of its deployments and, when one fails, to the next.
 The models a key may use are listed by `GET /v1/models` and on the [Models](/models) page.
 Errors, limits and response headers are in [Models, keys and limits](/docs/keys-and-limits).
+
+## Where the data goes
+
+An application can say where a request may go (for example only to models hosted on
+premises), see the plan before sending it and get the proof of where it went. How to do it
+with each SDK is in [Constraints, receipt and dry run](/docs/constraints).

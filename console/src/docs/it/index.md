@@ -47,3 +47,9 @@ del provider: il gateway lo instrada verso uno dei suoi deployment e, se uno fal
 il successivo. I modelli che una chiave può usare li elenca `GET /v1/models` o la pagina
 [Modelli](/models). Errori, limiti e header di risposta sono in
 [Modelli, chiavi e limiti](/docs/keys-and-limits).
+
+## Dove vanno i dati
+
+Un'applicazione può dire dove una richiesta può andare (per esempio solo verso modelli
+ospitati in casa), vedere il piano prima di mandarla e ricevere la prova di dove è andata.
+Come si fa con ogni SDK è in [Vincoli, ricevuta e anteprima](/docs/constraints).

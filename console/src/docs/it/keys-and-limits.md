@@ -37,6 +37,7 @@ Il codice del gateway, quando c'è, sta in `error.code`.
 | Modello non consentito alla chiave | 403 |
 | Modello logico inesistente | 404 |
 | Corpo non valido, funzione non supportata (`unsupported_feature`) | 400 |
+| Vincoli non validi (`constraints_invalid`) o che non lasciano destinazioni (`constraints_unsatisfiable`) | 400 |
 | Quota o limite di frequenza superati | 429, con `Retry-After` |
 | Tutti i deployment del modello falliti | 502 o 503 |
 | Timeout verso il provider | 504 |
@@ -50,3 +51,4 @@ Il codice del gateway, quando c'è, sta in `error.code`.
 | `x-gateway-translated` | `true` quando la risposta è una traduzione da un'altra famiglia di modelli |
 | `x-gateway-token-count` | `estimated` quando il conteggio dei token è una stima |
 | `x-gateway-deployment` | Il deployment che ha risposto, solo se l'organizzazione lo rende visibile |
+| `x-gateway-receipt` | La ricevuta: quante destinazioni hanno ricevuto la richiesta, se erano in casa, gli avvisi ([Vincoli, ricevuta e anteprima](/docs/constraints)) |

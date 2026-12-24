@@ -15,7 +15,7 @@ lavoro esplorativo dichiarato.
 | 5b. CLI di coding | Claude Code via Messages con inoltro fedele, Codex CLI via Responses, una CLI Chat Completions | Sessioni reali registrate funzionanti ([clients.md](clients.md#criteri-di-accettazione)) | Fatto (Codex e Aider verificati in sessioni reali; la prova reale di Claude Code, rinviata per mancanza di credito API, è riuscita nella 6.5 il 2026-12-15) |
 | 6. MVP | Tutte le funzioni del perimetro del primo rilascio ([vision.md](vision.md#perimetro)), in sei sotto-fasi | Un criterio per sotto-fase (sotto) | Fatto il 2026-12-16 (6.3 provata con Google, 6.4 sul PC il 2026-12-14, 6.5 e 6.6 il 2026-12-16; xAI solo con un provider finto, la prova vera passa alla 7.6) |
 | 7. Primo rilascio | Aggiornamenti senza fermare il traffico, credenziali dall'Admin API, chat nella console, sicurezza, più nodi, pacchetto e guida d'installazione per agenti ([ADR-0030](adr/0030-installazione-eseguibile-da-un-agente.md)), misure finali, configurazione iniziale in locale con Ollama e le CLI di coding ([ADR-0052](adr/0052-configurazione-iniziale-in-locale.md)) | Un criterio per sotto-fase (sotto); il primo rilascio pubblico chiude la fase | Fatto il 2026-12-21 con la 0.5.0, il primo rilascio pubblico. Restano due prove di Michele: Codex nella prova con un agente (7.5), xAI con la chiave vera e le tracce verso Bifrost (7.6) |
-| 8. Verificabilità | Vincoli dichiarati dall'applicazione e ricevuta di ogni richiesta ([ADR-0054](adr/0054-vincoli-della-richiesta-e-ricevuta.md)), prova di confinamento con `lgw confine` ([ADR-0055](adr/0055-prova-di-confinamento.md)), prove di capacità, operazioni da agente, inoltro dei campi sconosciuti | Un criterio per sotto-fase (sotto); un'applicazione reale usa vincoli e ricevute e passa la prova di confinamento nella sua CI | In corso: ADR 0054 e 0055 accettati il 2026-12-24; lo stesso giorno i contratti della 8.1, nel nodo vincoli, modalità, ricevuta e anteprima, e le ricevute nel ledger e nell'Admin API |
+| 8. Verificabilità | Vincoli dichiarati dall'applicazione e ricevuta di ogni richiesta ([ADR-0054](adr/0054-vincoli-della-richiesta-e-ricevuta.md)), prova di confinamento con `lgw confine` ([ADR-0055](adr/0055-prova-di-confinamento.md)), prove di capacità, operazioni da agente, inoltro dei campi sconosciuti | Un criterio per sotto-fase (sotto); un'applicazione reale usa vincoli e ricevute e passa la prova di confinamento nella sua CI | In corso: ADR 0054 e 0055 accettati il 2026-12-24; lo stesso giorno la 8.1 nei contratti, nel nodo, nel ledger e nella guida d'uso, con la prova automatica del criterio d'uscita; manca una sessione reale da un'applicazione di Michele |
 
 ## Prossimo passo consigliato
 
@@ -31,8 +31,10 @@ con gli ADR [0054](adr/0054-vincoli-della-richiesta-e-ricevuta.md) e
 [0055](adr/0055-prova-di-confinamento.md) accettati il 2026-12-24. I contratti della
 [8.1](#fase-81-contratto-verificabile-della-richiesta) sono scritti, il nodo applica vincoli
 e modalità, scrive la ricevuta e risponde all'anteprima (`x-gateway-dry-run`), e il ledger
-conserva le ricevute, che l'Admin API legge con `GET /usage/receipts`: il prossimo passo è la
-documentazione d'uso, con un esempio per SDK.
+conserva le ricevute, che l'Admin API legge con `GET /usage/receipts`. Anche la guida d'uso
+è fatta, con un esempio per SDK nella console. Della 8.1 resta una sessione reale da
+un'applicazione di Michele. Il prossimo passo è la
+[8.2](#fase-82-prova-di-confinamento), che parte dai contratti di `lgw confine`.
 
 La fase 7 si è chiusa il 2026-12-21 con la 0.5.0, il primo rilascio pubblico, scelta di
 Michele dello stesso giorno. Versione 0.x: API e formati possono ancora cambiare da una
@@ -1585,6 +1587,15 @@ Il lavoro, in ordine:
      `strict` facoltativi, per l'adattatore che non li sa dire prima della chiamata.
 5. La documentazione d'uso, con un esempio per SDK.
 
+   Fatta lo stesso giorno:
+   - la guida «Vincoli, ricevuta e anteprima» nella console, in italiano e in inglese, con
+     un esempio per l'SDK OpenAI e per quello Anthropic, in Python e in TypeScript, e uno
+     con curl;
+   - gli esempi sono stati eseguiti contro un nodo vero, e quelli TypeScript controllati
+     con `tsc --strict`. Le versioni provate sono in
+     [clients.md](clients.md#applicazioni-vincoli-ricevuta-e-anteprima);
+   - la guida dei limiti nomina la ricevuta e gli errori dei vincoli.
+
 **Criterio di uscita:** una prova automatica in CI, con una rotta mista e due provider
 finti, uno locale e uno remoto:
 
@@ -1595,6 +1606,11 @@ finti, uno locale e uno remoto:
 - l'anteprima non chiama nessun provider.
 
 In più, una sessione reale da un'applicazione di Michele.
+
+La prova automatica c'è dal 2026-12-24:
+`crates/gateway/src/tests.rs::constraints_keep_requests_away_from_the_remote_provider`. Conta
+le richieste che arrivano ai due provider finti, e ogni caso ha la sua controprova: senza il
+vincolo la stessa richiesta raggiunge il provider remoto. Resta la sessione reale.
 
 ### Fase 8.2: prova di confinamento
 
