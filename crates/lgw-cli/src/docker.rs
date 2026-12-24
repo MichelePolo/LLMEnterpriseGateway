@@ -24,7 +24,7 @@ fn tail(bytes: &[u8]) -> String {
 
 /// Runs a Docker command, with `stdin` written to it if given. A Docker that does not
 /// start or does not answer has its own codes; any other failure is the caller's.
-fn run(mut command: Command, stdin: Option<&str>) -> Result<Output, Failure> {
+pub fn run(mut command: Command, stdin: Option<&str>) -> Result<Output, Failure> {
     command
         .stdin(if stdin.is_some() {
             Stdio::piped()

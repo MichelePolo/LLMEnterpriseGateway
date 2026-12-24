@@ -149,6 +149,7 @@ pub enum Command {
     Uninstall,
     Field,
     Client,
+    Confine,
     Version,
 }
 
@@ -168,6 +169,7 @@ impl Command {
         Command::Uninstall,
         Command::Field,
         Command::Client,
+        Command::Confine,
         Command::Version,
     ];
 
@@ -187,6 +189,7 @@ impl Command {
             Command::Uninstall => "uninstall",
             Command::Field => "field",
             Command::Client => "client",
+            Command::Confine => "confine",
             Command::Version => "version",
         }
     }
@@ -260,6 +263,9 @@ pub struct Report {
     pub text: String,
     pub error: Option<Failure>,
     pub warnings: Vec<Warning>,
+    /// The exit code of a success that is not `0`: only `confine`, which exits with the
+    /// code of the application's command.
+    pub exit: Option<u8>,
 }
 
 impl Report {
@@ -276,7 +282,14 @@ impl Report {
             text: text.into(),
             error: None,
             warnings: Vec::new(),
+            exit: None,
         }
+    }
+
+    /// A success that exits with `code`.
+    pub fn with_exit(mut self, code: u8) -> Report {
+        self.exit = Some(code);
+        self
     }
 
     pub fn failure(command: Command, failure: Failure) -> Report {
@@ -287,12 +300,15 @@ impl Report {
             text: String::new(),
             error: Some(failure),
             warnings: Vec::new(),
+            exit: None,
         }
     }
 
     /// The exit code of the process, the same as `exit_code` in the output.
     pub fn exit_code(&self) -> u8 {
-        self.error.as_ref().map_or(0, |f| f.code.exit())
+        self.error
+            .as_ref()
+            .map_or(self.exit.unwrap_or(0), |f| f.code.exit())
     }
 
     pub fn to_json(&self) -> Value {

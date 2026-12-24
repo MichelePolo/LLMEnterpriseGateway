@@ -34,7 +34,8 @@ e modalità, scrive la ricevuta e risponde all'anteprima (`x-gateway-dry-run`), 
 conserva le ricevute, che l'Admin API legge con `GET /usage/receipts`. Anche la guida d'uso
 è fatta, con un esempio per SDK nella console. La 8.1 si è chiusa lo stesso giorno con una
 sessione reale da un'applicazione di Michele. Della [8.2](#fase-82-prova-di-confinamento)
-sono scritti i contratti di `lgw confine`; il prossimo passo è la sentinella.
+sono fatti i contratti, la sentinella e il comando `lgw confine` con la sola parte di rete;
+il prossimo passo sono le ricevute lette dal ledger, con `--require-local`.
 
 La fase 7 si è chiusa il 2026-12-21 con la 0.5.0, il primo rilascio pubblico, scelta di
 Michele dello stesso giorno. Versione 0.x: API e formati possono ancora cambiare da una
@@ -1653,10 +1654,40 @@ Il lavoro, in ordine:
    - le regole in [security.md](security.md#prova-di-confinamento);
    - tre precisazioni dell'ADR: le connessioni ammesse le apre `lgw` sull'host, attraverso
      un socket Unix, e la sentinella non ha uscita; ogni nome ha un indirizzo suo, perciò
-     la sentinella ha `NET_ADMIN`; per ora solo Linux su amd64, come il resto di `lgw`.
+     la sentinella ha `NET_ADMIN` (poi diventate tre, al passo 2); per ora solo Linux su
+     amd64, come il resto di `lgw`.
 2. La sentinella e la rete: DNS, registrazione dei tentativi, inoltro attraverso l'host.
 3. `lgw confine`: container, variabili, `--allow`, `--gateway-unavailable`, rapporto.
-4. Le ricevute dal ledger e `--require-local`.
+
+   Fatti insieme il 2026-12-24, perché la sentinella si prova davvero solo con il comando
+   che la avvia:
+   - la sentinella, sottocomando nascosto di `lgw` nell'immagine minima
+     `gcr.io/distroless/static-debian12`, fissata in `third-party.json`: risponde al DNS
+     con un indirizzo per nome, preso dalla metà alta della sottorete della prova (una /20
+     in `10.213.0.0/16`); riceve con listener le porte del gateway, delle destinazioni
+     ammesse, 80 e 443 (dove legge lo SNI), e vede i tentativi verso le altre porte, TCP e
+     UDP, con due socket raw. Le capability sono tre, non una: oltre a `NET_ADMIN` per la
+     rotta locale servono `NET_RAW` per i socket raw e `NET_BIND_SERVICE` per le porte
+     basse;
+   - dalla revisione di sicurezza automatica della PR: una rete `--internal` lascia al
+     bridge un indirizzo dell'host, da cui il container raggiungeva i servizi dell'host
+     (provato); ora la rete è `gateway_mode_ipv4=isolated`, e `lgw` controlla che Docker
+     non le abbia dato un gateway e che l'host non abbia una rotta verso la sottorete,
+     fallendo chiuso se una delle due risposte manca. Il DNS risponde solo sull'indirizzo della sentinella, così la porta
+     53 di un nome è un tentativo, e un nome che il rapporto non sa scrivere non ha
+     indirizzo invece di sparire dal rapporto;
+   - il relay sull'host, con un token casuale per prova; la sentinella tiene aperta la
+     connessione degli eventi e si ferma da sola quando `lgw` non c'è più;
+   - il comando, che prova URL e chiave prima di partire, toglie i file d'ambiente appena
+     Docker li ha letti, manda l'uscita del comando sullo stderr di `lgw`, ed esce con `7`
+     o con il codice del comando; la pulizia di un'esecuzione interrotta la fa la
+     successiva, dall'etichetta `org.lgw.confine.owner`;
+   - i test con Docker vero in `crates/lgw-cli/tests/confine.rs`, che in CI girano con
+     `LGW_TEST_CONFINE_BASE`: una prova che passa con `--allow` e il codice del comando, e
+     una che fallisce con TCP, UDP e lo SNI di `api.openai.com`.
+4. Le ricevute dal ledger e `--require-local`, con `--token-file`, `--key-id` e
+   `--admin-url`: fino ad allora `lgw confine` non conosce queste opzioni, e
+   `result.receipts` è `null`.
 5. L'applicazione d'esempio in CI, per il criterio d'uscita.
 
 **Criterio di uscita:** in CI, un'applicazione d'esempio che ripiega direttamente su un

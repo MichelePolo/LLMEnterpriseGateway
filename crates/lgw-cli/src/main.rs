@@ -8,6 +8,7 @@ mod caddy;
 mod check;
 mod cli;
 mod client;
+mod confine;
 mod database;
 mod dir;
 mod docker;
@@ -44,6 +45,11 @@ use crate::report::{Code, Command, Failure, Report};
 fn main() -> ExitCode {
     let args: Vec<OsString> = std::env::args_os().collect();
     let report = match Cli::try_parse_from(&args) {
+        // The sentinel of `lgw confine` reports to the relay, not on stdout.
+        Ok(Cli {
+            command: Cmd::Sentinel(sentinel),
+            ..
+        }) => return confine::sentinel::run(&sentinel),
         Ok(cli) => {
             let json = cli.json;
             let report = run(cli);
@@ -105,6 +111,11 @@ fn run(cli: Cli) -> Report {
             .unwrap_or_else(|f| Report::failure(Command::Uninstall, f)),
         Cmd::Field(args) => field::run(&args, std::io::stdin()),
         Cmd::Client(args) => client::run(&dir, &args),
+        Cmd::Confine(args) => confine::run(&dir, &args),
+        Cmd::Sentinel(_) => Report::failure(
+            Command::Confine,
+            Failure::internal("the sentinel runs before the commands"),
+        ),
     }
 }
 

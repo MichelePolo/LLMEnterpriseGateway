@@ -75,17 +75,21 @@ fn ours_from(control_plane: Option<&str>, gateway: Option<&str>) -> Option<[Imag
 }
 
 pub fn third_party() -> Vec<Image> {
+    THIRD_PARTY_ORDER.iter().map(|&name| pinned(name)).collect()
+}
+
+/// The minimal image where `lgw confine` runs its sentinel: not part of an installation.
+pub fn sentinel() -> Image {
+    pinned("sentinel")
+}
+
+fn pinned(name: &'static str) -> Image {
     let file: ThirdParty = serde_json::from_str(THIRD_PARTY).expect("third-party.json is valid");
-    THIRD_PARTY_ORDER
-        .iter()
-        .map(|&name| {
-            let p = &file.images[name];
-            Image {
-                name,
-                reference: format!("{}:{}@{}", p.image, p.tag, p.digest),
-            }
-        })
-        .collect()
+    let p = &file.images[name];
+    Image {
+        name,
+        reference: format!("{}:{}@{}", p.image, p.tag, p.digest),
+    }
 }
 
 /// Why a development build cannot do what needs our images.
@@ -152,6 +156,10 @@ mod tests {
         let names: Vec<&str> = images.iter().map(|i| i.name).collect();
         assert_eq!(names, ["bifrost", "caddy", "postgres", "valkey"]);
         assert!(images.iter().all(|i| is_pinned(&i.reference)), "{images:?}");
+        assert!(
+            is_pinned(&sentinel().reference),
+            "the sentinel's image is pinned too"
+        );
     }
 
     #[test]
