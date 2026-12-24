@@ -59,6 +59,10 @@ scattano i ripieghi dell'applicazione, e la prova vede dove vanno. È il caso ch
 motivato la prova: con la policy che fermava il gateway, un'applicazione ripiegava sul
 provider con una sua chiave.
 
+Un'applicazione d'esempio, con un ripiego da far trovare alla prova, è in
+[examples/confine/](../examples/confine/README.md): la CI del gateway la prova così contro
+un'installazione vera.
+
 ## In CI
 
 Un esempio per GitHub Actions. Il gateway deve essere raggiungibile dal runner: un

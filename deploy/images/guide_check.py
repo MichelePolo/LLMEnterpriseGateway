@@ -436,7 +436,9 @@ class Guide(Check):
         self.check(ok, f"status: i servizi running, tranne lo slot spento ({states})")
         self.no_secret_outside("prima di disinstallare")
 
-    def run(self) -> bool:
+    def start(self):
+        """Registry, images, lgw and the fake GitHub, ports, and the files the person
+        writes in ~/lgw-input/: what the pages need before the first one."""
         self.version = subprocess.run(
             ["cargo", "metadata", "--no-deps", "--format-version", "1"], cwd=ROOT,
             capture_output=True, text=True, check=True)
@@ -461,17 +463,24 @@ class Guide(Check):
             path.write_text(value + "\n")
             path.chmod(0o600)
 
+    def page(self, page: str) -> list[str]:
+        """Runs the blocks of `page` in order; returns their outputs."""
+        print(f"Pagina {page}")
+        found = blocks(ROOT / "docs/install" / page)
+        self.check(bool(found), f"{page} ha dei blocchi sh")
+        out = [self.run_block(page, i + 1, marker, script)
+               for i, (marker, script) in enumerate(found)]
+        if page == "provider.md":
+            self.propagated()
+        return out
+
+    def run(self) -> bool:
+        self.start()
         out: dict[str, list[str]] = {}
         for page in PAGES:
             if page == "disinstallazione.md":
                 self.installed(out)
-            print(f"Pagina {page}")
-            found = blocks(ROOT / "docs/install" / page)
-            self.check(bool(found), f"{page} ha dei blocchi sh")
-            out[page] = [self.run_block(page, i + 1, marker, script)
-                         for i, (marker, script) in enumerate(found)]
-            if page == "provider.md":
-                self.propagated()
+            out[page] = self.page(page)
 
         print("Dopo la disinstallazione")
         kept, purged = (json.loads(o) for o in (out["disinstallazione.md"][0],
