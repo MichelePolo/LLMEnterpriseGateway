@@ -1,6 +1,7 @@
 # Specifica: prove di capacità
 
-**Stato: fase 8.3, il nodo esegue le prove; piano di controllo e console da scrivere**
+**Stato: fase 8.3, il nodo esegue le prove e il piano di controllo le affida e ne salva gli
+esiti; console da scrivere**
 ([ADR-0056](../adr/0056-prove-di-capacita.md)). Suite 0.1:
 [suite.json](../../spec/fixtures/capability-tests/0.1/suite.json), con i
 [casi di valutazione](../../spec/fixtures/capability-tests/0.1/cases.json) e
@@ -11,8 +12,10 @@ il lavoro `CapabilityTestJob` e il risultato `CapabilityTestOutcome` della
 [distribuzione](../../spec/openapi/distribution.yaml), l'esito di ogni prova in
 [result.schema.json](../../spec/schemas/capability-tests/0.1/result.schema.json).
 Il codice: il crate `lgw-capability-tests` (suite, richieste, valutazione, costo), che ripete
-i casi del riferimento nei suoi test, e l'esecuzione nel nodo, in
-`crates/gateway/src/capability_tests.rs`.
+i casi del riferimento nei suoi test; l'esecuzione nel nodo, in
+`crates/gateway/src/capability_tests.rs`; nel piano di controllo la coda e i risultati in
+`crates/control-plane/src/capability_tests.rs` e l'Admin API in
+`crates/control-plane/src/api/capability_tests.rs`.
 
 Una prova di capacità manda a un deployment poche richieste fisse e guarda se la capacità
 c'è davvero. L'esito diventa una **capacità osservata**, accanto a quella dichiarata. Il
@@ -179,10 +182,13 @@ contando i byte di ogni evento serializzato, poi lo considera interrotto.
    ([configurazione](configuration.md#prove-di-capacità-dai-nodi)). Un nodo prende le prove
    di capacità solo se dichiara la versione della suite che conosce (`capability_suite`), e
    il piano di controllo gliele dà solo se è la sua. Il nodo si sceglie con le regole dell'ADR-0035; `node_id` lo sceglie
-   l'admin d'installazione. Senza un nodo adatto il lancio risponde `409
-   node_not_connected`. Non c'è ripiego sul piano di controllo.
-3. **L'attesa.** Una prova che nessun nodo prende entro 30 secondi scade, con le prove
-   `inconclusive` e `node_unavailable`. Un nodo che la prende ha 15 minuti (`expires_at`):
+   l'admin d'installazione. Conta anche un nodo che sta eseguendo una prova di capacità: in
+   quel momento chiede senza la suite (punto 5). Senza un nodo adatto il lancio risponde
+   `409 node_not_connected`. Non c'è ripiego sul piano di controllo.
+3. **L'attesa.** Un nodo riceve una prova di capacità alla volta, quindi le prove di un
+   lancio aspettano il loro turno, in ordine di lancio. Una prova che nessun nodo prende
+   entro 30 secondi da quando tocca a lei scade, con le prove `inconclusive` e
+   `node_unavailable`. Un nodo che la prende ha 15 minuti (`expires_at`):
    alla scadenza manda ciò che ha, e le prove non fatte sono `expired`. Il piano di
    controllo accetta il risultato fino a 60 secondi dopo `expires_at`.
 4. **Lo snapshot.** La prova porta la versione del primo snapshot che pubblica il deployment
@@ -219,10 +225,13 @@ il testo della risposta. In più, per tutta la prova: versione della suite, vers
 gateway del nodo, versione dello snapshot e `upstream_model` usato.
 
 Il piano di controllo salva ogni esecuzione e tiene, per deployment e capacità, l'ultimo
-esito: le **capacità osservate** (`observed_capabilities` del deployment nell'Admin API). Un
+esito di una prova arrivata al provider: le **capacità osservate** (`observed_capabilities`
+del deployment nell'Admin API). Un esito per una condizione del nodo (`budget_exceeded`,
+`cost_cap`, `snapshot_behind`, `deployment_missing`, `expired`, `node_unavailable`) resta
+nell'esecuzione, ma non sostituisce l'esito di prima: non dice niente del deployment. Un
 esito diventa `stale` quando l'`upstream_model` del deployment non è più quello provato, o
-quando sono cambiati la famiglia o l'indirizzo del provider. Il nodo che l'ha eseguita lo
-vede solo l'admin d'installazione.
+quando sono cambiati il provider, la sua famiglia o il suo indirizzo. Il nodo che l'ha
+eseguita lo vede solo l'admin d'installazione.
 
 ### Applicare gli esiti
 

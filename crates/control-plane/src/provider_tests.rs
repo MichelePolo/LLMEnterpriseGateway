@@ -4,6 +4,9 @@
 //! only, like the snapshot long poll: they are never stored and create no configuration
 //! version. Without a suitable node, or when the node does not take the test within 5
 //! seconds, the control plane runs it itself.
+//!
+//! The same long poll carries the capability tests (ADR-0056, [`crate::capability_tests`]),
+//! only to the polls of a node that declares the suite of this control plane.
 
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -45,6 +48,20 @@ const MAX_WAIT_S: u64 = 30;
 #[derive(Default)]
 pub struct TestHub {
     inner: Mutex<Inner>,
+    /// Wakes the dispatcher of the capability tests: a test launched, a node free.
+    pub(crate) work: Notify,
+    /// The times of the capability tests.
+    pub capability: crate::capability_tests::Timing,
+}
+
+impl TestHub {
+    /// A hub whose capability tests run on `timing` (the tests of the control plane).
+    pub fn with_timing(timing: crate::capability_tests::Timing) -> Self {
+        Self {
+            capability: timing,
+            ..Default::default()
+        }
+    }
 }
 
 #[derive(Default)]
@@ -64,6 +81,10 @@ struct Slot {
     /// is left behind by a node that restarted: it must not take tests, whose answer
     /// would reach nobody.
     latest: u64,
+    /// Long polls open now that declare the capability suite of this control plane.
+    capable_polls: usize,
+    /// When such a poll was last open.
+    capable_heard: Option<Instant>,
     queue: VecDeque<Queued>,
     notify: Arc<Notify>,
 }
@@ -74,6 +95,8 @@ impl Slot {
             polls: 0,
             heard: Instant::now(),
             latest: 0,
+            capable_polls: 0,
+            capable_heard: None,
             queue: VecDeque::new(),
             notify: Arc::new(Notify::new()),
         }
@@ -83,6 +106,8 @@ impl Slot {
 struct Queued {
     id: String,
     job: Value,
+    /// A capability test: only for a poll that declares the suite.
+    capability: bool,
     taken: oneshot::Sender<()>,
 }
 
@@ -127,6 +152,7 @@ impl Drop for Offer<'_> {
 struct PollGuard<'a> {
     hub: &'a TestHub,
     node_id: &'a str,
+    capable: bool,
 }
 
 impl Drop for PollGuard<'_> {
@@ -134,6 +160,10 @@ impl Drop for PollGuard<'_> {
         if let Some(slot) = self.hub.lock().nodes.get_mut(self.node_id) {
             slot.polls = slot.polls.saturating_sub(1);
             slot.heard = Instant::now();
+            if self.capable {
+                slot.capable_polls = slot.capable_polls.saturating_sub(1);
+                slot.capable_heard = Some(slot.heard);
+            }
         }
     }
 }
@@ -157,6 +187,54 @@ impl TestHub {
             .collect()
     }
 
+    /// The nodes that asked for capability tests, with the suite of this control plane,
+    /// within the last 35 seconds, with when each was last heard from: now for a node that
+    /// is waiting.
+    pub(crate) fn recent_capable(&self) -> Vec<(String, Instant)> {
+        let now = Instant::now();
+        self.lock()
+            .nodes
+            .iter()
+            .filter_map(|(id, slot)| {
+                let heard = if slot.capable_polls > 0 {
+                    Some(now)
+                } else {
+                    slot.capable_heard
+                }?;
+                (now.duration_since(heard) <= RECENT).then(|| (id.clone(), heard))
+            })
+            .collect()
+    }
+
+    /// The nodes that asked for any test within the last 35 seconds.
+    pub(crate) fn connected(&self) -> Vec<(String, Instant)> {
+        self.recent()
+    }
+
+    /// Queues capability test `id` for `node_id` and wakes its long poll. The receiver
+    /// hears when a poll takes it; dropping the receiver leaves the test to no poll.
+    pub(crate) fn offer_capability(
+        &self,
+        node_id: &str,
+        id: &str,
+        job: Value,
+    ) -> oneshot::Receiver<()> {
+        let (taken_tx, taken) = oneshot::channel();
+        let mut inner = self.lock();
+        let slot = inner
+            .nodes
+            .entry(node_id.to_string())
+            .or_insert_with(Slot::new);
+        slot.queue.push_back(Queued {
+            id: id.to_string(),
+            job,
+            capability: true,
+            taken: taken_tx,
+        });
+        slot.notify.notify_waiters();
+        taken
+    }
+
     /// Queues test `id` for `node_id` and wakes its long poll.
     fn offer(&self, node_id: &str, id: &str, job: Value) -> Offer<'_> {
         let (taken_tx, taken) = oneshot::channel();
@@ -176,6 +254,7 @@ impl TestHub {
         slot.queue.push_back(Queued {
             id: id.to_string(),
             job,
+            capability: false,
             taken: taken_tx,
         });
         // Every waiting poll looks; only the newest takes it.
@@ -190,7 +269,7 @@ impl TestHub {
     }
 
     /// Removes test `id` from the queue of `node_id`; false when it is not there (taken).
-    fn withdraw(&self, node_id: &str, id: &str) -> bool {
+    pub(crate) fn withdraw(&self, node_id: &str, id: &str) -> bool {
         let mut inner = self.lock();
         let withdrawn = inner.nodes.get_mut(node_id).is_some_and(|slot| {
             let before = slot.queue.len();
@@ -204,8 +283,9 @@ impl TestHub {
     }
 
     /// For long poll number `poll`: the first queued test whose caller still waits,
-    /// marked as taken.
-    fn take(&self, node_id: &str, poll: u64) -> Found {
+    /// marked as taken. A poll that is not `capable` leaves the capability tests where
+    /// they are.
+    fn take(&self, node_id: &str, poll: u64, capable: bool) -> Found {
         let mut inner = self.lock();
         let Some(slot) = inner.nodes.get_mut(node_id) else {
             return Found::Nothing;
@@ -213,7 +293,13 @@ impl TestHub {
         if slot.latest != poll {
             return Found::Superseded;
         }
-        while let Some(q) = slot.queue.pop_front() {
+        let mut i = 0;
+        while i < slot.queue.len() {
+            if slot.queue[i].capability && !capable {
+                i += 1;
+                continue;
+            }
+            let q = slot.queue.remove(i).expect("index in range");
             if q.taken.send(()).is_ok() {
                 return Found::Job(q.job);
             }
@@ -222,11 +308,13 @@ impl TestHub {
     }
 
     /// The long poll of `node_id`: its next test, or `None` after `wait` or when the
-    /// control plane stops.
+    /// control plane stops. A `capable` poll declares the capability suite of this control
+    /// plane, and also takes capability tests.
     async fn next(
         &self,
         node_id: &str,
         wait: Duration,
+        capable: bool,
         stopping: impl Future<Output = ()>,
     ) -> Option<Value> {
         let (poll, notify) = {
@@ -238,11 +326,23 @@ impl TestHub {
             slot.polls += 1;
             slot.heard = Instant::now();
             slot.latest += 1;
+            if capable {
+                slot.capable_polls += 1;
+                slot.capable_heard = Some(slot.heard);
+            }
             // A poll left behind ends now instead of at its deadline.
             slot.notify.notify_waiters();
             (slot.latest, slot.notify.clone())
         };
-        let _open = PollGuard { hub: self, node_id };
+        if capable {
+            // A node free for a capability test: the dispatcher may have one for it.
+            self.work.notify_one();
+        }
+        let _open = PollGuard {
+            hub: self,
+            node_id,
+            capable,
+        };
         let deadline = Instant::now() + wait;
         tokio::pin!(stopping);
         loop {
@@ -251,7 +351,7 @@ impl TestHub {
             let notified = notify.notified();
             tokio::pin!(notified);
             notified.as_mut().enable();
-            match self.take(node_id, poll) {
+            match self.take(node_id, poll, capable) {
                 Found::Job(job) => return Some(job),
                 Found::Superseded => return None,
                 Found::Nothing => {}
@@ -367,9 +467,9 @@ fn with_origin(mut result: Value, tested_from: Value) -> Value {
 }
 
 /// The node chosen for a test.
-struct Chosen {
-    id: String,
-    name: String,
+pub(crate) struct Chosen {
+    pub(crate) id: String,
+    pub(crate) name: String,
     key: NodeKey,
 }
 
@@ -391,8 +491,18 @@ async fn choose(state: &AppState, only: Option<&str>) -> ApiResult<Option<Chosen
     if let Some(id) = only {
         recent.retain(|(node, _)| node == id);
     }
+    Ok(readers(state, recent).await?.into_iter().next())
+}
+
+/// Among `recent`, the nodes that read credentials (not revoked, with a key that opens),
+/// heard from most recently first.
+pub(crate) async fn readers(
+    state: &AppState,
+    mut recent: Vec<(String, Instant)>,
+) -> ApiResult<Vec<Chosen>> {
+    let mut out = Vec::new();
     if recent.is_empty() {
-        return Ok(None);
+        return Ok(out);
     }
     let ids: Vec<String> = recent.iter().map(|(id, _)| id.clone()).collect();
     let rows = sqlx::query(
@@ -417,13 +527,13 @@ async fn choose(state: &AppState, only: Option<&str>) -> ApiResult<Option<Chosen
             tracing::error!(node = %id, "node key does not decrypt: the node cannot run tests");
             continue;
         };
-        return Ok(Some(Chosen {
+        out.push(Chosen {
             name: row.try_get("name")?,
             id,
             key: NodeKey::from_bytes(raw),
-        }));
+        });
     }
-    Ok(None)
+    Ok(out)
 }
 
 async fn on_control_plane(state: &AppState, request: &ProviderTestRequest) -> Value {
@@ -492,10 +602,12 @@ pub async fn run(
 #[derive(Deserialize)]
 pub struct WaitQuery {
     wait: Option<u64>,
+    capability_suite: Option<String>,
 }
 
 /// `GET /distribution/v1/provider-tests`: the next test for this node, or `204` after the
-/// wait.
+/// wait. A node that declares the capability suite of this control plane also receives
+/// capability tests, which become `running` before the node has them.
 pub async fn next_test(
     State(state): State<Arc<AppState>>,
     headers: HeaderMap,
@@ -506,10 +618,33 @@ pub async fn next_test(
     if wait > MAX_WAIT_S {
         return Err(ApiError::validation("/wait", "between 0 and 30 seconds"));
     }
+    let capable = match q.capability_suite.as_deref() {
+        None => false,
+        Some(v) if crate::capability_tests::valid_suite(v) => {
+            v == crate::capability_tests::suite_version()
+        }
+        Some(_) => {
+            return Err(ApiError::validation(
+                "/capability_suite",
+                "a suite version such as 0.1",
+            ));
+        }
+    };
     let job = state
         .tests
-        .next(&node_id, Duration::from_secs(wait), state.stopping())
+        .next(
+            &node_id,
+            Duration::from_secs(wait),
+            capable,
+            state.stopping(),
+        )
         .await;
+    let job = match job {
+        Some(job) if job["kind"] == "capability" => {
+            crate::capability_tests::hand_over(&state, &node_id, job).await?
+        }
+        other => other,
+    };
     Ok(match job {
         Some(job) => Json(job).into_response(),
         None => StatusCode::NO_CONTENT.into_response(),
@@ -555,7 +690,12 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn a_waiting_node_takes_a_test_and_answers_it() {
         let hub = TestHub::default();
-        let poll = hub.next("node_a", Duration::from_secs(30), std::future::pending());
+        let poll = hub.next(
+            "node_a",
+            Duration::from_secs(30),
+            false,
+            std::future::pending(),
+        );
         tokio::pin!(poll);
         // The node is waiting: it is heard from now.
         tokio::select! {
@@ -575,9 +715,53 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
+    async fn capability_tests_go_only_to_polls_that_declare_the_suite() {
+        let hub = TestHub::default();
+        let pending = std::future::pending::<()>;
+        let taken = hub.offer_capability("node_a", "ctest_1", json!({"kind": "capability"}));
+        let _connection = hub.offer("node_a", "ptest_1", json!({"id": "ptest_1"}));
+        // A busy node asks without the suite: it takes the connection test queued behind
+        // the capability test, and does not count as asking with the suite.
+        let job = hub
+            .next("node_a", Duration::from_secs(1), false, pending())
+            .await;
+        assert_eq!(job, Some(json!({"id": "ptest_1"})));
+        assert!(
+            hub.next("node_a", Duration::from_secs(1), false, pending())
+                .await
+                .is_none()
+        );
+        assert!(hub.recent_capable().is_empty());
+        assert_eq!(hub.connected().len(), 1);
+        // Free again, it asks with the suite and takes the capability test.
+        let job = hub
+            .next("node_a", Duration::from_secs(1), true, pending())
+            .await;
+        assert_eq!(job, Some(json!({"kind": "capability"})));
+        assert!(taken.await.is_ok());
+        assert_eq!(hub.recent_capable().len(), 1);
+        tokio::time::sleep(RECENT + Duration::from_secs(1)).await;
+        assert!(hub.recent_capable().is_empty());
+        // A capability test whose dispatcher gave up reaches no poll.
+        drop(hub.offer_capability("node_a", "ctest_2", json!({"kind": "capability"})));
+        assert!(
+            hub.next("node_a", Duration::from_secs(1), true, pending())
+                .await
+                .is_none()
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
     async fn a_poll_left_behind_by_a_restarted_node_takes_no_test() {
         let hub = TestHub::default();
-        let wait = || hub.next("node_a", Duration::from_secs(30), std::future::pending());
+        let wait = || {
+            hub.next(
+                "node_a",
+                Duration::from_secs(30),
+                false,
+                std::future::pending(),
+            )
+        };
         let old = wait();
         tokio::pin!(old);
         tokio::select! {
@@ -603,7 +787,12 @@ mod tests {
         let hub = TestHub::default();
         let _offer = hub.offer("node_a", "ptest_1", json!(1));
         let job = hub
-            .next("node_a", Duration::from_secs(30), std::future::pending())
+            .next(
+                "node_a",
+                Duration::from_secs(30),
+                false,
+                std::future::pending(),
+            )
             .await;
         assert_eq!(job, Some(json!(1)));
     }
@@ -617,7 +806,12 @@ mod tests {
         // The caller went away (dropped): the queue is clean and a late result is refused.
         drop(hub.offer("node_a", "ptest_2", json!(2)));
         let job = hub
-            .next("node_a", Duration::from_secs(1), std::future::pending())
+            .next(
+                "node_a",
+                Duration::from_secs(1),
+                false,
+                std::future::pending(),
+            )
             .await;
         assert_eq!(job, None);
         assert!(!hub.deliver("node_a", "ptest_2", outcome()));
@@ -629,7 +823,12 @@ mod tests {
         let hub = TestHub::default();
         assert!(hub.recent().is_empty());
         let job = hub
-            .next("node_a", Duration::from_secs(30), std::future::pending())
+            .next(
+                "node_a",
+                Duration::from_secs(30),
+                false,
+                std::future::pending(),
+            )
             .await;
         assert_eq!(job, None, "204 after the wait");
         tokio::time::advance(Duration::from_secs(35)).await;
@@ -642,7 +841,12 @@ mod tests {
     async fn a_poll_ends_when_the_control_plane_stops() {
         let hub = TestHub::default();
         let job = hub
-            .next("node_a", Duration::from_secs(30), std::future::ready(()))
+            .next(
+                "node_a",
+                Duration::from_secs(30),
+                false,
+                std::future::ready(()),
+            )
             .await;
         assert_eq!(job, None);
         assert_eq!(hub.lock().nodes["node_a"].polls, 0);

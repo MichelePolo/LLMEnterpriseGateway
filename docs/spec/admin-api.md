@@ -145,7 +145,8 @@ Tre passi:
    piano di controllo (`409 node_not_connected`). Rifiuta un deployment non pubblicato
    (`409 deployment_not_published`), uno con una prova in corso
    (`409 capability_test_in_progress`) e una conferma mancante o minore della stima
-   (`422 cost_confirmation_required`).
+   (`422 cost_confirmation_required`). Un nodo esegue una prova alla volta: le prove di un
+   lancio aspettano il loro turno.
 3. `GET capability-tests/{id}` segue la prova fino a `completed` o `expired`, con gli esiti
    di ogni prova: esito, codice, richieste, durata, avvisi, uso e costo, mai il testo delle
    risposte.

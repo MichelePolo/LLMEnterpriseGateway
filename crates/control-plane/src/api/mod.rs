@@ -8,6 +8,7 @@ use axum::routing::{get, post};
 use crate::state::AppState;
 
 pub mod access_policies;
+pub mod capability_tests;
 pub mod chat;
 pub mod config;
 pub mod identity_providers;
@@ -153,6 +154,22 @@ pub fn router() -> Router<Arc<AppState>> {
             get(providers::get_deployment)
                 .patch(providers::patch_deployment)
                 .delete(providers::delete_deployment),
+        )
+        .route(
+            &format!("{provider}/deployments/{{deployment_id}}/observed-capabilities/apply"),
+            post(providers::apply_observed),
+        )
+        .route(
+            &format!("{org}/capability-tests/estimate"),
+            post(capability_tests::estimate),
+        )
+        .route(
+            &format!("{org}/capability-tests"),
+            get(capability_tests::list).post(capability_tests::launch),
+        )
+        .route(
+            &format!("{org}/capability-tests/{{test_id}}"),
+            get(capability_tests::get),
         )
         .route(
             &format!("{org}/models"),

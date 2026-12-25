@@ -19,6 +19,7 @@ path = "src/main.rs"
 console = []
 
 [dependencies]
+lgw-capability-tests.workspace = true
 lgw-config.workspace = true
 lgw-policy.workspace = true
 anyhow.workspace = true

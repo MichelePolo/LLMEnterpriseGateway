@@ -41,7 +41,8 @@ l'applicazione d'esempio in CI e la 0.7.0, che porta le ricevute in `lgw confine
 si è chiusa con la prova nella CI di un'applicazione di Michele, con il `lgw` della 0.7.0.
 La [8.3](#fase-83-prove-di-capacità) è partita dal suo ADR, scritto il 2026-12-24 con le
 scelte di Michele e accettato il 2026-12-25; lo stesso giorno sono arrivati i contratti
-([specifica](spec/capability-tests.md)) e il nodo che esegue le prove.
+([specifica](spec/capability-tests.md)), il nodo che esegue le prove e il piano di controllo
+che le affida e ne salva gli esiti.
 
 La fase 7 si è chiusa il 2026-12-21 con la 0.5.0, il primo rilascio pubblico, scelta di
 Michele dello stesso giorno. Versione 0.x: API e formati possono ancora cambiare da una
@@ -1803,8 +1804,13 @@ Il lavoro, in ordine:
    riferimento, e l'esecuzione nel nodo, con eventi di consumo, budget e tetto di spesa.
    Scrivendolo è venuto fuori che gli adattatori scrivono i campi degli avvisi con gli
    indici: il riferimento ora li confronta senza, come la ricevuta.
-4. Il piano di controllo: stima del costo, lancio asincrono, salvataggio degli esiti,
-   Admin API.
+4. Il piano di controllo, fatto il 2026-12-25: stima del costo, lancio asincrono,
+   salvataggio degli esiti, capacità osservate e «Applica» nell'Admin API. Scrivendolo sono
+   venute fuori tre precisazioni della specifica: le prove di un lancio aspettano il loro
+   turno, perché un nodo ne esegue una alla volta, e i 30 secondi contano da quando tocca a
+   loro; conta come collegato anche un nodo occupato da una prova, che intanto chiede
+   senza la suite; un esito per una condizione del nodo non sostituisce l'esito osservato
+   di prima.
 5. La console: dichiarate e osservate affiancate, smentite, «Applica», matrice per
    provider.
 6. La prova del criterio di uscita: una prova in CI con un Ollama finto che smentisce una

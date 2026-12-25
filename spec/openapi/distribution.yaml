@@ -300,10 +300,11 @@ paths:
         `capability_suite`, the version of the capability test suite compiled into it. The
         control plane hands a capability test only to a node whose suite is the one of the
         test, with the same choice of node, or to the node chosen with `node_id` at
-        launch. A capability test that no node takes within 30 seconds ends with
-        `node_unavailable`: the control plane never runs it itself. A node runs one
-        capability test at a time: while it runs one it asks without `capability_suite`,
-        and receives only connection tests. The two kinds are told apart by `kind`; a
+        launch. A node runs one capability test at a time: while it runs one it asks
+        without `capability_suite`, and receives only connection tests. So the tests of one
+        node wait their turn; a capability test that no node takes within 30 seconds of its
+        turn ends with `node_unavailable`: the control plane never runs it itself. A
+        capability test becomes `running` before the node receives it. The two kinds are told apart by `kind`; a
         capability test carries no secret, so it is not encrypted, and the node uses the
         credential of its own snapshot.
       parameters:

@@ -2158,6 +2158,7 @@ dependencies = [
  "http-body-util",
  "jsonschema",
  "lgw-adapter-bifrost",
+ "lgw-capability-tests",
  "lgw-config",
  "lgw-dev-oidc",
  "lgw-policy",

@@ -21,6 +21,11 @@ use serde_json::Value;
 /// else: a test names its probes and colors, never a text (docs/security.md).
 const SUITE_JSON: &str = include_str!("../../../spec/fixtures/capability-tests/0.1/suite.json");
 
+/// The schema of the outcome of one probe (`ProbeResult`), which the control plane checks
+/// every result against.
+pub const RESULT_SCHEMA_JSON: &str =
+    include_str!("../../../spec/schemas/capability-tests/0.1/result.schema.json");
+
 /// A probe of the suite, named after the capability it checks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -138,6 +143,22 @@ impl Code {
     /// The verdict of this code.
     pub fn verdict(self) -> Verdict {
         (self.outcome(), self)
+    }
+
+    /// A condition of the node (point 1 of the evaluation, and the probes a node never
+    /// took): the probe did not reach the provider, so it says nothing of the deployment
+    /// and does not replace its observed capability.
+    pub fn node_condition(self) -> bool {
+        use Code::*;
+        matches!(
+            self,
+            BudgetExceeded
+                | CostCap
+                | SnapshotBehind
+                | DeploymentMissing
+                | Expired
+                | NodeUnavailable
+        )
     }
 }
 
