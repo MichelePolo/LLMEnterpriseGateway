@@ -354,7 +354,9 @@ class Guide(Check):
         seen = active[0].get("seconds_since_seen") if len(active) == 1 else None
         self.check(report.get("ok") is True and result.get("admin_api") == "available"
                    and seen is not None and seen <= 90
-                   and any(o["config"]["nodes_applied"] == o["config"]["nodes_total"] == 1
+                   # The node of the slot just stopped counts for 90 seconds after it
+                   # was last seen (ConfigPropagation): one or two nodes, all applied.
+                   and any(o["config"]["nodes_applied"] == o["config"]["nodes_total"] >= 1
                            for o in orgs)
                    and any(u["requests"] > 0 for o in orgs for u in o["usage"])
                    and not report.get("warnings"),
