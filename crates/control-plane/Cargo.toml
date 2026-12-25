@@ -21,6 +21,7 @@ console = []
 [dependencies]
 lgw-capability-tests.workspace = true
 lgw-config.workspace = true
+lgw-dialect-chat.workspace = true
 lgw-policy.workspace = true
 anyhow.workspace = true
 axum.workspace = true

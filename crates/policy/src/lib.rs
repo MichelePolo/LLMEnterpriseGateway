@@ -216,6 +216,9 @@ pub struct RequestContext {
     /// ISO weekday in UTC, 1 (Monday) - 7 (Sunday).
     pub weekday: u8,
     pub max_output_tokens: Option<u32>,
+    /// The forwarded fields of Chat Completions in the request (ADR-0058), also those a
+    /// target then does not receive.
+    pub extra_fields: Vec<String>,
 }
 
 impl RequestContext {
@@ -246,6 +249,14 @@ impl RequestContext {
                 RestrictedExpression::new_long(self.weekday.into()),
             ),
         ];
+        pairs.push((
+            "extra_fields".into(),
+            RestrictedExpression::new_set(
+                self.extra_fields
+                    .iter()
+                    .map(|f| RestrictedExpression::new_string(f.clone())),
+            ),
+        ));
         if let Some(m) = self.max_output_tokens {
             pairs.push((
                 "max_output_tokens".into(),
@@ -561,6 +572,33 @@ mod tests {
             ..base
         };
         assert!(!e.check(who(), t, &big).allowed);
+    }
+
+    #[test]
+    fn forwarded_fields_only_toward_local_models() {
+        // The example of docs/spec/inference-api.md#campi-inoltrati.
+        let e = engine(
+            r#"forbid (principal, action == Lgw::Action::"infer", resource)
+               when { context.extra_fields.contains("logprobs") && !resource.local };"#,
+        );
+        let asks = RequestContext {
+            dialect: "chat_completions".into(),
+            extra_fields: vec!["logprobs".into(), "top_logprobs".into()],
+            ..Default::default()
+        };
+        assert!(
+            !e.check(who(), target(ProviderFamily::Openai), &asks)
+                .allowed
+        );
+        assert!(e.check(who(), target(ProviderFamily::Vllm), &asks).allowed);
+        let plain = RequestContext {
+            extra_fields: Vec::new(),
+            ..asks
+        };
+        assert!(
+            e.check(who(), target(ProviderFamily::Openai), &plain)
+                .allowed
+        );
     }
 
     #[test]

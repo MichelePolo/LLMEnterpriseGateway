@@ -212,6 +212,10 @@ pub fn policy_context(request: &CanonicalRequest, dialect: Dialect) -> lgw_polic
             .generation
             .as_ref()
             .and_then(|g| g.max_output_tokens),
+        extra_fields: lgw_dialect_chat::forwarded::requested(request)
+            .into_iter()
+            .map(str::to_string)
+            .collect(),
         ..Default::default()
     }
     .at_unix(crate::unix_now_i64())
@@ -551,6 +555,13 @@ impl StreamMeter {
         record.http_status = Some(200);
         record.duration_ms = self.started.elapsed().as_millis() as u64;
         self.metering.record(&mut record);
+    }
+
+    /// The client receives `logprobs` in this stream: the capture must not keep them.
+    pub fn omit_logprobs(&mut self) {
+        if let Some(c) = self.record.as_mut().and_then(|r| r.capture.as_mut()) {
+            c.omit_logprobs();
+        }
     }
 
     /// Bytes sent to the client, for the payload capture. Call it before [`Self::observe`]

@@ -181,6 +181,43 @@ async fn access_policies_validate_evaluate_and_reach_the_snapshot() {
     )
     .await;
     assert_eq!(r.status, 422);
+    // The forwarded fields of the simulated request (docs/spec/inference-api.md#campi-inoltrati):
+    // the logprobs only toward local models.
+    let logprobs = r#"forbid (principal, action == Lgw::Action::"infer", resource)
+        when { context.extra_fields.contains("logprobs") && !resource.local };"#;
+    let r = post(
+        format!("{base}/policies/evaluate"),
+        json!({"api_key_id": key, "model": "chat", "extra_fields": ["top_logprobs", "logprobs"],
+               "draft": {"policy_id": pol, "source": logprobs}}),
+    )
+    .await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    assert_eq!(r.body["decision"], "allow", "{}", r.body);
+    assert_eq!(
+        r.body["context"]["extra_fields"],
+        json!(["logprobs", "top_logprobs"])
+    );
+    assert_eq!(r.body["targets"][0]["allowed"], true);
+    assert_eq!(r.body["targets"][1]["allowed"], false);
+    let r = post(
+        format!("{base}/policies/evaluate"),
+        json!({"api_key_id": key, "model": "claude", "draft": {"policy_id": pol, "source": logprobs}}),
+    )
+    .await;
+    assert_eq!(r.body["decision"], "allow", "{}", r.body);
+    assert_eq!(r.body["context"]["extra_fields"], json!([]));
+    for (bad, dialect) in [
+        (json!(["logit_bias"]), "chat_completions"),
+        (json!(["logprobs"]), "messages"),
+    ] {
+        let r = post(
+            format!("{base}/policies/evaluate"),
+            json!({"api_key_id": key, "model": "chat", "dialect": dialect, "extra_fields": bad}),
+        )
+        .await;
+        assert_eq!(r.status, 400, "{}", r.body);
+        assert_eq!(r.body["code"], "validation_failed");
+    }
 
     // The snapshot carries the enabled policy; disabling it takes it out.
     let snap = h.settled().await;

@@ -37,6 +37,10 @@ pub struct Capture {
     /// Set when the response was kept without its vectors (embeddings): the size of the
     /// body the client received.
     vectors_omitted_from: Option<usize>,
+    /// Set when the client received response fields of forwarded fields (`logprobs`,
+    /// ADR-0058): they never reach the saved body, and the payload declares
+    /// `omitted: ["logprobs"]`.
+    logprobs_omitted: bool,
     retention_days: u32,
     redaction: bool,
 }
@@ -62,6 +66,7 @@ impl Capture {
                 response: None,
                 response_size: 0,
                 vectors_omitted_from: None,
+                logprobs_omitted: false,
                 retention_days: p.retention_days,
                 redaction: p.redaction,
             })
@@ -85,21 +90,65 @@ impl Capture {
         self.push_response(summary);
         self.vectors_omitted_from = Some(size);
     }
+
+    /// Keeps a Chat Completions response without the `logprobs` of its choices
+    /// (docs/spec/inference-api.md#campi-inoltrati): `body` is what the client received.
+    pub fn push_response_without_logprobs(&mut self, body: &Value) {
+        let has = body["choices"]
+            .as_array()
+            .is_some_and(|c| c.iter().any(|c| c.get("logprobs").is_some()));
+        if !has {
+            self.push_response(&serde_json::to_vec(body).unwrap_or_default());
+            return;
+        }
+        let mut kept = body.clone();
+        strip_logprobs(&mut kept);
+        self.logprobs_omitted = true;
+        self.push_response(&serde_json::to_vec(&kept).unwrap_or_default());
+    }
+
+    /// The client received `logprobs` in a stream: the saved body is the reassembled one,
+    /// without them, or nothing.
+    pub fn omit_logprobs(&mut self) {
+        self.logprobs_omitted = true;
+    }
+}
+
+/// Removes `choices[].logprobs` from a Chat Completions body; true if there were any.
+fn strip_logprobs(body: &mut Value) -> bool {
+    let mut found = false;
+    for c in body
+        .get_mut("choices")
+        .and_then(Value::as_array_mut)
+        .into_iter()
+        .flatten()
+    {
+        if let Some(o) = c.as_object_mut() {
+            found |= o.remove("logprobs").is_some();
+        }
+    }
+    found
 }
 
 /// A `Body` of the payload schema. `stream` is the dialect of a stream response, saved
 /// reassembled as the body the dialect would give without streaming (schema 0.1.2).
-/// `None` when the body must not be saved: redaction is on and the stream could not be
-/// reassembled, because raw SSE text is not reliably redacted.
+/// `logprobs` says the client received `choices[].logprobs`, which the saved body never
+/// keeps. `None` when the body must not be saved: the stream could not be reassembled and
+/// redaction is on, because raw SSE text is not reliably redacted, or its raw text carries
+/// `logprobs`.
 fn body(
     bytes: &[u8],
     size: usize,
     stream: Option<Dialect>,
     redaction: bool,
+    logprobs: bool,
     counts: &mut Counts,
 ) -> Option<Value> {
     let truncated = size > bytes.len();
     let mut redacted = |mut v: Value| {
+        if logprobs {
+            strip_logprobs(&mut v);
+        }
         if redaction {
             redact::redact_value(&mut v, counts);
         }
@@ -120,7 +169,7 @@ fn body(
                     "size_bytes": size, "truncated": truncated}),
                 );
             }
-            None if redaction => return None,
+            None if redaction || logprobs => return None,
             None => {}
         }
     }
@@ -178,19 +227,30 @@ impl Job {
         let mut data = self.meta;
         let req = &c.request[..c.request.len().min(MAX_BODY)];
         data["request"] =
-            body(req, c.request.len(), None, c.redaction, &mut counts).unwrap_or_default();
+            body(req, c.request.len(), None, c.redaction, false, &mut counts).unwrap_or_default();
         if let Some(resp) = &c.response {
-            match body(resp, c.response_size, self.stream, c.redaction, &mut counts) {
+            match body(
+                resp,
+                c.response_size,
+                self.stream,
+                c.redaction,
+                c.logprobs_omitted,
+                &mut counts,
+            ) {
                 Some(mut b) => {
                     if let Some(size) = c.vectors_omitted_from {
                         b["size_bytes"] = json!(size);
                         b["omitted"] = json!(["vectors"]);
                     }
+                    if c.logprobs_omitted {
+                        b["omitted"] = json!(["logprobs"]);
+                    }
                     data["response"] = b;
                 }
                 None => tracing::warn!(
                     request_id = data["request_id"].as_str().unwrap_or_default(),
-                    "stream response not reassembled: not saved, redaction is on"
+                    "stream response not reassembled: not saved, its raw text is not redacted \
+                     or carries logprobs"
                 ),
             }
         }
@@ -400,6 +460,40 @@ mod tests {
         let e = serde_json::to_value(Job::new(&rec, c).into_event("/gateway/test")).unwrap();
         assert_eq!(e["data"]["response"]["encoding"], "text");
         assert!(e["data"]["response"].get("reassembled").is_none());
+        validate(&e);
+    }
+
+    #[test]
+    fn logprobs_never_reach_the_saved_body() {
+        // docs/spec/inference-api.md#campi-inoltrati: the reassembled stream drops them and
+        // says so; a stream that does not reassemble is not saved as raw text.
+        let body = Bytes::from_static(b"{}");
+        let lp = r#""logprobs":{"content":[{"token":"a","logprob":-0.1,"bytes":[97]}]}"#;
+        let whole = format!(
+            "data: {{\"id\":\"r\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"m\",\"choices\":[{{\"index\":0,\"delta\":{{\"content\":\"a\"}},{lp},\"finish_reason\":\"stop\"}}]}}\n\ndata: [DONE]\n\n"
+        );
+        let mut rec = record();
+        rec.status = Status::Success;
+        let mut c = Capture::decide(Some(&policy(LoggingMode::Full, false)), &body).unwrap();
+        c.omit_logprobs();
+        c.push_response(whole.as_bytes());
+        let e = serde_json::to_value(Job::new(&rec, c).into_event("/gateway/test")).unwrap();
+        let r = &e["data"]["response"];
+        assert_eq!(r["reassembled"], true, "{e}");
+        assert_eq!(r["omitted"], json!(["logprobs"]));
+        assert_eq!(r["content"]["choices"][0]["message"]["content"], "a");
+        assert!(!r["content"].to_string().contains("logprob"), "{r}");
+        validate(&e);
+
+        let broken = format!(
+            "{}data: oops\n\n",
+            whole.trim_end_matches("data: [DONE]\n\n")
+        );
+        let mut c = Capture::decide(Some(&policy(LoggingMode::Full, false)), &body).unwrap();
+        c.omit_logprobs();
+        c.push_response(broken.as_bytes());
+        let e = serde_json::to_value(Job::new(&rec, c).into_event("/gateway/test")).unwrap();
+        assert!(e["data"].get("response").is_none(), "{e}");
         validate(&e);
     }
 

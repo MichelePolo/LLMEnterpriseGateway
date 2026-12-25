@@ -24,7 +24,7 @@ use serde::{Deserialize, Serialize};
 
 /// Version of the SPI. Bumped on any breaking change to these traits, so that a future
 /// WebAssembly host can declare which version it implements.
-pub const SPI_VERSION: &str = "0.5.0";
+pub const SPI_VERSION: &str = "0.6.0";
 
 /// Stream of canonical events returned by an adapter. Dropping it cancels the upstream
 /// request.
@@ -113,6 +113,9 @@ pub struct DeploymentHints {
     pub reasoning: bool,
     pub supports_n: bool,
     pub max_output_tokens: Option<u32>,
+    /// The capability `logprobs`: receives the forwarded fields that ask for it (ADR-0058).
+    #[serde(default)]
+    pub logprobs: bool,
 }
 
 /// What an adapter can do.
@@ -180,6 +183,20 @@ pub trait ProviderAdapter: Send + Sync {
         _request: &CanonicalRequest,
     ) -> Option<Vec<Warning>> {
         None
+    }
+
+    /// The forwarded fields of `request` (`ext.chat_completions`, ADR-0058) the body sent to
+    /// this deployment carries (since SPI 0.6, docs/spec/inference-api.md#campi-inoltrati):
+    /// only a Chat Completions body, only with the capability the list asks. The core turns
+    /// the others into `parameter_dropped` warnings. An adapter that carries a field copies
+    /// back in `Choice.ext` and in `extension` events only the response fields the list
+    /// declares. The default carries none.
+    fn extra_fields(
+        &self,
+        _deployment: &Deployment,
+        _request: &CanonicalRequest,
+    ) -> Vec<&'static str> {
+        Vec::new()
     }
 
     /// True if [`ProviderAdapter::forward`] can send requests of this client dialect to

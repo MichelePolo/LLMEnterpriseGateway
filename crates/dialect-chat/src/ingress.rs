@@ -9,9 +9,9 @@ use lgw_canonical::{
     ReasoningEffort, ReasoningMode, ReasoningParams, Role, StreamEvent, TextBlock, TextType,
     ToolChoice, ToolChoiceMode, ToolDefinition, ToolDefinitionKind, ToolInput, ToolKind,
 };
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
-use crate::{finish_reason, invalid, parts_to_blocks, usage_to_chat};
+use crate::{finish_reason, forwarded, invalid, parts_to_blocks, usage_to_chat};
 
 /// Fields read by [`parse_request`]; anything else is reported as dropped.
 const KNOWN: &[&str] = &[
@@ -39,6 +39,11 @@ const KNOWN: &[&str] = &[
     "metadata",
     "user",
 ];
+
+/// True for the fields [`parse_request`] reads: the known ones and the forwarded ones.
+fn understood(name: &str) -> bool {
+    KNOWN.contains(&name) || forwarded::is_listed(name)
+}
 
 /// What the request asked about the response that has no canonical field.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -379,11 +384,8 @@ pub fn parse_request(
     let obj = body
         .as_object()
         .ok_or_else(|| invalid("body must be a JSON object", "body"))?;
-    client.unknown_fields = lgw_canonical::unknown_fields(
-        obj.keys()
-            .map(String::as_str)
-            .filter(|k| !KNOWN.contains(k)),
-    );
+    client.unknown_fields =
+        lgw_canonical::unknown_fields(obj.keys().map(String::as_str).filter(|k| !understood(k)));
     let model = body
         .get("model")
         .and_then(Value::as_str)
@@ -419,18 +421,14 @@ pub fn parse_request(
                 ttl_seconds: None,
             }),
         client,
-        ext: None,
+        ext: forwarded::parse(obj)?,
     };
     let options = ClientOptions {
         include_usage: body
             .pointer("/stream_options/include_usage")
             .and_then(Value::as_bool)
             .unwrap_or(false),
-        dropped_fields: obj
-            .keys()
-            .filter(|k| !KNOWN.contains(&k.as_str()))
-            .cloned()
-            .collect(),
+        dropped_fields: obj.keys().filter(|k| !understood(k)).cloned().collect(),
     };
     Ok((request, options))
 }
@@ -489,7 +487,11 @@ pub fn render_response(resp: &CanonicalResponse, created: u64) -> Value {
             }) {
                 message["refusal"] = Value::String(r.clone());
             }
-            json!({"index": c.index, "finish_reason": finish_reason(c.stop_reason), "message": message})
+            let mut choice = json!({"index": c.index, "finish_reason": finish_reason(c.stop_reason), "message": message});
+            for (k, v) in c.ext.iter().flat_map(forwarded::response_fields) {
+                choice[k] = v.clone();
+            }
+            choice
         })
         .collect();
     json!({
@@ -524,6 +526,9 @@ pub struct StreamRenderer {
     /// (choice, block index) -> position in `tool_calls`.
     tool_positions: HashMap<(u32, u32), u32>,
     tools_per_choice: HashMap<u32, u32>,
+    /// Response fields of the forwarded fields (`extension` events) waiting for the next
+    /// chunk of their choice.
+    pending: BTreeMap<u32, Map<String, Value>>,
 }
 
 impl StreamRenderer {
@@ -537,6 +542,7 @@ impl StreamRenderer {
             started: HashMap::new(),
             tool_positions: HashMap::new(),
             tools_per_choice: HashMap::new(),
+            pending: BTreeMap::new(),
         }
     }
 
@@ -550,8 +556,28 @@ impl StreamRenderer {
         }))
     }
 
-    fn delta(&self, choice: u32, delta: Value) -> SseOut {
-        self.chunk(json!([{"index": choice, "delta": delta, "finish_reason": null}]))
+    fn delta(&mut self, choice: u32, delta: Value) -> SseOut {
+        self.choice_chunk(choice, delta, Value::Null)
+    }
+
+    /// A chunk of one choice, with the response fields waiting for it.
+    fn choice_chunk(&mut self, choice: u32, delta: Value, finish_reason: Value) -> SseOut {
+        let mut item = json!({"index": choice, "delta": delta});
+        for (k, v) in self.pending.remove(&choice).into_iter().flatten() {
+            item[k] = v;
+        }
+        item["finish_reason"] = finish_reason;
+        self.chunk(json!([item]))
+    }
+
+    /// Chunks with only the response fields still waiting, when no chunk of their choice
+    /// is coming.
+    fn flush_pending(&mut self) -> Vec<SseOut> {
+        let choices: Vec<u32> = self.pending.keys().copied().collect();
+        choices
+            .into_iter()
+            .map(|c| self.choice_chunk(c, json!({}), Value::Null))
+            .collect()
     }
 
     /// Chunks for one event (possibly none).
@@ -603,16 +629,31 @@ impl StreamRenderer {
                     None => vec![],
                 }
             }
+            StreamEvent::Extension { choice, ext } => {
+                let c = choice.unwrap_or(0);
+                // A second event before a chunk of its choice: the first goes alone.
+                let mut out = vec![];
+                if self.pending.contains_key(&c) {
+                    out.push(self.choice_chunk(c, json!({}), Value::Null));
+                }
+                let fields: Map<String, Value> = forwarded::response_fields(ext)
+                    .map(|(k, v)| (k.clone(), v.clone()))
+                    .collect();
+                if !fields.is_empty() {
+                    self.pending.insert(c, fields);
+                }
+                out
+            }
             StreamEvent::ChoiceEnd {
                 choice,
                 stop_reason,
-            } => vec![self.chunk(json!([{
-                "index": choice.unwrap_or(0),
-                "delta": {},
-                "finish_reason": finish_reason(*stop_reason),
-            }]))],
+            } => vec![self.choice_chunk(
+                choice.unwrap_or(0),
+                json!({}),
+                json!(finish_reason(*stop_reason)),
+            )],
             StreamEvent::ResponseEnd { usage, .. } => {
-                let mut out = vec![];
+                let mut out = self.flush_pending();
                 if self.include_usage {
                     let SseOut::Data(mut c) = self.chunk(json!([])) else {
                         unreachable!()

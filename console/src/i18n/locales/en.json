@@ -1411,7 +1411,8 @@
       "noProvider": "Exclude a provider",
       "noStreaming": "No streaming for the project",
       "officeHours": "Remote models during office hours only",
-      "maxTokens": "Cap on output tokens"
+      "maxTokens": "Cap on output tokens",
+      "localLogprobs": "Logprobs only toward local models"
     },
     "editor": {
       "createTitle": "New policy",
@@ -1436,6 +1437,7 @@
       "stream": "Streaming",
       "tools": "With tools",
       "images": "With images",
+      "logprobs": "Asks for logprobs (Chat Completions only)",
       "run": "Test the request",
       "allow": "Passes",
       "deny": "Refused with 403",

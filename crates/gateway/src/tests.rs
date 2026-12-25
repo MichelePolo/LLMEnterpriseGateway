@@ -111,6 +111,12 @@ async fn fake_embeddings(Json(body): Json<Value>) -> Response {
     .into_response()
 }
 
+/// The logprobs of the fake Ollama's one token.
+fn fake_logprobs() -> Value {
+    json!({"content": [{"token": "Ciao", "logprob": -0.01, "bytes": [67, 105, 97, 111],
+        "top_logprobs": [{"token": "Ciao", "logprob": -0.01, "bytes": [67, 105, 97, 111]}]}]})
+}
+
 async fn fake_ollama() -> String {
     serve(Router::new().route("/v1/embeddings", post(fake_embeddings)).route(
         "/v1/chat/completions",
@@ -137,6 +143,22 @@ data: {\"choices\":[],\"usage\":{\"prompt_tokens\":40,\"completion_tokens\":9,\"
                 assert_eq!(f["json_schema"]["strict"], true, "{body}");
                 assert_eq!(f["json_schema"]["schema"]["required"][0], "city", "{body}");
                 return Json(json!({"id": "x", "choices": [{"index": 0, "message": {"role": "assistant", "content": "{\"city\":\"Roma\",\"temp_c\":21}"}, "finish_reason": "stop"}], "usage": {"prompt_tokens": 7, "completion_tokens": 8, "total_tokens": 15}})).into_response();
+            }
+            // Forwarded fields (ADR-0058): the logprobs come back where they were asked.
+            if body["logprobs"] == true {
+                assert_eq!(body["top_logprobs"], 2, "{body}");
+                let usage = json!({"prompt_tokens": 7, "completion_tokens": 1, "total_tokens": 8});
+                if body["stream"] == true {
+                    let sse = format!(
+                        "data: {}\n\ndata: {}\n\ndata: [DONE]\n\n",
+                        json!({"choices": [{"index": 0, "delta": {"role": "assistant", "content": "Ciao"},
+                            "logprobs": fake_logprobs(), "finish_reason": "stop"}]}),
+                        json!({"choices": [], "usage": usage}),
+                    );
+                    return ([(header::CONTENT_TYPE, "text/event-stream")], sse).into_response();
+                }
+                return Json(json!({"id": "x", "choices": [{"index": 0, "message": {"role": "assistant", "content": "Ciao"},
+                    "logprobs": fake_logprobs(), "finish_reason": "stop"}], "usage": usage})).into_response();
             }
             if body["stream"] == true {
                 let sse = "data: {\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning\":\"hm\"}}]}\n\n\
@@ -3130,14 +3152,17 @@ async fn a_dry_run_counts_in_the_rate_limits() {
 async fn unknown_fields_are_warnings_where_they_are_lost() {
     let (state, sink) = node_with(&fake_ollama().await, disclosed).await;
     let mut body = chat("local-chat", false);
-    body["logprobs"] = json!(true);
+    body["logit_bias"] = json!({});
     let (status, h, out) = call(&state, body.clone(), Some(KEY)).await;
     assert_eq!(status, StatusCode::OK, "{out}");
-    assert_eq!(receipt(&h)["warnings"], r#"("parameter_dropped:logprobs")"#);
+    assert_eq!(
+        receipt(&h)["warnings"],
+        r#"("parameter_dropped:logit_bias")"#
+    );
     let ev = events(&sink, 1).await;
     assert_eq!(
         ev[0].data["warnings"],
-        json!([{"code": "parameter_dropped", "field": "logprobs"}])
+        json!([{"code": "parameter_dropped", "field": "logit_bias"}])
     );
 
     // strict: Chat Completions has no faithful forwarding, so no destination is left.
@@ -3146,7 +3171,10 @@ async fn unknown_fields_are_warnings_where_they_are_lost() {
     let v: Value = serde_json::from_str(&out).unwrap();
     assert_eq!(v["error"]["code"], "constraints_unsatisfiable");
     let message = v["error"]["message"].as_str().unwrap();
-    assert!(message.contains("parameter_dropped:logprobs"), "{message}");
+    assert!(
+        message.contains("parameter_dropped:logit_bias"),
+        "{message}"
+    );
 
     // Messages: Anthropic receives the body as it is, Ollama loses the field.
     let messages =
@@ -3192,6 +3220,117 @@ async fn unknown_fields_are_warnings_where_they_are_lost() {
         p["destinations"][0]["removed_by"],
         json!({"reason": "strict", "warnings": [{"code": "parameter_dropped", "field": "truncate"}]})
     );
+}
+
+/// The forwarded fields of Chat Completions (docs/spec/inference-api.md#campi-inoltrati)
+/// reach the destinations that take them, without a warning, and come back in the response
+/// and in the stream; elsewhere they are warnings. The saved payload never keeps the
+/// logprobs.
+#[tokio::test]
+async fn forwarded_fields_reach_the_destinations_that_take_them() {
+    let ollama = fake_ollama().await;
+    let snapshot = snapshot_with(&ollama, |doc| {
+        disclosed(doc);
+        doc["keys"][0]["logging"] =
+            json!({"mode": "full", "sample_percent": 0, "retention_days": 7, "redaction": false});
+    })
+    .await;
+    let payload_sink = Arc::new(MemorySink::default());
+    let sink = Arc::new(MemorySink::default());
+    let metering = Metering::start("/gateway/test".into(), vec![sink.clone()]).with_payloads(
+        capture::Payloads::start("/gateway/test".into(), payload_sink.clone()),
+    );
+    let state = Arc::new(AppState::new(
+        Some(Runtime::new(snapshot, Some(&node_key())).unwrap()),
+        metering,
+    ));
+    let mut body = chat("local-chat", false);
+    body["logprobs"] = json!(true);
+    body["top_logprobs"] = json!(2);
+
+    // Ollama has the capability `logprobs` in the example snapshot.
+    let (status, h, out) = call(&state, body.clone(), Some(KEY)).await;
+    assert_eq!(status, StatusCode::OK, "{out}");
+    let v: Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(v["choices"][0]["logprobs"], fake_logprobs());
+    assert_eq!(receipt(&h)["warnings"], "()");
+    let ev = events(&sink, 1).await;
+    assert!(ev[0].data.get("warnings").is_none(), "{}", ev[0].data);
+
+    body["stream"] = json!(true);
+    let (status, _, out) = call(&state, body.clone(), Some(KEY)).await;
+    assert_eq!(status, StatusCode::OK, "{out}");
+    let chunks: Vec<Value> = out
+        .lines()
+        .filter_map(|l| l.strip_prefix("data: "))
+        .filter_map(|d| serde_json::from_str(d).ok())
+        .collect();
+    let text = chunks
+        .iter()
+        .find(|c| c["choices"][0]["delta"]["content"] == "Ciao")
+        .expect(&out);
+    assert_eq!(text["choices"][0]["logprobs"], fake_logprobs());
+
+    // Neither payload keeps them, and both say so.
+    let saved = events(&payload_sink, 2).await;
+    assert_eq!(saved.len(), 2);
+    for p in &saved {
+        let r = &p.data["response"];
+        assert_eq!(r["omitted"], json!(["logprobs"]), "{r}");
+        assert_eq!(r["encoding"], "json", "{r}");
+        assert!(r["content"]["choices"][0].get("logprobs").is_none(), "{r}");
+        assert_eq!(r["content"]["choices"][0]["message"]["content"], "Ciao");
+        // The request is saved whole.
+        assert_eq!(p.data["request"]["content"]["top_logprobs"], 2);
+    }
+
+    // strict: Ollama receives both fields and stays; Anthropic does not and goes.
+    body["stream"] = json!(false);
+    let dropped = json!([{"code": "parameter_dropped", "field": "logprobs"},
+        {"code": "parameter_dropped", "field": "top_logprobs"}]);
+    let (status, _, out) = dry_run(
+        &state,
+        "/v1/chat/completions",
+        body.to_string(),
+        Some("mode=strict"),
+    )
+    .await;
+    let d = plan(status, &out)["destinations"].clone();
+    assert_eq!(d[0]["deployment_id"], "dep_ollamanimble");
+    assert_eq!(d[0]["warnings"], json!([]));
+    assert_eq!(d[0]["attempt"], 1);
+    assert_eq!(d[1]["deployment_id"], "dep_claudehaiku");
+    assert_eq!(
+        d[1]["removed_by"],
+        json!({"reason": "strict", "warnings": dropped})
+    );
+
+    // Without the capability the body does not carry them: warnings, and no logprobs.
+    let (state, _) = node_with(&ollama, |doc| {
+        for dep in doc["deployments"].as_array_mut().unwrap() {
+            dep["capabilities"]
+                .as_object_mut()
+                .unwrap()
+                .remove("logprobs");
+        }
+    })
+    .await;
+    let (status, h, out) = call(&state, body.clone(), Some(KEY)).await;
+    assert_eq!(status, StatusCode::OK, "{out}");
+    assert_eq!(
+        receipt(&h)["warnings"],
+        r#"("parameter_dropped:logprobs" "parameter_dropped:top_logprobs")"#
+    );
+    let v: Value = serde_json::from_str(&out).unwrap();
+    assert!(v["choices"][0].get("logprobs").is_none(), "{out}");
+
+    // A wrong value is refused as for a known field.
+    body["top_logprobs"] = json!(21);
+    let (status, _, out) = call(&state, body, Some(KEY)).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{out}");
+    let v: Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(v["error"]["code"], "invalid_request");
+    assert_eq!(v["error"]["param"], "top_logprobs");
 }
 
 /// The client chooses the names of unknown fields: a thousand invented fields, and names

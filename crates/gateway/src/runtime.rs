@@ -69,17 +69,30 @@ impl Target {
     }
 
     /// The warnings born on `request` going to this target: those of the translation (SPI
-    /// `request_warnings`), and a `parameter_dropped` for each field of the body the gateway
-    /// does not understand, which only a body forwarded unchanged carries
-    /// (docs/spec/inference-api.md#campi-sconosciuti). Empty for a body forwarded
-    /// unchanged. `None` when the adapter cannot tell before the call.
+    /// `request_warnings`), a `parameter_dropped` for each forwarded field the body does not
+    /// carry (SPI `extra_fields`, docs/spec/inference-api.md#campi-inoltrati), and one for
+    /// each field of the body the gateway does not understand, which only a body forwarded
+    /// unchanged carries (docs/spec/inference-api.md#campi-sconosciuti). Empty for a body
+    /// forwarded unchanged. `None` when the adapter cannot tell before the call.
     pub fn request_warnings(&self, request: RouteRequest<'_>) -> Option<Vec<Warning>> {
         let (client, mut out) = match request {
             RouteRequest::Chat(r) if self.forwards(r.client.dialect) => return Some(Vec::new()),
-            RouteRequest::Chat(r) => (
-                &r.client,
-                self.adapter.request_warnings(&self.deployment, r)?,
-            ),
+            RouteRequest::Chat(r) => {
+                let mut out = self.adapter.request_warnings(&self.deployment, r)?;
+                let carried = self.adapter.extra_fields(&self.deployment, r);
+                out.extend(
+                    lgw_dialect_chat::forwarded::requested(r)
+                        .into_iter()
+                        .filter(|f| !carried.contains(f))
+                        .map(|f| Warning {
+                            code: WarningCode::ParameterDropped,
+                            message: "this destination does not receive this forwarded field"
+                                .into(),
+                            field: Some(f.to_string()),
+                        }),
+                );
+                (&r.client, out)
+            }
             RouteRequest::Embeddings(r) => (&r.client, Vec::new()),
         };
         out.extend(client.unknown_fields.iter().flatten().map(|f| {
@@ -319,6 +332,10 @@ impl ProviderAdapter for Unconfigured {
         self.inner.request_warnings(d, request)
     }
 
+    fn extra_fields(&self, d: &Deployment, request: &CanonicalRequest) -> Vec<&'static str> {
+        self.inner.extra_fields(d, request)
+    }
+
     async fn forward(&self, _: &Deployment, _: RawRequest) -> Result<RawResponse, CanonicalError> {
         Err(self.error())
     }
@@ -407,6 +424,7 @@ impl Runtime {
                     reasoning: d.capabilities.reasoning,
                     supports_n: d.capabilities.supports_n,
                     max_output_tokens: d.capabilities.max_output_tokens,
+                    logprobs: d.capabilities.logprobs,
                 },
                 credential,
                 extra_headers: p.extra_headers.clone(),

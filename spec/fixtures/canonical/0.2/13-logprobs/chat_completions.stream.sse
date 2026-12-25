@@ -4,5 +4,7 @@ data: {"id":"resp_13","object":"chat.completion.chunk","created":1765497600,"mod
 
 data: {"id":"resp_13","object":"chat.completion.chunk","created":1765497600,"model":"chat-local","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}
 
+data: {"id":"resp_13","object":"chat.completion.chunk","created":1765497600,"model":"chat-local","choices":[],"usage":{"prompt_tokens":9,"completion_tokens":1,"total_tokens":10}}
+
 data: [DONE]
 

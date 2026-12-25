@@ -11,6 +11,7 @@
 //! never rejected by a schema.
 
 pub mod egress;
+pub mod forwarded;
 pub mod ingress;
 
 use lgw_canonical::{

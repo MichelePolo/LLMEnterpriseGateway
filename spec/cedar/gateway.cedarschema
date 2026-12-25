@@ -1,4 +1,5 @@
-// Schema Cedar del gateway (ADR-0015, ADR-0026), versione 0.1.
+// Schema Cedar del gateway (ADR-0015, ADR-0026), versione 0.2: la 0.2 aggiunge
+// `extra_fields` al contesto di `infer` (ADR-0058).
 //
 // Le policy dell'organizzazione possono solo restringere: il gateway aggiunge un `permit`
 // di base implicito e accetta solo regole `forbid`. Una richiesta di inferenza si valuta su
@@ -45,6 +46,10 @@ namespace Lgw {
       "weekday": Long,
       // Limite di token in uscita chiesto dal client, se presente.
       "max_output_tokens"?: Long,
+      // Campi inoltrati di Chat Completions presenti nella richiesta (ADR-0058), anche
+      // quelli che la destinazione poi non riceve: logprobs, top_logprobs. Vuoto negli
+      // altri dialetti.
+      "extra_fields": Set<String>,
     },
   };
 }

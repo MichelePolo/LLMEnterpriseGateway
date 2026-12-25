@@ -123,6 +123,10 @@ impl ProviderAdapter for OpenAiCompatibleAdapter {
         .await
     }
 
+    fn extra_fields(&self, d: &Deployment, request: &CanonicalRequest) -> Vec<&'static str> {
+        chat::extra_fields(d, request, ProviderFamily::OpenaiCompatible)
+    }
+
     fn request_warnings(&self, d: &Deployment, request: &CanonicalRequest) -> Option<Vec<Warning>> {
         chat::request_warnings(
             d,
@@ -230,7 +234,19 @@ pub mod chat {
             no_stop_with_reasoning: family == Xai,
             no_seed_or_parallel: family == Google,
             verbosity_and_cache_key: family == Openai,
+            // Bifrost's unified route, the one of xAI and Google, drops them.
+            logprobs: d.hints.logprobs && !matches!(family, Xai | Google),
         }
+    }
+
+    /// The forwarded fields of `request` the Chat Completions body carries to this
+    /// deployment (SPI `extra_fields`), from the same target as [`complete`] and [`stream`].
+    pub fn extra_fields(
+        d: &Deployment,
+        request: &CanonicalRequest,
+        family: ProviderFamily,
+    ) -> Vec<&'static str> {
+        egress::extra_fields(request, target(d, family))
     }
 
     /// The warnings `request` gets on Chat Completions for `model`, from the same
@@ -300,6 +316,7 @@ pub mod chat {
             req.model.clone(),
             origin(d, family),
             &out.freeform_tools,
+            &out.returned,
         )?;
         parsed.warnings = with_warnings(out.warnings, parsed.warnings);
         Ok(parsed)
@@ -330,7 +347,8 @@ pub mod chat {
             origin(d, family),
             multi,
             out.freeform_tools,
-        );
+        )
+        .returning(out.returned);
         let mut warnings = Some(out.warnings);
         let events = sse(
             resp,
