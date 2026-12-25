@@ -652,7 +652,20 @@ mod tests {
         let first = install.lock().unwrap();
         assert_eq!(install.lock().unwrap_err().code, Code::InstallLocked);
         drop(first);
-        assert!(install.lock().is_ok());
+        // The lock belongs to the open file, not to the descriptor. A process that another
+        // test spawns right now holds a copy of the descriptor, and so the lock, until its
+        // exec closes it: the lock comes back within an instant, not at once.
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        let again = loop {
+            match install.lock() {
+                Ok(lock) => break lock,
+                Err(e) if e.code == Code::InstallLocked && std::time::Instant::now() < deadline => {
+                    std::thread::sleep(std::time::Duration::from_millis(5));
+                }
+                Err(e) => panic!("the lock never came back: {:?}", e.code),
+            }
+        };
+        drop(again);
         fs::remove_dir_all(dir).unwrap();
     }
 
