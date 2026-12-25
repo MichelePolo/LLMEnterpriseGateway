@@ -512,7 +512,7 @@ sempre il colore delle immagini. Il deployment dichiara le immagini, il nodo pre
 prova dal piano di controllo, la esegue attraverso il suo adattatore e restituisce gli
 esiti; l'Admin API deve mostrare le immagini smentite e le altre capacità confermate, e
 «Applica» deve toglierle dal deployment ([criterio d'uscita della
-8.3](roadmap.md#fase-83-prove-di-capacità)). Segreti casuali, in file temporanei, mai
+8.3](roadmap.md#fase-83-prove-di-capacità-fatta)). Segreti casuali, in file temporanei, mai
 stampati; alla fine rimuove tutto.
 
 In CI lo fa [images.yml](../.github/workflows/images.yml): sulle pull request che toccano

@@ -15,7 +15,7 @@ lavoro esplorativo dichiarato.
 | 5b. CLI di coding | Claude Code via Messages con inoltro fedele, Codex CLI via Responses, una CLI Chat Completions | Sessioni reali registrate funzionanti ([clients.md](clients.md#criteri-di-accettazione)) | Fatto (Codex e Aider verificati in sessioni reali; la prova reale di Claude Code, rinviata per mancanza di credito API, è riuscita nella 6.5 il 2026-12-15) |
 | 6. MVP | Tutte le funzioni del perimetro del primo rilascio ([vision.md](vision.md#perimetro)), in sei sotto-fasi | Un criterio per sotto-fase (sotto) | Fatto il 2026-12-16 (6.3 provata con Google, 6.4 sul PC il 2026-12-14, 6.5 e 6.6 il 2026-12-16; xAI solo con un provider finto, la prova vera passa alla 7.6) |
 | 7. Primo rilascio | Aggiornamenti senza fermare il traffico, credenziali dall'Admin API, chat nella console, sicurezza, più nodi, pacchetto e guida d'installazione per agenti ([ADR-0030](adr/0030-installazione-eseguibile-da-un-agente.md)), misure finali, configurazione iniziale in locale con Ollama e le CLI di coding ([ADR-0052](adr/0052-configurazione-iniziale-in-locale.md)) | Un criterio per sotto-fase (sotto); il primo rilascio pubblico chiude la fase | Fatto il 2026-12-21 con la 0.5.0, il primo rilascio pubblico. Restano due prove di Michele: Codex nella prova con un agente (7.5), xAI con la chiave vera e le tracce verso Bifrost (7.6) |
-| 8. Verificabilità | Vincoli dichiarati dall'applicazione e ricevuta di ogni richiesta ([ADR-0054](adr/0054-vincoli-della-richiesta-e-ricevuta.md)), prova di confinamento con `lgw confine` ([ADR-0055](adr/0055-prova-di-confinamento.md)), prove di capacità, operazioni da agente, inoltro dei campi sconosciuti | Un criterio per sotto-fase (sotto); un'applicazione reale usa vincoli e ricevute e passa la prova di confinamento nella sua CI | In corso: ADR 0054 e 0055 accettati il 2026-12-24; la 8.1 e la 8.2 fatte lo stesso giorno, chiuse con un'applicazione di Michele: una sessione reale per la 8.1, la prova di confinamento nella sua CI per la 8.2; la 8.3 è partita con l'ADR 0056, accettato il 2026-12-25, e lo stesso giorno ha avuto contratti, nodo, piano di controllo, console e la prova in CI; resta la sessione sul PC di Michele |
+| 8. Verificabilità | Vincoli dichiarati dall'applicazione e ricevuta di ogni richiesta ([ADR-0054](adr/0054-vincoli-della-richiesta-e-ricevuta.md)), prova di confinamento con `lgw confine` ([ADR-0055](adr/0055-prova-di-confinamento.md)), prove di capacità, operazioni da agente, inoltro dei campi sconosciuti | Un criterio per sotto-fase (sotto); un'applicazione reale usa vincoli e ricevute e passa la prova di confinamento nella sua CI | In corso: ADR 0054 e 0055 accettati il 2026-12-24; la 8.1 e la 8.2 fatte lo stesso giorno, chiuse con un'applicazione di Michele: una sessione reale per la 8.1, la prova di confinamento nella sua CI per la 8.2; la 8.3 è partita con l'ADR 0056, accettato il 2026-12-25, e si è chiusa lo stesso giorno con la 0.8.0 e una sessione sul PC di Michele con tre modelli Ollama; restano la 8.4 e la 8.5 |
 
 ## Prossimo passo consigliato
 
@@ -39,11 +39,14 @@ sono fatti i contratti, la sentinella e il comando `lgw confine` con la parte di
 Dopo, lo stesso giorno, le ricevute lette dal ledger, con `--require-local`,
 l'applicazione d'esempio in CI e la 0.7.0, che porta le ricevute in `lgw confine`. La 8.2
 si è chiusa con la prova nella CI di un'applicazione di Michele, con il `lgw` della 0.7.0.
-La [8.3](#fase-83-prove-di-capacità) è partita dal suo ADR, scritto il 2026-12-24 con le
-scelte di Michele e accettato il 2026-12-25; lo stesso giorno sono arrivati i contratti
+La [8.3](#fase-83-prove-di-capacità-fatta) è partita dal suo ADR, scritto il 2026-12-24 con
+le scelte di Michele e accettato il 2026-12-25; lo stesso giorno sono arrivati i contratti
 ([specifica](spec/capability-tests.md)), il nodo che esegue le prove, il piano di controllo
 che le affida e ne salva gli esiti, la console con la matrice per provider e la prova in CI
-del criterio di uscita. Resta la sessione sul PC di Michele, con una versione rilasciata.
+del criterio di uscita. La 0.8.0, uscita lo stesso giorno per scelta di Michele, porta la
+8.3, che si è chiusa con una sessione sul PC di Michele: tre modelli Ollama provati, e una
+capacità dichiarata che la prova smentisce, visibile nella console. Restano la
+[8.4](#fase-84-operazioni-da-agente) e la [8.5](#fase-85-inoltro-dei-campi-sconosciuti).
 
 La fase 7 si è chiusa il 2026-12-21 con la 0.5.0, il primo rilascio pubblico, scelta di
 Michele dello stesso giorno. Versione 0.x: API e formati possono ancora cambiare da una
@@ -1759,7 +1762,7 @@ stessa applicazione senza il ripiego passa la prova, con le ricevute lette dal l
 (fatto con il passo 5). Poi la prova gira nella CI di un'applicazione di Michele (fatto
 con il passo 6).
 
-### Fase 8.3: prove di capacità
+### Fase 8.3: prove di capacità (fatta)
 
 Le modalità `strict` e `native`, e la [matrice di
 compatibilità](spec/inference-api.md#matrice-di-compatibilità), si fidano delle capacità
@@ -1822,11 +1825,29 @@ Il lavoro, in ordine:
    capacità, e una sessione sul PC di Michele con i suoi modelli Ollama. La prova in CI è
    fatta il 2026-12-25, dentro `smoke.py` delle immagini: piano di controllo, nodo e
    PostgreSQL veri in container, un Ollama finto che sbaglia sempre il colore delle
-   immagini, e l'Admin API che mostra le immagini smentite. Resta la sessione sul PC di
-   Michele, con una versione rilasciata.
+   immagini, e l'Admin API che mostra le immagini smentite. La sessione sul PC di Michele
+   è fatta lo stesso giorno, con la 0.8.0 e i tre deployment Ollama dell'installazione:
+   - `gemma4-coding:12b` conferma le quattro capacità che dichiara, e non legge le
+     immagini, che non dichiara;
+   - `qwen4:64k` conferma le sue quattro, e sa dare anche l'output strutturato, che non
+     dichiarava: la console lo segna «In più»;
+   - `nomic-embed-text`, un modello di embeddings, dichiarava l'output strutturato, e la
+     prova lo smentisce: la console mostra l'avviso e la cella «Smentita».
+
+   Nessun esito applicato: «Applica» resta una scelta di Michele.
 
 **Criterio di uscita:** la matrice dei modelli Ollama di un'installazione nasce dalle
-prove, e una capacità dichiarata che la prova smentisce si vede nella console.
+prove, e una capacità dichiarata che la prova smentisce si vede nella console (fatto con
+il passo 6).
+
+La sessione ha trovato un difetto. Fra il momento in cui un nodo prende una prova e quello
+in cui il piano di controllo la segna `running`, il nodo non risultava occupato: la prova
+successiva dello stesso lancio gli veniva offerta mentre lavorava, e dopo 30 secondi finiva
+`node_unavailable`. Nella sessione è successo al terzo deployment, che poi è stato provato
+da solo. La correzione tiene occupato il nodo anche in quel momento, e un test riproduce la
+finestra; arriva con la versione successiva alla 0.8.0. Prima, la prova in CI aveva fatto
+trovare un difetto simile nel nodo, che dopo una prova restava fino a 30 secondi senza
+chiederne altre: corretto prima della 0.8.0.
 
 ### Fase 8.4: operazioni da agente
 
