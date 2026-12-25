@@ -9,7 +9,7 @@
     "schema_version": {"type": "string", "pattern": "^0\\.1\\.[0-9]+$"},
     "ok": {"type": "boolean"},
     "command": {
-      "enum": ["check", "install", "status", "reload", "reconfigure", "upgrade", "rollback", "backup", "restore", "logs", "api", "uninstall", "field", "client", "confine", "version"]
+      "enum": ["check", "install", "status", "reload", "reconfigure", "upgrade", "rollback", "backup", "restore", "logs", "api", "uninstall", "field", "client", "confine", "diagnose", "verify", "version"]
     },
     "lgw_version": {"$ref": "#/$defs/version"},
     "changed": {
@@ -47,7 +47,7 @@
       },
       "else": {
         "required": ["error"],
-        "properties": {"exit_code": {"minimum": 1, "maximum": 7}}
+        "properties": {"exit_code": {"minimum": 1, "maximum": 8}}
       }
     },
     {
@@ -111,7 +111,23 @@
       "then": {"properties": {"result": {"$ref": "#/$defs/version_result"}}}
     },
     {
-      "if": {"properties": {"command": {"not": {"enum": ["check", "confine"]}}, "ok": {"const": false}}},
+      "if": {"properties": {"command": {"const": "diagnose"}}, "required": ["result"]},
+      "then": {"properties": {"result": {"$ref": "#/$defs/diagnose"}}}
+    },
+    {
+      "if": {"properties": {"command": {"const": "verify"}}, "required": ["result"]},
+      "then": {"properties": {"result": {"$ref": "#/$defs/verify"}}}
+    },
+    {
+      "if": {"properties": {"command": {"const": "verify"}, "ok": {"const": false}, "error": {"properties": {"code": {"const": "verify.regression"}}}}, "required": ["error"]},
+      "then": {"required": ["result"]}
+    },
+    {
+      "if": {"properties": {"command": {"not": {"enum": ["check", "confine", "verify"]}}, "ok": {"const": false}}},
+      "then": {"not": {"required": ["result"]}}
+    },
+    {
+      "if": {"properties": {"command": {"const": "verify"}, "ok": {"const": false}, "error": {"properties": {"code": {"not": {"const": "verify.regression"}}}}}, "required": ["error"]},
       "then": {"not": {"required": ["result"]}}
     }
   ],
@@ -426,6 +442,279 @@
       "required": ["data_removed"],
       "properties": {
         "data_removed": {"type": "boolean"}
+      },
+      "additionalProperties": false
+    },
+    "timestamp": {"type": "string", "format": "date-time"},
+    "nullable_id": {"type": ["string", "null"], "minLength": 1},
+    "diagnose": {
+      "type": "object",
+      "description": "lgw diagnose: the state of the installation in one document, without secrets (ADR-0057). Without an answer from the Admin API, admin_api is unavailable and nodes and organizations are null.",
+      "required": ["from", "to", "installation", "admin_api", "nodes", "organizations"],
+      "properties": {
+        "from": {"$ref": "#/$defs/timestamp", "description": "Start of the window of --since."},
+        "to": {"$ref": "#/$defs/timestamp"},
+        "installation": {"$ref": "#/$defs/status"},
+        "admin_api": {"enum": ["available", "unavailable"]},
+        "nodes": {
+          "oneOf": [{"type": "null"}, {"type": "array", "items": {"$ref": "#/$defs/diagnose_node"}}]
+        },
+        "organizations": {
+          "oneOf": [{"type": "null"}, {"type": "array", "items": {"$ref": "#/$defs/diagnose_organization"}}]
+        }
+      },
+      "additionalProperties": false
+    },
+    "diagnose_node": {
+      "type": "object",
+      "required": ["id", "name", "slot", "active_slot", "revoked", "last_seen_at", "seconds_since_seen", "applied_snapshot_version", "reads_credentials"],
+      "properties": {
+        "id": {"type": "string", "minLength": 1},
+        "name": {"type": "string"},
+        "slot": {
+          "oneOf": [{"$ref": "#/$defs/slot"}, {"type": "null"}],
+          "description": "a and b for the nodes of lgw, gateway-a and gateway-b; null for the others."
+        },
+        "active_slot": {"type": "boolean", "description": "Whether it is the node of the active slot."},
+        "revoked": {"type": "boolean"},
+        "last_seen_at": {"oneOf": [{"$ref": "#/$defs/timestamp"}, {"type": "null"}]},
+        "seconds_since_seen": {"type": ["integer", "null"], "minimum": 0},
+        "applied_snapshot_version": {"type": ["integer", "null"]},
+        "reads_credentials": {"type": "boolean"}
+      },
+      "additionalProperties": false
+    },
+    "diagnose_organization": {
+      "type": "object",
+      "required": ["id", "name", "status", "config", "providers", "usage", "recent_errors", "receipts_scanned", "receipts_truncated"],
+      "properties": {
+        "id": {"type": "string", "minLength": 1},
+        "name": {"type": "string"},
+        "status": {"enum": ["active", "disabled"]},
+        "config": {
+          "type": "object",
+          "required": ["version", "nodes_total", "nodes_applied"],
+          "properties": {
+            "version": {"type": "integer"},
+            "nodes_total": {"type": "integer", "minimum": 0, "description": "Active nodes: not revoked, seen in the last 90 seconds."},
+            "nodes_applied": {"type": "integer", "minimum": 0}
+          },
+          "additionalProperties": false
+        },
+        "providers": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["id", "name", "family", "on_premises", "base_url", "enabled", "health"],
+            "properties": {
+              "id": {"type": "string", "minLength": 1},
+              "name": {"type": "string"},
+              "family": {"type": "string", "minLength": 1},
+              "on_premises": {"type": "boolean"},
+              "base_url": {"type": ["string", "null"], "description": "Scheme, host, port and path only: no credentials, no query."},
+              "enabled": {"type": "boolean"},
+              "health": {
+                "type": "object",
+                "required": ["status"],
+                "properties": {
+                  "status": {"enum": ["healthy", "degraded", "down", "unknown"]},
+                  "checked_at": {"oneOf": [{"$ref": "#/$defs/timestamp"}, {"type": "null"}]},
+                  "detail": {"type": "string"},
+                  "window_seconds": {"type": "integer", "minimum": 1},
+                  "attempts": {"type": "integer", "minimum": 0},
+                  "failures": {"type": "integer", "minimum": 0}
+                },
+                "additionalProperties": false
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "usage": {
+          "type": "array",
+          "description": "Requests and errors of the window by deployment and provider; null deployment_id for requests that failed before one was chosen.",
+          "items": {
+            "type": "object",
+            "required": ["deployment_id", "provider_id", "requests", "errors"],
+            "properties": {
+              "deployment_id": {"$ref": "#/$defs/nullable_id"},
+              "provider_id": {"$ref": "#/$defs/nullable_id"},
+              "requests": {"type": "integer", "minimum": 0},
+              "errors": {"type": "integer", "minimum": 0}
+            },
+            "additionalProperties": false
+          }
+        },
+        "recent_errors": {
+          "type": "array",
+          "maxItems": 20,
+          "description": "The newest receipts of the window with status error. Never user_id.",
+          "items": {
+            "type": "object",
+            "required": ["request_id", "recorded_at", "model", "dialect", "http_status", "error_category", "deployment_id", "key_id"],
+            "properties": {
+              "request_id": {"type": "string", "minLength": 1},
+              "recorded_at": {"$ref": "#/$defs/timestamp"},
+              "model": {"type": "string"},
+              "dialect": {"enum": ["chat_completions", "messages", "responses", "embeddings"]},
+              "http_status": {"type": ["integer", "null"]},
+              "error_category": {"type": ["string", "null"]},
+              "deployment_id": {"$ref": "#/$defs/nullable_id", "description": "Of the last attempt."},
+              "key_id": {"$ref": "#/$defs/nullable_id"}
+            },
+            "additionalProperties": false
+          }
+        },
+        "receipts_scanned": {"type": "integer", "minimum": 0, "maximum": 1000},
+        "receipts_truncated": {"type": "boolean", "description": "Whether the window had more receipts than the ones read."}
+      },
+      "additionalProperties": false
+    },
+    "verify": {
+      "type": "object",
+      "description": "lgw verify: a preview and a small request for every enabled logical model, compared with the baseline (ADR-0057). The whole output is saved in verify/. Never the key.",
+      "required": ["started_at", "finished_at", "installation_version", "active_slot", "allow_remote", "saved_to", "baseline", "models", "removed", "summary"],
+      "properties": {
+        "started_at": {"$ref": "#/$defs/timestamp"},
+        "finished_at": {"$ref": "#/$defs/timestamp"},
+        "installation_version": {"$ref": "#/$defs/version"},
+        "active_slot": {"$ref": "#/$defs/slot"},
+        "allow_remote": {"type": "boolean"},
+        "saved_to": {"type": "string", "minLength": 1, "description": "The file in verify/ with this output."},
+        "baseline": {
+          "oneOf": [
+            {"type": "null"},
+            {
+              "type": "object",
+              "required": ["file", "started_at", "installation_version"],
+              "properties": {
+                "file": {"type": "string", "minLength": 1},
+                "started_at": {"$ref": "#/$defs/timestamp"},
+                "installation_version": {"$ref": "#/$defs/version"}
+              },
+              "additionalProperties": false
+            }
+          ]
+        },
+        "models": {"type": "array", "items": {"$ref": "#/$defs/verify_model"}},
+        "removed": {
+          "type": "array",
+          "description": "Models of the baseline that are no longer there, or no longer enabled.",
+          "items": {
+            "type": "object",
+            "required": ["organization_id", "model_id", "model"],
+            "properties": {
+              "organization_id": {"type": "string", "minLength": 1},
+              "model_id": {"type": "string", "minLength": 1},
+              "model": {"type": "string"}
+            },
+            "additionalProperties": false
+          }
+        },
+        "summary": {
+          "type": "object",
+          "required": ["models", "succeeded", "failed", "skipped", "regressions", "changed"],
+          "properties": {
+            "models": {"type": "integer", "minimum": 0},
+            "succeeded": {"type": "integer", "minimum": 0},
+            "failed": {"type": "integer", "minimum": 0},
+            "skipped": {"type": "integer", "minimum": 0, "description": "Models whose real request did not start."},
+            "regressions": {"type": "integer", "minimum": 0},
+            "changed": {"type": "integer", "minimum": 0}
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "verify_model": {
+      "type": "object",
+      "required": ["organization_id", "model_id", "model", "project_id", "dialect", "preview", "request", "receipt", "comparison"],
+      "properties": {
+        "organization_id": {"type": "string", "minLength": 1},
+        "model_id": {"type": "string", "minLength": 1},
+        "model": {"type": "string", "minLength": 1},
+        "project_id": {"type": "string", "minLength": 1, "description": "The project of the temporary key used."},
+        "dialect": {"enum": ["chat_completions", "embeddings"]},
+        "preview": {
+          "type": "object",
+          "required": ["error", "destinations"],
+          "properties": {
+            "error": {
+              "type": ["string", "null"],
+              "pattern": "^([a-z_]+|http_[0-9]{3})$",
+              "description": "The code of the plan's error, or http_<status> when the preview did not answer with a plan; null when the plan has an attempt."
+            },
+            "destinations": {
+              "type": "array",
+              "description": "The planned destinations, in the order of the plan.",
+              "items": {
+                "type": "object",
+                "required": ["deployment_id", "provider_family", "local", "translated"],
+                "properties": {
+                  "deployment_id": {"$ref": "#/$defs/nullable_id"},
+                  "provider_family": {"type": ["string", "null"]},
+                  "local": {"type": "boolean"},
+                  "translated": {"type": "boolean"}
+                },
+                "additionalProperties": false
+              }
+            }
+          },
+          "additionalProperties": false
+        },
+        "request": {
+          "type": "object",
+          "required": ["status", "skipped_reason", "http_status", "request_id"],
+          "properties": {
+            "status": {"enum": ["success", "error", "skipped"]},
+            "skipped_reason": {"enum": ["remote", "preview_error", null]},
+            "http_status": {"type": ["integer", "null"]},
+            "request_id": {"type": ["string", "null"], "description": "x-gateway-request-id of the answer."}
+          },
+          "additionalProperties": false
+        },
+        "receipt": {
+          "oneOf": [
+            {"type": "null"},
+            {
+              "type": "object",
+              "required": ["local", "error_category", "warnings"],
+              "properties": {
+                "local": {"type": "boolean"},
+                "error_category": {"type": ["string", "null"]},
+                "warnings": {"type": "array", "uniqueItems": true, "items": {"type": "string", "minLength": 1}}
+              },
+              "additionalProperties": false
+            }
+          ]
+        },
+        "comparison": {
+          "oneOf": [
+            {"type": "null"},
+            {
+              "type": "object",
+              "required": ["status", "changes"],
+              "properties": {
+                "status": {"enum": ["same", "changed", "regression", "new"]},
+                "changes": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": ["field", "before", "after"],
+                    "properties": {
+                      "field": {"type": "string", "minLength": 1},
+                      "before": true,
+                      "after": true
+                    },
+                    "additionalProperties": false
+                  }
+                }
+              },
+              "additionalProperties": false
+            }
+          ]
+        }
       },
       "additionalProperties": false
     },
