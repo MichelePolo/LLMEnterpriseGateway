@@ -185,6 +185,19 @@ async fn catalog_defaults_traffic_and_provider_test() {
         r.body
     );
     let bounded = r.body["id"].as_str().unwrap().to_string();
+    // A model that loses its tools in streaming, as some cloud models of Ollama do.
+    let r = call(
+        "POST",
+        format!("{base}/providers/{ollama}/deployments"),
+        Some(
+            json!({"name": "cloud", "upstream_model": "qwen4:480b-cloud",
+            "capabilities": {"tools": true, "streaming_tools": false}}),
+        ),
+    )
+    .await;
+    assert_eq!(r.status, 201, "{}", r.body);
+    assert_eq!(r.body["capabilities"]["streaming_tools"], json!(false));
+    let lossy = r.body["id"].as_str().unwrap().to_string();
     let r = call(
         "GET",
         format!("{base}/providers/{openai}/deployments/{}", deployments[0]),
@@ -193,6 +206,8 @@ async fn catalog_defaults_traffic_and_provider_test() {
     .await;
     assert_eq!(r.body["capabilities"]["tools"], json!(true), "{}", r.body);
     assert_eq!(r.body["capabilities"]["supports_n"], json!(true));
+    // Not set, streaming_tools follows tools.
+    assert_eq!(r.body["capabilities"]["streaming_tools"], json!(true));
     let r = call(
         "GET",
         format!("{base}/providers/{ollama}/deployments"),
@@ -213,6 +228,10 @@ async fn catalog_defaults_traffic_and_provider_test() {
     let caps = &snap.deployment(&deployments[1]).unwrap().capabilities;
     assert!(caps.chat && !caps.tools && caps.structured_output);
     assert_eq!(caps.context_window, None);
+    // streaming_tools reaches the nodes only when set: absent, they follow tools.
+    assert_eq!(caps.streaming_tools, None);
+    let caps = &snap.deployment(&lossy).unwrap().capabilities;
+    assert!(caps.tools && !caps.streaming_tools());
 
     // The server default lives on the provider, and only self-hosted families have one.
     let vendor = format!("{base}/providers/{openai}");

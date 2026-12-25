@@ -206,6 +206,8 @@ fn snapshot_caps(c: &AdminCaps, family: &str, default_context_window: Option<u32
     Capabilities {
         chat: b(e.chat),
         tools: b(e.tools),
+        // Only when the administrator sets it: absent, nodes follow `tools` (snapshot 0.10).
+        streaming_tools: c.streaming_tools,
         parallel_tool_calls: b(e.parallel_tool_calls),
         vision: b(e.vision),
         reasoning: b(e.reasoning),

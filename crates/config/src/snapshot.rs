@@ -1,4 +1,4 @@
-//! Configuration snapshot of the data plane (schema `spec/schemas/snapshot/0.9`).
+//! Configuration snapshot of the data plane (schema `spec/schemas/snapshot/0.10`).
 //!
 //! A node keeps one [`Snapshot`] in memory and serves every request from it, without
 //! touching a database (invariant 4). Loading validates the document against the JSON
@@ -13,15 +13,15 @@ use time::OffsetDateTime;
 /// JSON Schema of the snapshot, compiled into the binary so that a node never accepts a
 /// document the control plane could not have produced.
 pub const SNAPSHOT_SCHEMA: &str =
-    include_str!("../../../spec/schemas/snapshot/0.9/snapshot.schema.json");
+    include_str!("../../../spec/schemas/snapshot/0.10/snapshot.schema.json");
 
 /// The `schema_version` this release reads from the control plane and compiles.
-pub const SNAPSHOT_SCHEMA_VERSION: &str = "0.9.0";
+pub const SNAPSHOT_SCHEMA_VERSION: &str = "0.10.0";
 
 /// The previous minor version, read only from a node's own disk copy (ADR-0031): a minor
 /// version only adds optional fields whose absence means the previous behaviour, so the
 /// current schema accepts it once `schema_version` is replaced.
-pub const PREVIOUS_SNAPSHOT_SCHEMA_VERSION: &str = "0.8.0";
+pub const PREVIOUS_SNAPSHOT_SCHEMA_VERSION: &str = "0.9.0";
 
 /// Why a snapshot was refused.
 #[derive(Debug, thiserror::Error)]
@@ -202,6 +202,10 @@ impl Provider {
 pub struct Capabilities {
     pub chat: bool,
     pub tools: bool,
+    /// Tools in streaming requests (0.10, ADR-0056). Absent: as `tools`, the behaviour of
+    /// 0.9; read it through [`Capabilities::streaming_tools`].
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub streaming_tools: Option<bool>,
     pub parallel_tool_calls: bool,
     pub vision: bool,
     pub reasoning: bool,
@@ -219,6 +223,14 @@ pub struct Capabilities {
     pub max_output_tokens: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub context_window: Option<u32>,
+}
+
+impl Capabilities {
+    /// Whether the deployment takes tools in a streaming request: the value of 0.10, or
+    /// `tools` when the snapshot does not set it.
+    pub fn streaming_tools(&self) -> bool {
+        self.streaming_tools.unwrap_or(self.tools)
+    }
 }
 
 /// A model of a provider that a route can target.
@@ -918,8 +930,11 @@ impl Snapshot {
 mod tests {
     use super::*;
 
-    const EXAMPLE: &str = include_str!("../../../spec/fixtures/snapshot/0.9/example.json");
-    const PREVIOUS: &str = include_str!("../../../spec/fixtures/snapshot/0.8/example.json");
+    const EXAMPLE: &str = include_str!("../../../spec/fixtures/snapshot/0.10/example.json");
+    const PREVIOUS: &str = include_str!("../../../spec/fixtures/snapshot/0.9/example.json");
+    /// Two minors back: only its content, read as the current version, for the rules of
+    /// the fields it lacks.
+    const OLDER: &str = include_str!("../../../spec/fixtures/snapshot/0.8/example.json");
 
     fn with_key(key: &str) -> Vec<u8> {
         EXAMPLE
@@ -934,17 +949,21 @@ mod tests {
     fn the_previous_minor_is_read_only_from_the_disk_copy() {
         let from_cp = Snapshot::from_json(PREVIOUS.as_bytes()).unwrap_err();
         assert!(
-            matches!(&from_cp, SnapshotError::Version { found, .. } if found == "0.8.0"),
+            matches!(&from_cp, SnapshotError::Version { found, .. } if found == "0.9.0"),
             "{from_cp}"
         );
         let disk = Snapshot::from_disk_copy(PREVIOUS.as_bytes()).unwrap();
-        assert_eq!(disk.document.schema_version, "0.8.0");
+        assert_eq!(disk.document.schema_version, "0.9.0");
         assert!(
-            disk.document.installation.egress_allowlist.is_none(),
-            "0.8 has no egress rules: the node does not check"
+            disk.document
+                .deployments
+                .iter()
+                .all(|d| d.capabilities.streaming_tools.is_none()
+                    && d.capabilities.streaming_tools() == d.capabilities.tools),
+            "0.9 has no streaming_tools: it follows tools"
         );
 
-        let older = PREVIOUS.replace("\"0.8.0\"", "\"0.7.0\"");
+        let older = PREVIOUS.replace("\"0.9.0\"", "\"0.8.0\"");
         let err = Snapshot::from_disk_copy(older.as_bytes()).unwrap_err();
         assert!(matches!(err, SnapshotError::Version { .. }), "{err}");
     }
@@ -967,7 +986,7 @@ mod tests {
 
     #[test]
     fn local_needs_a_provider_in_house_and_a_model_that_runs_there() {
-        // The disk copy also accepts 0.8, the previous minor.
+        // The disk copy also accepts the previous minor.
         let local_of = |json: &str| {
             let snap = Snapshot::from_disk_copy(json.as_bytes()).unwrap();
             snap.document
@@ -984,7 +1003,7 @@ mod tests {
                 .map(|(id, l)| (id.to_string(), *l))
                 .collect::<Vec<_>>()
         };
-        // 0.9: Ollama in house, but its cloud model runs on ollama.com.
+        // 0.9 on: Ollama in house, but its cloud model runs on ollama.com.
         assert_eq!(
             local_of(EXAMPLE),
             pairs(&[
@@ -995,7 +1014,7 @@ mod tests {
         );
         // 0.8 has neither field: the family rule.
         assert_eq!(
-            local_of(PREVIOUS),
+            local_of(&OLDER.replace("\"0.8.0\"", "\"0.10.0\"")),
             pairs(&[("dep_claudehaiku", false), ("dep_ollamanimble", true)])
         );
         // A provider that is not in house stays outside whatever its deployments say.

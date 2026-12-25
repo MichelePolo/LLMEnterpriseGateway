@@ -422,7 +422,7 @@ I passi che tolgono una destinazione, nell'ordine:
 
 | Motivo | Quando |
 | --- | --- |
-| `capability` | Al deployment manca quello che la richiesta chiede: `chat`, `tools`, `supports_n` o `embeddings`, con i nomi delle capacità dell'Admin API; `adapter` se il nodo non ha l'adattatore del provider, per esempio un provider via Bifrost su un nodo senza Bifrost |
+| `capability` | Al deployment manca quello che la richiesta chiede: `chat`, `tools`, `streaming_tools` (strumenti in una richiesta in streaming, dallo snapshot 0.10), `supports_n` o `embeddings`, con i nomi delle capacità dell'Admin API; `adapter` se il nodo non ha l'adattatore del provider, per esempio un provider via Bifrost su un nodo senza Bifrost |
 | `vector_space` | Un deployment di embedding con un modello upstream diverso da quello del primo della rotta: un altro spazio vettoriale ([regola 2](canonical-model.md#embedding)) |
 | `policy` | Una policy d'accesso la vieta, con gli id |
 | `local`, `families`, `native` | Il vincolo con quel nome |
