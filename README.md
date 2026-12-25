@@ -13,18 +13,23 @@ immagini container, il comando `lgw` e la guida d'installazione.
 
 La prossima fase, la 8, punta sulla verificabilità: un'applicazione dichiara dove possono
 andare i suoi dati e riceve la prova di dove sono andati
-([roadmap](docs/roadmap.md#fase-8-verificabilità)). È in corso, e le prime due parti sono
-nella 0.7.0. Il nodo applica i vincoli della richiesta, scrive la ricevuta di ogni
-risposta, che l'Admin API rilegge dal ledger, e mostra in anteprima il piano di una
-richiesta senza chiamare nessun provider. `lgw confine` esegue i test di un'applicazione in
-un container dove l'unica strada è il gateway, riporta ogni altro tentativo e legge le
-ricevute delle sue richieste ([applications.md](docs/applications.md)).
+([roadmap](docs/roadmap.md#fase-8-verificabilità)). È in corso: le prime due parti sono
+nella 0.7.0, la terza nella 0.8.0. Il nodo applica i vincoli della richiesta, scrive la
+ricevuta di ogni risposta, che l'Admin API rilegge dal ledger, e mostra in anteprima il
+piano di una richiesta senza chiamare nessun provider. `lgw confine` esegue i test di
+un'applicazione in un container dove l'unica strada è il gateway, riporta ogni altro
+tentativo e legge le ricevute delle sue richieste ([applications.md](docs/applications.md)).
+Le prove di capacità verificano su un modello vero quello che il suo deployment dichiara:
+strumenti, output strutturato, immagini, ragionamento. Le esegue un nodo, solo su
+richiesta, e la console mostra le capacità smentite e le corregge con «Applica»
+([capability-tests.md](docs/spec/capability-tests.md)).
 
 ## Cosa fa
 
 - **Un'API, tanti provider.** Chat Completions, Anthropic Messages, OpenAI Responses ed
   embeddings verso Anthropic, OpenAI, Google, xAI e i modelli locali, con fallback fra
-  deployment e un catalogo che dice cosa sa fare ogni modello.
+  deployment, un catalogo che dice cosa sa fare ogni modello e prove che lo verificano sul
+  modello vero.
 - **CLI di coding di prima classe.** Claude Code e Codex passano in inoltro fedele.
   `lgw client` prepara un comando dedicato, per esempio `aider-lgw`, per Claude Code,
   Codex, Aider, OpenCode e Pi, senza toccare la loro configurazione

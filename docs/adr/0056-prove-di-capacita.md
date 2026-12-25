@@ -26,7 +26,7 @@ può perdere una capacità che il provider ha. Un «sì» sbagliato fa prometter
 una richiesta che poi fallisce, o che perde una parte. Un «no» sbagliato toglie dal piano
 un deployment che andava bene.
 
-La [roadmap](../roadmap.md#fase-83-prove-di-capacità) pone tre limiti: le prove partono
+La [roadmap](../roadmap.md#fase-83-prove-di-capacità-fatta) pone tre limiti: le prove partono
 solo su richiesta dell'admin, si stima il costo prima, e non partono mai da sole verso un
 provider a pagamento.
 
@@ -152,4 +152,4 @@ solo le capacità dichiarate: un risultato ci entra quando l'admin lo applica.**
   `streaming_tools`), [admin-api.md](../spec/admin-api.md), la specifica della
   distribuzione, [security.md](../security.md) (le prove come voce di costo e come uso
   delle credenziali da parte del nodo), il [glossario](../glossary.md) e la
-  [roadmap](../roadmap.md#fase-83-prove-di-capacità).
+  [roadmap](../roadmap.md#fase-83-prove-di-capacità-fatta).
