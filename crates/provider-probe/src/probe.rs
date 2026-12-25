@@ -1023,9 +1023,11 @@ mod tests {
 
     #[tokio::test]
     async fn a_closed_port_is_unreachable() {
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let addr = listener.local_addr().unwrap();
-        drop(listener);
+        // Bound and never listening, for the whole test: connections are refused, and no
+        // test running beside it can take the port, as it could once a listener is dropped.
+        let socket = tokio::net::TcpSocket::new_v4().unwrap();
+        socket.bind("127.0.0.1:0".parse().unwrap()).unwrap();
+        let addr = socket.local_addr().unwrap();
         let out = test(&allow_loopback(), "vllm", &format!("http://{addr}")).await;
         assert_eq!(out["error"]["code"], json!("unreachable"), "{out}");
         // Bifrost's own address is the installation's: the words say whose it is.
