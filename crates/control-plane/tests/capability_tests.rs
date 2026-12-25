@@ -612,6 +612,51 @@ async fn tests_wait_their_turn_and_expire_when_no_node_takes_or_answers_them() {
 }
 
 #[tokio::test]
+async fn a_node_that_just_took_a_test_is_busy_before_the_test_is_running() {
+    let Some(h) = harness_with_timing(timing()).await else {
+        return;
+    };
+    let s = setup(&h).await;
+    let (node_token, _) = register_node(&h, &s.token, "rete-dei-nodi").await;
+    assert!(poll(&h, &node_token, 0, true).await.is_none());
+    let r = launch(&h, &s, launch_body(&[&s.qwen, &s.gemma], Some(&["tools"]))).await;
+    assert_eq!(r.status, 202, "{}", r.body);
+    let first = r.body["data"][0]["id"].as_str().unwrap().to_string();
+    let second = r.body["data"][1]["id"].as_str().unwrap().to_string();
+    let job = poll(&h, &node_token, 5, true)
+        .await
+        .expect("the first test");
+    assert_eq!(job["id"], first.as_str());
+    // The rounds the poll woke see the test taken.
+    tokio::time::sleep(Duration::from_millis(300)).await;
+
+    // The moment between a poll taking a test and writing it `running`, made long: the
+    // database does not show the node busy yet, and the dispatcher looks several times.
+    // Offered then, the second test would go to a node that asks only without the suite
+    // from now on, and expire with node_unavailable.
+    let set = |state: &'static str| {
+        let (pool, first) = (h.state.pool.clone(), first.clone());
+        async move {
+            sqlx::query("UPDATE capability_tests SET state = $2 WHERE id = $1")
+                .bind(&first)
+                .bind(state)
+                .execute(&pool)
+                .await
+                .unwrap();
+        }
+    };
+    set("queued").await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    set("running").await;
+
+    let deadline = tokio::time::Instant::now() + Duration::from_millis(2500);
+    while tokio::time::Instant::now() < deadline {
+        assert!(poll(&h, &node_token, 1, false).await.is_none());
+    }
+    assert_eq!(test(&h, &s, &second).await["state"], "queued");
+}
+
+#[tokio::test]
 async fn a_result_past_its_time_is_refused_before_the_dispatcher_ends_the_test() {
     // A dispatcher that wakes only when told: past its time, the test stays `running`
     // until the next round, and the result is refused by the time alone.

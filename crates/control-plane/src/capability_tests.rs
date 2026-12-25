@@ -118,11 +118,12 @@ enum Offered {
         since: Instant,
         taken: oneshot::Receiver<()>,
     },
-    /// Taken at this instant: the poll is making it `running`; not offered again meanwhile.
-    Taken(Instant),
+    /// Taken by a poll of `node` at `at`: the poll is making it `running`. Meanwhile it is
+    /// not offered again, and `node` counts as busy, as the database does not show it yet.
+    Taken { node: String, at: Instant },
 }
 
-/// How long a taken test is left alone while its poll writes `running`.
+/// How long a taken test is left alone, and its node busy, while its poll writes `running`.
 const SETTLE: Duration = Duration::from_secs(5);
 
 /// The dispatcher of the capability tests: offers, expiries, until the process stops.
@@ -180,22 +181,27 @@ async fn dispatch(
     let mut not_taken = Vec::new();
     for (id, offer) in offered.iter_mut() {
         if let Offered::Waiting { node, since, taken } = offer {
-            match taken.try_recv() {
-                Ok(()) => *offer = Offered::Taken(now),
-                Err(TryRecvError::Empty) if now.duration_since(*since) < timing.pickup => {}
+            let taken = match taken.try_recv() {
+                Ok(()) | Err(TryRecvError::Closed) => true,
+                Err(TryRecvError::Empty) if now.duration_since(*since) < timing.pickup => false,
                 Err(TryRecvError::Empty) => {
-                    if state.tests.withdraw(node, id) {
+                    let withdrawn = state.tests.withdraw(node, id);
+                    if withdrawn {
                         not_taken.push(id.clone());
-                    } else {
-                        // Taken in between: its poll is on it.
-                        *offer = Offered::Taken(now);
                     }
+                    // Not withdrawn: taken in between, and its poll is on it.
+                    !withdrawn
                 }
-                Err(TryRecvError::Closed) => *offer = Offered::Taken(now),
+            };
+            if taken {
+                let node = node.clone();
+                *offer = Offered::Taken { node, at: now };
             }
         }
     }
-    offered.retain(|_, o| !matches!(o, Offered::Taken(at) if now.duration_since(*at) >= SETTLE));
+    offered.retain(
+        |_, o| !matches!(o, Offered::Taken { at, .. } if now.duration_since(*at) >= SETTLE),
+    );
     for id in &not_taken {
         offered.remove(id);
         end(state, id, "queued", Code::NodeUnavailable).await?;
@@ -233,9 +239,10 @@ async fn dispatch(
     .await?
     .into_iter()
     .collect();
-    busy.extend(offered.values().filter_map(|o| match o {
-        Offered::Waiting { node, .. } => Some(node.clone()),
-        Offered::Taken(_) => None,
+    // A node with an offer is busy, waiting or just taken: a poll that takes a test wakes
+    // this dispatcher before it writes the test `running`.
+    busy.extend(offered.values().map(|o| match o {
+        Offered::Waiting { node, .. } | Offered::Taken { node, .. } => node.clone(),
     }));
     for row in &queued {
         let id: String = row.try_get("id")?;
