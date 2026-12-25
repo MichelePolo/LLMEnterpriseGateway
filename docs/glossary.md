@@ -20,6 +20,7 @@ identificatori. Se un concetto non è qui, aggiungilo prima di usarlo.
 | Config Distributor | `config-distributor` | Compila lo stato desiderato in snapshot e li distribuisce ai nodi del piano dati |
 | Crypto-shredding | - | Cancellazione dei payload di un'organizzazione distruggendone la chiave di cifratura |
 | Deployment | `Deployment` | Modello fisico su un provider specifico (es. `claude-sonnet-x` su Anthropic, `llama3` su un Ollama) |
+| Diagnosi | `lgw diagnose` | Documento senza segreti con lo stato dell'installazione: host, nodi, configurazione applicata, salute dei provider, errori recenti, con gli avvisi da guardare ([ADR-0057](adr/0057-diagnosi-e-verifica-con-lgw.md)) |
 | Esecuzione remota | `remote_execution` | Flag di un deployment: il modello gira fuori anche se il provider è ospitato in casa, come i modelli `:cloud` di Ollama; il deployment non conta come locale per le policy ([ADR-0039](adr/0039-modelli-ospitati-in-casa.md)) |
 | Evento di consumo | `UsageEvent` | Evento CloudEvents emesso a fine chiamata con token, costo, latenza, esito |
 | Filtro | `Filter` | Interceptor della pipeline con fasi `on_request`, `on_response` e, per gli stream, `open_stream` con `StreamInterceptor::on_event`. Il trait esiste, il primo rilascio non ha filtri |
@@ -39,7 +40,6 @@ identificatori. Se un concetto non è qui, aggiungilo prima di usarlo.
 | Piano | - | Uno dei quattro gruppi di componenti: dati, identità, controllo, osservabilità |
 | Progetto | `Project` | Tenant di secondo livello dentro un'organizzazione; possiede le chiavi |
 | Prova di capacità | `CapabilityTest` | Serie fissa di richieste brevi che un nodo manda a un deployment per misurare strumenti, output strutturato, immagini e ragionamento ([ADR-0056](adr/0056-prove-di-capacita.md)) |
-| Prova di confinamento | `lgw confine` | Esecuzione dei test di un'applicazione su una rete dove l'unica strada è il gateway, per scoprire le chiamate dirette ai provider ([ADR-0055](adr/0055-prova-di-confinamento.md)) |
 | Prova di confinamento | `lgw confine` | Esecuzione dei test di un'applicazione in un container dove l'unica strada è il gateway: fallisce se l'applicazione ne cerca un'altra ([ADR-0055](adr/0055-prova-di-confinamento.md)) |
 | Provider | `Provider` | Fornitore o endpoint di modelli: Anthropic, OpenAI, xAI, Google, vLLM, Ollama, LM Studio |
 | Proxy fidato | `trusted_proxies` | Rete di un reverse proxy davanti al piano di controllo, da cui si accetta l'indirizzo del client scritto nell'intestazione scelta dall'installazione, `X-Forwarded-For` o `Forwarded` ([ADR-0040](adr/0040-ip-del-client-e-limiti-sul-login.md), [ADR-0041](adr/0041-intestazione-dell-indirizzo-del-client.md)) |
@@ -54,3 +54,4 @@ identificatori. Se un concetto non è qui, aggiungilo prima di usarlo.
 | Tenant | `tenant_id` | Identificatore di organizzazione presente su ogni entità |
 | Token della chat | `ChatToken` | JWT breve (15 minuti) firmato dal piano di controllo con cui la chat della console chiama i nodi al posto di una chiave; i nodi lo verificano con le chiavi pubbliche dello snapshot ([ADR-0036](adr/0036-chat-nella-console.md)) |
 | Vincoli della richiesta | `x-gateway-constraints` | Restrizioni che l'applicazione dichiara per una richiesta: località, famiglie, fallback, modalità. Possono solo restringere quello che l'admin permette ([ADR-0054](adr/0054-vincoli-della-richiesta-e-ricevuta.md)) |
+| Verifica | `lgw verify` | Anteprima e richiesta piccola per ogni modello logico, con una chiave temporanea; l'esito si salva e si confronta con il precedente per trovare le regressioni di un aggiornamento ([ADR-0057](adr/0057-diagnosi-e-verifica-con-lgw.md)) |

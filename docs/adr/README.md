@@ -73,3 +73,4 @@ discussione.
 | [0054](0054-vincoli-della-richiesta-e-ricevuta.md) | Vincoli dichiarati dall'applicazione e ricevuta di ogni richiesta | Accettato |
 | [0055](0055-prova-di-confinamento.md) | Prova di confinamento di un'applicazione con `lgw confine` | Accettato |
 | [0056](0056-prove-di-capacita.md) | Prove di capacità eseguite da un nodo, applicate dall'admin | Accettato |
+| [0057](0057-diagnosi-e-verifica-con-lgw.md) | Diagnosi e verifica dopo un aggiornamento con `lgw` | Proposto |
