@@ -16,7 +16,13 @@ e un nodo, tutti in container, e controlla che:
    utente (il container gira con l'utente di chi lancia lo script, come farà lgw);
 3. il setup con quel token riesca, e con il token dell'amministratore si registri un nodo;
 4. il nodo, con il suo token e la chiave degli snapshot, scarichi lo snapshot e sia pronto;
-5. `docker stop` fermi entrambi con codice 0: il processo, che nel container è il PID 1,
+5. una prova di capacità vada da capo a fondo (fase 8.3, criterio d'uscita): un Ollama
+   finto, in questo processo, risponde come un modello capace ma sbaglia sempre il colore
+   delle immagini; il deployment dichiara le immagini, il nodo prende la prova dal piano di
+   controllo, la esegue attraverso il suo adattatore e restituisce gli esiti, e l'Admin API
+   mostra le immagini smentite (`failed`, `wrong_color`) e le altre capacità confermate;
+   «Applica» le toglie dal deployment;
+6. `docker stop` fermi entrambi con codice 0: il processo, che nel container è il PID 1,
    riceve SIGTERM e si ritira in ordine.
 
 I segreti (password del database, chiave master, token) sono casuali, vivono in file
@@ -24,10 +30,11 @@ temporanei con permessi 600 e non vengono mai stampati. Alla fine lo script rimu
 container, volumi e cartella temporanea. Esce con 0 se tutti i controlli passano, 1
 altrimenti. Solo libreria standard.
 """
-import argparse, http.client, json, os, pathlib, secrets, shutil, socket, stat, subprocess
-import sys, tempfile, time
+import argparse, http.client, http.server, json, os, pathlib, secrets, shutil, socket, stat
+import subprocess, sys, tempfile, threading, time
 
 HERE = pathlib.Path(__file__).resolve().parent
+SUITE = json.loads((HERE.parent.parent / "spec/fixtures/capability-tests/0.1/suite.json").read_text())
 NON_ROOT = "65532:65532"
 
 
@@ -51,8 +58,9 @@ def logs(name: str) -> str:
 
 
 def request(port: int, method: str, path: str, token: str | None = None,
-            body: dict | None = None) -> tuple[int, dict[str, str], bytes]:
-    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+            body: dict | None = None, extra: dict[str, str] | None = None,
+            ) -> tuple[int, dict[str, str], bytes]:
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=40)
     headers = {"accept": "application/json"}
     if token:
         headers["authorization"] = f"Bearer {token}"
@@ -60,6 +68,7 @@ def request(port: int, method: str, path: str, token: str | None = None,
     if body is not None:
         data = json.dumps(body).encode()
         headers["content-type"] = "application/json"
+    headers.update(extra or {})
     try:
         conn.request(method, path, body=data, headers=headers)
         resp = conn.getresponse()
@@ -80,6 +89,62 @@ def wait_for(what: str, probe, seconds: float = 60.0):
             pass
         time.sleep(0.5)
     raise RuntimeError(f"timed out waiting for {what}")
+
+
+class FakeOllama(http.server.BaseHTTPRequestHandler):
+    """The OpenAI-compatible endpoint of an Ollama that answers every probe of the suite as
+    a capable model would, except images: it finds the color by comparing the image with
+    the suite's, then names another one. Counts the requests it answers."""
+
+    answered = 0
+    USAGE = {"prompt_tokens": 100, "completion_tokens": 10, "total_tokens": 110}
+
+    def log_message(self, *args):
+        pass
+
+    def reply(self, content_type: str, data: bytes):
+        self.send_response(200)
+        self.send_header("content-type", content_type)
+        self.send_header("content-length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+        FakeOllama.answered += 1
+
+    def do_POST(self):
+        if self.path != "/v1/chat/completions":
+            self.send_error(404)
+            return
+        body = json.loads(self.rfile.read(int(self.headers.get("content-length", 0))))
+        tools = bool(body.get("tools"))
+        if tools and body.get("stream"):
+            call = {"index": 0, "id": "call_1", "type": "function",
+                    "function": {"name": "record_number", "arguments": '{"n":'}}
+            chunks = [
+                {"choices": [{"index": 0, "delta": {"role": "assistant", "tool_calls": [call]}}]},
+                {"choices": [{"index": 0, "delta": {"tool_calls": [
+                    {"index": 0, "function": {"arguments": "7}"}}]}, "finish_reason": "tool_calls"}]},
+                {"choices": [], "usage": self.USAGE},
+            ]
+            sse = "".join(f"data: {json.dumps(c)}\n\n" for c in chunks) + "data: [DONE]\n\n"
+            self.reply("text/event-stream", sse.encode())
+            return
+        if tools:
+            message = {"role": "assistant", "content": None, "tool_calls": [
+                {"id": "call_1", "type": "function",
+                 "function": {"name": "record_number", "arguments": '{"n": 7}'}}]}
+        elif "response_format" in body:
+            message = {"role": "assistant", "content": '{"color":"blue"}'}
+        elif "reasoning_effort" in body:
+            message = {"role": "assistant", "content": "95",
+                       "reasoning": "From 9:40 to 11:15 is 95 minutes."}
+        else:
+            text = json.dumps(body)
+            color = next((n for n, c in SUITE["colors"].items() if c["png_base64"] in text), None)
+            wrong = next(n for n in SUITE["colors"] if n != color)
+            message = {"role": "assistant", "content": f"The image is {wrong.upper()}."}
+        answer = {"id": "x", "object": "chat.completion", "usage": self.USAGE, "choices": [
+            {"index": 0, "message": message, "finish_reason": "tool_calls" if tools else "stop"}]}
+        self.reply("application/json", json.dumps(answer).encode())
 
 
 def env_file(path: pathlib.Path, values: dict[str, str]):
@@ -179,7 +244,8 @@ class Smoke:
         self.check(status == 201, f"setup con il token del file ({status})")
         if status != 201:
             return False
-        admin = json.loads(body)["access_token"]["secret"]
+        setup = json.loads(body)
+        admin, org = setup["access_token"]["secret"], setup["organization_id"]
 
         status, _, body = request(cp_port, "POST", "/admin/v1/installation/nodes", admin,
                                   {"name": "smoke"})
@@ -205,6 +271,9 @@ class Smoke:
                  lambda: request(gw_port, "GET", "/readyz")[0] == 200)
         self.check(True, "/readyz risponde 200: lo snapshot firmato è arrivato")
 
+        print("Prova di capacità")
+        self.capability_test(cp_port, admin, org)
+
         print("Arresto")
         for name, label in ((gw, "nodo"), (cp, "piano di controllo")):
             started = time.monotonic()
@@ -214,6 +283,80 @@ class Smoke:
                                     f"in {time.monotonic() - started:.1f} s")
         self.check("stopped" in logs(gw), "il nodo scrive di essersi fermato")
         return not self.failures
+
+    def capability_test(self, cp_port: int, admin: str, org: str):
+        """A capability test from the Admin API to the node and back, against a fake Ollama
+        that gets the images wrong: the console shows that as a contradicted capability."""
+        fake = http.server.ThreadingHTTPServer(("127.0.0.1", 0), FakeOllama)
+        threading.Thread(target=fake.serve_forever, daemon=True).start()
+        try:
+            self._capability_test(cp_port, admin, org, fake.server_address[1])
+        finally:
+            fake.shutdown()
+
+    def _capability_test(self, cp_port: int, admin: str, org: str, ollama_port: int):
+        call = lambda method, path, body=None, extra=None: request(  # noqa: E731
+            cp_port, method, "/admin/v1" + path, admin, body, extra)
+        # The fake listens on the loopback: a private address the egress rules must allow.
+        _, headers, _ = call("GET", "/installation/settings")
+        status, _, _ = call("PUT", "/installation/settings",
+                            {"egress_allowlist": [{"cidr_or_host": "127.0.0.1/32"}]},
+                            {"if-match": headers.get("etag", "")})
+        self.check(status == 200, f"regole d'uscita per l'Ollama finto ({status})")
+        status, _, body = call("POST", f"/organizations/{org}/providers",
+                               {"name": "Ollama finto", "family": "ollama",
+                                "base_url": f"http://127.0.0.1:{ollama_port}"})
+        self.check(status == 201, f"provider Ollama ({status})")
+        provider = json.loads(body)["id"]
+        declared = {"tools": True, "streaming_tools": True, "structured_output": True,
+                    "vision": True, "reasoning": True}
+        status, _, body = call("POST", f"/organizations/{org}/providers/{provider}/deployments",
+                               {"name": "qwen", "upstream_model": "qwen4:35b",
+                                "capabilities": declared})
+        self.check(status == 201, f"deployment che dichiara anche le immagini ({status})")
+        deployment = json.loads(body)["id"]
+        if self.failures:
+            return
+
+        # The node asks for work on its own; the launch waits for the new snapshot and for
+        # a node that declares the suite. A local deployment needs no cost confirmation.
+        def launch():
+            status, _, body = call("POST", f"/organizations/{org}/capability-tests",
+                                   {"deployment_ids": [deployment]})
+            if status == 202:
+                return json.loads(body)["data"][0]["id"]
+            if status != 409:
+                raise RuntimeError(f"launch answered {status}: {body[:200]!r}")
+            return None
+        test_id = wait_for("a node to take capability tests", launch, 60)
+        self.check(True, "prova lanciata: un nodo dichiara la suite")
+
+        def finished():
+            _, _, body = call("GET", f"/organizations/{org}/capability-tests/{test_id}")
+            test = json.loads(body)
+            return test if test["state"] in ("completed", "expired") else None
+        test = wait_for("the capability test to end", finished, 120)
+        outcomes = {r["name"]: (r["outcome"], r["code"]) for r in test.get("results", [])}
+        self.check(test["state"] == "completed",
+                   f"il nodo ha restituito gli esiti ({test['state']}, {outcomes})")
+        sent = sum(r["requests"] for r in test.get("results", []))
+        self.check(sent > 0 and FakeOllama.answered == sent,
+                   f"le richieste sono arrivate all'Ollama finto ({FakeOllama.answered} di {sent})")
+
+        path = f"/organizations/{org}/providers/{provider}/deployments/{deployment}"
+        _, headers, body = call("GET", path)
+        dep = json.loads(body)
+        observed = {k: (v["outcome"], v["code"]) for k, v in dep["observed_capabilities"].items()}
+        self.check(observed.get("vision") == ("failed", "wrong_color")
+                   and dep["capabilities"]["vision"] is True,
+                   f"le immagini dichiarate sono smentite ({observed.get('vision')})")
+        self.check(all(observed.get(c) == ("passed", "ok") for c in declared if c != "vision"),
+                   f"le altre capacità sono confermate ({observed})")
+        status, _, body = call("POST", path + "/observed-capabilities/apply", {},
+                               {"if-match": headers.get("etag", "")})
+        applied = json.loads(body) if status == 200 else {}
+        self.check(status == 200 and applied["capabilities"]["vision"] is False,
+                   f"«Applica» toglie le immagini al deployment ({status})")
 
     def show_logs(self):
         for name in self.containers:

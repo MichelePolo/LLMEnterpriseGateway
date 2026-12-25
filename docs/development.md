@@ -506,7 +506,13 @@ hash pubblicato nel Dockerfile.
 `smoke.py` avvia PostgreSQL, il piano di controllo e un nodo in container e controlla:
 utente non root, console con la Content-Security-Policy, token di setup nel file con
 permessi 600 e non nel log, setup e registrazione del nodo, snapshot firmato arrivato al
-nodo, arresto con `docker stop` e codice 0. Segreti casuali, in file temporanei, mai
+nodo, una prova di capacità da capo a fondo, arresto con `docker stop` e codice 0. Per la
+prova di capacità lo script fa da Ollama finto: risponde come un modello capace ma sbaglia
+sempre il colore delle immagini. Il deployment dichiara le immagini, il nodo prende la
+prova dal piano di controllo, la esegue attraverso il suo adattatore e restituisce gli
+esiti; l'Admin API deve mostrare le immagini smentite e le altre capacità confermate, e
+«Applica» deve toglierle dal deployment ([criterio d'uscita della
+8.3](roadmap.md#fase-83-prove-di-capacità)). Segreti casuali, in file temporanei, mai
 stampati; alla fine rimuove tutto.
 
 In CI lo fa [images.yml](../.github/workflows/images.yml): sulle pull request che toccano
