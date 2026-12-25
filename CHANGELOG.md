@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.10.0](https://github.com/MichelePolo/LLMEnterpriseGateway/compare/v0.9.0...v0.10.0) (2026-12-25)
+
+
+### Novità
+
+* il nodo inoltra logprobs e top_logprobs su Chat Completions (fase 8.5) ([#184](https://github.com/MichelePolo/LLMEnterpriseGateway/issues/184)) ([ca65a99](https://github.com/MichelePolo/LLMEnterpriseGateway/commit/ca65a99c2d6be1350a46781520cfc7bff3881eea))
+* snapshot 0.11 con la capacità logprobs dei deployment (fase 8.5) ([#183](https://github.com/MichelePolo/LLMEnterpriseGateway/issues/183)) ([ef6c969](https://github.com/MichelePolo/LLMEnterpriseGateway/commit/ef6c969651b032ae3d9c62e7a6e816b1fc242fc8))
+
+
+### Correzioni
+
+* i nomi dell'Admin API rifiutano i caratteri di controllo e di direzione del testo ([#177](https://github.com/MichelePolo/LLMEnterpriseGateway/issues/177)) ([7bb073e](https://github.com/MichelePolo/LLMEnterpriseGateway/commit/7bb073e2561c270eadf77cd69bde6ca7baafbcfd))
+* verbosity e service_tier di Chat Completions non si perdono più senza avviso ([#181](https://github.com/MichelePolo/LLMEnterpriseGateway/issues/181)) ([a8df70a](https://github.com/MichelePolo/LLMEnterpriseGateway/commit/a8df70a00651f3c305046c6c50f3350ede7f2948))
+
 ## [0.9.0](https://github.com/MichelePolo/LLMEnterpriseGateway/compare/v0.8.1...v0.9.0) (2026-12-25)
 
 
