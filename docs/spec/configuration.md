@@ -362,7 +362,7 @@ Bifrost del nodo.
 
 1. Un nodo che legge le credenziali tiene aperto un secondo long poll,
    `GET /distribution/v1/provider-tests`: riceve una prova alla volta, oppure `204` dopo
-   30 secondi.
+   30 secondi (5 se non può prendere prove di capacità, sotto).
 2. Il piano di controllo affida ogni prova al nodo adatto sentito più di recente: attivo, con
    la chiave derivata, e con una richiesta di prove negli ultimi 35 secondi. Se il nodo non
    la prende entro 5 secondi, o non c'è, la prova la fa il piano di controllo.
@@ -402,7 +402,10 @@ nodo, con l'adattatore vero: il piano di controllo non le fa mai.
 3. Il nodo usa il deployment del suo snapshot, con la credenziale e il Bifrost di quello
    snapshot. Se lo snapshot è più vecchio di quello della prova, aspetta fino a 30 secondi
    il nuovo. Esegue una prova di capacità alla volta, e solo quando ha uno snapshot:
-   altrimenti chiede senza `capability_suite` e riceve solo prove di connessione.
+   altrimenti chiede senza `capability_suite` e riceve solo prove di connessione. Quando
+   chiede senza la suite aspetta al più 5 secondi (`wait=5`) invece di 30: così torna a
+   chiederla pochi secondi dopo essere tornato libero, ben dentro i 30 secondi in cui una
+   prova aspetta di essere presa.
 4. Ogni richiesta manda un evento di consumo con il segno `capability_test`, come le altre
    per ledger e budget.
 5. Il nodo manda gli esiti con `POST /distribution/v1/capability-tests/{id}/result`

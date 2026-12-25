@@ -3795,6 +3795,68 @@ async fn capability_tests_come_and_go_on_the_test_channel() {
     assert!(queries[0].contains("capability_suite=0.1"), "{queries:?}");
 }
 
+/// A node that cannot take a capability test asks for connection tests with a short wait,
+/// so that it asks with the suite soon after it can: here, as soon as its first snapshot
+/// lands. With the long wait it would stay deaf to capability tests for up to 30 seconds,
+/// as long as a test waits to be taken.
+#[tokio::test]
+async fn a_node_that_cannot_take_capability_tests_asks_again_soon() {
+    let queries = Arc::new(Mutex::new(Vec::<String>::new()));
+    let control_plane = {
+        let queries = queries.clone();
+        Router::new().route(
+            "/distribution/v1/provider-tests",
+            get(move |uri: axum::http::Uri| async move {
+                let q = uri.query().unwrap_or_default().to_string();
+                queries.lock().unwrap().push(q);
+                tokio::time::sleep(Duration::from_millis(20)).await;
+                StatusCode::NO_CONTENT
+            }),
+        )
+    };
+    let base = serve(control_plane).await;
+    let state = Arc::new(AppState::new(
+        None,
+        Metering::start("/gateway/test".into(), vec![]),
+    ));
+    let poller = tokio::spawn(provider_tests::run(
+        state.clone(),
+        provider_tests::Channel {
+            base,
+            token: lgw_config::Secret::new("lgw_node_fixture-not-a-secret-0001"),
+            key: node_key(),
+        },
+    ));
+    async fn wait_for(
+        queries: &Mutex<Vec<String>>,
+        done: impl Fn(&[String]) -> bool,
+    ) -> Vec<String> {
+        for _ in 0..200 {
+            if done(&queries.lock().unwrap()) {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+        queries.lock().unwrap().clone()
+    }
+
+    let before = wait_for(&queries, |q| q.len() >= 2).await;
+    assert!(before.len() >= 2, "{before:?}");
+    assert!(before.iter().all(|q| q == "wait=5"), "{before:?}");
+
+    let snapshot = snapshot_with("http://127.0.0.1:9", |_| {}).await;
+    state.replace(Runtime::new(snapshot, Some(&node_key())).unwrap());
+    let after = wait_for(&queries, |q| {
+        q.iter().any(|q| q.contains("capability_suite"))
+    })
+    .await;
+    poller.abort();
+    assert!(
+        after.iter().any(|q| q == "wait=30&capability_suite=0.1"),
+        "{after:?}"
+    );
+}
+
 /// The fake answers with 100 input and 10 output tokens; at 10 per million each request of
 /// a test costs 0.0011, and the worst case of a request is its estimate in the suite.
 fn priced(doc: &mut Value) {
