@@ -3290,16 +3290,36 @@ async fn constraints_keep_requests_away_from_the_remote_provider() {
 }
 
 /// A provider for the capability tests: it answers every probe of the suite as a capable
-/// model would, and finds the color of an image by comparing it with the suite's. Two
+/// model would, and finds the color of an image by comparing it with the suite's. Some
 /// upstream models misbehave: `gpt-oss:120b-cloud` answers a stream with tools in text
-/// only, `no-temperature` refuses the temperature. Every body it receives is kept.
+/// only, `no-temperature` refuses the temperature, `slow` takes half a second, `no-usage`
+/// never reports its usage, `garbage` answers 200 with a body that is not JSON and
+/// `server-error` answers 500. Every body it receives is kept.
 async fn fake_capable(seen: Arc<Mutex<Vec<Value>>>) -> String {
     serve(Router::new().route(
         "/v1/chat/completions",
         post(move |Json(body): Json<Value>| async move {
             seen.lock().unwrap().push(body.clone());
             let model = body["model"].as_str().unwrap_or_default().to_string();
-            let usage = json!({"prompt_tokens": 100, "completion_tokens": 10, "total_tokens": 110});
+            let usage = if model == "no-usage" {
+                Value::Null
+            } else {
+                json!({"prompt_tokens": 100, "completion_tokens": 10, "total_tokens": 110})
+            };
+            match model.as_str() {
+                "garbage" => {
+                    return ([(header::CONTENT_TYPE, "application/json")], "{\"choices\": [")
+                        .into_response();
+                }
+                "server-error" => {
+                    return (
+                        StatusCode::INTERNAL_SERVER_ERROR,
+                        Json(json!({"error": {"message": "boom", "type": "server_error"}})),
+                    )
+                        .into_response();
+                }
+                _ => {}
+            }
             if model == "no-temperature" && body.get("temperature").is_some() {
                 return (
                     StatusCode::BAD_REQUEST,
@@ -3318,7 +3338,11 @@ async fn fake_capable(seen: Arc<Mutex<Vec<Value>>>) -> String {
                     "data: {\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"tool_calls\":[{\"index\":0,\"id\":\"call_1\",\"type\":\"function\",\"function\":{\"name\":\"record_number\",\"arguments\":\"{\\\"n\\\":\"}}]}}]}\n\n\
 data: {\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"7}\"}}]},\"finish_reason\":\"tool_calls\"}]}\n\n".to_string()
                 };
-                let sse = format!("{sse}data: {{\"choices\":[],\"usage\":{usage}}}\n\ndata: [DONE]\n\n");
+                let sse = if usage.is_null() {
+                    format!("{sse}data: [DONE]\n\n")
+                } else {
+                    format!("{sse}data: {{\"choices\":[],\"usage\":{usage}}}\n\ndata: [DONE]\n\n")
+                };
                 return ([(header::CONTENT_TYPE, "text/event-stream")], sse).into_response();
             }
             let message = if tools {
@@ -3339,8 +3363,11 @@ data: {\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"funct
                 json!({"role": "assistant", "content": format!("The image is {}.", color.to_uppercase())})
             };
             let finish = if tools { "tool_calls" } else { "stop" };
-            Json(json!({"id": "x", "choices": [{"index": 0, "message": message, "finish_reason": finish}], "usage": usage}))
-                .into_response()
+            let mut answer = json!({"id": "x", "choices": [{"index": 0, "message": message, "finish_reason": finish}]});
+            if !usage.is_null() {
+                answer["usage"] = usage;
+            }
+            Json(answer).into_response()
         }),
     ))
     .await
@@ -3765,19 +3792,25 @@ async fn the_spend_of_a_test_counts_in_the_budgets_and_the_cap() {
     assert_eq!(seen.lock().unwrap().len(), 2);
 }
 
-/// A provider whose stream does not end: a thousand events of 64 KiB of text, counted as
-/// the node reads them (the body is produced only as fast as it is read).
-async fn fake_endless(produced: Arc<std::sync::atomic::AtomicUsize>) -> String {
+/// A provider whose stream does not end: a thousand events of 64 KiB, counted as the node
+/// reads them (the body is produced only as fast as it is read). Each event is text, or
+/// with `tools` a new tool call whose name is the 64 KiB.
+async fn fake_endless(produced: Arc<std::sync::atomic::AtomicUsize>, tools: bool) -> String {
     serve(Router::new().route(
         "/v1/chat/completions",
         post(move || async move {
-            let event = bytes::Bytes::from(format!(
-                "data: {{\"choices\":[{{\"index\":0,\"delta\":{{\"content\":\"{}\"}}}}]}}\n\n",
-                "x".repeat(64 * 1024)
-            ));
-            let body = futures::StreamExt::map(futures::stream::iter(0..1000), move |_| {
+            let big = "x".repeat(64 * 1024);
+            let body = futures::StreamExt::map(futures::stream::iter(0..1000), move |i| {
                 produced.fetch_add(1, Ordering::SeqCst);
-                Ok::<_, std::convert::Infallible>(event.clone())
+                let delta = if tools {
+                    format!(
+                        "{{\"tool_calls\":[{{\"index\":{i},\"id\":\"call_{i}\",\"type\":\"function\",\"function\":{{\"name\":\"{big}\",\"arguments\":\"\"}}}}]}}"
+                    )
+                } else {
+                    format!("{{\"content\":\"{big}\"}}")
+                };
+                let event = format!("data: {{\"choices\":[{{\"index\":0,\"delta\":{delta}}}]}}\n\n");
+                Ok::<_, std::convert::Infallible>(bytes::Bytes::from(event))
             });
             (
                 [(header::CONTENT_TYPE, "text/event-stream")],
@@ -3792,7 +3825,7 @@ async fn fake_endless(produced: Arc<std::sync::atomic::AtomicUsize>) -> String {
 #[tokio::test]
 async fn a_stream_that_never_ends_stops_at_a_mebibyte_and_counts_its_worst_case() {
     let produced = Arc::new(std::sync::atomic::AtomicUsize::new(0));
-    let url = fake_endless(produced.clone()).await;
+    let url = fake_endless(produced.clone(), false).await;
     let (state, sink) = node_with(&url, priced).await;
     // The interrupted stream counts its worst case, 0.01324: tools no longer fits in 0.02.
     let mut job = capability_job("dep_ollamanimble", &["streaming_tools", "tools"], &[]);
@@ -3849,4 +3882,89 @@ async fn a_call_cut_by_a_timeout_counts_its_worst_case_for_the_cap() {
         .collect();
     assert_eq!(codes, ["timeout", "cost_cap"]);
     assert_eq!(seen.lock().unwrap().len(), 1);
+}
+
+/// The codes of the probes of an outcome, in order.
+fn codes(outcome: &Value) -> Vec<String> {
+    outcome["probes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p["code"].as_str().unwrap().to_string())
+        .collect()
+}
+
+#[tokio::test]
+async fn a_stream_of_huge_tool_calls_stops_at_a_mebibyte_too() {
+    let produced = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let url = fake_endless(produced.clone(), true).await;
+    let (state, _) = node_with(&url, priced).await;
+    let job = capability_job("dep_ollamanimble", &["streaming_tools"], &[]);
+    let outcome = serde_json::to_value(capability_tests::run(&state, &job).await.unwrap()).unwrap();
+    assert_valid_outcome(&outcome);
+    assert_eq!(codes(&outcome), ["stream_interrupted"]);
+    // Every byte of an event counts, the name of a tool as much as text.
+    let read = produced.load(Ordering::SeqCst);
+    assert!(read < 500, "{read} events of 64 KiB produced");
+}
+
+/// With a cap of 0.02 on tools and structured output, the second probe fits only if the
+/// first one counts its real cost (0.0011) and not its worst case (0.01324).
+async fn capped_run(upstream_model: &str) -> (Value, usize, Arc<MemorySink>) {
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let url = fake_capable(seen.clone()).await;
+    let model = upstream_model.to_string();
+    let (state, sink) = node_with(&url, move |doc| {
+        priced(doc);
+        doc["deployments"][1]["upstream_model"] = json!(model);
+    })
+    .await;
+    let mut job = capability_job("dep_ollamanimble", &["tools", "structured_output"], &[]);
+    job.max_cost = Some(capability_tests::Money {
+        amount: "0.02".into(),
+        currency: "USD".into(),
+    });
+    let outcome = serde_json::to_value(capability_tests::run(&state, &job).await.unwrap()).unwrap();
+    assert_valid_outcome(&outcome);
+    let calls = seen.lock().unwrap().len();
+    (outcome, calls, sink)
+}
+
+#[tokio::test]
+async fn a_call_charged_without_a_usage_counts_its_worst_case_for_the_cap() {
+    // The control: with its usage, a call counts what it cost.
+    let (outcome, calls, _) = capped_run("capable").await;
+    assert_eq!(
+        (codes(&outcome), calls),
+        (vec!["ok".into(), "ok".into()], 2)
+    );
+
+    // An answer without usage: the probe passes, its event estimates the usage, and the cap
+    // counts the worst case.
+    let (outcome, calls, sink) = capped_run("no-usage").await;
+    assert_eq!(
+        (codes(&outcome), calls),
+        (vec!["ok".into(), "cost_cap".into()], 1)
+    );
+    let evs = events(&sink, 1).await;
+    let usage = &evs[0].data["usage"];
+    assert_eq!(
+        (&usage["input_tokens"], &usage["source"]),
+        (&json!(300), &json!("estimated")),
+        "{usage}"
+    );
+
+    // An answer the gateway could not read may have been charged.
+    let (outcome, calls, _) = capped_run("garbage").await;
+    assert_eq!(
+        (codes(&outcome), calls),
+        (vec!["provider_error".into(), "cost_cap".into()], 1)
+    );
+
+    // An error status is not charged: the cap stays where it was.
+    let (outcome, calls, _) = capped_run("server-error").await;
+    assert_eq!(
+        (codes(&outcome), calls),
+        (vec!["provider_error".into(), "provider_error".into()], 2)
+    );
 }

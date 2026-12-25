@@ -24,6 +24,10 @@ use lgw_spi::{
     ProviderAdapter, RawRequest, RawResponse, RouteRequest, RoutingStrategy, Timeouts,
 };
 
+/// `provider.code` of a call this node did not make because it cannot read the provider's
+/// credential.
+pub(crate) const NOT_CONFIGURED: &str = "provider_not_configured";
+
 /// A deployment ready to call.
 #[derive(Clone)]
 pub struct Target {
@@ -266,7 +270,7 @@ impl Unconfigured {
             provider: Some(Box::new(ProviderErrorDetail {
                 family: Some(self.family),
                 http_status: None,
-                code: Some("provider_not_configured".into()),
+                code: Some(NOT_CONFIGURED.into()),
                 body: None,
             })),
         }

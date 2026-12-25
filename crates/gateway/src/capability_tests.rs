@@ -10,9 +10,10 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use futures::StreamExt;
+use lgw_adapter_common::{CONNECT_ERROR, EGRESS_DENIED};
 use lgw_canonical::{
-    CanonicalError, CanonicalRequest, ClientContext, Dialect, ErrorCategory, StopReason,
-    StreamEvent, Usage, Warning,
+    CanonicalError, CanonicalRequest, ClientContext, ContentBlock, Dialect, ErrorCategory,
+    StopReason, StreamEvent, Usage, UsageSource, Warning,
 };
 use lgw_capability_tests::{
     Code, Color, Observation, Outcome, Probe, ProbeName, ProbeRequest, Seen, Suite, UnitPrice,
@@ -30,7 +31,7 @@ use crate::limits::Admission;
 use crate::metering::{Attempt, Status, UsageRecord};
 use crate::pipeline::{category_name, simple};
 use crate::receipt::Warnings;
-use crate::runtime::{Runtime, Target};
+use crate::runtime::{NOT_CONFIGURED, Runtime, Target};
 
 /// How long a node with an older snapshot waits for the one the test needs.
 const SNAPSHOT_WAIT: Duration = Duration::from_secs(30);
@@ -38,7 +39,7 @@ const SNAPSHOT_WAIT: Duration = Duration::from_secs(30);
 const SNAPSHOT_POLL: Duration = Duration::from_millis(250);
 /// After `expires_at` the control plane still accepts the result for this long.
 pub const LATE_RESULT: Duration = Duration::from_secs(60);
-/// Events, and bytes of content, of one stream past which the node stops reading it: far
+/// Events, and bytes of events, of one stream past which the node stops reading it: far
 /// more than the output limits of the suite allow, so only a provider that misbehaves gets
 /// there. The node keeps the events of a probe's stream to judge them, unlike the request
 /// path, which passes them on: without these bounds a provider could fill its memory.
@@ -596,8 +597,8 @@ fn rejected(seen: &Seen) -> bool {
 }
 
 /// The events of a stream up to its end, an error, [`MAX_STREAM_EVENTS`] or
-/// [`MAX_STREAM_BYTES`] of content: a stream cut short has no `response_end`, and the
-/// probe says `stream_interrupted`.
+/// [`MAX_STREAM_BYTES`] of events: a stream cut short has no `response_end`, and the probe
+/// says `stream_interrupted`.
 async fn collect(mut events: EventStream) -> Vec<StreamEvent> {
     let mut out = Vec::new();
     let mut bytes = 0;
@@ -607,7 +608,7 @@ async fn collect(mut events: EventStream) -> Vec<StreamEvent> {
             ev,
             StreamEvent::ResponseEnd { .. } | StreamEvent::Error { .. }
         );
-        bytes += content_len(&ev);
+        bytes += event_len(&ev);
         out.push(ev);
         if end || out.len() >= MAX_STREAM_EVENTS || bytes > MAX_STREAM_BYTES {
             break;
@@ -616,20 +617,61 @@ async fn collect(mut events: EventStream) -> Vec<StreamEvent> {
     out
 }
 
-/// The bytes of content an event carries.
-fn content_len(ev: &StreamEvent) -> usize {
-    match ev {
-        StreamEvent::TextDelta { text, .. }
-        | StreamEvent::ReasoningDelta { text, .. }
-        | StreamEvent::ReasoningSummaryDelta { text, .. } => text.len(),
-        StreamEvent::ToolInputDelta { raw, .. } => raw.len(),
-        StreamEvent::OpaqueDelta {
-            signature,
-            encrypted,
-            ..
-        } => signature.as_ref().map_or(0, String::len) + encrypted.as_ref().map_or(0, String::len),
-        StreamEvent::BlockEnd { block, .. } => serde_json::to_vec(block).map_or(0, |v| v.len()),
-        _ => 0,
+/// Counts the bytes written to it.
+struct Count(usize);
+
+impl std::io::Write for Count {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.0 += buf.len();
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+/// The bytes of an event, serialized: every string the provider put in it, whatever the
+/// variant, now or in a later version of the canonical model.
+fn event_len(ev: &StreamEvent) -> usize {
+    let mut count = Count(0);
+    let _ = serde_json::to_writer(&mut count, ev);
+    count.0
+}
+
+/// The output characters of the first choice of an answer, for an estimate.
+fn answer_chars(r: &lgw_canonical::CanonicalResponse) -> usize {
+    let blocks = r.choices.first().map_or(&[][..], |c| &c.output.content[..]);
+    blocks
+        .iter()
+        .map(|b| match b {
+            ContentBlock::Text { text, .. } => text.len(),
+            ContentBlock::ToolUse { input, .. } => input.raw.len(),
+            ContentBlock::Reasoning { text, .. } => text.as_ref().map_or(0, String::len),
+            _ => 0,
+        })
+        .sum()
+}
+
+/// Whether the provider may have charged a call that ended with `e`. Not when it answered
+/// with an error status (but 408 and 504, which a proxy in front of it may send while the
+/// model runs), nor when the call never left: no connection, refused by the egress rules,
+/// no credential on this node, or a request the translation refused. Anything else (a
+/// timeout, a broken connection, an answer the gateway could not read) may have been.
+fn maybe_charged(e: &CanonicalError) -> bool {
+    match e.provider.as_deref() {
+        // The status decides first: the code of an answer comes from the provider's body.
+        Some(p) => match p.http_status {
+            Some(status) => status == 408 || status == 504,
+            None => !matches!(
+                p.code.as_deref(),
+                Some(CONNECT_ERROR | EGRESS_DENIED | NOT_CONFIGURED)
+            ),
+        },
+        None => !matches!(
+            e.category,
+            ErrorCategory::InvalidRequest | ErrorCategory::UnsupportedFeature
+        ),
     }
 }
 
@@ -689,13 +731,19 @@ impl Summary {
             }
             Some(Seen::Error(e)) => {
                 s.error = Some(category_name(e.category));
-                // An answer of the provider with an error is not charged, a timeout may be.
-                s.unknown_usage = e.category == ErrorCategory::Timeout;
+                // The cap counts the worst case; the event has no usage, as on the request
+                // path: the ledger does not get a cost that may not exist.
+                s.unknown_usage = maybe_charged(e);
             }
             Some(Seen::Response(r)) => {
                 s.usage = Some(r.usage.clone());
                 s.stop = r.choices.first().map(|c| c.stop_reason);
                 s.warnings = r.warnings.clone().unwrap_or_default();
+                if r.usage.source == UsageSource::Estimated {
+                    // The provider answered and said nothing of its usage.
+                    s.unknown_usage = true;
+                    s.usage = Some(estimate(request, answer_chars(r)));
+                }
             }
             Some(Seen::Stream(events)) => {
                 let mut ended = false;
@@ -710,6 +758,10 @@ impl Summary {
                             s.usage = Some(usage.clone());
                             s.warnings = warnings.clone().unwrap_or_default();
                             ended = true;
+                            if usage.source == UsageSource::Estimated {
+                                s.unknown_usage = true;
+                                s.usage = Some(estimate(request, output_chars(events)));
+                            }
                         }
                         StreamEvent::Error { error } => {
                             s.error = Some(category_name(error.category));
@@ -721,8 +773,8 @@ impl Summary {
                     // As a client of the translated route would see it.
                     s.error = Some(category_name(ErrorCategory::ProviderError));
                 }
-                // Refused before any output (the temperature, say): nothing generated. A
-                // timeout is not a refusal: the provider may be generating.
+                // Refused before any output (the temperature, say): nothing generated. An
+                // error the provider may have charged, like a timeout, is not a refusal.
                 let refused = events
                     .iter()
                     .find(|e| {
@@ -731,10 +783,9 @@ impl Summary {
                             StreamEvent::ResponseStart { .. } | StreamEvent::Keepalive
                         )
                     })
-                    .is_some_and(|e| {
-                        matches!(e, StreamEvent::Error { error }
-                            if error.category != ErrorCategory::Timeout)
-                    });
+                    .is_some_and(
+                        |e| matches!(e, StreamEvent::Error { error } if !maybe_charged(error)),
+                    );
                 if !ended && !refused {
                     s.unknown_usage = true;
                     if s.usage.is_none() {
@@ -749,10 +800,14 @@ impl Summary {
 
 #[cfg(test)]
 mod tests {
+    use lgw_adapter_common::{egress_denied, provider_error};
+    use lgw_canonical::ProviderFamily;
+    use serde_json::json;
+
     use super::*;
 
     fn job(probes: &[&str], colors: &[&str]) -> Job {
-        serde_json::from_value(serde_json::json!({
+        serde_json::from_value(json!({
             "kind": "capability", "id": "ctest_0123456789abcdef",
             "organization_id": "org_default01", "project_id": "prj_default01",
             "user_id": "usr_admin0001", "deployment_id": "dep_ollamanimble",
@@ -831,16 +886,108 @@ mod tests {
             (u.output_tokens, u.source),
             (1024, lgw_canonical::UsageSource::Estimated)
         );
+        // A stream that ended without a usage: the estimate, and the worst case.
+        let ended = Summary::of(
+            Some(&Seen::Stream(vec![
+                start.clone(),
+                text(&"x".repeat(400)),
+                StreamEvent::ResponseEnd {
+                    usage: crate::metering::estimated_usage(0, 0),
+                    warnings: None,
+                },
+            ])),
+            request,
+        );
+        assert!(ended.unknown_usage && ended.error.is_none());
+        let u = ended.usage.unwrap();
+        assert_eq!((u.input_tokens, u.output_tokens), (300, 100));
         // Refused before any output: nothing generated. A timeout may have been.
         let refused = Seen::Stream(vec![start.clone(), error(ErrorCategory::InvalidRequest)]);
         assert!(!Summary::of(Some(&refused), request).unknown_usage);
         let idle = Seen::Stream(vec![start, error(ErrorCategory::Timeout)]);
         assert!(Summary::of(Some(&idle), request).unknown_usage);
-        // An error answer is not charged, a timeout may be.
-        let answer = Seen::Error(simple(ErrorCategory::RateLimited, "x", None));
-        assert!(!Summary::of(Some(&answer), request).unknown_usage);
-        let timeout = Seen::Error(simple(ErrorCategory::Timeout, "x", None));
-        assert!(Summary::of(Some(&timeout), request).unknown_usage);
+        // An error answer is not charged, a timeout may be; neither has a usage.
+        let answer = Seen::Error(provider_error(429, b"{}", None, ProviderFamily::Openai));
+        let a = Summary::of(Some(&answer), request);
+        assert!(!a.unknown_usage && a.usage.is_none());
+        let timeout = Seen::Error(detail(ErrorCategory::Timeout, None, None));
+        let t = Summary::of(Some(&timeout), request);
+        assert!(t.unknown_usage && t.usage.is_none());
+        // An answer without usage: the estimate of the suite, and the worst case.
+        let response: lgw_canonical::CanonicalResponse = serde_json::from_value(json!({
+            "id": "r", "model": "m",
+            "choices": [{"index": 0, "stop_reason": "end_turn", "output": {
+                "role": "assistant", "content": [{"type": "text", "text": "x".repeat(400)}]
+            }}],
+            "usage": {"input_tokens": 0, "output_tokens": 0, "source": "estimated"}
+        }))
+        .unwrap();
+        let r = Summary::of(Some(&Seen::Response(Box::new(response))), request);
+        assert!(r.unknown_usage);
+        let u = r.usage.unwrap();
+        assert_eq!((u.input_tokens, u.output_tokens), (300, 100));
+    }
+
+    /// An error as the adapters write it.
+    fn detail(category: ErrorCategory, status: Option<u16>, code: Option<&str>) -> CanonicalError {
+        let mut e = simple(category, "x", None);
+        e.provider = Some(Box::new(lgw_canonical::ProviderErrorDetail {
+            family: Some(ProviderFamily::Openai),
+            http_status: status,
+            code: code.map(str::to_string),
+            body: None,
+        }));
+        e
+    }
+
+    #[test]
+    fn only_a_call_that_never_reached_the_provider_or_got_an_error_answer_is_free() {
+        let family = ProviderFamily::Openai;
+        // Answers with an error status: not charged, but the timeouts of a proxy.
+        for status in [400, 401, 429, 500, 503] {
+            assert!(
+                !maybe_charged(&provider_error(status, b"{}", None, family)),
+                "{status}"
+            );
+        }
+        for status in [408, 504] {
+            assert!(
+                maybe_charged(&provider_error(status, b"{}", None, family)),
+                "{status}"
+            );
+        }
+        // The code of an answer is the provider's: it does not make a timeout free.
+        let body = br#"{"error":{"code":"connect_error"}}"#;
+        assert!(maybe_charged(&provider_error(504, body, None, family)));
+        // Calls that never left.
+        assert!(!maybe_charged(&egress_denied("10.0.0.1", family)));
+        for code in [CONNECT_ERROR, NOT_CONFIGURED] {
+            let e = detail(ErrorCategory::ProviderError, None, Some(code));
+            assert!(!maybe_charged(&e), "{code}");
+        }
+        assert!(!maybe_charged(&simple(
+            ErrorCategory::InvalidRequest,
+            "x",
+            None
+        )));
+        assert!(!maybe_charged(&simple(
+            ErrorCategory::UnsupportedFeature,
+            "x",
+            None
+        )));
+        // Everything else may have been charged: a timeout, a broken connection, an answer
+        // the gateway could not read, a stream that ended early.
+        assert!(maybe_charged(&detail(ErrorCategory::Timeout, None, None)));
+        assert!(maybe_charged(&detail(
+            ErrorCategory::ProviderError,
+            None,
+            None
+        )));
+        assert!(maybe_charged(&simple(
+            ErrorCategory::ProviderError,
+            "x",
+            None
+        )));
     }
 
     #[test]

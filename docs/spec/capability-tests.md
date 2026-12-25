@@ -159,10 +159,15 @@ Un deployment locale non chiede conferma.
 eventi. Prima di ogni richiesta, se la spesa più il caso peggiore di quella richiesta supera
 l'importo confermato, quella prova e le seguenti finiscono `inconclusive` con `cost_cap`. Il
 secondo invio senza temperatura passa dalla stessa regola. Una richiesta che il provider può
-aver addebitato senza dire quanto (tagliata dalla scadenza o da un timeout, o uno stream
-interrotto dopo l'inizio) conta per il tetto il suo caso peggiore, e il suo evento porta
-l'uso stimato, come una richiesta normale interrotta. Il nodo legge al più 1 MiB di
-contenuto di uno stream di una prova, poi lo considera interrotto.
+aver addebitato senza dire quanto conta per il tetto il suo caso peggiore: tagliata dalla
+scadenza o da un timeout, uno stream interrotto dopo l'inizio, una risposta senza uso, una
+risposta che il gateway non sa leggere. Il suo evento porta l'uso stimato, come una
+richiesta normale interrotta; una richiesta finita in errore non ne porta, come sul percorso
+normale. Conta zero solo una richiesta che non è mai arrivata al provider (connessione
+fallita, regole di uscita, credenziale mancante, traduzione rifiutata) o a cui il provider ha
+risposto con uno stato d'errore, tranne 408 e 504, che un proxy davanti al provider può
+mandare mentre il modello lavora. Il nodo legge al più 1 MiB di uno stream di una prova,
+contando i byte di ogni evento serializzato, poi lo considera interrotto.
 
 ## Dove girano
 
