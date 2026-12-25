@@ -61,7 +61,8 @@ La console sta dentro il binario del piano di controllo, che la serve dalla stes
 dell'Admin API ([ADR-0037](adr/0037-console-servita-dal-control-plane.md)). Poi completa il setup con l'Admin API (`deploy/local/configure.py`)
 leggendo il token monouso dal log del piano di controllo, e imposta l'URL del gateway che
 la console mostra ai client. Alla fine mette in
-`~/.local/bin` i comandi `lgw-local`, `claude-gw`, `codex-gw` e `aider-gw`.
+`~/.local/bin` i comandi `lgw-local`, `claude-gw`, `codex-gw`, `aider-gw` e `lgw`
+([sotto](#il-comando-lgw-sul-pc)).
 
 Bifrost non ha stato: lo configura solo `deploy/local/bifrost-config.json`, e ogni avvio
 riparte da lì ([ADR-0034](adr/0034-bifrost-configurato-da-file-senza-chiavi-e-senza-registro.md)):
@@ -183,6 +184,22 @@ gateway. Sul PC ci sono `nomic-embed-text` (Ollama, a costo zero) e
 logico. Una rotta serve gli embedding da un solo modello del provider, quello del primo
 bersaglio di embedding: se ne mescola altri, la console lo segnala tra gli avvisi del
 modello.
+
+### Il comando `lgw` sul PC
+
+`lgw-local` compila anche `lgw`, dallo stesso commit del gateway, e lo mette in
+`~/.local/bin`; un `lgw` installato in altro modo resta dov'è. Sul PC servono due suoi
+comandi, che non chiedono un'installazione:
+
+- `lgw confine`, per provare che un'applicazione parla solo con il gateway
+  ([applications.md](applications.md)), con `--url http://127.0.0.1:9088` e
+  `--admin-url http://127.0.0.1:9173`;
+- `lgw client`, per le CLI che i lanciatori `*-gw` non coprono, OpenCode e Pi, con
+  `--url http://127.0.0.1:9088` ([clients.md](clients.md)).
+
+Per Claude Code, Codex e Aider restano `claude-gw`, `codex-gw` e `aider-gw`. I comandi per
+un server (`lgw status`, `lgw api`, `lgw upgrade`...) cercano l'installazione in `/opt/lgw`
+e sul PC rispondono `install.not_found`: l'ambiente quotidiano lo gestisce `lgw-local`.
 
 ## Aggiornare, tornare indietro, ripristinare
 
