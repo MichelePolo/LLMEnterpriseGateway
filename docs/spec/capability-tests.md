@@ -197,7 +197,9 @@ contando i byte di ogni evento serializzato, poi lo considera interrotto.
    poi risponde `snapshot_behind`. Il nodo usa il deployment del suo snapshot, che deve
    appartenere all'organizzazione della prova.
 5. **Una alla volta.** Il nodo esegue le richieste in fila e una prova di capacità alla
-   volta. Mentre ne esegue una, chiede solo prove di connessione.
+   volta. Mentre ne esegue una, chiede solo prove di connessione, con un long poll di 5
+   secondi invece di 30: finita la prova, torna a chiedere quelle di capacità entro pochi
+   secondi. Lo stesso vale all'avvio, finché non ha uno snapshot.
 6. **Fuori dal percorso delle richieste**, come la prova di connessione: le prove non
    passano dall'ammissione e non contano nei rate limit. I budget invece valgono: prima di
    ogni richiesta il nodo controlla quelli dell'organizzazione e del progetto predefinito.

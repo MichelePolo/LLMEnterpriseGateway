@@ -5,7 +5,8 @@
 //!
 //! The same poll brings the capability tests (ADR-0056) when the node declares the suite
 //! it knows. One of them runs in a task of its own, for up to 15 minutes; meanwhile the
-//! node asks for connection tests only.
+//! node asks for connection tests only, with a short wait, so that it asks for the next
+//! capability test soon after this one ends.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -27,6 +28,14 @@ use crate::capability_tests;
 
 /// How often a node asks again a control plane that does not know the operation.
 const OLD_CONTROL_PLANE_RETRY: Duration = Duration::from_secs(300);
+
+/// How long a poll waits, in seconds, when the node asks for capability tests too.
+const WAIT_FREE: u64 = 30;
+
+/// How long a poll waits when the node cannot take a capability test (no snapshot yet, or
+/// one running): short, so that it asks with the suite soon after it can, well within the
+/// 30 seconds a test waits to be taken.
+const WAIT_NOT_FREE: u64 = 5;
 
 /// Where the node asks for tests.
 pub struct Channel {
@@ -67,21 +76,22 @@ pub async fn run(state: Arc<AppState>, channel: Channel) {
         .build()
         .expect("static client configuration");
     let channel = Arc::new(channel);
-    let base = format!(
-        "{}/distribution/v1/provider-tests?wait=30",
+    let endpoint = format!(
+        "{}/distribution/v1/provider-tests",
         channel.base.trim_end_matches('/')
     );
     let with_suite = format!(
-        "{base}&capability_suite={}",
+        "{endpoint}?wait={WAIT_FREE}&capability_suite={}",
         lgw_capability_tests::Suite::get().version()
     );
+    let without_suite = format!("{endpoint}?wait={WAIT_NOT_FREE}");
     let busy = Arc::new(AtomicBool::new(false));
     let mut backoff = Duration::from_secs(1);
     let mut told_old = false;
     loop {
         // Capability tests only with a snapshot to run them on, and one at a time.
         let free = !busy.load(Ordering::Acquire) && state.current().is_some();
-        let url = if free { &with_suite } else { &base };
+        let url = if free { &with_suite } else { &without_suite };
         match poll(&client, url, &channel.token).await {
             Ok(Poll::Job(job)) if job["kind"] == "capability" => {
                 backoff = Duration::from_secs(1);
