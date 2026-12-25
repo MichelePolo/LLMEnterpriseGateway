@@ -42,6 +42,19 @@ pub struct Warning {
     pub field: Option<String>,
 }
 
+impl Warning {
+    /// `generation.service_tier` is never translated: the tier changes the price, and the
+    /// price list knows only the standard one (docs/spec/canonical-mappings.md).
+    pub fn service_tier_dropped() -> Self {
+        Warning {
+            code: WarningCode::ParameterDropped,
+            message: "the service tier changes the price, which the price list does not know"
+                .into(),
+            field: Some("generation.service_tier".into()),
+        }
+    }
+}
+
 /// Warning codes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

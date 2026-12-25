@@ -405,6 +405,9 @@ pub fn build_request(
                 format!("{name} is not part of Responses"),
             ));
         }
+        if g.service_tier.is_some() {
+            warnings.push(Warning::service_tier_dropped());
+        }
         if g.n.is_some_and(|n| n > 1) {
             return Err(CanonicalError {
                 category: ErrorCategory::UnsupportedFeature,
@@ -1049,5 +1052,24 @@ impl StreamParser {
             )),
         });
         out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_service_tier_is_a_warning_and_verbosity_is_written() {
+        let req: CanonicalRequest = serde_json::from_value(json!({
+            "id": "req_1", "model": "m", "stream": false,
+            "messages": [{"role": "user", "content": [{"type": "text", "text": "hi"}]}],
+            "generation": {"verbosity": "low", "service_tier": "flex"},
+            "client": {"dialect": "chat_completions", "api_key_id": "key_1"}}))
+        .unwrap();
+        let out = build_request(&req, "gpt-5.4-nano", Target { reasoning: true }).unwrap();
+        assert_eq!(out.body["text"]["verbosity"], "low");
+        assert!(out.body.get("service_tier").is_none());
+        assert_eq!(out.warnings, [Warning::service_tier_dropped()]);
     }
 }
