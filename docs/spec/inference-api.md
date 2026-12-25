@@ -394,8 +394,9 @@ provider e chiamate verso l'esterno. Nessuna impostazione lo allarga.
 | `logprobs` | booleano | `logprobs` | `choices[].logprobs` | Nessun costo in più, niente conservato, nessuna chiamata esterna |
 | `top_logprobs` | intero da 0 a 20 | `logprobs` | Dentro `choices[].logprobs` | Come `logprobs` |
 
-**Ingresso.** Il nodo controlla il valore: un tipo sbagliato o un numero fuori intervallo
-danno `400 validation_failed`, con il puntatore del campo (`/top_logprobs`). Un campo
+**Ingresso.** Il nodo controlla il valore come per i campi noti: un tipo sbagliato o un
+numero fuori intervallo danno `400` con codice `invalid_request` e il nome del campo in
+`param` (`top_logprobs`). Un campo
 dell'elenco non è sconosciuto, quindi non dà l'avviso dei campi sconosciuti. Il valore
 viaggia nel modello canonico in `ext.chat_completions`
 ([modello canonico](canonical-model.md#extensions)). Messages e Responses non hanno un
