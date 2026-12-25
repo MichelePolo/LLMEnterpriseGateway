@@ -175,6 +175,22 @@ impl WarningCode {
     }
 }
 
+/// Text from outside `lgw`, such as names from the Admin API, made safe for a terminal:
+/// control characters and the bidirectional overrides become `\u{…}`.
+pub fn printable(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        if c.is_control()
+            || matches!(c, '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}')
+        {
+            out.push_str(&format!("\\u{{{:04X}}}", u32::from(c)));
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
 /// The commands of the contract, by the name the output carries.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Command {
@@ -193,6 +209,7 @@ pub enum Command {
     Field,
     Client,
     Confine,
+    Diagnose,
     Version,
 }
 
@@ -213,6 +230,7 @@ impl Command {
         Command::Field,
         Command::Client,
         Command::Confine,
+        Command::Diagnose,
         Command::Version,
     ];
 
@@ -233,6 +251,7 @@ impl Command {
             Command::Field => "field",
             Command::Client => "client",
             Command::Confine => "confine",
+            Command::Diagnose => "diagnose",
             Command::Version => "version",
         }
     }
@@ -479,6 +498,14 @@ mod tests {
         for code in Code::ALL {
             assert!((1..=8).contains(&code.exit()), "{}", code.as_str());
         }
+    }
+
+    #[test]
+    fn printable_text_has_no_control_characters_or_bidi_overrides() {
+        assert_eq!(printable("Ollama"), "Ollama");
+        assert_eq!(printable("a\x1b[31mb\nc"), "a\\u{001B}[31mb\\u{000A}c");
+        assert_eq!(printable("x\u{202E}y"), "x\\u{202E}y");
+        assert_eq!(printable("città"), "città");
     }
 
     #[test]

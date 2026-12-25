@@ -43,7 +43,7 @@ REGISTRY = ("docker.io/library/registry:2@sha256:"
             "a3d8aaa63ed8681a604f1dea0aa03f100d5895b6a58ace528858a7b332415373")
 ADMIN = "admin@example.test"
 COMMANDS = ("check", "install", "status", "reload", "reconfigure", "logs", "api", "backup",
-            "restore", "upgrade", "rollback", "uninstall")
+            "restore", "upgrade", "rollback", "uninstall", "diagnose", "verify")
 
 
 def free_port() -> int:

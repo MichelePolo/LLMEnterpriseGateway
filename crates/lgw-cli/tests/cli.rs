@@ -77,6 +77,15 @@ fn usage_errors_are_objects_with_exit_code_2() {
         "acme",
     ]));
     assert_eq!(v["error"]["code"], "usage.invalid");
+    // The window of diagnose: a duration, at most 31 days, checked before anything else.
+    for since in ["2d", "745h", "0s"] {
+        let v = object(&lgw(&["--json", "diagnose", "--since", since]));
+        assert_eq!(
+            (v["command"].as_str(), v["error"]["code"].as_str()),
+            (Some("diagnose"), Some("usage.invalid")),
+            "{since}"
+        );
+    }
     // An unknown command has no object: clap explains, and the exit code is still 2.
     let out = lgw(&["--json", "frobnicate"]);
     assert_eq!(out.status.code(), Some(2));
@@ -144,6 +153,7 @@ fn managing_commands_without_an_installation_are_a_conflict() {
         vec!["uninstall", "--purge-data", "--confirm"],
         vec!["backup"],
         vec!["restore", "x.dump", "--confirm"],
+        vec!["diagnose"],
     ] {
         let mut full = args.clone();
         full.extend(["--json", "--dir", d]);

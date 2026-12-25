@@ -10,6 +10,7 @@ mod cli;
 mod client;
 mod confine;
 mod database;
+mod diagnose;
 mod dir;
 mod docker;
 mod field;
@@ -112,6 +113,9 @@ fn run(cli: Cli) -> Report {
         Cmd::Field(args) => field::run(&args, std::io::stdin()),
         Cmd::Client(args) => client::run(&dir, &args),
         Cmd::Confine(args) => confine::run(&dir, &args, Duration::from_secs(cli.timeout)),
+        Cmd::Diagnose(args) => {
+            diagnose::run(&dir, &args).unwrap_or_else(|f| Report::failure(Command::Diagnose, f))
+        }
         Cmd::Sentinel(_) => Report::failure(
             Command::Confine,
             Failure::internal("the sentinel runs before the commands"),

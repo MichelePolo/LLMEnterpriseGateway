@@ -555,7 +555,7 @@
             "properties": {
               "request_id": {"type": "string", "minLength": 1},
               "recorded_at": {"$ref": "#/$defs/timestamp"},
-              "model": {"type": "string"},
+              "model": {"type": ["string", "null"], "description": "The model the client asked for, only if it follows the rule of the names of logical models."},
               "dialect": {"enum": ["chat_completions", "messages", "responses", "embeddings"]},
               "http_status": {"type": ["integer", "null"]},
               "error_category": {"type": ["string", "null"]},

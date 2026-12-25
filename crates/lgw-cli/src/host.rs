@@ -176,6 +176,16 @@ pub fn control_plane_owned(port: u16, uid: u32) -> Result<(), Failure> {
     owned_by(port, uid, &found)
 }
 
+/// Whether the control plane listens on `port`: `false` when nobody does, and the error of
+/// [`owned_by`] when someone else does, so that the token never goes there.
+pub fn control_plane_listening(port: u16, uid: u32) -> Result<bool, Failure> {
+    let found = listeners().map_err(|e| Failure::internal(format!("listening ports: {e}")))?;
+    if !found.iter().any(|(p, _)| *p == port) {
+        return Ok(false);
+    }
+    owned_by(port, uid, &found).map(|()| true)
+}
+
 /// `2.40.3`, `v2.40.3` or `2.40.3-desktop.1` as numbers.
 pub fn parse_version(text: &str) -> Option<(u32, u32, u32)> {
     let text = text.trim().trim_start_matches('v');

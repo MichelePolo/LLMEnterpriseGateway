@@ -83,7 +83,7 @@ Sono i soli momenti in cui ti fermi e chiedi alla persona.
 | [url-pubblico-e-tls.md](docs/install/url-pubblico-e-tls.md) | DNS, certificati, proxy davanti a Caddy; cambiare URL pubblico o TLS (H5) |
 | [aggiornamento.md](docs/install/aggiornamento.md) | Passare a una versione nuova, o tornare indietro (H5) |
 | [backup-e-ripristino.md](docs/install/backup-e-ripristino.md) | Backup del database e ripristino (H5) |
-| [diagnosi.md](docs/install/diagnosi.md) | Ogni codice d'errore di `lgw`, con il rimedio |
+| [diagnosi.md](docs/install/diagnosi.md) | Lo stato dell'installazione in un documento, con `lgw diagnose`, e ogni codice d'errore di `lgw`, con il rimedio |
 | [disinstallazione.md](docs/install/disinstallazione.md) | Togliere tutto, con o senza i dati (H5) |
 
 L'ordine per una installazione nuova è quello della tabella, fino a
@@ -105,4 +105,6 @@ Ogni servizio deve essere `running` e, se ha un controllo di prontezza, `ready: 
 fanno eccezione il nodo e il Bifrost dello slot spento, `missing` o `stopped` (lo slot
 acceso è `result.active_slot`). Un servizio appena avviato può restare `starting` fino a
 mezzo minuto: Bifrost controlla la propria salute ogni 30 secondi. Ripeti dopo. Per i log di un servizio: `lgw logs <servizio> --lines 100`
-([diagnosi.md](docs/install/diagnosi.md#i-log)).
+([diagnosi.md](docs/install/diagnosi.md#i-log)). Quando qualcosa non va, lo stato intero,
+con nodi, provider ed errori recenti, è in `lgw diagnose --json`
+([diagnosi.md](docs/install/diagnosi.md#lo-stato-dellinstallazione)).

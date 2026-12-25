@@ -53,7 +53,7 @@ MAX_CONTEXT = 131072
 # to the provider.
 PAGES = ["installazione.md", "primo-avvio.md", "provider.md", "in-locale.md",
          "chiavi-e-client.md", "cli.md", "accesso.md", "listini-e-budget.md", "url-pubblico-e-tls.md", "aggiornamento.md",
-         "backup-e-ripristino.md", "disinstallazione.md"]
+         "diagnosi.md", "backup-e-ripristino.md", "disinstallazione.md"]
 # The markers whose block the script replaces with its own values.
 REPLACED = {"scelte", "ollama", "provider", "prezzi", "versione", "nuove-scelte", "cli"}
 
@@ -334,6 +334,33 @@ class Guide(Check):
                    and not (self.home / "lgw-guida" / "nuove-scelte.env").exists(),
                    "scelte.env segue l'installazione")
 
+    def diagnosed(self):
+        """What diagnosi.md promises of lgw diagnose, after the requests of the pages
+        before: the Admin API read, the node of the active slot just seen, the
+        configuration applied, the requests of the last hour, and nothing to look at."""
+        report = json.loads(self.named.get("diagnosi") or "{}")
+        self.check(report.get("ok") is True, "diagnosi.md: lgw diagnose risponde")
+        # As for status: a service just restarted can stay `starting` for half a minute,
+        # and a configuration just changed takes seconds to reach the node.
+        for _ in range(45):
+            if not report.get("warnings"):
+                break
+            time.sleep(1)
+            _, report = self.run_lgw("diagnose")
+        result = report.get("result") or {}
+        orgs = result.get("organizations") or []
+        active = [n for n in result.get("nodes") or [] if n.get("active_slot")]
+        self.check(report.get("ok") is True and result.get("admin_api") == "available"
+                   and len(active) == 1 and (active[0].get("seconds_since_seen") or 999) <= 90
+                   and any(o["config"]["nodes_applied"] == o["config"]["nodes_total"] == 1
+                           for o in orgs)
+                   and any(u["requests"] > 0 for o in orgs for u in o["usage"])
+                   and not report.get("warnings"),
+                   f"diagnosi.md: lo stato in un documento, senza avvisi ({report.get('warnings')})")
+        if self.validator:
+            errors = [e.message for e in self.validator.iter_errors(report)]
+            self.check(not errors, f"lgw diagnose: l'uscita rispetta lo schema {errors[:1]}")
+
     def installed(self, out: dict[str, list[str]]):
         """What the pages before the uninstallation promise, while the installation is
         there."""
@@ -415,6 +442,7 @@ class Guide(Check):
         upgrade = json.loads(out["aggiornamento.md"][1])
         self.check(upgrade["ok"] and not upgrade["changed"],
                    "upgrade alla versione installata non fa nulla")
+        self.diagnosed()
         kept = self.home / "lgw-guida" / "backup"
         self.check(kept.exists() and pathlib.Path(kept.read_text().strip()).stat().st_mode
                    & 0o777 == 0o600, "il backup della guida, con permessi 600, ricordato")
