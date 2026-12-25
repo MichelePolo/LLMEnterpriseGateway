@@ -367,6 +367,39 @@ class Guide(Check):
             errors = [e.message for e in self.validator.iter_errors(report)]
             self.check(not errors, f"lgw diagnose: l'uscita rispetta lo schema {errors[:1]}")
 
+    def verified(self):
+        """What aggiornamento.md promises of lgw verify, before and after the upgrade:
+        every model answers on the premises, with its receipt; the first outcome is
+        saved with mode 600, and the second has it as reference and is the same."""
+        before = json.loads(self.named.get("verifica-prima") or "{}")
+        after = json.loads(self.named.get("verifica-dopo") or "{}")
+        first, second = before.get("result") or {}, after.get("result") or {}
+
+        def codes(report: dict) -> list[str]:
+            return [w["code"] for w in report.get("warnings") or []]
+
+        models = first.get("models") or []
+        self.check(before.get("ok") is True and codes(before) == ["verify.no_baseline"]
+                   and len(models) > 0
+                   and all(m["request"]["status"] == "success"
+                           and (m["receipt"] or {}).get("local") is True for m in models),
+                   f"aggiornamento.md: lgw verify prima, ogni modello risponde in casa, "
+                   f"con la ricevuta ({codes(before)}, {[m['request'] for m in models]})")
+        saved = pathlib.Path(first.get("saved_to") or "/nonexistent")
+        self.check(saved.is_relative_to(self.dir / "verify") and saved.exists()
+                   and saved.stat().st_mode & 0o777 == 0o600,
+                   "l'esito della verifica salvato in verify/, con permessi 600")
+        compared = [m["comparison"]["status"] for m in second.get("models") or []]
+        self.check(after.get("ok") is True and not after.get("warnings")
+                   and (second.get("baseline") or {}).get("file") == first.get("saved_to")
+                   and len(compared) == len(models) and set(compared) == {"same"},
+                   f"aggiornamento.md: lgw verify dopo, uguale al riferimento "
+                   f"({codes(after)}, {compared})")
+        if self.validator:
+            for report in (before, after):
+                errors = [e.message for e in self.validator.iter_errors(report)]
+                self.check(not errors, f"lgw verify: l'uscita rispetta lo schema {errors[:1]}")
+
     def installed(self, out: dict[str, list[str]]):
         """What the pages before the uninstallation promise, while the installation is
         there."""
@@ -445,9 +478,10 @@ class Guide(Check):
         self.reconfigured(out["url-pubblico-e-tls.md"])
         self.check(self.named.get("proxy", "").strip() == "200",
                    "l'indirizzo del gateway si cambia con le impostazioni")
-        upgrade = json.loads(out["aggiornamento.md"][1])
+        upgrade = json.loads(out["aggiornamento.md"][2])
         self.check(upgrade["ok"] and not upgrade["changed"],
                    "upgrade alla versione installata non fa nulla")
+        self.verified()
         self.diagnosed()
         kept = self.home / "lgw-guida" / "backup"
         self.check(kept.exists() and pathlib.Path(kept.read_text().strip()).stat().st_mode

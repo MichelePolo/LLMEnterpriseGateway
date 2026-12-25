@@ -28,6 +28,7 @@ mod status;
 #[cfg(test)]
 mod testing;
 mod upgrade;
+mod verify;
 mod wait;
 
 use std::ffi::OsString;
@@ -116,6 +117,8 @@ fn run(cli: Cli) -> Report {
         Cmd::Diagnose(args) => {
             diagnose::run(&dir, &args).unwrap_or_else(|f| Report::failure(Command::Diagnose, f))
         }
+        Cmd::Verify(args) => verify::run(&dir, &args, Duration::from_secs(cli.timeout))
+            .unwrap_or_else(|f| Report::failure(Command::Verify, f)),
         Cmd::Sentinel(_) => Report::failure(
             Command::Confine,
             Failure::internal("the sentinel runs before the commands"),

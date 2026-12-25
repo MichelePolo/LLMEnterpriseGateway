@@ -103,6 +103,10 @@ pub enum Cmd {
         about = "Raccoglie lo stato dell'installazione in un documento senza segreti: nodi, configurazione, provider, errori recenti"
     )]
     Diagnose(DiagnoseArgs),
+    #[command(
+        about = "Controlla che ogni modello logico risponda, con un'anteprima e una richiesta piccola, e confronta l'esito con la volta prima"
+    )]
+    Verify(VerifyArgs),
     #[command(about = "Versione di lgw e delle immagini che installa")]
     Version,
     /// The sentinel of `lgw confine`, inside its container: not for people.
@@ -303,6 +307,22 @@ pub struct DiagnoseArgs {
         help = "La finestra di consumi ed errori, per esempio 30m o 2h; al più 31 giorni"
     )]
     pub since: String,
+}
+
+#[derive(Clone, Debug, Args)]
+pub struct VerifyArgs {
+    #[arg(
+        long,
+        help = "Fa la richiesta vera anche ai modelli serviti fuori casa, che possono costare"
+    )]
+    pub allow_remote: bool,
+
+    #[arg(
+        long,
+        value_name = "FILE",
+        help = "Il riferimento del confronto: un esito salvato di lgw verify; senza, l'ultimo di verify/"
+    )]
+    pub baseline: Option<PathBuf>,
 }
 
 #[derive(Clone, Debug, Args)]

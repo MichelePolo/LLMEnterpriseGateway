@@ -678,7 +678,7 @@ lgw verify --json
 | `--baseline <file>` | Il riferimento del confronto: un'uscita salvata di `lgw verify`. Senza, l'ultima salvata in `verify/` |
 
 `--timeout` vale per tutta la verifica: l'attesa della configurazione nei nodi, le
-richieste e le ricevute.
+richieste e le ricevute. Per `verify` vale al più 24 ore, anche se è più lungo.
 
 ### Cosa fa
 
@@ -687,13 +687,18 @@ richieste e le ricevute.
    `x-gateway-dry-run` e farebbe una richiesta vera. Poi prende il lock
    dell'installazione.
 2. Legge le organizzazioni attive, con i loro modelli logici abilitati e i progetti.
-   Senza modelli si ferma qui, con l'avviso `verify.no_models`, e non salva nulla.
+   Senza modelli si ferma qui, con l'avviso `verify.no_models`, e non salva nulla:
+   `saved_to` è nullo. Altrimenti controlla che il nodo dello slot attivo sia pronto
+   (`/readyz`), prima di creare qualcosa: se non lo è, `node.not_ready`.
 3. Crea una chiave temporanea per ogni progetto che serve:
    - il progetto predefinito dell'organizzazione, per i modelli che vede;
    - per un modello che non vede, il primo dei suoi `project_ids`.
 
    La chiave si chiama `lgw verify <data e ora>` e scade dopo il `--timeout` più 5
-   minuti. Il segreto resta in memoria: mai su disco, mai nell'uscita.
+   minuti. Il segreto resta in memoria: mai su disco, mai nell'uscita. Prima di ogni
+   richiesta, `lgw` controlla che sulla porta del nodo ascolti solo l'utente dei
+   container, come per il token dell'Admin API; se ascolta un altro processo, `port.in_use`.
+   Se una chiave non si può creare, quelle già create vengono revocate.
 4. Aspetta che i nodi attivi abbiano applicato la configurazione con le chiavi: la
    versione corrente di ogni organizzazione dopo la creazione, che le comprende, letta
    con `GET /organizations/{id}/config/propagation`. Senza nodi attivi, o se non succede
@@ -713,8 +718,12 @@ richieste e le ricevute.
       un errore nell'anteprima non parte.
 
    Su un `429`, `lgw` aspetta il `retry-after`, 5 secondi se manca, e riprova una volta,
-   entro il `--timeout`.
-6. Revoca le chiavi, anche dopo un errore. Se `lgw` muore prima, scadono da sole.
+   entro il `--timeout`. L'anteprima non chiama provider: un nodo che non le risponde è
+   `node.not_ready`. Una richiesta vera senza risposta entro il `--timeout`, per esempio
+   un modello locale lento, è `error` con `http_status` nullo. La risposta del modello non
+   si legge: restano stato, `x-gateway-request-id` e ricevuta.
+6. Revoca le chiavi, anche dopo un errore o un panico. Se `lgw` muore prima, scadono da
+   sole.
 7. Legge le ricevute delle chiavi con `GET /usage/receipts?key_id=`, da 60 secondi prima
    dell'inizio, ogni 2 secondi, finché ha quella di ogni richiesta vera, entro il
    `--timeout`. Una ricevuta che manca lascia `receipt` nullo, con l'avviso
@@ -732,11 +741,11 @@ richieste e le ricevute.
 | `project_id` | Il progetto della chiave usata |
 | `dialect` | `chat_completions` o `embeddings` |
 | `preview.error` | `null` se il piano ha almeno un tentativo. Altrimenti il codice di `error` del piano, oppure `http_<stato>` se l'anteprima non ha risposto con un piano, per esempio `http_404` per un modello che la chiave non vede |
-| `preview.destinations` | Le destinazioni pianificate, nell'ordine del piano: `deployment_id`, `provider_family`, `local`, `translated` |
+| `preview.destinations` | Le destinazioni pianificate, nell'ordine dei tentativi del piano: `deployment_id`, `provider_family`, `local`, `translated`. `deployment_id` e `provider_family` sono nulli se l'organizzazione non mostra i deployment |
 | `request.status` | `success`, `error` o `skipped` |
 | `request.skipped_reason` | Con `skipped`: `remote`, modello servito solo fuori casa, o `preview_error` |
 | `request.http_status`, `request.request_id` | Della risposta, quando la richiesta è partita |
-| `receipt` | Dalla ricevuta: `local`, `error_category` e `warnings`, i codici degli avvisi senza ripetizioni e in ordine. `null` senza richiesta o senza ricevuta |
+| `receipt` | Dalla ricevuta: `local`, `error_category` e `warnings`, i codici degli avvisi senza ripetizioni e in ordine alfabetico. `null` senza richiesta o senza ricevuta |
 | `comparison` | Il confronto con il riferimento, sotto. `null` senza riferimento |
 
 `result.summary` conta modelli, riusciti, falliti, saltati, regressioni e modelli
@@ -768,14 +777,15 @@ Il deployment del tentativo non si confronta, per lo stesso motivo dell'ordine.
 
 `comparison.changes` elenca le differenze, con `field`, `before` e `after`. I modelli
 del riferimento che non ci sono più vanno in `result.removed`, con l'avviso
-`verify.changed`. Un modello che fallisce come prima, o che è nuovo e fallisce, ha
-l'avviso `verify.model_failing`.
+`verify.changed`. Un modello che fallisce senza una regressione, come prima, perché nuovo
+o senza riferimento, ha l'avviso `verify.model_failing`.
 
 ### Il salvataggio
 
 - L'uscita JSON intera, anche senza `--json`, si salva in `verify/<data e ora>.json`
-  nella cartella dell'installazione, con mode 600: `result.saved_to` la nomina. `lgw`
-  tiene gli ultimi 20 file di `verify/`.
+  nella cartella dell'installazione, con mode 600: `result.saved_to` la nomina. La data
+  e ora è l'inizio, per esempio `20261225T102000Z.json`; se il nome c'è già, il secondo
+  dopo. `lgw` tiene gli ultimi 20 file di `verify/` con un nome così, e non tocca gli altri.
 - Il riferimento predefinito è il file più recente di `verify/` prima di questa
   esecuzione. `result.baseline` ne riporta file, inizio e versione dell'installazione,
   o è `null`.

@@ -1,7 +1,7 @@
 # Aggiornamento
 
-**Scopo:** passare a una versione nuova senza fermare il traffico, e tornare indietro se
-serve.
+**Scopo:** passare a una versione nuova senza fermare il traffico, controllare che i
+modelli rispondano come prima, e tornare indietro se serve.
 
 ## Prima di cominciare
 
@@ -39,8 +39,31 @@ sed -i 's/^LGW_VERSION=.*/LGW_VERSION=0.8.1/' ~/lgw-guida/scelte.env
 Poi scarica la guida e `lgw` della versione nuova: ripeti il blocco di
 [Scaricare `lgw`](installazione.md#scaricare-lgw). Se li hai già scaricati con il blocco
 delle note del rilascio, ripeti solo `~/lgw-guida/lgw version --json`. Se la pagina
-`aggiornamento.md` di `~/lgw-guida/guida-<versione>/` dice altro, segui quella. Poi
-aggiorna:
+`aggiornamento.md` di `~/lgw-guida/guida-<versione>/` dice altro, segui quella.
+
+Prima di aggiornare, prova i modelli e fissa il riferimento del confronto. `lgw verify`
+manda a ogni modello logico abilitato un'anteprima e una richiesta piccola, con una
+chiave temporanea che revoca alla fine, e salva l'esito in `$LGW_DIR/verify/`. Usa il
+`lgw` appena scaricato: quello in esercizio può essere di una versione senza `verify`.
+
+<!-- prova: verifica-prima -->
+```sh
+. ~/lgw-guida/lgw.sh
+~/lgw-guida/lgw --dir "$LGW_DIR" verify --json
+```
+
+**Risultato atteso:** `"ok": true`, un elemento di `result.models` per modello, e l'esito
+salvato in `result.saved_to`. Alla prima verifica c'è `verify.no_baseline`, normale.
+`verify.remote_skipped` vuol dire che un modello servito fuori casa ha avuto solo
+l'anteprima: la richiesta vera costa qualche token, e parte solo con `--allow-remote`,
+se la persona lo chiede. Con `verify.model_failing` un modello fallisce già prima
+dell'aggiornamento: riportalo alla persona, che decide se aggiornare lo stesso.
+`verify.unsupported` (codice 6) vuol dire un'installazione precedente alla 0.6.0: vai
+avanti, la prima verifica sarà quella dopo. `verify.regression` (codice 8) confronta con
+una verifica più vecchia: qualcosa si è rotto da allora, e non per l'aggiornamento.
+Fermati e riporta alla persona `error.details.models`.
+
+Poi aggiorna:
 
 ```sh
 . ~/lgw-guida/lgw.sh
@@ -62,8 +85,25 @@ lgw status --json
 ```
 
 `result.version` è la versione nuova, e i servizi sono `running`, tranne quelli dello
-slot spento. Rifai la [prima richiesta](chiavi-e-client.md#la-prima-richiesta) per
-vedere il gateway rispondere.
+slot spento. Poi confronta i modelli con la verifica di prima dell'aggiornamento:
+
+<!-- prova: verifica-dopo -->
+```sh
+. ~/lgw-guida/lgw.sh
+lgw verify --json
+```
+
+**Risultato atteso:** `"ok": true`. `result.baseline` è la verifica di prima, con la
+versione vecchia in `installation_version`, e ogni modello ha `comparison.status`
+`same`. Subito dopo l'aggiornamento il comando può aspettare un minuto e mezzo: il nodo
+dello slot spento conta fra i nodi attivi finché non sparisce. Con `verify.changed` un
+modello è diverso senza regressioni, per esempio una destinazione che ora traduce:
+riporta alla persona `comparison.changes`. Con `verify.regression` (codice 8) un modello
+che prima riusciva, o restava in casa, ora no: riporta alla persona modelli e campi di
+`error.details.models`, e proponi di [tornare indietro](#tornare-indietro).
+
+Per vedere il gateway rispondere a un client, rifai anche la
+[prima richiesta](chiavi-e-client.md#la-prima-richiesta).
 
 Le richieste fallite si contano nei [consumi di oggi](chiavi-e-client.md#verifica): ogni
 periodo ha `requests` ed `errors`, il più fine è l'ora (`&granularity=hour`). Gli errori
@@ -104,7 +144,10 @@ tornare avanti si usa di nuovo `upgrade`.
 
 - `node.not_ready`: il nodo nuovo non è diventato pronto, e il traffico è rimasto sullo
   slot vecchio. Guarda i log dello slot di `error.details.slot`, poi ripeti lo stesso
-  `upgrade`.
+  `upgrade`. Da `lgw verify`, i nodi non hanno applicato in tempo la configurazione con
+  le chiavi della verifica: guarda `lgw diagnose --json`, poi ripeti.
+- `verify.regression`: sopra, in [Verifica](#verifica). Tornare indietro è una decisione
+  della persona.
 - `release.not_found`, `release.unauthorized`, `release.checksum_mismatch`,
   `registry.unauthorized`: [diagnosi.md](diagnosi.md).
 - `upgrade.older_version`: per tornare indietro si usa `rollback`, sopra.
