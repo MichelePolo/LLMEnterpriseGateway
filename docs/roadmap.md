@@ -15,7 +15,7 @@ lavoro esplorativo dichiarato.
 | 5b. CLI di coding | Claude Code via Messages con inoltro fedele, Codex CLI via Responses, una CLI Chat Completions | Sessioni reali registrate funzionanti ([clients.md](clients.md#criteri-di-accettazione)) | Fatto (Codex e Aider verificati in sessioni reali; la prova reale di Claude Code, rinviata per mancanza di credito API, è riuscita nella 6.5 il 2026-12-15) |
 | 6. MVP | Tutte le funzioni del perimetro del primo rilascio ([vision.md](vision.md#perimetro)), in sei sotto-fasi | Un criterio per sotto-fase (sotto) | Fatto il 2026-12-16 (6.3 provata con Google, 6.4 sul PC il 2026-12-14, 6.5 e 6.6 il 2026-12-16; xAI solo con un provider finto, la prova vera passa alla 7.6) |
 | 7. Primo rilascio | Aggiornamenti senza fermare il traffico, credenziali dall'Admin API, chat nella console, sicurezza, più nodi, pacchetto e guida d'installazione per agenti ([ADR-0030](adr/0030-installazione-eseguibile-da-un-agente.md)), misure finali, configurazione iniziale in locale con Ollama e le CLI di coding ([ADR-0052](adr/0052-configurazione-iniziale-in-locale.md)) | Un criterio per sotto-fase (sotto); il primo rilascio pubblico chiude la fase | Fatto il 2026-12-21 con la 0.5.0, il primo rilascio pubblico. Restano due prove di Michele: Codex nella prova con un agente (7.5), xAI con la chiave vera e le tracce verso Bifrost (7.6) |
-| 8. Verificabilità | Vincoli dichiarati dall'applicazione e ricevuta di ogni richiesta ([ADR-0054](adr/0054-vincoli-della-richiesta-e-ricevuta.md)), prova di confinamento con `lgw confine` ([ADR-0055](adr/0055-prova-di-confinamento.md)), prove di capacità, operazioni da agente, inoltro dei campi sconosciuti | Un criterio per sotto-fase (sotto); un'applicazione reale usa vincoli e ricevute e passa la prova di confinamento nella sua CI | In corso: ADR 0054 e 0055 accettati il 2026-12-24; la 8.1 e la 8.2 fatte lo stesso giorno, chiuse con un'applicazione di Michele: una sessione reale per la 8.1, la prova di confinamento nella sua CI per la 8.2; la 8.3 è partita con l'ADR 0056, accettato il 2026-12-25, e si è chiusa lo stesso giorno con la 0.8.0 e una sessione sul PC di Michele con tre modelli Ollama; la 8.4 è partita con l'ADR 0057, accettato il 2026-12-25, e si è chiusa lo stesso giorno con `lgw diagnose` e `lgw verify`, verificati dalla prova della guida in CI; resta la 8.5 |
+| 8. Verificabilità | Vincoli dichiarati dall'applicazione e ricevuta di ogni richiesta ([ADR-0054](adr/0054-vincoli-della-richiesta-e-ricevuta.md)), prova di confinamento con `lgw confine` ([ADR-0055](adr/0055-prova-di-confinamento.md)), prove di capacità, operazioni da agente, inoltro dei campi sconosciuti | Un criterio per sotto-fase (sotto); un'applicazione reale usa vincoli e ricevute e passa la prova di confinamento nella sua CI | In corso: ADR 0054 e 0055 accettati il 2026-12-24; la 8.1 e la 8.2 fatte lo stesso giorno, chiuse con un'applicazione di Michele: una sessione reale per la 8.1, la prova di confinamento nella sua CI per la 8.2; la 8.3 è partita con l'ADR 0056, accettato il 2026-12-25, e si è chiusa lo stesso giorno con la 0.8.0 e una sessione sul PC di Michele con tre modelli Ollama; la 8.4 è partita con l'ADR 0057, accettato il 2026-12-25, e si è chiusa lo stesso giorno con `lgw diagnose` e `lgw verify`, verificati dalla prova della guida in CI e rilasciati con la 0.9.0; resta la 8.5 |
 
 ## Prossimo passo consigliato
 
@@ -1849,7 +1849,7 @@ in cui il piano di controllo la segna `running`, il nodo non risultava occupato:
 successiva dello stesso lancio gli veniva offerta mentre lavorava, e dopo 30 secondi finiva
 `node_unavailable`. Nella sessione è successo al terzo deployment, che poi è stato provato
 da solo. La correzione tiene occupato il nodo anche in quel momento, e un test riproduce la
-finestra; arriva con la versione successiva alla 0.8.0. Prima, la prova in CI aveva fatto
+finestra; è uscita con la 0.8.1. Prima, la prova in CI aveva fatto
 trovare un difetto simile nel nodo, che dopo una prova restava fino a 30 secondi senza
 chiederne altre: corretto prima della 0.8.0.
 
@@ -1892,7 +1892,9 @@ l'installazione con questi comandi, nella prova della guida in CI.
 **Chiusa** il 2026-12-25. Nella prova della guida in CI, `guide_check.py` esegue
 `lgw diagnose` e le due verifiche di [aggiornamento.md](install/aggiornamento.md#verifica).
 La prima fa una richiesta vera con la ricevuta in casa e salva l'esito; la seconda, dopo
-`lgw upgrade`, lo prende come riferimento e risulta uguale.
+`lgw upgrade`, lo prende come riferimento e risulta uguale. I due comandi sono usciti con la
+0.9.0, lo stesso giorno. Dopo il rilascio l'Admin API ha cominciato a rifiutare nei nomi i
+caratteri di controllo e di direzione del testo che `lgw` già mostrava come `\u{…}`.
 
 ### Fase 8.5: inoltro dei campi sconosciuti
 
