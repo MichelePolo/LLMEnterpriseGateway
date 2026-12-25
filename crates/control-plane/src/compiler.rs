@@ -213,6 +213,8 @@ fn snapshot_caps(c: &AdminCaps, family: &str, default_context_window: Option<u32
         reasoning: b(e.reasoning),
         opaque_reasoning: b(e.opaque_reasoning),
         structured_output: b(e.structured_output),
+        // Written only when true (snapshot 0.11): absent, nodes forward no field.
+        logprobs: b(e.logprobs),
         prompt_caching: b(e.prompt_caching),
         supports_n: b(e.supports_n),
         supports_freeform_tools: b(e.supports_freeform_tools),

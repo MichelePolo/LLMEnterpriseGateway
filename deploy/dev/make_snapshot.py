@@ -3,7 +3,7 @@
 Uso: python3 deploy/dev/make_snapshot.py [--ollama-model nimble:latest] [--claude-model claude-haiku-4-5]
      [--openai-model gpt-5.4-nano] [--anthropic-key-file FILE] [--openai-key-file FILE]
 
-Scrive deploy/dev/snapshot.local.json (schema spec/schemas/snapshot/0.10) e, solo alla
+Scrive deploy/dev/snapshot.local.json (schema spec/schemas/snapshot/0.11) e, solo alla
 prima esecuzione, una chiave casuale in deploy/dev/gateway-key.local: entrambi i file sono
 ignorati da git. Nel repository resta solo l'hash della chiave di esempio, mai una chiave.
 
@@ -49,7 +49,7 @@ def main():
         print(f"nuova chiave scritta in {key_file}")
     key = key_file.read_text().strip()
 
-    template = json.loads((ROOT / "spec/fixtures/snapshot/0.10/example.json").read_text())
+    template = json.loads((ROOT / "spec/fixtures/snapshot/0.11/example.json").read_text())
     # The example's credentials open only with the fixture's fake node tokens.
     template.pop("secrets", None)
     # Nor the console chat: the example's token key is derived from a public string, and a

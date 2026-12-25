@@ -225,9 +225,13 @@ async fn catalog_defaults_traffic_and_provider_test() {
     let snap = h.settled().await;
     let caps = &snap.deployment(&deployments[0]).unwrap().capabilities;
     assert!(caps.tools && caps.supports_n && caps.reasoning);
+    // OpenAI receives the forwarded fields by default (snapshot 0.11, ADR-0058)...
+    assert!(caps.logprobs);
     let caps = &snap.deployment(&deployments[1]).unwrap().capabilities;
     assert!(caps.chat && !caps.tools && caps.structured_output);
     assert_eq!(caps.context_window, None);
+    // ...Ollama does not, until the administrator turns it on.
+    assert!(!caps.logprobs);
     // streaming_tools reaches the nodes only when set: absent, they follow tools.
     assert_eq!(caps.streaming_tools, None);
     let caps = &snap.deployment(&lossy).unwrap().capabilities;

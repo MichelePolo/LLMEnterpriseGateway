@@ -104,7 +104,7 @@ def store_answers(url: str) -> bool:
 
 def snapshot(provider_port: int, rate_key: str, conc_key: str) -> tuple[dict, str, str]:
     """The example snapshot with a fake provider, two models and two keys with limits."""
-    doc = json.loads((ROOT / "spec/fixtures/snapshot/0.10/example.json").read_text())
+    doc = json.loads((ROOT / "spec/fixtures/snapshot/0.11/example.json").read_text())
     for field in ("secrets",):
         doc.pop(field, None)
     doc["installation"].pop("chat", None)
