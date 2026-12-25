@@ -23,6 +23,7 @@ pub struct CanonicalResponse {
 }
 
 /// One alternative produced by the model.
+#[skip_serializing_none]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Choice {
@@ -30,6 +31,10 @@ pub struct Choice {
     /// Always an assistant message.
     pub output: Message,
     pub stop_reason: StopReason,
+    /// What the provider returned for a forwarded field, under the dialect's key
+    /// (`chat_completions`), since 0.2.2 (docs/spec/canonical-model.md#extensions).
+    #[serde(default)]
+    pub ext: Option<Extensions>,
 }
 
 /// Why the gateway changed or dropped something during translation.

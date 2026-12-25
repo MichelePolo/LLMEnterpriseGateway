@@ -174,7 +174,11 @@ politica lo chiede e lo manda come CloudEvent `lgw.payload.captured` a
 cifra con la chiave dati dell'organizzazione e lo cancella alla scadenza
 ([ADR-0025](adr/0025-cattura-e-archivio-dei-payload.md)). Di una risposta di embedding si
 salvano solo quanti vettori e di quante dimensioni, mai i vettori (`omitted: ["vectors"]`,
-schema 0.1.1 del payload; scelta di Michele del 2026-12-16).
+schema 0.1.1 del payload; scelta di Michele del 2026-12-16). Allo stesso modo una risposta
+di Chat Completions si salva senza `choices[].logprobs`, quelli dei
+[campi inoltrati](spec/inference-api.md#campi-inoltrati) (`omitted: ["logprobs"]`, schema
+0.1.3 del payload; scelta di Michele del 2026-12-25): la redazione lavora sul testo e non
+copre i token spezzati e i loro `bytes`.
 
 La risposta di uno stream si registra ricomposta (schema 0.1.2 del payload, fase 7.3): a
 fine risposta il nodo rimette insieme dagli eventi catturati il corpo che il dialetto

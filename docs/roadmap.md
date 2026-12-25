@@ -1928,7 +1928,15 @@ l'adattatore, con la capacità `logprobs` del deployment. Quello che il provider
 torna attraverso l'area di estensione. Le organizzazioni limitano l'uso con le policy Cedar
 (`context.extra_fields`), e il payload salvato non contiene i logprobs. Durante l'analisi è
 emerso che quattro campi noti di Chat Completions (`verbosity`, `prompt_cache_key`,
-`metadata`, `service_tier`) si perdono senza avviso: si correggono a parte, prima del codice.
+`metadata`, `service_tier`) si perdono senza avviso: corretti a parte lo stesso giorno, con
+una regola per campo ([mappature](spec/canonical-mappings.md#richiesta)).
+
+**Contratti:** le regole in [inference-api.md](spec/inference-api.md#campi-inoltrati); il
+modello canonico 0.2.2 (`Choice.ext` e l'evento `extension`) con il caso
+[13-logprobs](../spec/fixtures/canonical/0.2/13-logprobs/case.json); lo snapshot 0.11 con la
+capacità `logprobs`; il payload 0.1.3 con `omitted: ["logprobs"]`; `extra_fields` nella
+simulazione delle policy e nella [SPI](spec/spi.md). Lo schema Cedar cambia con il codice,
+perché il nodo lo include e oggi non passa ancora `extra_fields`.
 
 **Criterio di uscita:** `logprobs` arriva a un deployment OpenAI-compatibile e torna nella
 risposta, senza avviso. Con `mode=strict` la stessa richiesta passa verso quel deployment

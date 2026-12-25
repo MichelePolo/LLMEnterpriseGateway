@@ -380,9 +380,71 @@ nome che non è un identificatore semplice (lettere e cifre ASCII, `_` e `-`, al
 caratteri) e quelli oltre il sedicesimo diventano un solo campo `*`. Così gli avvisi di una
 richiesta restano pochi anche quando il corpo porta migliaia di campi inventati.
 
-L'inoltro dei campi sconosciuti verso le destinazioni che parlano Chat Completions, con un
-elenco di campi ammessi, è un passo successivo
-([roadmap](../roadmap.md#fase-85-inoltro-dei-campi-sconosciuti)).
+Fanno eccezione i campi dell'elenco qui sotto.
+
+#### Campi inoltrati
+
+Su Chat Completions il nodo inoltra i campi di un **elenco fisso**, scritto nel codice
+([ADR-0058](../adr/0058-elenco-dei-campi-inoltrati-su-chat-completions.md)). Un campo entra
+nell'elenco solo con un rilascio, dopo un esame che guarda costo, dati conservati presso il
+provider e chiamate verso l'esterno. Nessuna impostazione lo allarga.
+
+| Campo | Valore | Capacità | Restituisce | Esame |
+| --- | --- | --- | --- | --- |
+| `logprobs` | booleano | `logprobs` | `choices[].logprobs` | Nessun costo in più, niente conservato, nessuna chiamata esterna |
+| `top_logprobs` | intero da 0 a 20 | `logprobs` | Dentro `choices[].logprobs` | Come `logprobs` |
+
+**Ingresso.** Il nodo controlla il valore come per i campi noti: un tipo sbagliato o un
+numero fuori intervallo danno `400` con codice `invalid_request` e il nome del campo in
+`param` (`top_logprobs`). Un campo
+dell'elenco non è sconosciuto, quindi non dà l'avviso dei campi sconosciuti. Il valore
+viaggia nel modello canonico in `ext.chat_completions`
+([modello canonico](canonical-model.md#extensions)). Messages e Responses non hanno un
+elenco: lì i campi sconosciuti arrivano solo in inoltro fedele.
+
+**Destinazioni.** Un campo arriva a una destinazione quando il corpo che il nodo le manda è
+Chat Completions e il deployment ha la capacità della riga. Lo decide l'adattatore, che sa
+quale corpo manda ([SPI](spi.md)):
+
+| Destinazione | Riceve i campi dell'elenco |
+| --- | --- |
+| Server in casa (`openai_compatible`, Ollama, vLLM, LM Studio) | Sì, con la capacità |
+| OpenAI | Sì, con la capacità, sulla rotta Chat Completions di Bifrost |
+| OpenAI con ragionamento e strumenti a funzione | No: il nodo manda un corpo Responses ([bifrost.md](bifrost.md), regola 11) |
+| xAI, Google | No: la rotta unificata di Bifrost li scarta |
+| Anthropic | No: il corpo è Messages |
+
+La capacità `logprobs` arriva ai nodi dallo snapshot 0.11
+([configurazione](configuration.md#snapshot)). I valori di partenza sono nella
+[matrice](#valori-di-partenza-delle-capacità): sì per OpenAI e vLLM, no per gli altri.
+
+**Avvisi.** Verso una destinazione che riceve il campo non c'è avviso. Verso le altre il
+campo si perde con `parameter_dropped:<campo>`, come un campo sconosciuto, e in `strict` e
+`native` la destinazione esce dal piano. Così una richiesta con `logprobs: true` in
+`strict`, su una rotta con vLLM e Anthropic, va a vLLM, e il piano dice perché Anthropic è
+uscito.
+
+**Risposta.** Quello che il provider restituisce per un campo dell'elenco torna al client
+nello stesso posto: `choices[].logprobs` nella risposta intera e nei pezzi dello stream. Torna
+solo se la destinazione che ha risposto ha ricevuto il campo, e solo per i campi che la riga
+dichiara. Gli altri campi della risposta che il gateway non conosce restano fuori. Valgono i
+[limiti delle risposte dei provider](#limiti-delle-risposte-dei-provider).
+
+**Policy.** Le policy Cedar vedono i campi dell'elenco presenti nella richiesta in
+`context.extra_fields`, anche quelli che una destinazione poi non riceve
+([ADR-0026](../adr/0026-policy-cedar-sulle-destinazioni.md)). Per esempio, i logprobs solo
+verso i modelli in casa:
+
+```cedar
+forbid (principal, action == Lgw::Action::"infer", resource)
+when { context.extra_fields.contains("logprobs") && !resource.local };
+```
+
+**Payload.** La richiesta si salva intera. Dalla risposta salvata escono i campi restituiti
+per l'elenco, anche dalla risposta ricomposta di uno stream, e il record lo dichiara con
+`omitted: ["logprobs"]` ([osservabilità](../observability.md#payload-store)). La redazione
+lavora sul testo, mentre i token dei logprobs spezzano le parole e i loro `bytes` sono
+numeri: dai logprobs salvati si potrebbe ricostruire un testo redatto.
 
 ### Ricevuta
 

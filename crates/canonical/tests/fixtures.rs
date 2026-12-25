@@ -260,6 +260,12 @@ fn check_stream(events: &[StreamEvent], aborted: bool) -> Result<(), String> {
                     return Err("response_end before every choice ended".into());
                 }
             }
+            E::Extension { choice, .. } => {
+                let ch = choice.unwrap_or(0);
+                if ended.contains(&ch) {
+                    return Err(format!("extension after choice_end in choice {ch}"));
+                }
+            }
             E::ResponseStart { .. } => return Err("response_start repeated".into()),
             E::Usage { .. } | E::Keepalive | E::Error { .. } => {}
         }

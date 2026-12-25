@@ -3,7 +3,7 @@
   "$id": "https://github.com/MichelePolo/LLMEnterpriseGateway/spec/schemas/events/0.1/payload.schema.json",
   "title": "Payload registrato v0.1 (CloudEvents 1.0, formato JSON strutturato)",
   "description": "Emesso dal nodo alla fine di una richiesta la cui chiave ha una politica di logging che la registra (completo, o campionato ed estratto). Richiesta e risposta sono già redatte se la politica lo chiede. Viaggia con POST /distribution/v1/payloads, separato dagli eventi di consumo. Specifica: docs/observability.md#payload-store, ADR-0005 e ADR-0025.",
-  "$comment": "schema_version 0.1.2. La 0.1.1 aggiunge il dialetto embeddings e omitted nel corpo: la risposta di embedding si registra senza vettori. La 0.1.2 aggiunge reassembled nel corpo: la risposta di uno stream si registra ricomposta come JSON, redatta valore per valore.",
+  "$comment": "schema_version 0.1.3. La 0.1.1 aggiunge il dialetto embeddings e omitted nel corpo: la risposta di embedding si registra senza vettori. La 0.1.2 aggiunge reassembled nel corpo: la risposta di uno stream si registra ricomposta come JSON, redatta valore per valore. La 0.1.3 aggiunge logprobs a omitted: la risposta di Chat Completions si registra senza i logprobs dei campi inoltrati (ADR-0058).",
   "type": "object",
   "required": ["specversion", "id", "source", "type", "time", "datacontenttype", "dataschema", "subject", "data"],
   "properties": {
@@ -65,10 +65,10 @@
         "size_bytes": { "description": "Dimensione originale in byte, prima del taglio.", "type": "integer", "minimum": 0 },
         "truncated": { "description": "Vero se il corpo superava il limite (1 MiB) ed è stato tagliato.", "type": "boolean" },
         "omitted": {
-          "description": "Parti tolte di proposito prima del salvataggio. vectors: la risposta di embedding perde i vettori; ogni elemento di data tiene index e porta dimensions al posto di embedding. size_bytes resta la dimensione originale.",
+          "description": "Parti tolte di proposito prima del salvataggio. vectors: la risposta di embedding perde i vettori; ogni elemento di data tiene index e porta dimensions al posto di embedding. logprobs: dalla 0.1.3, la risposta di Chat Completions perde choices[].logprobs, che la redazione non copre (ADR-0058). size_bytes resta la dimensione originale.",
           "type": "array",
           "uniqueItems": true,
-          "items": { "enum": ["vectors"] }
+          "items": { "enum": ["vectors", "logprobs"] }
         },
         "reassembled": {
           "description": "Vero se content è la risposta ricomposta dagli eventi di uno stream (0.1.2): il corpo che il dialetto darebbe senza stream, con il testo dei delta unito, così la redazione vale anche per un dato spezzato fra più eventi. size_bytes resta la dimensione dello stream; con truncated vero mancano gli eventi oltre il limite. Assente: falso.",

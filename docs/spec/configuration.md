@@ -242,6 +242,19 @@ con strumenti il router toglie dalla rotta i deployment che la hanno falsa, come
 Assente vale come `tools`, il comportamento della 0.9, in cui il router non distingueva lo
 streaming. Il piano di controllo la mette solo quando è impostata.
 
+La versione 0.11 aggiunge, facoltativa, la capacità `logprobs` dei deployment
+([ADR-0058](../adr/0058-elenco-dei-campi-inoltrati-su-chat-completions.md)). Esisteva già
+nell'Admin API, ma il compilatore non la metteva nello snapshot. Con la 0.11 il deployment
+riceve i [campi inoltrati](inference-api.md#campi-inoltrati) che la chiedono, `logprobs` e
+`top_logprobs`; senza, il nodo li toglie con un avviso. Il router non la usa per togliere
+destinazioni, salvo in `strict` e `native`, dove conta l'avviso.
+
+Assente vale falso, il comportamento della 0.10, in cui nessun campo veniva inoltrato. Il
+piano di controllo la mette quando vale vero, dal valore del deployment o da quello di
+partenza della famiglia. Lo stato qui sopra resta quello della 0.10 finché il codice della
+fase 8.5 non legge la 0.11 ([JSON Schema 0.11](../../spec/schemas/snapshot/0.11/snapshot.schema.json),
+[esempio](../../spec/fixtures/snapshot/0.11/example.json)).
+
 ### Compatibilità tra versioni
 
 Regole di [ADR-0031](../adr/0031-compatibilita-snapshot-ed-eta-massima.md):

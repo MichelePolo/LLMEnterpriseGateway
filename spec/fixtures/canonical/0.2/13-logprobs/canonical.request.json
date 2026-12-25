@@ -1,0 +1,33 @@
+{
+  "id": "req_13",
+  "model": "chat-local",
+  "messages": [
+    {
+      "role": "user",
+      "content": [
+        {
+          "type": "text",
+          "text": "Sì o no?"
+        }
+      ]
+    }
+  ],
+  "generation": {
+    "max_output_tokens": 4
+  },
+  "stream": false,
+  "ext": {
+    "chat_completions": {
+      "logprobs": true,
+      "top_logprobs": 2
+    }
+  },
+  "client": {
+    "dialect": "chat_completions",
+    "api_key_id": "key_test_13",
+    "tenant": {
+      "organization_id": "org_default",
+      "project_id": "prj_default"
+    }
+  }
+}

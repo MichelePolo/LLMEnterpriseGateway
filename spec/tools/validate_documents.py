@@ -2,18 +2,18 @@
 
 Uso: python3 spec/tools/validate_documents.py
 
-Controlla gli esempi dello snapshot contro il loro schema (spec/fixtures/snapshot/0.9 e 0.10), ogni evento
+Controlla gli esempi dello snapshot contro il loro schema (spec/fixtures/snapshot/0.9, 0.10 e 0.11), ogni evento
 di consumo (spec/fixtures/events/0.1/usage-*.json e gli expected-usage-event.json dei casi
 del modello canonico) contro lo schema degli eventi di consumo e ogni payload registrato
 (spec/fixtures/events/0.1/payload-*.json) contro il suo schema. Esce con codice 1 se trova
 errori.
 
 Controlla anche la regola delle versioni minori (ADR-0031): gli esempi della minore
-precedente (spec/fixtures/snapshot/0.8 per la 0.9, 0.9 per la 0.10) devono essere validi per
+precedente (spec/fixtures/snapshot/0.8 per la 0.9, 0.9 per la 0.10, 0.10 per la 0.11) devono essere validi per
 lo schema della minore successiva una volta sostituita `schema_version`, cioè la nuova minore ha
 solo aggiunto campi facoltativi.
 
-Infine apre `secrets` degli esempi 0.8, 0.9 e 0.10 con i token finti dei nodi d'esempio e valida il
+Infine apre `secrets` degli esempi 0.8, 0.9, 0.10 e 0.11 con i token finti dei nodi d'esempio e valida il
 contenuto contro secrets.schema.json (ADR-0032), e fa lo stesso con la richiesta cifrata delle
 prove di connessione per un nodo (spec/fixtures/distribution/0.1, ADR-0035), che deve portare
 `typ` lgw-provider-test, e la prova stessa contro ProviderTestJob di distribution.yaml.
@@ -59,6 +59,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 SETS = [
     ("spec/schemas/snapshot/0.9/snapshot.schema.json", ["spec/fixtures/snapshot/0.9/*.json"]),
     ("spec/schemas/snapshot/0.10/snapshot.schema.json", ["spec/fixtures/snapshot/0.10/*.json"]),
+    ("spec/schemas/snapshot/0.11/snapshot.schema.json", ["spec/fixtures/snapshot/0.11/*.json"]),
     ("spec/schemas/events/0.1/usage.schema.json", ["spec/fixtures/events/0.1/usage-*.json", "spec/fixtures/canonical/0.2/*/expected-usage-event.json"]),
     ("spec/schemas/events/0.1/payload.schema.json", ["spec/fixtures/events/0.1/payload-*.json"]),
     ("spec/schemas/lgw/0.1/output.schema.json", ["spec/fixtures/lgw/0.1/*.json"]),
@@ -71,11 +72,13 @@ SETS = [
 SNAPSHOT_PREVIOUS_MINOR = [
     ("spec/schemas/snapshot/0.9/snapshot.schema.json", "spec/fixtures/snapshot/0.8/*.json", "0.9.0"),
     ("spec/schemas/snapshot/0.10/snapshot.schema.json", "spec/fixtures/snapshot/0.9/*.json", "0.10.0"),
+    ("spec/schemas/snapshot/0.11/snapshot.schema.json", "spec/fixtures/snapshot/0.10/*.json", "0.11.0"),
 ]
 SECRETS = [
     ("spec/schemas/snapshot/0.9/secrets.schema.json", "spec/fixtures/snapshot/0.8/*.json"),
     ("spec/schemas/snapshot/0.9/secrets.schema.json", "spec/fixtures/snapshot/0.9/*.json"),
     ("spec/schemas/snapshot/0.10/secrets.schema.json", "spec/fixtures/snapshot/0.10/*.json"),
+    ("spec/schemas/snapshot/0.11/secrets.schema.json", "spec/fixtures/snapshot/0.11/*.json"),
 ]
 CHAT_TOKENS = "spec/fixtures/chat/0.1/tokens.json"
 CONSTRAINT_VECTORS = "spec/fixtures/constraints/0.1/vectors.json"

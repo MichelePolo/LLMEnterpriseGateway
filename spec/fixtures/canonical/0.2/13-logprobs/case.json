@@ -1,0 +1,23 @@
+{
+  "schema_version": "0.2.2",
+  "case": "13-logprobs",
+  "description": "Campi inoltrati (ADR-0058): logprobs e top_logprobs vanno a un deployment vLLM, che li riceve, e choices[].logprobs torna al client, nella risposta intera e nello stream.",
+  "dialects": [
+    "chat_completions"
+  ],
+  "files": {
+    "chat_completions.request.json": "richiesta del client, con logprobs e top_logprobs",
+    "canonical.request.json": "forma canonica: i due campi in ext.chat_completions, nessun campo sconosciuto",
+    "chat_completions.provider-request.json": "corpo verso vLLM, con i due campi",
+    "chat_completions.provider-response.json": "risposta di vLLM con choices[].logprobs",
+    "canonical.response.json": "risposta canonica: logprobs in choices[].ext.chat_completions",
+    "chat_completions.response.json": "risposta verso il client, con choices[].logprobs",
+    "canonical.stream.json": "la stessa risposta in streaming: l'evento extension prima del delta dello stesso pezzo",
+    "chat_completions.stream.sse": "stream verso il client: logprobs nel pezzo del testo"
+  },
+  "expectations": [
+    "I due campi non entrano in unknown_fields e non danno avvisi verso vLLM con la capacità logprobs.",
+    "Verso Anthropic, o verso un deployment senza la capacità, il corpo non li porta e il piano dice parameter_dropped:logprobs e parameter_dropped:top_logprobs.",
+    "choices[].logprobs torna com'è nella risposta del provider, ma il payload salvato non lo contiene e dichiara omitted: [\"logprobs\"]."
+  ]
+}

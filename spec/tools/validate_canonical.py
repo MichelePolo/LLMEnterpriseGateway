@@ -15,7 +15,7 @@ VAL = {"request": v("request.schema.json"), "response": v("response.schema.json"
        "embedding-request": v("embedding-request.schema.json"),
        "embedding-response": v("embedding-response.schema.json")}
 errors = 0; checked = 0
-SUPPORTED_CASE_VERSIONS = ("0.1.0", "0.2.0")
+SUPPORTED_CASE_VERSIONS = ("0.1.0", "0.2.0", "0.2.2")
 def embedding_vectors(d):
     """The base64 vectors of the provider and of the client decode to the canonical float32 numbers."""
     canon = os.path.join(d, "canonical.embedding-response.json")

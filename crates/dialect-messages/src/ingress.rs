@@ -907,6 +907,7 @@ mod tests {
             model: "local-chat".into(),
             deployment: None,
             choices: vec![lgw_canonical::Choice {
+                ext: None,
                 index: 0,
                 output: Message {
                     role: Role::Assistant,
