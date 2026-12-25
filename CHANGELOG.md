@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.8.1](https://github.com/MichelePolo/LLMEnterpriseGateway/compare/v0.8.0...v0.8.1) (2026-12-25)
+
+
+### Correzioni
+
+* il nodo che ha appena preso una prova di capacità conta come occupato ([#166](https://github.com/MichelePolo/LLMEnterpriseGateway/issues/166)) ([b9ce339](https://github.com/MichelePolo/LLMEnterpriseGateway/commit/b9ce339b6f7d9a6567ad74a8c673f6a77c4ad5ce))
+
 ## [0.8.0](https://github.com/MichelePolo/LLMEnterpriseGateway/compare/v0.7.0...v0.8.0) (2026-12-25)
 
 
