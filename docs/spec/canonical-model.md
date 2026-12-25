@@ -1,7 +1,8 @@
 # Specifica: modello canonico (v0.2)
 
 **Stato: v0.2 (`0.2.1`) in uso** (la 0.2 aggiunge gli [embedding](#embedding), la 0.2.1 i
-vincoli della richiesta e i campi sconosciuti), con
+vincoli della richiesta e i campi sconosciuti); la `0.2.2`, con quello che torna per i
+[campi inoltrati](#extensions), è un contratto che aspetta il codice della fase 8.5. Con
 [JSON Schema](../../spec/schemas/canonical/0.2/) e
 [casi di andata e ritorno](../../spec/fixtures/canonical/0.2/README.md). Questo documento
 definisce entità, campi e regole del formato interno del gateway. Le tabelle campo per
@@ -227,6 +228,7 @@ fallback, verso un deployment senza supporto.
 | `index` | Da 0 a `n - 1` |
 | `output` | Un `Message` con ruolo `assistant` |
 | `stop_reason` | `StopReason` di questa scelta |
+| `ext` | `Extensions` della scelta, dalla 0.2.2: quello che il provider restituisce per un campo inoltrato ([sotto](#extensions)) |
 
 ### `StopReason`
 
@@ -278,6 +280,7 @@ alternarsi, ma dentro ogni scelta valgono le stesse regole d'ordine.
 | `block_end` | `index`, **blocco completo** | Obbligatorio: serve a Codex (`output_item.done`) e ai filtri |
 | `usage` | `Usage` parziale o finale | |
 | `keepalive` | | Si traduce nei `ping` di Anthropic; non va mai filtrato |
+| `extension` | `choice`, `ext` | Dalla 0.2.2: valori di `Extensions` di una scelta. Arriva subito prima dei delta dello stesso pezzo del provider, dopo un eventuale `block_start`; il dialetto li rimette nel pezzo che rende per quella scelta ([sotto](#extensions)) |
 | `choice_end` | `choice`, `stop_reason` | Fine di una scelta |
 | `response_end` | `usage` finale | Sempre ultimo in caso di successo, dopo tutti i `choice_end` |
 | `error` | `CanonicalError` | Ultimo in caso di errore durante lo stream |
@@ -395,8 +398,8 @@ Regole:
 
 ### Versionamento
 
-Il modello canonico ha una versione semantica (`MAJOR.MINOR.PATCH`, ora `0.2.1`; la 0.2
-aggiunge gli embedding e il dialetto `embeddings`, la 0.2.1 `ClientContext.constraints`, `ClientContext.unknown_fields` e `CanonicalError.code`). Gli
+Il modello canonico ha una versione semantica (`MAJOR.MINOR.PATCH`, ora `0.2.1`, con la `0.2.2` in arrivo; la 0.2
+aggiunge gli embedding e il dialetto `embeddings`, la 0.2.1 `ClientContext.constraints`, `ClientContext.unknown_fields` e `CanonicalError.code`, la 0.2.2 `Choice.ext` e l'evento `extension`). Gli
 oggetti in memoria non la portano. La versione si scrive solo dove il dato esce dalla
 memoria, sempre attraverso un'unica funzione di serializzazione verificata dai test:
 
@@ -423,6 +426,22 @@ Mappa con chiavi per dialetto o provider (`openai`, `anthropic`, `xai`, `google`
 valori JSON grezzi. Contiene i campi che il modello non rappresenta ancora. Un adattatore
 legge solo la propria chiave e ignora le altre; un campo che passa stabilmente in
 un'estensione è candidato a entrare nel modello nella versione successiva.
+
+Il primo uso è quello dei [campi inoltrati](inference-api.md#campi-inoltrati) di Chat
+Completions ([ADR-0058](../adr/0058-elenco-dei-campi-inoltrati-su-chat-completions.md)),
+con la chiave `chat_completions`:
+
+- **Richiesta.** `CanonicalRequest.ext.chat_completions` porta i campi dell'elenco con il
+  loro valore, già controllato, per esempio `{"logprobs": true, "top_logprobs": 2}`.
+  L'adattatore li scrive nel corpo solo verso le destinazioni che li ricevono.
+- **Risposta.** `Choice.ext.chat_completions` porta quello che il provider restituisce per
+  quei campi, così come l'ha scritto: `{"logprobs": {...}}`. L'adattatore copia solo i campi
+  dichiarati dall'elenco, e solo se ha inoltrato il campo che li chiede.
+- **Stream.** Un evento `extension` porta gli stessi valori di un pezzo del provider, con
+  l'indice della scelta. Arriva subito prima dei delta dello stesso pezzo, dopo un
+  eventuale `block_start`: il dialetto Chat lo tiene finché rende il pezzo successivo di
+  quella scelta, nello stesso giro, e lo mette in `choices[].logprobs`. Se la risposta
+  finisce prima, il dialetto rende un pezzo con il solo `logprobs`.
 
 ## Esempio (illustrativo)
 

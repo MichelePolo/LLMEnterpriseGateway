@@ -1,0 +1,12 @@
+{
+  "model": "chat-local",
+  "messages": [
+    {
+      "role": "user",
+      "content": "Sì o no?"
+    }
+  ],
+  "max_completion_tokens": 4,
+  "logprobs": true,
+  "top_logprobs": 2
+}

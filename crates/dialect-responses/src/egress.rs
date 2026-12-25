@@ -592,6 +592,7 @@ pub fn parse_response(
         model,
         deployment: Some(origin),
         choices: vec![Choice {
+            ext: None,
             index: 0,
             output: Message {
                 role: Role::Assistant,

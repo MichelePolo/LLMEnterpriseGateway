@@ -912,6 +912,16 @@ components:
           type: integer
         logprobs:
           type: boolean
+          description: |
+            A forwarded field (docs/spec/inference-api.md#campi-inoltrati): it reaches the
+            destinations whose body is Chat Completions and that have the `logprobs`
+            capability, and `choices[].logprobs` comes back. Elsewhere it is dropped with the
+            warning `parameter_dropped:logprobs`.
+        top_logprobs:
+          type: integer
+          minimum: 0
+          maximum: 20
+          description: A forwarded field, like `logprobs`.
         user:
           type: string
           description: Recorded as end-user id in audit and usage events.
@@ -947,9 +957,17 @@ components:
               finish_reason:
                 type: [string, 'null']
                 examples: [stop, length, tool_calls, content_filter]
+              logprobs:
+                $ref: '#/components/schemas/ChatLogprobs'
             additionalProperties: true
         usage:
           $ref: '#/components/schemas/OpenAIChatUsage'
+      additionalProperties: true
+    ChatLogprobs:
+      description: |
+        As the provider wrote it. Present only when the client asked for `logprobs` and the
+        destination that answered received the field (docs/spec/inference-api.md#campi-inoltrati).
+      type: [object, 'null']
       additionalProperties: true
     ChatCompletionChunk:
       type: object
@@ -967,6 +985,9 @@ components:
           type: array
           items:
             type: object
+            properties:
+              logprobs:
+                $ref: '#/components/schemas/ChatLogprobs'
             additionalProperties: true
         usage:
           oneOf:

@@ -3,7 +3,9 @@
 use serde::{Deserialize, Serialize};
 use serde_with::skip_serializing_none;
 
-use crate::{CanonicalError, ContentBlock, InputKind, ProviderOrigin, StopReason, Usage, Warning};
+use crate::{
+    CanonicalError, ContentBlock, Extensions, InputKind, ProviderOrigin, StopReason, Usage, Warning,
+};
 
 /// One event of a canonical stream. A stream starts with `response_start` and ends
 /// with `response_end` or `error`.
@@ -58,6 +60,12 @@ pub enum StreamEvent {
         usage: Usage,
     },
     Keepalive,
+    /// Extension values of a choice from one provider chunk, since 0.2.2: right before the
+    /// deltas of the same chunk (docs/spec/canonical-model.md#extensions).
+    Extension {
+        choice: Option<u32>,
+        ext: Extensions,
+    },
     ChoiceEnd {
         choice: Option<u32>,
         stop_reason: StopReason,

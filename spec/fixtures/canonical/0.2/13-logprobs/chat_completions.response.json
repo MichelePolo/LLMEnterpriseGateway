@@ -1,0 +1,53 @@
+{
+  "id": "resp_13",
+  "object": "chat.completion",
+  "created": 1765497600,
+  "model": "chat-local",
+  "choices": [
+    {
+      "index": 0,
+      "finish_reason": "stop",
+      "message": {
+        "role": "assistant",
+        "content": "Sì"
+      },
+      "logprobs": {
+        "content": [
+          {
+            "token": "Sì",
+            "logprob": -0.105,
+            "bytes": [
+              83,
+              195,
+              172
+            ],
+            "top_logprobs": [
+              {
+                "token": "Sì",
+                "logprob": -0.105,
+                "bytes": [
+                  83,
+                  195,
+                  172
+                ]
+              },
+              {
+                "token": "No",
+                "logprob": -2.302,
+                "bytes": [
+                  78,
+                  111
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "usage": {
+    "prompt_tokens": 9,
+    "completion_tokens": 1,
+    "total_tokens": 10
+  }
+}

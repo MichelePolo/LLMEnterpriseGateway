@@ -42,6 +42,7 @@ gateway: il confronto li ignora.
 | [10-pause-turn](10-pause-turn/case.json) | `pause_turn` e strumento ospitato | Messages |
 | [11-multiple-choices](11-multiple-choices/case.json) | `n = 2` in streaming ed errore quando non consentito | Chat |
 | [12-embeddings](12-embeddings/case.json) | Due testi con vettori in base64 e `dimensions`, ingresso a token, modello logico senza deployment di embedding | Embeddings |
+| [13-logprobs](13-logprobs/case.json) | Campi inoltrati (dalla 0.2.2): `logprobs` e `top_logprobs` verso vLLM e `choices[].logprobs` di ritorno, anche nello stream | Chat |
 
 ## Cosa manca
 

@@ -27,6 +27,7 @@ Traduce dal [modello canonico](canonical-model.md) a un provider (o a un proxy) 
 | Salute | Sonda leggera per l'health checker; oggi nessuno la chiama, perché il router non usa lo stato di salute ([ADR-0028](../adr/0028-salute-dei-provider-dal-ledger.md)) |
 | Avvisi prima della chiamata | Opzionale (dalla 0.5.0, [ADR-0054](../adr/0054-vincoli-della-richiesta-e-ricevuta.md)): `request_warnings(deployment, richiesta)` calcola la traduzione verso il deployment senza chiamarlo e restituisce gli avvisi che la richiesta riceverebbe; vuoto se la traduzione è senza perdite. Serve alle modalità `strict` e `native` e all'anteprima. Default: `None`, «non lo so», e la modalità `strict` toglie il deployment dal piano. Una traduzione che fallisce vale `None`: la chiamata fallirebbe comunque |
 | Inoltro fedele | Opzionale ([ADR-0008](../adr/0008-client-cli-coding-e-responses.md)): `can_forward(deployment, dialetto)` dice se il deployment accetta il corpo del client senza traduzione; `forward` lo inoltra e restituisce il corpo del provider, intero o come flusso di byte. Default: non supportato |
+| Campi inoltrati | Opzionale (dalla fase 8.5, [ADR-0058](../adr/0058-elenco-dei-campi-inoltrati-su-chat-completions.md)): `extra_fields(deployment, richiesta)` dice quali [campi inoltrati](inference-api.md#campi-inoltrati) presenti in `ext.chat_completions` porterà il corpo verso quel deployment. Li porta solo un corpo Chat Completions, solo con la capacità che la riga dell'elenco chiede; gli altri diventano avvisi `parameter_dropped`, calcolati dal nucleo. L'adattatore che li porta copia nella risposta (`Choice.ext`, eventi `extension`) solo i campi che l'elenco dichiara. Default: nessuno |
 
 Versione dell'SPI: 0.5.0 (la 0.2 aggiunge l'inoltro fedele, con default che non rompono gli
 adattatori esistenti). La 0.3.0, con la 6.5e, aggiunge `embed`, anch'esso con un default, e passa alla
@@ -40,7 +41,10 @@ la manda nella forma che il suo provider vuole, e un plugin compilato contro la 
 ricompilato. La 0.5.0, con la 8.1, aggiunge `request_warnings`, con un default che non
 rompe gli adattatori esistenti: un adattatore che non lo implementa resta escluso solo dalle
 richieste in modalità `strict` o `native`. Lo implementano `bifrost` e `openai-compatible`,
-per tutte le loro famiglie.
+per tutte le loro famiglie. La fase 8.5 aggiunge `extra_fields`, anche questo con un default
+che non rompe niente: un adattatore che non lo implementa non riceve i campi inoltrati, e la
+richiesta riceve gli avvisi. Lo implementeranno `openai-compatible` (i server in casa) e
+`bifrost` (OpenAI sulla rotta Chat Completions).
 Implementano `embed`: `bifrost` per OpenAI e `openai-compatible` per Ollama, vLLM e LM
 Studio.
 

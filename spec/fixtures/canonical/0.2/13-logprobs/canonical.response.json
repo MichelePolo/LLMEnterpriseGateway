@@ -1,0 +1,66 @@
+{
+  "id": "resp_13",
+  "provider_response_id": "chatcmpl-vllm-13",
+  "model": "chat-local",
+  "deployment": {
+    "family": "openai_compatible",
+    "deployment": "dep_vllm_local",
+    "model": "qwen3-8b"
+  },
+  "choices": [
+    {
+      "index": 0,
+      "stop_reason": "end_turn",
+      "output": {
+        "role": "assistant",
+        "content": [
+          {
+            "type": "text",
+            "text": "Sì"
+          }
+        ]
+      },
+      "ext": {
+        "chat_completions": {
+          "logprobs": {
+            "content": [
+              {
+                "token": "Sì",
+                "logprob": -0.105,
+                "bytes": [
+                  83,
+                  195,
+                  172
+                ],
+                "top_logprobs": [
+                  {
+                    "token": "Sì",
+                    "logprob": -0.105,
+                    "bytes": [
+                      83,
+                      195,
+                      172
+                    ]
+                  },
+                  {
+                    "token": "No",
+                    "logprob": -2.302,
+                    "bytes": [
+                      78,
+                      111
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    }
+  ],
+  "usage": {
+    "input_tokens": 9,
+    "output_tokens": 1,
+    "source": "provider"
+  }
+}

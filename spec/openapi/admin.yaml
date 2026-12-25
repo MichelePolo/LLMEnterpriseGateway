@@ -4183,6 +4183,10 @@ components:
           type: boolean
         logprobs:
           type: boolean
+          description: |
+            Receives the forwarded fields that ask for it (`logprobs`, `top_logprobs`) and
+            returns `choices[].logprobs`; without it the node drops them with a warning
+            (docs/spec/inference-api.md#campi-inoltrati). Reaches the nodes from snapshot 0.11.
         supports_n:
           type: boolean
           description: Native multiple choices (`n > 1`).
@@ -5095,6 +5099,15 @@ components:
         max_output_tokens:
           type: integer
           minimum: 0
+        extra_fields:
+          type: array
+          uniqueItems: true
+          description: |
+            Forwarded fields present in the simulated request, as the rules read them in
+            `context.extra_fields` (docs/spec/inference-api.md#campi-inoltrati). Empty when absent.
+          items:
+            type: string
+            enum: [logprobs, top_logprobs]
         at:
           $ref: '#/components/schemas/Timestamp'
           description: Time of the simulated request (hour and weekday in UTC); now when absent.
@@ -5147,6 +5160,11 @@ components:
               maximum: 7
             max_output_tokens:
               type: [integer, 'null']
+            extra_fields:
+              type: array
+              description: The forwarded fields of the request; present once the node reads them (phase 8.5).
+              items:
+                type: string
         targets:
           type: array
           items:

@@ -1,0 +1,12 @@
+{
+  "model": "qwen3-8b",
+  "messages": [
+    {
+      "role": "user",
+      "content": "Sì o no?"
+    }
+  ],
+  "max_tokens": 4,
+  "logprobs": true,
+  "top_logprobs": 2
+}

@@ -545,6 +545,7 @@ pub fn parse_response(
                 ));
             }
             Choice {
+                ext: None,
                 index: c
                     .get("index")
                     .and_then(Value::as_u64)

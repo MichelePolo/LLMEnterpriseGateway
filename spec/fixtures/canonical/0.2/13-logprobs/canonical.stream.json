@@ -1,0 +1,88 @@
+[
+  {
+    "type": "response_start",
+    "id": "resp_13",
+    "model": "chat-local",
+    "deployment": {
+      "family": "openai_compatible",
+      "deployment": "dep_vllm_local",
+      "model": "qwen3-8b"
+    }
+  },
+  {
+    "type": "block_start",
+    "choice": 0,
+    "index": 0,
+    "block": {
+      "type": "text"
+    }
+  },
+  {
+    "type": "extension",
+    "choice": 0,
+    "ext": {
+      "chat_completions": {
+        "logprobs": {
+          "content": [
+            {
+              "token": "Sì",
+              "logprob": -0.105,
+              "bytes": [
+                83,
+                195,
+                172
+              ],
+              "top_logprobs": [
+                {
+                  "token": "Sì",
+                  "logprob": -0.105,
+                  "bytes": [
+                    83,
+                    195,
+                    172
+                  ]
+                },
+                {
+                  "token": "No",
+                  "logprob": -2.302,
+                  "bytes": [
+                    78,
+                    111
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      }
+    }
+  },
+  {
+    "type": "text_delta",
+    "choice": 0,
+    "index": 0,
+    "text": "Sì"
+  },
+  {
+    "type": "block_end",
+    "choice": 0,
+    "index": 0,
+    "block": {
+      "type": "text",
+      "text": "Sì"
+    }
+  },
+  {
+    "type": "choice_end",
+    "choice": 0,
+    "stop_reason": "end_turn"
+  },
+  {
+    "type": "response_end",
+    "usage": {
+      "input_tokens": 9,
+      "output_tokens": 1,
+      "source": "provider"
+    }
+  }
+]
