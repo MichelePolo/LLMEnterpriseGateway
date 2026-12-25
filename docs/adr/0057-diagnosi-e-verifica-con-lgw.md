@@ -1,11 +1,12 @@
 # ADR-0057: Diagnosi e verifica dopo un aggiornamento con `lgw`
 
-- **Stato:** Proposto
-- **Data:** 2026-12-25
+- **Stato:** Accettato
+- **Data:** 2026-12-25 (accettato lo stesso giorno)
 - **Decisori:** Michele Polo (scelte del 2026-12-25: la diagnosi è un comando di `lgw`
   che compone ciò che esiste; la verifica fa richieste vere solo verso i modelli serviti
   in casa, salvo un'opzione esplicita; usa una chiave temporanea creata da `lgw`; salva
-  l'esito e lo confronta con il precedente); dettagli proposti dall'agente
+  l'esito e lo confronta con il precedente; accettazione con «Accetto» dello stesso giorno);
+  dettagli proposti dall'agente
 
 ## Contesto
 
@@ -127,7 +128,7 @@ modello.
 - La chiave si chiama `lgw verify <data e ora>` e scade dopo il `--timeout` più 5 minuti.
 - Il segreto resta in memoria: mai su disco, mai nell'uscita.
 - Prima delle richieste, `lgw` aspetta che i nodi attivi abbiano applicato la versione
-  della configurazione con la chiave (`x-gateway-config-version`).
+  corrente della configurazione, che comprende la chiave.
 - Alla fine revoca le chiavi, anche dopo un errore. Se `lgw` muore prima, le chiavi
   scadono da sole.
 - Le chiavi revocate restano nell'elenco, con il loro audit.

@@ -19,7 +19,7 @@ diagnosi della guida d'installazione devono avere gli stessi, e un test lo contr
 | `--dir <cartella>` | La cartella dell'installazione, predefinita `/opt/lgw` |
 | `--json` | Su stdout un solo oggetto JSON, descritto sotto. I messaggi di avanzamento vanno su stderr, in testo |
 | `--confirm` | Solo per i comandi H5: senza, il comando spiega cosa farebbe e non fa nulla |
-| `--timeout <secondi>` | Per i comandi che aspettano un servizio pronto (`install`, `reconfigure`, `upgrade`, `rollback`, `restore`) e per `confine`, che aspetta le ricevute; predefinito `300` |
+| `--timeout <secondi>` | Per i comandi che aspettano un servizio pronto (`install`, `reconfigure`, `upgrade`, `rollback`, `restore`), per `confine`, che aspetta le ricevute, e per `verify`, per tutta la verifica; predefinito `300` |
 
 Senza `--json` l'uscita è testo in italiano, per le persone. La forma del testo non è un
 contratto.
@@ -43,6 +43,8 @@ contratto.
 | `field` | | `<puntatore>`: legge un documento JSON da stdin e ne stampa un valore ([sotto](#lgw-field)) |
 | `client` | | `<cli>` (`claude-code`, `codex`, `aider`, `opencode`, `pi`), `--key-file`, obbligatoria; `--url`, `--model` (ripetibile), `--default-model`, `--bin-dir`, `--config-dir` ([sotto](#lgw-client)) |
 | `confine` | | `--image` e `--key-file`, obbligatorie; `--url`, `--env` (ripetibile), `--allow` (ripetibile), `--gateway-unavailable`, `--token-file`, `--key-id`, `--admin-url`, `--require-local`, poi `--` e il comando ([sotto](#lgw-confine)) |
+| `diagnose` | | `--since <durata>`, predefinito `1h` ([sotto](#lgw-diagnose)) |
+| `verify` | | `--allow-remote`, `--baseline <file>` ([sotto](#lgw-verify)) |
 | `version` | | |
 
 - `check` esegue tutti i controlli e li riporta tutti, anche dopo il primo che non passa:
@@ -581,6 +583,211 @@ l'orologio del gateway) al momento della lettura
 - vede solo i percorsi che il comando esercita: per i ripieghi serve una seconda
   esecuzione con `--gateway-unavailable`.
 
+## `lgw diagnose`
+
+`lgw diagnose` raccoglie lo stato dell'installazione in un documento senza segreti, che un
+agente sa leggere e che si può incollare in una segnalazione
+([ADR-0057](../adr/0057-diagnosi-e-verifica-con-lgw.md)). Non cambia nulla, `changed` è
+sempre `false`, e non prende il lock: si può lanciare anche mentre un altro `lgw` lavora.
+
+```sh
+lgw diagnose --json --since 2h
+```
+
+### Cosa raccoglie
+
+| Parte di `result` | Da dove | Contenuto |
+| --- | --- | --- |
+| `installation` | `state.json` e compose | La stessa forma del `result` di `lgw status` |
+| `nodes` | `GET /installation/nodes` | Per nodo: id, nome, slot (`a` e `b` per i nodi di `lgw`, `gateway-a` e `gateway-b`; `null` per gli altri), se è il nodo dello slot attivo, revocato, ultimo contatto e secondi da allora, snapshot applicato, `reads_credentials` |
+| `organizations[].config` | `GET /organizations/{id}/config/propagation` | Versione della configurazione, nodi attivi e nodi che l'hanno applicata |
+| `organizations[].providers` | `GET /organizations/{id}/providers` | Per provider: id, nome, famiglia, `on_premises`, `base_url` ridotto (sotto), abilitato, salute con i suoi numeri |
+| `organizations[].usage` | `GET /usage` con `granularity=total` e `group_by=deployment,provider` | Per deployment, con la famiglia del suo provider: richieste ed errori nella finestra. Le richieste fallite prima di scegliere un deployment hanno `deployment_id` nullo |
+| `organizations[].recent_errors` | `GET /usage/receipts` | Le 20 ricevute più recenti della finestra con stato `error` |
+
+- La finestra va da `--since` fa fino a ora, con la sintassi di `lgw logs` (`45s`, `10m`,
+  `2h`, `1h30m`), al più 31 giorni, il limite delle ricevute (`usage.invalid`).
+  `result.from` e `result.to` la riportano.
+- Ogni elenco dell'Admin API si legge fino all'ultima pagina, tranne le ricevute: dalla
+  più recente, al più 1000 per organizzazione. `receipts_scanned` dice quante ne ha
+  lette, `receipts_truncated` se ce n'erano altre.
+- Le organizzazioni sono tutte, anche quelle disabilitate, con il loro `status`.
+
+### Senza segreti
+
+- Nessun token, chiave, prompt o risposta: l'Admin API non li restituisce, e `lgw` non
+  legge i payload.
+- Di una ricevuta solo:
+  - id della richiesta, momento, modello, dialetto;
+  - stato HTTP, categoria d'errore;
+  - deployment dell'ultimo tentativo, id della chiave.
+
+  Mai `user_id`.
+- Di `base_url` solo schema, host, porta e percorso: credenziali e query si tolgono.
+- Niente log: per quelli c'è `lgw logs`.
+
+### Se qualcosa non risponde
+
+- Se l'Admin API non risponde, o risponde con un `5xx`, il comando riesce lo stesso: la
+  diagnosi serve proprio quando qualcosa è rotto. `result.admin_api` è `unavailable`,
+  `nodes` e `organizations` sono `null`, e c'è l'avviso `diagnose.api_unavailable`.
+- Un `4xx` dell'Admin API è invece `api.request_refused`: il token di amministrazione non
+  vale più.
+- Docker che non risponde è `docker.unreachable`, come per `lgw status`.
+
+### Avvisi
+
+Ciò che va guardato diventa un avviso, uno per codice. Il messaggio nomina i casi, al più
+10; `result` li ha tutti.
+
+- `diagnose.service_not_ready`: un servizio non è `running`, o non è pronto. Gateway e
+  Bifrost dello slot inattivo sono spenti per scelta, e non contano.
+- `diagnose.node_silent`: un nodo non revocato non ha mai chiesto lo snapshot, o non lo
+  chiede da più di 90 secondi. Non conta il nodo dello slot inattivo.
+- `diagnose.node_without_credentials`: un nodo non revocato ha `reads_credentials`
+  falso.
+- `diagnose.config_not_applied`: un'organizzazione attiva ha nodi attivi che non hanno
+  applicato la sua configurazione, o non ha nodi attivi. Subito dopo una modifica può
+  essere questione di secondi.
+- `diagnose.provider_unhealthy`: un provider abilitato è `degraded` o `down`.
+- `diagnose.deployment_failing`: un deployment ha avuto richieste nella finestra, e sono
+  fallite tutte.
+- `diagnose.api_unavailable`: l'Admin API non risponde.
+
+## `lgw verify`
+
+`lgw verify` controlla che ogni modello logico risponda, e lo confronta con la volta prima
+([ADR-0057](../adr/0057-diagnosi-e-verifica-con-lgw.md)). La guida lo fa lanciare prima e
+dopo `lgw upgrade` ([aggiornamento.md](../install/aggiornamento.md)).
+
+```sh
+lgw verify --json
+```
+
+### Opzioni
+
+| Opzione | Effetto |
+| --- | --- |
+| `--allow-remote` | La richiesta vera parte anche verso i modelli serviti fuori casa, che possono costare. Senza, solo verso quelli in casa |
+| `--baseline <file>` | Il riferimento del confronto: un'uscita salvata di `lgw verify`. Senza, l'ultima salvata in `verify/` |
+
+`--timeout` vale per tutta la verifica: l'attesa della configurazione nei nodi, le
+richieste e le ricevute.
+
+### Cosa fa
+
+1. Controlla la versione dell'installazione. Serve la 0.6.0 o una successiva, per
+   anteprima e ricevute (`verify.unsupported`): un nodo più vecchio ignorerebbe
+   `x-gateway-dry-run` e farebbe una richiesta vera. Poi prende il lock
+   dell'installazione.
+2. Legge le organizzazioni attive, con i loro modelli logici abilitati e i progetti.
+   Senza modelli si ferma qui, con l'avviso `verify.no_models`, e non salva nulla.
+3. Crea una chiave temporanea per ogni progetto che serve:
+   - il progetto predefinito dell'organizzazione, per i modelli che vede;
+   - per un modello che non vede, il primo dei suoi `project_ids`.
+
+   La chiave si chiama `lgw verify <data e ora>` e scade dopo il `--timeout` più 5
+   minuti. Il segreto resta in memoria: mai su disco, mai nell'uscita.
+4. Aspetta che i nodi attivi abbiano applicato la configurazione con le chiavi: la
+   versione corrente di ogni organizzazione dopo la creazione, che le comprende, letta
+   con `GET /organizations/{id}/config/propagation`. Senza nodi attivi, o se non succede
+   in tempo, è `node.not_ready`.
+5. Per ogni modello, al nodo dello slot attivo su `127.0.0.1`, la porta di `lgw status`:
+   1. L'anteprima in Chat Completions, con `x-gateway-dry-run: ?1` e senza vincoli.
+   2. Se l'anteprima toglie tutte le destinazioni perché manca la capacità `chat`,
+      l'anteprima negli embeddings. È il piano del gateway a decidere il dialetto.
+   3. La richiesta vera, nel dialetto dell'anteprima:
+      - in Chat Completions,
+        `{"model": "<nome>", "messages": [{"role": "user", "content": "Reply with the word ok."}], "max_tokens": 16}`;
+      - negli embeddings, `{"model": "<nome>", "input": "lgw verify"}`.
+
+      Senza `--allow-remote` porta `x-gateway-constraints: local`, così un ripiego non
+      esce di casa. E parte solo se l'anteprima ha almeno una destinazione pianificata
+      con `local` vero: altrimenti è `skipped`, con l'avviso `verify.remote_skipped`. Con
+      un errore nell'anteprima non parte.
+
+   Su un `429`, `lgw` aspetta il `retry-after`, 5 secondi se manca, e riprova una volta,
+   entro il `--timeout`.
+6. Revoca le chiavi, anche dopo un errore. Se `lgw` muore prima, scadono da sole.
+7. Legge le ricevute delle chiavi con `GET /usage/receipts?key_id=`, da 60 secondi prima
+   dell'inizio, ogni 2 secondi, finché ha quella di ogni richiesta vera, entro il
+   `--timeout`. Una ricevuta che manca lascia `receipt` nullo, con l'avviso
+   `verify.receipts_missing`: di solito il nodo non riesce a consegnare gli eventi di
+   consumo.
+8. Confronta con il riferimento, salva l'uscita e la stampa.
+
+### L'esito di un modello
+
+`result.models` ha un elemento per modello:
+
+| Campo | Contenuto |
+| --- | --- |
+| `organization_id`, `model_id`, `model` | Il modello logico, con il suo nome |
+| `project_id` | Il progetto della chiave usata |
+| `dialect` | `chat_completions` o `embeddings` |
+| `preview.error` | `null` se il piano ha almeno un tentativo. Altrimenti il codice di `error` del piano, oppure `http_<stato>` se l'anteprima non ha risposto con un piano, per esempio `http_404` per un modello che la chiave non vede |
+| `preview.destinations` | Le destinazioni pianificate, nell'ordine del piano: `deployment_id`, `provider_family`, `local`, `translated` |
+| `request.status` | `success`, `error` o `skipped` |
+| `request.skipped_reason` | Con `skipped`: `remote`, modello servito solo fuori casa, o `preview_error` |
+| `request.http_status`, `request.request_id` | Della risposta, quando la richiesta è partita |
+| `receipt` | Dalla ricevuta: `local`, `error_category` e `warnings`, i codici degli avvisi senza ripetizioni e in ordine. `null` senza richiesta o senza ricevuta |
+| `comparison` | Il confronto con il riferimento, sotto. `null` senza riferimento |
+
+`result.summary` conta modelli, riusciti, falliti, saltati, regressioni e modelli
+cambiati.
+
+### Il confronto
+
+I modelli si confrontano per `model_id`. Un modello **riesce** se `preview.error` è
+nullo e `request.status` non è `error`. Un modello **resta in casa** nel piano se ha
+almeno una destinazione pianificata e sono tutte con `local` vero; nella ricevuta, se
+`receipt.local` è vero.
+
+| Campo | Come si confronta |
+| --- | --- |
+| `preview.error` | Uguale |
+| `preview.destinations` | Come insieme di `deployment_id`, `local` e `translated`: con la strategia `weighted` l'ordine cambia da una richiesta all'altra |
+| `request.status` | Uguale |
+| `receipt.local`, `receipt.error_category`, `receipt.warnings` | Uguali, solo quando c'è la ricevuta in tutti e due gli esiti |
+
+Il deployment del tentativo non si confronta, per lo stesso motivo dell'ordine.
+
+`comparison.status` vale:
+
+- `regression`, se il modello prima riusciva e ora no, oppure prima restava in casa, nel
+  piano o nella ricevuta, e ora no;
+- `changed`, per ogni altra differenza: avviso `verify.changed`;
+- `same`, senza differenze;
+- `new`, per un modello che il riferimento non ha.
+
+`comparison.changes` elenca le differenze, con `field`, `before` e `after`. I modelli
+del riferimento che non ci sono più vanno in `result.removed`, con l'avviso
+`verify.changed`. Un modello che fallisce come prima, o che è nuovo e fallisce, ha
+l'avviso `verify.model_failing`.
+
+### Il salvataggio
+
+- L'uscita JSON intera, anche senza `--json`, si salva in `verify/<data e ora>.json`
+  nella cartella dell'installazione, con mode 600: `result.saved_to` la nomina. `lgw`
+  tiene gli ultimi 20 file di `verify/`.
+- Il riferimento predefinito è il file più recente di `verify/` prima di questa
+  esecuzione. `result.baseline` ne riporta file, inizio e versione dell'installazione,
+  o è `null`.
+- Senza riferimento c'è l'avviso `verify.no_baseline`, e questo esito diventa il
+  riferimento della volta dopo. Un file di `verify/` che non si legge, o che non è
+  un'uscita di `lgw verify`, si salta con lo stesso avviso. Con `--baseline` è invece
+  `verify.baseline_invalid`.
+
+### Esito
+
+- `verify.regression` (uscita `8`): almeno una regressione. `details.models` le elenca,
+  con organizzazione, modello e campi. `result` c'è, ed è salvato come gli altri.
+  Tornare indietro resta una decisione: `rollback` è H5.
+- Altrimenti `ok` è `true`, anche con modelli che falliscono come prima
+  (`verify.model_failing`) o che sono cambiati (`verify.changed`).
+- `changed` è `false`: la configurazione resta quella di prima. Restano le chiavi
+  revocate nell'elenco, con il loro audit, e il file dell'esito.
+
 ## Uscita JSON
 
 Un oggetto, sempre con la stessa forma:
@@ -593,7 +800,7 @@ Un oggetto, sempre con la stessa forma:
 | `lgw_version` | La versione di `lgw` |
 | `changed` | `true` se il comando ha cambiato qualcosa. Un comando ripetuto con successo dà `ok: true`, `changed: false` |
 | `exit_code` | Lo stesso codice d'uscita del processo. Con `ok: true` è `0`, salvo per `confine`, che esce con il codice del comando dell'applicazione |
-| `result` | Il risultato del comando, con una forma per comando (vedi lo schema). C'è sempre se `ok` è `true`; con `check` c'è anche quando fallisce, con l'esito di ogni controllo, e con `confine` quando fallisce dopo l'avvio del comando, con quello che la prova ha visto |
+| `result` | Il risultato del comando, con una forma per comando (vedi lo schema). C'è sempre se `ok` è `true`; con `check` c'è anche quando fallisce, con l'esito di ogni controllo, con `confine` quando fallisce dopo l'avvio del comando, con quello che la prova ha visto, e con `verify` quando trova una regressione |
 | `error` | Solo se `ok` è `false`: `code`, `message`, `remedy` e, per alcuni codici, `details` |
 | `warnings` | Facoltativo: avvisi con `code` e `message`, che non fanno fallire il comando |
 
@@ -616,6 +823,7 @@ stderr spiega e l'uscita è `2`.
 | `5` | Servizio non pronto entro il tempo massimo |
 | `6` | Conflitto con lo stato dell'installazione |
 | `7` | Prova di confinamento fallita: l'applicazione ha cercato un'altra strada, o non risulta che le richieste siano rimaste in locale |
+| `8` | Verifica fallita: un modello che prima riusciva ora no, o una richiesta che prima restava in casa ora no |
 
 Il `2` coincide con quello degli errori d'uso della libreria che legge le opzioni.
 
@@ -636,6 +844,7 @@ significato cambia, si crea un codice nuovo.
 | `client.model_unknown` | 2 | Un modello di `--model` o `--default-model` non è fra quelli che la chiave vede, o non sa fare chat. `details.model` lo nomina |
 | `api.request_refused` | 2 | L'Admin API ha risposto con un `4xx`. `details.status` e `details.problem` riportano la risposta |
 | `api.field_missing` | 2 | Il risultato di `lgw api` non ha il campo di `--field`. La richiesta è stata eseguita: `details.status` ne dà lo stato, `details.field` il puntatore |
+| `verify.baseline_invalid` | 2 | Il file di `--baseline` non si legge, o non è un'uscita di `lgw verify`. `details.file` lo nomina |
 | `field.missing` | 2 | Il documento letto da `lgw field` non ha il campo del puntatore. `details.field` lo nomina |
 | `confirmation.required` | 3 | Operazione H5 senza `--confirm`. `details.plan` elenca cosa farebbe |
 | `os.unsupported` | 4 | Il sistema non è Linux su amd64 |
@@ -672,10 +881,12 @@ significato cambia, si crea un codice nuovo.
 | `setup.done_elsewhere` | 6 | Il primo avvio risulta già completato da qualcun altro, e `lgw` non ha il token di amministrazione |
 | `upgrade.older_version` | 6 | `upgrade --to` indica una versione più vecchia di quella installata: si torna indietro con `rollback` |
 | `rollback.no_previous` | 6 | Non c'è una versione precedente a cui tornare |
+| `verify.unsupported` | 6 | L'installazione è precedente alla 0.6.0, che porta anteprima e ricevute. Nessuna richiesta è partita. `details.version` la nomina |
 | `client.file_conflict` | 6 | Un file che `lgw client` deve scrivere esiste e non l'ha scritto lui. Nulla è cambiato. `details.file` lo nomina |
 | `confine.escaped` | 7 | L'applicazione ha cercato una strada diversa dal gateway e dalle destinazioni ammesse. `result.blocked` elenca i tentativi |
 | `confine.not_local` | 7 | Con `--require-local`, almeno una ricevuta non ha `local` vero: falso, o assente per un nodo precedente alla 0.6.0. `details.request_ids` nomina le richieste, al più 20 |
 | `confine.no_receipts` | 7 | Con `--require-local`, nessuna ricevuta della chiave nella finestra della prova: la prova non dice dove sono andate le richieste. Di solito `--key-id` è di un'altra chiave, o l'applicazione non usa la chiave di `--key-file` |
+| `verify.regression` | 8 | Almeno un modello che nel riferimento riusciva ora fallisce, o che restava in casa ora no. `details.models` li elenca; `result` c'è, con l'esito di ogni modello |
 
 ## Codici degli avvisi
 
@@ -689,3 +900,16 @@ significato cambia, si crea un codice nuovo.
 | `client.small_context` | Un modello scelto ha meno di 64k token di contesto, o un contesto che il gateway non conosce: il messaggio li nomina |
 | `client.plain_http` | L'URL è `http://` e non porta a questo computer: la chiave viaggia in chiaro. Con `confine`, anche per l'URL dell'Admin API, dove viaggia il token |
 | `confine.no_requests` | Con `--token-file`, nessuna ricevuta della chiave nella finestra della prova: l'applicazione non ha usato il gateway con quella chiave, o `--key-id` è di un'altra chiave. Non c'è con `--gateway-unavailable`; con `--require-local` è l'errore `confine.no_receipts` |
+| `diagnose.service_not_ready` | Un servizio non è in esecuzione o non è pronto; non contano gateway e Bifrost dello slot inattivo |
+| `diagnose.node_silent` | Un nodo non revocato non chiede lo snapshot da più di 90 secondi, o non l'ha mai chiesto; non conta il nodo dello slot inattivo |
+| `diagnose.node_without_credentials` | Un nodo non revocato non riceve le credenziali dei provider: registrato prima dello snapshot 0.7 |
+| `diagnose.config_not_applied` | Un'organizzazione attiva ha nodi attivi che non hanno applicato la sua configurazione, o non ha nodi attivi |
+| `diagnose.provider_unhealthy` | Un provider abilitato è `degraded` o `down` |
+| `diagnose.deployment_failing` | Un deployment ha avuto richieste nella finestra, e sono fallite tutte |
+| `diagnose.api_unavailable` | L'Admin API non risponde: la diagnosi ha solo la parte dell'host |
+| `verify.no_models` | Nessun modello logico abilitato da verificare: nessuna chiave creata, niente salvato |
+| `verify.remote_skipped` | Senza `--allow-remote`, un modello servito solo fuori casa ha avuto solo l'anteprima |
+| `verify.receipts_missing` | La ricevuta di una richiesta non è arrivata entro il tempo: di solito il nodo non consegna gli eventi di consumo |
+| `verify.changed` | Un modello è diverso dal riferimento, senza regressioni, o il riferimento ha un modello che non c'è più |
+| `verify.model_failing` | Un modello fallisce, come nel riferimento, o è nuovo |
+| `verify.no_baseline` | Nessun riferimento leggibile in `verify/`: questo esito sarà il riferimento della volta dopo |

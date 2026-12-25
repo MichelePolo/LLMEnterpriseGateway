@@ -27,6 +27,7 @@ controlla che i due elenchi coincidano.
 | `api.request_refused` | 2 | L'Admin API ha rifiutato la richiesta: `error.details.status` e `error.details.problem` dicono perché. Con `412` le risorse sono cambiate: rileggi l'etag e ripeti. Con `lgw confine`, `401` o `403` vogliono dire che il token di `--token-file` non vale per quell'Admin API o non legge il progetto della chiave: chiedi alla persona un token con il ruolo `project_viewer` |
 | `api.field_missing` | 2 | Il risultato non ha il campo di `--field`, ma la richiesta è stata eseguita: controlla il puntatore e ripeti con la stessa `--idempotency-key` |
 | `field.missing` | 2 | Il documento letto da `lgw field` non ha quel campo. Dentro un ciclo della guida è la fine dell'elenco; altrimenti controlla il puntatore e il file, che deve venire da `lgw api ... --field /body` |
+| `verify.baseline_invalid` | 2 | Il file di `--baseline` (`error.details.file`) non si legge o non è un'uscita di `lgw verify`: togli l'opzione, e il riferimento sarà l'ultimo esito salvato in `$LGW_DIR/verify/` |
 | `confirmation.required` | 3 | Operazione H5 senza `--confirm`: mostra alla persona `error.details.plan` e ripeti con `--confirm` solo con il suo sì |
 | `os.unsupported` | 4 | L'host non è Linux su amd64: nessuna installazione possibile, riportalo alla persona |
 | `docker.missing` | 4 | Docker non è installato: [prerequisiti.md](prerequisiti.md#se-fallisce) |
@@ -63,9 +64,11 @@ controlla che i due elenchi coincidano.
 | `upgrade.older_version` | 6 | La versione chiesta è più vecchia di quella installata: per tornare indietro si usa `rollback` ([aggiornamento.md](aggiornamento.md#tornare-indietro)) |
 | `rollback.no_previous` | 6 | Non c'è una versione precedente a cui tornare: nulla da fare |
 | `client.file_conflict` | 6 | Il file di `error.details.file` esiste e non è di `lgw`: non toccarlo. Riporta il percorso alla persona, che decide se toglierlo o se usare un'altra `--bin-dir` o `--config-dir` |
+| `verify.unsupported` | 6 | L'installazione (`error.details.version`) è precedente alla 0.6.0, e non ha anteprima e ricevute: la verifica non si può fare. Dopo l'aggiornamento, lancia `lgw verify` sulla versione nuova; il primo esito sarà il riferimento ([aggiornamento.md](aggiornamento.md)) |
 | `confine.escaped` | 7 | La prova è fallita: l'applicazione ha cercato altre strade, elencate in `result.blocked`. Non è un errore da aggirare: riporta i tentativi alla persona. Se uno è una destinazione voluta (un database, un registro), è lei che decide se ammetterla con `--allow` |
 | `confine.not_local` | 7 | Con `--require-local`, una richiesta di `error.details.request_ids` è arrivata a una destinazione non locale, o la sua ricevuta non lo dice perché il nodo è precedente alla 0.6.0: riportalo alla persona. Le ricevute dicono quale deployment ([GET /usage/receipts](../spec/admin-api.md)) |
 | `confine.no_receipts` | 7 | Con `--require-local`, nessuna ricevuta della chiave: la prova non dice nulla. Controlla con la persona che `--key-id` sia l'id della chiave di `--key-file` e che l'applicazione la usi (`{key}` in `--env`). Non è da aggirare togliendo `--require-local` |
+| `verify.regression` | 8 | Un modello di `error.details.models` prima riusciva e ora no, o prima restava in casa e ora no. Guarda il suo elemento in `result.models` (`comparison.changes`) e lancia `lgw diagnose --json`. Non è da aggirare: riporta alla persona modelli e campi. Se la causa è l'aggiornamento, proponi di tornare indietro con `lgw rollback`, che è H5 ([aggiornamento.md](aggiornamento.md#tornare-indietro)) |
 
 ## Avvisi
 
@@ -81,6 +84,19 @@ Gli avvisi (`warnings`) non fanno fallire il comando.
 | `client.small_context` | Un modello ha poco contesto per una CLI di coding, o uno che il gateway non conosce: proponi alla persona di alzarlo; per Ollama, [in-locale.md](in-locale.md#il-contesto) |
 | `client.plain_http` | La chiave, o il token dell'Admin API di `lgw confine`, viaggia in chiaro verso un altro host: va bene solo in una rete fidata, altrimenti serve un URL `https://` |
 | `confine.no_requests` | Nessuna ricevuta della chiave: l'applicazione non ha usato il gateway con quella chiave, o `--key-id` è sbagliato. Controlla l'id con la persona prima di fidarti della parte delle ricevute |
+| `diagnose.service_not_ready` | Un servizio non è in esecuzione o non è pronto: guarda `result.installation.services` e i log di quel servizio ([sotto](#i-log)) |
+| `diagnose.node_silent` | Un nodo non chiede la configurazione da più di 90 secondi: se è un nodo di `lgw`, guarda i suoi log; se è un nodo esterno, riportalo alla persona |
+| `diagnose.node_without_credentials` | Un nodo registrato prima dello snapshot 0.7 non riceve le credenziali dei provider: va registrato di nuovo, con un token nuovo. È una scelta della persona |
+| `diagnose.config_not_applied` | Un'organizzazione ha nodi che non hanno applicato la sua configurazione, o non ha nodi attivi. Ripeti fra qualche secondo: subito dopo una modifica è normale. Se resta, guarda i log dei nodi |
+| `diagnose.provider_unhealthy` | Un provider fallisce: guarda `health.detail` e gli errori di `recent_errors`. Per i server in casa controlla che rispondano; per i fornitori, la credenziale ([provider.md](provider.md)) |
+| `diagnose.deployment_failing` | Tutte le richieste di un deployment sono fallite nella finestra: guarda le categorie in `recent_errors` e la salute del suo provider |
+| `diagnose.api_unavailable` | L'Admin API non risponde: guarda lo stato di `control-plane` e di `postgres` in `result.installation.services`, poi i loro log |
+| `verify.no_models` | Non c'è nessun modello logico abilitato: non c'era niente da verificare, e niente è stato salvato |
+| `verify.remote_skipped` | Un modello servito solo fuori casa ha avuto solo l'anteprima. Per una richiesta vera serve `--allow-remote`, che costa qualche token: chiedilo alla persona |
+| `verify.receipts_missing` | Il nodo non ha consegnato le ricevute in tempo, di solito perché non raggiunge il piano di controllo: lancia `lgw diagnose --json` e guarda i nodi |
+| `verify.changed` | Un modello è diverso dal riferimento senza regressioni, o un modello non c'è più: riporta alla persona `comparison.changes` o `result.removed`. Se la configurazione è cambiata per scelta, va bene |
+| `verify.model_failing` | Un modello fallisce, come nel riferimento, o è nuovo: non l'ha rotto l'aggiornamento, ma va sistemato. Guarda il suo elemento in `result.models` e `lgw diagnose --json` |
+| `verify.no_baseline` | Non c'era un riferimento: questo esito lo diventa per la volta dopo |
 
 ## Richieste lente
 

@@ -1,0 +1,35 @@
+{
+  "schema_version": "0.1.5",
+  "ok": true,
+  "command": "diagnose",
+  "lgw_version": "0.9.0",
+  "changed": false,
+  "exit_code": 0,
+  "result": {
+    "from": "2026-12-25T09:00:00Z",
+    "to": "2026-12-25T10:00:00Z",
+    "installation": {
+      "version": "0.9.0",
+      "public_url": "https://llm.example.com",
+      "tls": "acme",
+      "active_slot": "a",
+      "setup_completed": true,
+      "services": [
+        {"name": "caddy", "state": "running"},
+        {"name": "control-plane", "state": "restarting", "port": 47081},
+        {"name": "gateway-a", "state": "running", "ready": true, "port": 47181},
+        {"name": "bifrost-a", "state": "running", "port": 47191},
+        {"name": "gateway-b", "state": "missing"},
+        {"name": "bifrost-b", "state": "missing"},
+        {"name": "postgres", "state": "stopped", "port": 47432}
+      ]
+    },
+    "admin_api": "unavailable",
+    "nodes": null,
+    "organizations": null
+  },
+  "warnings": [
+    {"code": "diagnose.service_not_ready", "message": "Servizi non pronti: control-plane (restarting), postgres (stopped)."},
+    {"code": "diagnose.api_unavailable", "message": "L'Admin API non risponde: la diagnosi ha solo la parte dell'host."}
+  ]
+}

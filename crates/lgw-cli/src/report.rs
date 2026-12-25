@@ -5,7 +5,7 @@
 use serde_json::{Map, Value, json};
 
 /// Version of the output schema, spec/schemas/lgw/0.1.
-pub const SCHEMA_VERSION: &str = "0.1.4";
+pub const SCHEMA_VERSION: &str = "0.1.5";
 /// Version of this `lgw`: the one of the workspace, which release-please moves. The test
 /// of `upgrade` builds two versions from the same sources with `LGW_BUILD_VERSION`.
 pub const LGW_VERSION: &str = match option_env!("LGW_BUILD_VERSION") {
@@ -48,6 +48,7 @@ codes! {
     ApiRequestRefused = "api.request_refused" => 2,
     ApiFieldMissing = "api.field_missing" => 2,
     FieldMissing = "field.missing" => 2,
+    VerifyBaselineInvalid = "verify.baseline_invalid" => 2,
     ConfirmationRequired = "confirmation.required" => 3,
     OsUnsupported = "os.unsupported" => 4,
     DockerMissing = "docker.missing" => 4,
@@ -84,13 +85,19 @@ codes! {
     UpgradeOlderVersion = "upgrade.older_version" => 6,
     RollbackNoPrevious = "rollback.no_previous" => 6,
     ClientFileConflict = "client.file_conflict" => 6,
+    VerifyUnsupported = "verify.unsupported" => 6,
     ConfineEscaped = "confine.escaped" => 7,
     ConfineNotLocal = "confine.not_local" => 7,
     ConfineNoReceipts = "confine.no_receipts" => 7,
+    VerifyRegression = "verify.regression" => 8,
 }
 
 /// A warning: the command succeeds anyway (docs/spec/lgw.md, "Codici degli avvisi").
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[allow(
+    dead_code,
+    reason = "the whole list of the contract; the commands still to come use the rest"
+)]
 pub enum WarningCode {
     TlsOff,
     LimitsPerNodeDuringUpgrade,
@@ -100,6 +107,19 @@ pub enum WarningCode {
     ClientSmallContext,
     ClientPlainHttp,
     ConfineNoRequests,
+    DiagnoseServiceNotReady,
+    DiagnoseNodeSilent,
+    DiagnoseNodeWithoutCredentials,
+    DiagnoseConfigNotApplied,
+    DiagnoseProviderUnhealthy,
+    DiagnoseDeploymentFailing,
+    DiagnoseApiUnavailable,
+    VerifyNoModels,
+    VerifyRemoteSkipped,
+    VerifyReceiptsMissing,
+    VerifyChanged,
+    VerifyModelFailing,
+    VerifyNoBaseline,
 }
 
 impl WarningCode {
@@ -113,6 +133,19 @@ impl WarningCode {
         WarningCode::ClientSmallContext,
         WarningCode::ClientPlainHttp,
         WarningCode::ConfineNoRequests,
+        WarningCode::DiagnoseServiceNotReady,
+        WarningCode::DiagnoseNodeSilent,
+        WarningCode::DiagnoseNodeWithoutCredentials,
+        WarningCode::DiagnoseConfigNotApplied,
+        WarningCode::DiagnoseProviderUnhealthy,
+        WarningCode::DiagnoseDeploymentFailing,
+        WarningCode::DiagnoseApiUnavailable,
+        WarningCode::VerifyNoModels,
+        WarningCode::VerifyRemoteSkipped,
+        WarningCode::VerifyReceiptsMissing,
+        WarningCode::VerifyChanged,
+        WarningCode::VerifyModelFailing,
+        WarningCode::VerifyNoBaseline,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -125,6 +158,19 @@ impl WarningCode {
             WarningCode::ClientSmallContext => "client.small_context",
             WarningCode::ClientPlainHttp => "client.plain_http",
             WarningCode::ConfineNoRequests => "confine.no_requests",
+            WarningCode::DiagnoseServiceNotReady => "diagnose.service_not_ready",
+            WarningCode::DiagnoseNodeSilent => "diagnose.node_silent",
+            WarningCode::DiagnoseNodeWithoutCredentials => "diagnose.node_without_credentials",
+            WarningCode::DiagnoseConfigNotApplied => "diagnose.config_not_applied",
+            WarningCode::DiagnoseProviderUnhealthy => "diagnose.provider_unhealthy",
+            WarningCode::DiagnoseDeploymentFailing => "diagnose.deployment_failing",
+            WarningCode::DiagnoseApiUnavailable => "diagnose.api_unavailable",
+            WarningCode::VerifyNoModels => "verify.no_models",
+            WarningCode::VerifyRemoteSkipped => "verify.remote_skipped",
+            WarningCode::VerifyReceiptsMissing => "verify.receipts_missing",
+            WarningCode::VerifyChanged => "verify.changed",
+            WarningCode::VerifyModelFailing => "verify.model_failing",
+            WarningCode::VerifyNoBaseline => "verify.no_baseline",
         }
     }
 }
@@ -429,9 +475,9 @@ mod tests {
             .keys()
             .map(|k| k.parse().unwrap())
             .collect();
-        assert_eq!(classes, (0..=7).collect::<Vec<u8>>());
+        assert_eq!(classes, (0..=8).collect::<Vec<u8>>());
         for code in Code::ALL {
-            assert!((1..=7).contains(&code.exit()), "{}", code.as_str());
+            assert!((1..=8).contains(&code.exit()), "{}", code.as_str());
         }
     }
 

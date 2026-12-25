@@ -1,0 +1,103 @@
+{
+  "schema_version": "0.1.5",
+  "ok": true,
+  "command": "diagnose",
+  "lgw_version": "0.9.0",
+  "changed": false,
+  "exit_code": 0,
+  "result": {
+    "from": "2026-12-25T09:00:00Z",
+    "to": "2026-12-25T10:00:00Z",
+    "installation": {
+      "version": "0.9.0",
+      "public_url": "https://llm.example.com",
+      "tls": "acme",
+      "active_slot": "b",
+      "setup_completed": true,
+      "services": [
+        {"name": "caddy", "state": "running"},
+        {"name": "control-plane", "state": "running", "ready": true, "port": 47081},
+        {"name": "gateway-a", "state": "stopped", "port": 47181},
+        {"name": "bifrost-a", "state": "stopped", "port": 47191},
+        {"name": "gateway-b", "state": "running", "ready": true, "port": 47182},
+        {"name": "bifrost-b", "state": "running", "port": 47192},
+        {"name": "postgres", "state": "running", "port": 47432}
+      ]
+    },
+    "admin_api": "available",
+    "nodes": [
+      {
+        "id": "node_01a2758b033373359b32ab06d91c0001",
+        "name": "gateway-a",
+        "slot": "a",
+        "active_slot": false,
+        "revoked": false,
+        "last_seen_at": "2026-12-25T08:12:40Z",
+        "seconds_since_seen": 6440,
+        "applied_snapshot_version": 41,
+        "reads_credentials": true
+      },
+      {
+        "id": "node_01a2758b033373359b32ab06d91c0002",
+        "name": "gateway-b",
+        "slot": "b",
+        "active_slot": true,
+        "revoked": false,
+        "last_seen_at": "2026-12-25T09:59:58Z",
+        "seconds_since_seen": 2,
+        "applied_snapshot_version": 42,
+        "reads_credentials": true
+      }
+    ],
+    "organizations": [
+      {
+        "id": "org_01a2758b033373359b32ab06d91c75e2",
+        "name": "Default",
+        "status": "active",
+        "config": {"version": 17, "nodes_total": 1, "nodes_applied": 1},
+        "providers": [
+          {
+            "id": "prv_01a2758b037272239cdb40426cd9c3a2",
+            "name": "Ollama",
+            "family": "ollama",
+            "on_premises": true,
+            "base_url": "http://host.docker.internal:11434",
+            "enabled": true,
+            "health": {"status": "healthy", "checked_at": "2026-12-25T09:58:11Z", "detail": "0 failures in 31 attempts", "window_seconds": 300, "attempts": 31, "failures": 0}
+          },
+          {
+            "id": "prv_01a2758b037272239cdb40426cd9c3b7",
+            "name": "Anthropic",
+            "family": "anthropic",
+            "on_premises": false,
+            "base_url": "https://api.anthropic.com",
+            "enabled": true,
+            "health": {"status": "down", "checked_at": "2026-12-25T09:57:02Z", "detail": "6 failures in 6 attempts", "window_seconds": 300, "attempts": 6, "failures": 6}
+          }
+        ],
+        "usage": [
+          {"deployment_id": "dep_01a2758b03c177ff9fc640dd65ff1ac4", "provider_family": "ollama", "requests": 31, "errors": 0},
+          {"deployment_id": "dep_01a2758b03c177ff9fc640dd65ff1b20", "provider_family": "anthropic", "requests": 6, "errors": 6}
+        ],
+        "recent_errors": [
+          {
+            "request_id": "req_01a2758b0c1f4d7a8e2b9c3d4e5f6a7b",
+            "recorded_at": "2026-12-25T09:57:02Z",
+            "model": "claude-sonnet",
+            "dialect": "messages",
+            "http_status": 502,
+            "error_category": "provider_auth",
+            "deployment_id": "dep_01a2758b03c177ff9fc640dd65ff1b20",
+            "key_id": "key_01a2758b03c177ff9fc640dd65ff0099"
+          }
+        ],
+        "receipts_scanned": 37,
+        "receipts_truncated": false
+      }
+    ]
+  },
+  "warnings": [
+    {"code": "diagnose.provider_unhealthy", "message": "Provider in difficoltà: Anthropic (down)."},
+    {"code": "diagnose.deployment_failing", "message": "Deployment con tutte le richieste fallite nell'ultima ora: dep_01a2758b03c177ff9fc640dd65ff1b20 (6 su 6)."}
+  ]
+}
