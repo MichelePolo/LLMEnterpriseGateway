@@ -229,6 +229,7 @@ pub mod chat {
             no_penalties: family == Xai,
             no_stop_with_reasoning: family == Xai,
             no_seed_or_parallel: family == Google,
+            verbosity_and_cache_key: family == Openai,
         }
     }
 

@@ -35,6 +35,7 @@ esce dalla memoria; strumenti a testo libero evitati a monte con `supports_freef
 | Bifrost è fedele anche con una chiave vera di xAI? | No: prova di Michele dopo la 0.5.0 | Verificato con un provider finto; Google è verificato anche con la chiave vera ([bifrost.md](spec/bifrost.md#xai-e-google)). La prova usa `probe_bifrost.py --xai-model --xai-key-file` |
 | Supporto a Antigravity e Gemini CLI: quale dialetto usano verso un gateway? | Dopo il primo rilascio |  |
 | Stato lato provider (risposte salvate, file, vector store, container) in inoltro fedele: credenziali o progetto del provider per tenant, oppure archivio del gateway? | Dopo il primo rilascio | Oggi rifiutato ([clients.md](clients.md#claude-code)) perché l'account del provider è condiviso tra i tenant |
+| `service_tier` in inoltro fedele: Messages verso Anthropic e Responses verso OpenAI lo inoltrano nel corpo, e il livello prioritario costa di più di quello che il listino conosce. Va rifiutato come i campi con stato, aggiunto al listino, o lasciato al budget? | No | Tradotto non parte mai, con un avviso ([mappature](spec/canonical-mappings.md#richiesta)); visto il 2026-12-25 durante l'analisi dell'[ADR-0058](adr/0058-elenco-dei-campi-inoltrati-su-chat-completions.md) |
 
 ## Admin API
 

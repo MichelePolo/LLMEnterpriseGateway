@@ -37,6 +37,10 @@ pub struct Target {
     pub no_stop_with_reasoning: bool,
     /// Loses `seed` and `parallel_tool_calls` without a word (Gemini behind Bifrost).
     pub no_seed_or_parallel: bool,
+    /// Takes `verbosity` and `prompt_cache_key` (OpenAI). Elsewhere `verbosity` is dropped
+    /// with a warning, and the cache key without one, like cache markers: it changes
+    /// what is cached, not the answer.
+    pub verbosity_and_cache_key: bool,
 }
 
 /// A request ready to send, with what the translation changed.
@@ -344,6 +348,28 @@ pub fn build_request(
                 "top_k is not part of Chat Completions",
             ));
         }
+        match &g.verbosity {
+            Some(v) if target.verbosity_and_cache_key => {
+                body.insert(
+                    "verbosity".into(),
+                    serde_json::to_value(v).unwrap_or(Value::Null),
+                );
+            }
+            Some(_) => warnings.push(warn(
+                WarningCode::ParameterDropped,
+                "generation.verbosity",
+                "verbosity is not accepted by this deployment",
+            )),
+            None => {}
+        }
+        if g.service_tier.is_some() {
+            warnings.push(Warning::service_tier_dropped());
+        }
+    }
+    if let Some(key) = req.cache.as_ref().and_then(|c| c.key.as_ref())
+        && target.verbosity_and_cache_key
+    {
+        body.insert("prompt_cache_key".into(), json!(key));
     }
     let drop_for_tools = drops_reasoning_for_tools(req, target);
     if let Some(r) = &req.reasoning {

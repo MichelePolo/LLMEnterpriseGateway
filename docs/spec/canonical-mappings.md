@@ -27,15 +27,29 @@ I nomi dei campi vanno ricontrollati sui riferimenti al momento di scrivere il J
 | `generation.top_k` | ✗ | `top_k` = | ✗ |
 | `generation.stop` | `stop` = | `stop_sequences` = | ✗ |
 | `generation.seed` | `seed` = | ✗ | ✗ |
-| `generation.verbosity` | `verbosity` = | ✗ | `text.verbosity` = |
+| `generation.verbosity` | `verbosity` = verso OpenAI; ✗ con avviso verso le altre famiglie | ✗ con avviso | `text.verbosity` = |
+| `generation.service_tier` | ✗ con avviso | ✗ con avviso | ✗ con avviso |
 | `reasoning` | `reasoning_effort` ~ | `thinking` (`enabled` + `budget_tokens`, `adaptive`) e `output_config.effort` ~ | `reasoning.effort`, `reasoning.summary` = |
 | `reasoning.include_opaque` | ✗ | implicito (firme sempre presenti) | `include: ["reasoning.encrypted_content"]` = |
 | `output_format` | `response_format` = | `output_config.format` ~ ([regole](#output-strutturato)) | `text.format` = |
-| `cache` | `prompt_cache_key` ~ | marcatori `cache_control` sui blocchi = | `prompt_cache_key` = |
+| `cache` | `prompt_cache_key` ~ verso OpenAI; altrove tolto senza avviso | marcatori `cache_control` sui blocchi = | `prompt_cache_key` = |
 | `stream` | `stream` + `stream_options.include_usage` = | `stream` = | `stream` = |
-| `client.metadata` | `metadata` = | `metadata.user_id` ~ | `metadata`, `client_metadata` (Codex) ~ |
+| `client.metadata` | `metadata`, letto e non tradotto | `metadata.user_id`, letto e non tradotto | `metadata`, `client_metadata` (Codex), letti e non tradotti |
 | `generation.n` | `n` = (solo verso deployment con capacità `supports_n`) | ✗ | ✗ |
 | funzioni con stato | - | - | `store: true`, `previous_response_id` ✗ in v0.1 |
+
+Tre campi di questa tabella hanno una regola propria, dalla correzione del 2026-12-25
+([ADR-0058](../adr/0058-elenco-dei-campi-inoltrati-su-chat-completions.md)):
+
+- **`service_tier`** non si traduce mai: il livello di servizio cambia il prezzo, e il
+  listino conosce solo quello normale. L'avviso è `parameter_dropped` con campo
+  `generation.service_tier`, verso ogni destinazione tradotta.
+- **`prompt_cache_key`** cambia che cosa il provider tiene in cache, non la risposta. Dove
+  non ha posto si toglie senza avviso, come i marcatori `cache_control` verso Chat
+  Completions.
+- **`metadata`** non cambia la risposta. Verso OpenAI serve alle risposte conservate presso
+  il provider, che il gateway non chiede. Il nodo lo legge e non lo traduce, senza avviso;
+  in inoltro fedele resta nel corpo.
 
 ## Ruoli e messaggi
 

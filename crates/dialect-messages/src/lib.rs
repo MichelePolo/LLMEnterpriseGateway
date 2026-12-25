@@ -413,6 +413,7 @@ pub fn build_request(
             ("seed", g.seed.is_some()),
             ("presence_penalty", g.presence_penalty.is_some()),
             ("frequency_penalty", g.frequency_penalty.is_some()),
+            ("verbosity", g.verbosity.is_some()),
         ] {
             if set {
                 warnings.push(warn(
@@ -421,6 +422,9 @@ pub fn build_request(
                     format!("{name} is not supported by Anthropic"),
                 ));
             }
+        }
+        if g.service_tier.is_some() {
+            warnings.push(Warning::service_tier_dropped());
         }
     }
     // Structured output (docs/spec/canonical-mappings.md#output-strutturato): Anthropic has

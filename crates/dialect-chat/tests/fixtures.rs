@@ -398,3 +398,46 @@ fn egress_keeps_stop_for_grok_without_reasoning() {
     assert!(out.body.get("stop").is_none());
     assert_eq!(out.warnings[0].field.as_deref(), Some("generation.stop"));
 }
+
+#[test]
+fn egress_sends_verbosity_and_the_cache_key_to_openai_and_never_the_service_tier() {
+    // docs/spec/canonical-mappings.md: verbosity changes the answer, so where it cannot go
+    // it is a warning; the cache key changes what is cached, so it goes without one; the
+    // service tier changes the price and is never translated.
+    let req: CanonicalRequest = serde_json::from_value(serde_json::json!({
+        "id": "req_1", "model": "m", "stream": false,
+        "messages": [{"role": "user", "content": [{"type": "text", "text": "hi"}]}],
+        "generation": {"verbosity": "low", "service_tier": "priority"},
+        "cache": {"key": "session-1"},
+        "client": {"dialect": "chat_completions", "api_key_id": "key_1",
+            "metadata": {"team": "ricerca"}}}))
+    .unwrap();
+    let dropped = |warnings: &[lgw_canonical::Warning]| {
+        let mut fields: Vec<_> = warnings.iter().filter_map(|w| w.field.clone()).collect();
+        fields.sort();
+        fields
+    };
+
+    let openai = Target {
+        max_completion_tokens: true,
+        verbosity_and_cache_key: true,
+        ..Target::default()
+    };
+    let out = egress::build_request(&req, "gpt-5.4-nano", openai).unwrap();
+    assert_eq!(out.body["verbosity"], "low");
+    assert_eq!(out.body["prompt_cache_key"], "session-1");
+    for absent in ["service_tier", "metadata"] {
+        assert!(out.body.get(absent).is_none(), "{absent}");
+    }
+    assert_eq!(dropped(&out.warnings), ["generation.service_tier"]);
+
+    let ollama = Target::default();
+    let out = egress::build_request(&req, "gemma", ollama).unwrap();
+    for absent in ["verbosity", "prompt_cache_key", "service_tier", "metadata"] {
+        assert!(out.body.get(absent).is_none(), "{absent}");
+    }
+    assert_eq!(
+        dropped(&out.warnings),
+        ["generation.service_tier", "generation.verbosity"]
+    );
+}

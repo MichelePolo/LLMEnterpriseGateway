@@ -253,3 +253,25 @@ fn structured_output_without_a_counterpart_is_refused() {
         );
     }
 }
+
+#[test]
+fn verbosity_and_the_service_tier_are_warnings_toward_anthropic() {
+    let req: CanonicalRequest = serde_json::from_value(serde_json::json!({
+        "id": "req_1", "model": "m", "stream": false,
+        "messages": [{"role": "user", "content": [{"type": "text", "text": "hi"}]}],
+        "generation": {"max_output_tokens": 64, "verbosity": "high", "service_tier": "auto"},
+        "client": {"dialect": "chat_completions", "api_key_id": "key_1"}}))
+    .unwrap();
+    let out = build_request(&req, "claude-x", "dep_anthropic_main", TARGET).unwrap();
+    for absent in ["verbosity", "service_tier"] {
+        assert!(out.body.get(absent).is_none(), "{absent}");
+    }
+    let mut fields: Vec<_> = out
+        .warnings
+        .iter()
+        .filter(|w| w.code == WarningCode::ParameterDropped)
+        .filter_map(|w| w.field.clone())
+        .collect();
+    fields.sort();
+    assert_eq!(fields, ["generation.service_tier", "generation.verbosity"]);
+}
