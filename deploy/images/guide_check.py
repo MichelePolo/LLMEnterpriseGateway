@@ -350,13 +350,17 @@ class Guide(Check):
         result = report.get("result") or {}
         orgs = result.get("organizations") or []
         active = [n for n in result.get("nodes") or [] if n.get("active_slot")]
+        # Seen 0 seconds ago is the freshest: not a missing value.
+        seen = active[0].get("seconds_since_seen") if len(active) == 1 else None
         self.check(report.get("ok") is True and result.get("admin_api") == "available"
-                   and len(active) == 1 and (active[0].get("seconds_since_seen") or 999) <= 90
+                   and seen is not None and seen <= 90
                    and any(o["config"]["nodes_applied"] == o["config"]["nodes_total"] == 1
                            for o in orgs)
                    and any(u["requests"] > 0 for o in orgs for u in o["usage"])
                    and not report.get("warnings"),
-                   f"diagnosi.md: lo stato in un documento, senza avvisi ({report.get('warnings')})")
+                   f"diagnosi.md: lo stato in un documento, senza avvisi ({report.get('warnings')}, "
+                   f"nodi attivi {active}, configurazione {[o['config'] for o in orgs]}, "
+                   f"consumi {[o['usage'] for o in orgs]})")
         if self.validator:
             errors = [e.message for e in self.validator.iter_errors(report)]
             self.check(not errors, f"lgw diagnose: l'uscita rispetta lo schema {errors[:1]}")
