@@ -381,6 +381,18 @@ impl Admin<'_> {
         body: Option<&Value>,
         headers: &[(&str, &str)],
     ) -> Result<Value, Failure> {
+        self.send_tagged(method, path, body, headers)
+            .map(|(body, _)| body)
+    }
+
+    /// As [`Admin::send`], with the `ETag` of the answer: `If-Match` of the next change.
+    pub fn send_tagged(
+        &self,
+        method: &Method,
+        path: &str,
+        body: Option<&Value>,
+        headers: &[(&str, &str)],
+    ) -> Result<(Value, Option<String>), Failure> {
         // Before every call, not once: over many calls the control plane may stop, and
         // another process take its port.
         if !crate::host::control_plane_listening(self.port, self.uid)? {
@@ -388,7 +400,7 @@ impl Admin<'_> {
         }
         let answer = call(self.port, method, path, body, Some(self.token), headers)?;
         if (200..300).contains(&answer.status) {
-            return Ok(answer.body.unwrap_or(Value::Null));
+            return Ok((answer.body.unwrap_or(Value::Null), answer.etag));
         }
         Err(crate::install::refused_during(answer, self.command))
     }

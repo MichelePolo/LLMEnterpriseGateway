@@ -81,7 +81,7 @@ Sono i soli momenti in cui ti fermi e chiedi alla persona.
 | [accesso.md](docs/install/accesso.md) | Login OIDC nella console (H3) e token personali |
 | [listini-e-budget.md](docs/install/listini-e-budget.md) | Prezzi dei modelli e budget (H4) |
 | [url-pubblico-e-tls.md](docs/install/url-pubblico-e-tls.md) | DNS, certificati, proxy davanti a Caddy; cambiare URL pubblico o TLS (H5) |
-| [aggiornamento.md](docs/install/aggiornamento.md) | Passare a una versione nuova, o tornare indietro (H5) |
+| [aggiornamento.md](docs/install/aggiornamento.md) | Passare a una versione nuova, verificare con `lgw verify` che i modelli rispondano come prima, o tornare indietro (H5) |
 | [backup-e-ripristino.md](docs/install/backup-e-ripristino.md) | Backup del database e ripristino (H5) |
 | [diagnosi.md](docs/install/diagnosi.md) | Lo stato dell'installazione in un documento, con `lgw diagnose`, e ogni codice d'errore di `lgw`, con il rimedio |
 | [disinstallazione.md](docs/install/disinstallazione.md) | Togliere tutto, con o senza i dati (H5) |
@@ -107,4 +107,6 @@ acceso è `result.active_slot`). Un servizio appena avviato può restare `starti
 mezzo minuto: Bifrost controlla la propria salute ogni 30 secondi. Ripeti dopo. Per i log di un servizio: `lgw logs <servizio> --lines 100`
 ([diagnosi.md](docs/install/diagnosi.md#i-log)). Quando qualcosa non va, lo stato intero,
 con nodi, provider ed errori recenti, è in `lgw diagnose --json`
-([diagnosi.md](docs/install/diagnosi.md#lo-stato-dellinstallazione)).
+([diagnosi.md](docs/install/diagnosi.md#lo-stato-dellinstallazione)). Per controllare che ogni
+modello risponda, e come la volta prima: `lgw verify --json`
+([aggiornamento.md](docs/install/aggiornamento.md#verifica)).

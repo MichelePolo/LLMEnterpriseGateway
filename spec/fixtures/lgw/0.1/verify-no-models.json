@@ -1,0 +1,26 @@
+{
+  "schema_version": "0.1.5",
+  "ok": true,
+  "command": "verify",
+  "lgw_version": "0.9.0",
+  "changed": false,
+  "exit_code": 0,
+  "result": {
+    "started_at": "2026-12-25T10:20:00Z",
+    "finished_at": "2026-12-25T10:20:01Z",
+    "installation_version": "0.9.0",
+    "active_slot": "a",
+    "allow_remote": false,
+    "saved_to": null,
+    "baseline": null,
+    "models": [],
+    "removed": [],
+    "summary": {"models": 0, "succeeded": 0, "failed": 0, "skipped": 0, "regressions": 0, "changed": 0}
+  },
+  "warnings": [
+    {
+      "code": "verify.no_models",
+      "message": "Nessun modello logico abilitato nelle organizzazioni attive: non c'era niente da verificare, e niente è stato salvato."
+    }
+  ]
+}

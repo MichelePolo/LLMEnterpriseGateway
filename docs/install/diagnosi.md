@@ -128,7 +128,7 @@ Gli avvisi (`warnings`) non fanno fallire il comando.
 | `verify.remote_skipped` | Un modello servito solo fuori casa ha avuto solo l'anteprima. Per una richiesta vera serve `--allow-remote`, che costa qualche token: chiedilo alla persona |
 | `verify.receipts_missing` | Il nodo non ha consegnato le ricevute in tempo, di solito perché non raggiunge il piano di controllo: lancia `lgw diagnose --json` e guarda i nodi |
 | `verify.changed` | Un modello è diverso dal riferimento senza regressioni, o un modello non c'è più: riporta alla persona `comparison.changes` o `result.removed`. Se la configurazione è cambiata per scelta, va bene |
-| `verify.model_failing` | Un modello fallisce, come nel riferimento, o è nuovo: non l'ha rotto l'aggiornamento, ma va sistemato. Guarda il suo elemento in `result.models` e `lgw diagnose --json` |
+| `verify.model_failing` | Un modello fallisce, ma non è una regressione: falliva anche nel riferimento, è nuovo, o non c'era un riferimento. Non l'ha rotto l'aggiornamento, ma va sistemato. Guarda il suo elemento in `result.models` e `lgw diagnose --json` |
 | `verify.no_baseline` | Non c'era un riferimento: questo esito lo diventa per la volta dopo |
 
 ## Richieste lente

@@ -186,6 +186,16 @@ pub fn control_plane_listening(port: u16, uid: u32) -> Result<bool, Failure> {
     owned_by(port, uid, &found).map(|()| true)
 }
 
+/// [`control_plane_listening`] for the node of a slot, before `lgw verify` sends it a key.
+pub fn node_listening(port: u16, uid: u32) -> Result<bool, Failure> {
+    control_plane_listening(port, uid).map_err(|f| Failure {
+        message: format!(
+            "Su 127.0.0.1:{port} non ascolta il nodo dell'installazione: lgw non gli manda la chiave."
+        ),
+        ..f
+    })
+}
+
 /// `2.40.3`, `v2.40.3` or `2.40.3-desktop.1` as numbers.
 pub fn parse_version(text: &str) -> Option<(u32, u32, u32)> {
     let text = text.trim().trim_start_matches('v');

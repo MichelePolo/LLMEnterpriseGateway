@@ -580,7 +580,7 @@
         "installation_version": {"$ref": "#/$defs/version"},
         "active_slot": {"$ref": "#/$defs/slot"},
         "allow_remote": {"type": "boolean"},
-        "saved_to": {"type": "string", "minLength": 1, "description": "The file in verify/ with this output."},
+        "saved_to": {"type": ["string", "null"], "minLength": 1, "description": "The file in verify/ with this output; null with the warning verify.no_models, when nothing is saved."},
         "baseline": {
           "oneOf": [
             {"type": "null"},

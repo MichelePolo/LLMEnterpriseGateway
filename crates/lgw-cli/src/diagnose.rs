@@ -83,13 +83,13 @@ pub fn run(dir: &InstallDir, args: &DiagnoseArgs) -> Result<Report, Failure> {
 }
 
 /// Now, to the second: the window and the ages read better without fractions.
-fn now() -> OffsetDateTime {
+pub fn now() -> OffsetDateTime {
     OffsetDateTime::now_utc()
         .replace_nanosecond(0)
         .unwrap_or_else(|_| OffsetDateTime::now_utc())
 }
 
-fn rfc3339(t: OffsetDateTime) -> String {
+pub fn rfc3339(t: OffsetDateTime) -> String {
     t.format(&Rfc3339).unwrap_or_default()
 }
 
@@ -173,7 +173,7 @@ fn read(
     })
 }
 
-fn parse_time(value: &Value) -> Option<OffsetDateTime> {
+pub fn parse_time(value: &Value) -> Option<OffsetDateTime> {
     OffsetDateTime::parse(value.as_str()?, &Rfc3339).ok()
 }
 
@@ -281,7 +281,7 @@ fn recent_error(r: &Value) -> Option<Value> {
 }
 
 /// An id of the gateway: `req_…`, `key_…`, `dep_…`.
-fn id_like(value: &str) -> bool {
+pub fn id_like(value: &str) -> bool {
     let mut chars = value.chars();
     value.len() <= 128
         && chars.next().is_some_and(|c| c.is_ascii_alphanumeric())
@@ -289,7 +289,7 @@ fn id_like(value: &str) -> bool {
 }
 
 /// An error category of the gateway: `provider_auth`, `timeout`.
-fn category_like(value: &str) -> bool {
+pub fn category_like(value: &str) -> bool {
     value.len() <= 64
         && value.starts_with(|c: char| c.is_ascii_lowercase())
         && value
@@ -303,7 +303,7 @@ fn name(value: &Value) -> String {
 }
 
 /// `a, b, c e altri 4`: at most [`NAMED`] cases in a message.
-fn named(cases: &[String]) -> String {
+pub fn named(cases: &[String]) -> String {
     let mut text = cases
         .iter()
         .take(NAMED)

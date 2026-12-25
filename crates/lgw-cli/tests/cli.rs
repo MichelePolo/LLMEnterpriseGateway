@@ -154,6 +154,13 @@ fn managing_commands_without_an_installation_are_a_conflict() {
         vec!["backup"],
         vec!["restore", "x.dump", "--confirm"],
         vec!["diagnose"],
+        vec!["verify"],
+        vec![
+            "verify",
+            "--allow-remote",
+            "--baseline",
+            "/nonexistent.json",
+        ],
     ] {
         let mut full = args.clone();
         full.extend(["--json", "--dir", d]);

@@ -1881,7 +1881,9 @@ Le scelte di Michele del 2026-12-25, tutte quelle raccomandate:
 
 **Fatto:** i contratti in [lgw.md](spec/lgw.md#lgw-diagnose) e nello schema dell'uscita di
 `lgw` 0.1.5; `lgw diagnose`, con la sua parte di [diagnosi.md](install/diagnosi.md#lo-stato-dellinstallazione)
-eseguita da `guide_check.py`. Manca `lgw verify`.
+eseguita da `guide_check.py`; `lgw verify`, con la verifica prima e dopo `lgw upgrade` in
+[aggiornamento.md](install/aggiornamento.md#verifica), che `guide_check.py` esegue: ogni
+modello risponde in casa con la sua ricevuta, e la seconda verifica è uguale alla prima.
 
 **Criterio di uscita:** dopo `lgw upgrade`, un agente segue la guida e verifica
 l'installazione con questi comandi, nella prova della guida in CI.

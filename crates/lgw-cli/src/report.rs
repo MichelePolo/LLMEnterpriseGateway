@@ -94,10 +94,6 @@ codes! {
 
 /// A warning: the command succeeds anyway (docs/spec/lgw.md, "Codici degli avvisi").
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[allow(
-    dead_code,
-    reason = "the whole list of the contract; the commands still to come use the rest"
-)]
 pub enum WarningCode {
     TlsOff,
     LimitsPerNodeDuringUpgrade,
@@ -210,6 +206,7 @@ pub enum Command {
     Client,
     Confine,
     Diagnose,
+    Verify,
     Version,
 }
 
@@ -231,6 +228,7 @@ impl Command {
         Command::Client,
         Command::Confine,
         Command::Diagnose,
+        Command::Verify,
         Command::Version,
     ];
 
@@ -252,6 +250,7 @@ impl Command {
             Command::Client => "client",
             Command::Confine => "confine",
             Command::Diagnose => "diagnose",
+            Command::Verify => "verify",
             Command::Version => "version",
         }
     }
