@@ -1459,7 +1459,8 @@ paths:
         state `queued`; `GET .../capability-tests/{test_id}` follows it. A connected node
         runs the tests through the real adapter, with the credential of its snapshot; the
         control plane never runs them (`409 node_not_connected` without a node that has
-        asked with the suite in the last 35 seconds).
+        asked with the suite in the last 35 seconds, or that is running one of its tests
+        and still asks for connection tests).
 
         - A deployment must be in a published snapshot, enabled and with its provider
           enabled (`409 deployment_not_published`), and without a test `queued` or
@@ -2545,7 +2546,8 @@ components:
         Run the tests on this node. Only for the installation admin (`403` for everyone
         else). `409 node_not_connected` when the id is not a node, or the node does not
         read credentials, or has not asked with the suite of the tests in the last 35
-        seconds: the same answer, so the parameter does not tell which ids exist.
+        seconds and is not running one of them: the same answer, so the parameter does not
+        tell which ids exist.
       schema: {$ref: '#/components/schemas/Id'}
     DeploymentId:
       name: deployment_id
@@ -4277,7 +4279,9 @@ components:
     CapabilityTestState:
       type: string
       description: |
-        `queued`: waiting for a node, at most 30 seconds. `running`: a node has taken it.
+        `queued`: waiting for a node. A node runs one capability test at a time, so the
+        tests of a launch wait their turn, in order; once its turn comes, a test waits at
+        most 30 seconds. `running`: a node has taken it.
         `completed`: the node sent its result. `expired`: no node took it (every probe
         `node_unavailable`), or no result came within 60 seconds after `expires_at`
         (every probe `expired`).
@@ -4442,14 +4446,18 @@ components:
           description: The model tested.
         stale:
           type: boolean
-          description: The `upstream_model` of the deployment is no longer the one tested, or the family or the address of the provider changed since. A stale outcome does not apply.
+          description: The `upstream_model` of the deployment is no longer the one tested, or the provider, its family or its address changed since. A stale outcome does not apply.
     ObservedCapabilities:
       type: object
       readOnly: true
       description: |
         The latest outcome of each capability, from the capability tests (ADR-0056). Shown
         next to the declared capabilities, never used by the plan of requests until applied
-        (`.../observed-capabilities/apply`). Absent capabilities were never tested.
+        (`.../observed-capabilities/apply`). Absent capabilities were never tested. A probe
+        stopped by a condition of the node (`budget_exceeded`, `cost_cap`,
+        `snapshot_behind`, `deployment_missing`, `expired`, `node_unavailable`) never
+        reached the provider: it stays in its run and does not replace the outcome before
+        it.
       properties:
         tools: {$ref: '#/components/schemas/ObservedCapability'}
         streaming_tools: {$ref: '#/components/schemas/ObservedCapability'}

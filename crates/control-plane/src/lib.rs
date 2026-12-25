@@ -14,6 +14,7 @@ pub mod access;
 pub mod api;
 pub mod audit;
 pub mod auth;
+pub mod capability_tests;
 pub mod compiler;
 pub mod console;
 pub mod crypto;
@@ -64,6 +65,11 @@ pub fn app_with_console(state: Arc<AppState>, files: Option<console::Assets>) ->
             "/distribution/v1/provider-tests/{test_id}/result",
             post(provider_tests::post_result)
                 .layer(DefaultBodyLimit::max(provider_tests::MAX_RESULT)),
+        )
+        .route(
+            "/distribution/v1/capability-tests/{test_id}/result",
+            post(capability_tests::post_result)
+                .layer(DefaultBodyLimit::max(capability_tests::MAX_RESULT)),
         );
     if let Some(files) = files {
         router = router.fallback(

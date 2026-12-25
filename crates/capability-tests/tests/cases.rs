@@ -188,6 +188,34 @@ fn codes_and_outcomes_agree_with_the_result_schema() {
 }
 
 #[test]
+fn node_conditions_are_the_codes_the_cases_give_to_the_node() {
+    let mut given: Vec<Code> = cases()["cases"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|c| c["observations"].as_array().cloned().unwrap_or_default())
+        .filter_map(|o| o.get("node").map(from::<Code>))
+        .collect();
+    given.sort_by_key(|c| format!("{c:?}"));
+    given.dedup();
+    let schema: Value = serde_json::from_str(lgw_capability_tests::RESULT_SCHEMA_JSON).unwrap();
+    let mut conditions: Vec<Code> = schema["$defs"]["ProbeResult"]["properties"]["code"]["enum"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(from::<Code>)
+        .filter(|c| c.node_condition())
+        .collect();
+    conditions.sort_by_key(|c| format!("{c:?}"));
+    assert_eq!(given, conditions);
+    assert!(
+        conditions
+            .iter()
+            .all(|c| c.outcome() == Outcome::Inconclusive)
+    );
+}
+
+#[test]
 fn test_ids_and_key_ids() {
     assert!(valid_test_id("ctest_0123456789abcdef"));
     for bad in [

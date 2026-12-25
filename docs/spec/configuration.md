@@ -2,7 +2,7 @@
 
 **Stato: snapshot v0.10 e protocollo di distribuzione implementati; il nodo legge la v0.10 e,
 dalla sua copia su disco, la v0.9. Le prove di capacità della distribuzione 0.7 (fase 8.3)
-le esegue il nodo; il piano di controllo che le affida è da scrivere**
+le affida il piano di controllo e le esegue il nodo**
 ([JSON Schema](../../spec/schemas/snapshot/0.10/snapshot.schema.json),
 [esempio](../../spec/fixtures/snapshot/0.10/example.json),
 [contratto della distribuzione](../../spec/openapi/distribution.yaml)). Da specificare:
@@ -391,8 +391,10 @@ nodo, con l'adattatore vero: il piano di controllo non le fa mai.
 1. Il nodo le chiede aggiungendo `capability_suite`, la versione della suite compilata
    dentro di sé. Il piano di controllo gli affida una prova di capacità solo se la suite è
    quella della prova, con le stesse regole di scelta del nodo, oppure al nodo scelto
-   dall'admin d'installazione. Una prova che nessun nodo prende entro 30 secondi finisce con
-   `node_unavailable`.
+   dall'admin d'installazione. Conta anche un nodo che sta eseguendo una prova di capacità,
+   e intanto chiede senza la suite. Un nodo ne riceve una alla volta, e le prove di un
+   lancio aspettano il loro turno: una prova che nessun nodo prende entro 30 secondi da
+   quando tocca a lei finisce con `node_unavailable`.
 2. Il lavoro (`CapabilityTestJob`, `kind: capability`) non è cifrato, perché non porta
    segreti: il deployment, l'organizzazione, il progetto predefinito e l'admin per gli
    eventi, la versione dello snapshot, le prove, i colori delle immagini e l'importo
@@ -408,6 +410,10 @@ nodo, con l'adattatore vero: il piano di controllo non le fa mai.
    minuti dalla presa (`expires_at`); il piano di controllo accetta il risultato fino a 60
    secondi dopo e tiene il primo. Se la consegna non riesce, il nodo riprova fino a quel
    limite; un `404` o un `422` la chiudono.
+6. La prova diventa `running` nel database prima che il nodo la riceva, quindi il suo
+   risultato non arriva mai prima del suo stato. Le prove stanno nel database: dopo un
+   riavvio del piano di controllo, quelle in coda tornano a un nodo e quelle senza risposta
+   scadono.
 
 ### Snapshot compilato
 

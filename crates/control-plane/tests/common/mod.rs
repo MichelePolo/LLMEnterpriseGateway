@@ -66,7 +66,22 @@ pub async fn harness_with_public_url(public_url: &str) -> Option<Harness> {
     harness_at("http://127.0.0.1:8090", public_url).await
 }
 
+/// A harness whose capability tests run on `timing` instead of minutes.
+pub async fn harness_with_timing(
+    timing: lgw_control_plane::capability_tests::Timing,
+) -> Option<Harness> {
+    harness_full("http://127.0.0.1:8090", "http://localhost:5173", timing).await
+}
+
 async fn harness_at(bifrost_url: &str, public_url: &str) -> Option<Harness> {
+    harness_full(bifrost_url, public_url, Default::default()).await
+}
+
+async fn harness_full(
+    bifrost_url: &str,
+    public_url: &str,
+    timing: lgw_control_plane::capability_tests::Timing,
+) -> Option<Harness> {
     let pool = empty_database().await?;
     MIGRATOR.run(&pool).await.unwrap();
     let vault = Vault::new(&Secret::new("integration-test-master-key-000000"));
@@ -85,12 +100,13 @@ async fn harness_at(bifrost_url: &str, public_url: &str) -> Option<Harness> {
         public_url: public_url.into(),
         oidc: Default::default(),
         shutdown,
-        tests: Default::default(),
+        tests: lgw_control_plane::provider_tests::TestHub::with_timing(timing),
         access: Default::default(),
         console: Default::default(),
         retention: Default::default(),
     });
     tokio::spawn(compiler::run(state.clone(), publish));
+    tokio::spawn(lgw_control_plane::capability_tests::run(state.clone()));
     Some(Harness {
         app: app(state.clone()),
         state,

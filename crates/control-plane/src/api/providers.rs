@@ -917,13 +917,47 @@ impl DeploymentInput {
 }
 
 /// Every query feeding [`deployment_json`] also selects what the deployment takes from its
-/// provider (a macro, so that the SQL stays a static string).
+/// provider, and its observed capabilities (a macro, so that the SQL stays a static
+/// string). An observed capability is stale when the deployment no longer has the model
+/// tested, or its provider changed family or address since (docs/spec/capability-tests.md).
 macro_rules! provider_of_row {
     () => {
         "(SELECT family FROM providers WHERE providers.id = deployments.provider_id) AS family,
          (SELECT default_context_window FROM providers WHERE providers.id = deployments.provider_id)
-            AS default_context_window"
+            AS default_context_window,
+         (SELECT jsonb_agg(jsonb_build_object(
+              'capability', o.capability, 'outcome', o.outcome, 'code', o.code,
+              'test_id', o.test_id, 'tested_at', o.tested_at, 'suite_version', o.suite_version,
+              'upstream_model', o.upstream_model,
+              'stale', o.upstream_model <> deployments.upstream_model
+                  OR o.provider_id <> deployments.provider_id OR o.provider_family <> pr.family
+                  OR o.provider_address IS DISTINCT FROM pr.base_url))
+          FROM observed_capabilities o JOIN providers pr ON pr.id = deployments.provider_id
+          WHERE o.deployment_id = deployments.id) AS observed"
     };
+}
+
+/// `ObservedCapabilities` from the `observed` column of [`provider_of_row`].
+fn observed_json(observed: Option<Value>) -> ApiResult<Value> {
+    let mut out = serde_json::Map::new();
+    for mut o in observed
+        .and_then(|v| v.as_array().cloned())
+        .unwrap_or_default()
+    {
+        let name = o["capability"].as_str().unwrap_or_default().to_string();
+        let tested_at = o["tested_at"]
+            .as_str()
+            .and_then(|t| {
+                OffsetDateTime::parse(t, &time::format_description::well_known::Rfc3339).ok()
+            })
+            .ok_or_else(ApiError::internal)?;
+        o["tested_at"] = json!(ts(tested_at.to_offset(time::UtcOffset::UTC)));
+        if let Some(fields) = o.as_object_mut() {
+            fields.remove("capability");
+        }
+        out.insert(name, o);
+    }
+    Ok(Value::Object(out))
 }
 
 fn deployment_json(r: &PgRow) -> ApiResult<Value> {
@@ -943,6 +977,7 @@ fn deployment_json(r: &PgRow) -> ApiResult<Value> {
         "upstream_model": r.try_get::<String, _>("upstream_model")?,
         "capabilities": overrides.effective(&family, server_default),
         "capability_overrides": overrides,
+        "observed_capabilities": observed_json(r.try_get("observed")?)?,
         "remote_execution": r.try_get::<bool, _>("remote_execution")?,
         "enabled": r.try_get::<bool, _>("enabled")?,
     }))
@@ -1115,6 +1150,127 @@ pub async fn patch_deployment(
         reason.as_deref(),
         Change::Updated,
         Event::new("deployment.updated", "deployment")
+            .resource(&deployment_id)
+            .org(&org_id),
+    )
+    .await?;
+    tx.commit().await?;
+    state.config_changed();
+    Ok(resource(
+        StatusCode::OK,
+        updated.try_get("revision")?,
+        Some(v),
+        None,
+        deployment_json(&updated)?,
+    ))
+}
+
+/// `ObservedCapabilitiesApply`.
+#[derive(Deserialize, Default)]
+#[serde(deny_unknown_fields)]
+struct ApplyInput {
+    #[serde(default)]
+    capabilities: Option<Vec<lgw_capability_tests::ProbeName>>,
+}
+
+/// `POST .../deployments/{id}/observed-capabilities/apply`: the observed outcomes become
+/// values set by the administrator, `passed` true and `failed` false. Only outcomes that
+/// are `passed` or `failed` and not stale apply. A normal write of the deployment.
+pub async fn apply_observed(
+    State(state): State<Arc<AppState>>,
+    who: Principal,
+    headers: HeaderMap,
+    Path((org_id, provider_id, deployment_id)): Path<(String, String, String)>,
+    body: axum::body::Bytes,
+) -> ApiResult<Response> {
+    who.require_org(&state, &org_id, OrgRole::Admin).await?;
+    let input: ApplyInput = if body.iter().all(u8::is_ascii_whitespace) {
+        ApplyInput::default()
+    } else {
+        serde_json::from_slice(&body).map_err(|e| ApiError::validation("", e.to_string()))?
+    };
+    if let Some(list) = &input.capabilities {
+        if list.is_empty() || list.len() > 5 {
+            return Err(ApiError::validation(
+                "/capabilities",
+                "from 1 to 5 capabilities",
+            ));
+        }
+        for (i, c) in list.iter().enumerate() {
+            if list[..i].contains(c) {
+                return Err(ApiError::validation(
+                    &format!("/capabilities/{i}"),
+                    "repeated capability",
+                ));
+            }
+        }
+    }
+    let mut tx = state.pool.begin().await?;
+    let row = fetch_deployment(&mut tx, &org_id, &provider_id, &deployment_id, true).await?;
+    check_if_match(&headers, row.try_get("revision")?)?;
+    let current = deployment_json(&row)?;
+    let observed = current["observed_capabilities"]
+        .as_object()
+        .cloned()
+        .unwrap_or_default();
+    let applicable = |name: &str| {
+        observed.get(name).and_then(|o| {
+            let value = match o["outcome"].as_str() {
+                Some("passed") => true,
+                Some("failed") => false,
+                _ => return None,
+            };
+            (o["stale"] != true).then_some(value)
+        })
+    };
+    let chosen: Vec<(String, bool)> = match &input.capabilities {
+        Some(list) => {
+            let mut chosen = Vec::new();
+            for (i, c) in list.iter().enumerate() {
+                let Some(value) = applicable(c.as_str()) else {
+                    return Err(ApiError::unprocessable(
+                        "observed_capability_not_applicable",
+                        "Only an observed outcome that is passed or failed, and not stale, applies.",
+                    )
+                    .field(format!("/capabilities/{i}"), "no applicable outcome"));
+                };
+                chosen.push((c.as_str().to_string(), value));
+            }
+            chosen
+        }
+        None => observed
+            .keys()
+            .filter_map(|name| applicable(name).map(|v| (name.clone(), v)))
+            .collect(),
+    };
+    if chosen.is_empty() {
+        return Err(ApiError::conflict(
+            "nothing_to_apply",
+            "The deployment has no observed outcome that is passed or failed and not stale.",
+        ));
+    }
+    let mut overrides = current["capability_overrides"].clone();
+    for (name, value) in &chosen {
+        overrides[name] = json!(value);
+    }
+    let overrides: Capabilities =
+        serde_json::from_value(overrides).map_err(|_| ApiError::internal())?;
+    let updated = sqlx::query(concat!(
+        "UPDATE deployments SET capability_overrides = $2, revision = revision + 1, updated_at = now()
+         WHERE id = $1 RETURNING *, ",
+        provider_of_row!()
+    ))
+    .bind(&deployment_id)
+    .bind(json!(overrides))
+    .fetch_one(&mut *tx)
+    .await?;
+    let reason = change_reason(&headers);
+    let v = audit::config_change(
+        &mut tx,
+        &who,
+        reason.as_deref(),
+        Change::Updated,
+        Event::new("deployment.capabilities_applied", "deployment")
             .resource(&deployment_id)
             .org(&org_id),
     )

@@ -35,8 +35,8 @@ interroghi solo `DBA_TABLES` o `DBA_INDEXES` a seconda di cosa cerchi.
 | [spec/admin-api.md](spec/admin-api.md) | API di amministrazione: risorse, versioni, audit | v0.1 (`admin.yaml` 0.1.0), implementata tranne diff, rollback, export e import, e le prove di capacità della fase 8.3 |
 | [spec/spi.md](spec/spi.md) | Interfacce di estensione: ProviderAdapter, Filter, RoutingStrategy, EventSink | SPI 0.5.0: due adattatori, strategia `priority`, sink `spool` e `stdout`, `Filter` non agganciata; manca la suite di conformità |
 | [spec/bifrost.md](spec/bifrost.md) | Cosa Bifrost lascia passare intatto, rotte e regole dell'adattatore | Verificato su v2.9.1; restano xAI con la chiave vera, vLLM e LM Studio |
-| [spec/configuration.md](spec/configuration.md) | Snapshot di configurazione, distribuzione ai nodi, versioni, export/import, primo avvio | Snapshot v0.10 e distribuzione 0.6.0; le prove di capacità della distribuzione 0.7.0 (fase 8.3) le esegue il nodo, il piano di controllo che le affida è da scrivere; export previsto, non implementato |
-| [spec/capability-tests.md](spec/capability-tests.md) | Prove di capacità: la suite, gli esiti e come si valutano, il costo, dove girano, «Applica» | Suite 0.1, fase 8.3: il nodo esegue le prove; piano di controllo e console da scrivere |
+| [spec/configuration.md](spec/configuration.md) | Snapshot di configurazione, distribuzione ai nodi, versioni, export/import, primo avvio | Snapshot v0.10 e distribuzione 0.6.0; le prove di capacità della distribuzione 0.7.0 (fase 8.3) le affida il piano di controllo e le esegue il nodo; export previsto, non implementato |
+| [spec/capability-tests.md](spec/capability-tests.md) | Prove di capacità: la suite, gli esiti e come si valutano, il costo, dove girano, «Applica» | Suite 0.1, fase 8.3: nodo e piano di controllo fatti; console da scrivere |
 | [spec/lgw.md](spec/lgw.md) | Il comando `lgw`: opzioni, uscita `--json`, codici d'uscita e d'errore, segreti in `lgw api` | v0.1, realizzato nella fase 7.5; `lgw client` nella 7.7 |
 
 ## Livello 2: aree trasversali
