@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.9.0](https://github.com/MichelePolo/LLMEnterpriseGateway/compare/v0.8.1...v0.9.0) (2026-12-25)
+
+
+### Novità
+
+* lgw diagnose raccoglie lo stato in un documento senza segreti (fase 8.4) ([#173](https://github.com/MichelePolo/LLMEnterpriseGateway/issues/173)) ([98f0629](https://github.com/MichelePolo/LLMEnterpriseGateway/commit/98f06293bf0c766b868d6268fdff7810c66d47ac))
+* lgw verify prova ogni modello e lo confronta con la volta prima (fase 8.4) ([#175](https://github.com/MichelePolo/LLMEnterpriseGateway/issues/175)) ([0e9f160](https://github.com/MichelePolo/LLMEnterpriseGateway/commit/0e9f16025b69062743a267dc27783f599dd6670e))
+
 ## [0.8.1](https://github.com/MichelePolo/LLMEnterpriseGateway/compare/v0.8.0...v0.8.1) (2026-12-25)
 
 
