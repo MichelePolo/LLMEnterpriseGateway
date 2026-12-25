@@ -10,7 +10,6 @@ use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use eventsource_stream::Eventsource;
 use futures::{Stream, StreamExt};
 use lgw_canonical::{CanonicalError, ErrorCategory, ProviderErrorDetail, ProviderFamily};
 use lgw_egress::{Refusal, Rules};
@@ -23,6 +22,18 @@ pub const CONNECT_ERROR: &str = "connect_error";
 /// `provider.code` of a connection the egress rules refused (ADR-0038). For `fallback_on`
 /// it counts as `connect_error`.
 pub const EGRESS_DENIED: &str = "egress_denied";
+
+/// Largest provider body read whole (a response that is not a stream): 64 MiB, twice the
+/// largest request the gateway accepts. A node shared by many organizations must not hold
+/// whatever a provider sends.
+pub const MAX_RESPONSE_BYTES: usize = 64 << 20;
+
+/// Largest SSE event of a provider stream, line ends excluded: 16 MiB. Deltas are small;
+/// a whole tool call or an image in one event stays far below.
+pub const MAX_EVENT_BYTES: usize = 16 << 20;
+
+/// Largest part of an error body read: the message is at the start, the rest stays unread.
+const MAX_ERROR_BYTES: usize = 64 << 10;
 
 /// One SSE event from the provider.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -383,37 +394,96 @@ pub async fn send(
         .get(reqwest::header::RETRY_AFTER)
         .and_then(|v| v.to_str().ok())
         .and_then(|v| v.trim().parse().ok());
-    let body = resp.bytes().await.unwrap_or_default();
+    let body = tokio::time::timeout(first_byte, read_prefix(resp, MAX_ERROR_BYTES))
+        .await
+        .unwrap_or_default();
     Err(provider_error(status.as_u16(), &body, retry_after, family))
 }
 
-/// Reads a JSON body within `deadline`.
-pub async fn json_body(
+/// Why a body was not read whole.
+enum Cut {
+    TooLarge,
+    Transport(reqwest::Error),
+}
+
+/// The body, if it is at most `max` bytes: the announced length is checked first, then
+/// the bytes as they arrive, so a larger body is never held.
+async fn read_capped(mut resp: reqwest::Response, max: usize) -> Result<bytes::Bytes, Cut> {
+    if resp.content_length().is_some_and(|n| n > max as u64) {
+        return Err(Cut::TooLarge);
+    }
+    let mut body = bytes::BytesMut::new();
+    while let Some(chunk) = resp.chunk().await.map_err(Cut::Transport)? {
+        if body.len() + chunk.len() > max {
+            return Err(Cut::TooLarge);
+        }
+        body.extend_from_slice(&chunk);
+    }
+    Ok(body.freeze())
+}
+
+/// The first `max` bytes of the body, or what arrived before a failure.
+async fn read_prefix(mut resp: reqwest::Response, max: usize) -> bytes::Bytes {
+    let mut body = bytes::BytesMut::new();
+    while let Ok(Some(chunk)) = resp.chunk().await {
+        let room = max - body.len();
+        body.extend_from_slice(&chunk[..chunk.len().min(room)]);
+        if body.len() == max {
+            break;
+        }
+    }
+    body.freeze()
+}
+
+/// A body read whole within `deadline`, at most [`MAX_RESPONSE_BYTES`].
+async fn read_body(
     resp: reqwest::Response,
     deadline: Duration,
     family: ProviderFamily,
-) -> Result<Value, CanonicalError> {
-    match tokio::time::timeout(deadline, resp.bytes()).await {
+) -> Result<bytes::Bytes, CanonicalError> {
+    match tokio::time::timeout(deadline, read_capped(resp, MAX_RESPONSE_BYTES)).await {
         Err(_) => Err(error(
             ErrorCategory::Timeout,
             true,
             "the provider response took too long",
             family,
         )),
-        Ok(Err(e)) => Err(transport_error(&e, family)),
-        Ok(Ok(b)) => serde_json::from_slice(&b).map_err(|e| {
-            error(
-                ErrorCategory::ProviderError,
-                false,
-                format!("invalid JSON from the provider: {e}"),
-                family,
-            )
-        }),
+        Ok(Err(Cut::Transport(e))) => Err(transport_error(&e, family)),
+        Ok(Err(Cut::TooLarge)) => Err(too_large("the provider response exceeds 64 MiB", family)),
+        Ok(Ok(b)) => Ok(b),
     }
 }
 
+/// Error for a response over a size limit. Not retryable: the provider may have charged it.
+pub fn too_large(message: &str, family: ProviderFamily) -> CanonicalError {
+    tracing::warn!(family = ?family, message, "provider response over a size limit");
+    error(ErrorCategory::ProviderError, false, message, family)
+}
+
+/// Error for a stream event over [`MAX_EVENT_BYTES`].
+pub fn event_too_large(family: ProviderFamily) -> CanonicalError {
+    too_large("a provider stream event exceeds 16 MiB", family)
+}
+
+/// Reads a JSON body within `deadline`, at most [`MAX_RESPONSE_BYTES`].
+pub async fn json_body(
+    resp: reqwest::Response,
+    deadline: Duration,
+    family: ProviderFamily,
+) -> Result<Value, CanonicalError> {
+    let b = read_body(resp, deadline, family).await?;
+    serde_json::from_slice(&b).map_err(|e| {
+        error(
+            ErrorCategory::ProviderError,
+            false,
+            format!("invalid JSON from the provider: {e}"),
+            family,
+        )
+    })
+}
+
 /// SSE events of a streaming response, cut when the provider stays silent longer than
-/// `idle` or the whole stream exceeds `total`.
+/// `idle`, the whole stream exceeds `total` or an event exceeds [`MAX_EVENT_BYTES`].
 pub fn sse(
     resp: reqwest::Response,
     idle: Duration,
@@ -421,11 +491,12 @@ pub fn sse(
     family: ProviderFamily,
 ) -> SseStream {
     let deadline = tokio::time::Instant::now() + total;
-    let mut events = resp.bytes_stream().eventsource();
+    let mut chunks = resp.bytes_stream();
     Box::pin(async_stream_lite(move |tx| async move {
+        let mut parser = SseSplitter::strict();
         loop {
             let wait = idle.min(deadline.saturating_duration_since(tokio::time::Instant::now()));
-            match tokio::time::timeout(wait, events.next()).await {
+            let chunk = match tokio::time::timeout(wait, chunks.next()).await {
                 Err(_) => {
                     let _ = tx
                         .send(Err(error(
@@ -440,37 +511,47 @@ pub fn sse(
                 Ok(None) => return,
                 Ok(Some(Err(e))) => {
                     tracing::warn!(error = %e, family = ?family, "broken provider stream");
-                    let _ = tx
-                        .send(Err(error(
-                            ErrorCategory::ProviderError,
-                            false,
-                            "broken provider stream",
-                            family,
-                        )))
-                        .await;
+                    let _ = tx.send(Err(broken_stream(family))).await;
                     return;
                 }
-                Ok(Some(Ok(ev))) => {
-                    if tx
-                        .send(Ok(SseEvent {
-                            event: ev.event,
-                            data: ev.data,
-                        }))
-                        .await
-                        .is_err()
-                    {
-                        // The consumer dropped the stream: stop reading, which closes the
-                        // upstream connection.
-                        return;
-                    }
+                Ok(Some(Ok(chunk))) => chunk,
+            };
+            let events = match parser.push(&chunk) {
+                Ok(events) => events,
+                Err(SseError::TooLarge) => {
+                    let _ = tx.send(Err(event_too_large(family))).await;
+                    return;
+                }
+                Err(SseError::InvalidUtf8) => {
+                    tracing::warn!(family = ?family, "provider stream that is not UTF-8");
+                    let _ = tx.send(Err(broken_stream(family))).await;
+                    return;
+                }
+            };
+            for ev in events {
+                if tx.send(Ok(ev)).await.is_err() {
+                    // The consumer dropped the stream: stop reading, which closes the
+                    // upstream connection.
+                    return;
                 }
             }
         }
     }))
 }
 
+fn broken_stream(family: ProviderFamily) -> CanonicalError {
+    error(
+        ErrorCategory::ProviderError,
+        false,
+        "broken provider stream",
+        family,
+    )
+}
+
 /// Faithful mode: the provider's body as it is. A stream (`text/event-stream`) is passed on
-/// chunk by chunk with the stream timeouts; any other body is read whole within `total`.
+/// chunk by chunk with the stream timeouts (whoever parses it uses [`SseSplitter`], which
+/// bounds its events); any other body is read whole within `total`, at most
+/// [`MAX_RESPONSE_BYTES`].
 pub async fn raw_body(
     resp: reqwest::Response,
     idle: Duration,
@@ -484,18 +565,7 @@ pub async fn raw_body(
         .unwrap_or("application/json")
         .to_string();
     if !content_type.starts_with("text/event-stream") {
-        let bytes = match tokio::time::timeout(total, resp.bytes()).await {
-            Err(_) => {
-                return Err(error(
-                    ErrorCategory::Timeout,
-                    true,
-                    "the provider response took too long",
-                    family,
-                ));
-            }
-            Ok(Err(e)) => return Err(transport_error(&e, family)),
-            Ok(Ok(b)) => b,
-        };
+        let bytes = read_body(resp, total, family).await?;
         return Ok(RawResponse {
             content_type,
             body: RawBody::Full(bytes),
@@ -516,12 +586,7 @@ pub async fn raw_body(
                 Ok(None) => return,
                 Ok(Some(Err(e))) => {
                     tracing::warn!(error = %e, family = ?family, "broken provider stream");
-                    Err(error(
-                        ErrorCategory::ProviderError,
-                        false,
-                        "broken provider stream",
-                        family,
-                    ))
+                    Err(broken_stream(family))
                 }
                 Ok(Some(Ok(b))) => Ok(b),
             };
@@ -537,54 +602,132 @@ pub async fn raw_body(
     })
 }
 
-/// Splits a byte stream into SSE events incrementally, for reading a stream that is
-/// relayed unchanged (faithful mode). Only `event:` and `data:` lines matter here.
+/// Why [`SseSplitter::push`] failed. After a failure the splitter is not used again.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SseError {
+    /// An event over [`MAX_EVENT_BYTES`].
+    TooLarge,
+    /// A line that is not UTF-8, with [`SseSplitter::strict`].
+    InvalidUtf8,
+}
+
+/// Splits a byte stream into SSE events incrementally, after the WHATWG rules for the
+/// fields the gateway reads: a line ends with CRLF, LF or CR, even when split between
+/// chunks; a blank line ends an event; `event` and `data` count, comments and the other
+/// fields are skipped; an event without data is not one. Each byte is looked at once,
+/// and an event holds at most [`MAX_EVENT_BYTES`]. Used for provider streams, translated
+/// ([`sse`]) or relayed unchanged (faithful mode), and for captured streams.
 #[derive(Debug, Default)]
 pub struct SseSplitter {
-    buf: Vec<u8>,
+    /// The line being read, without its end.
+    line: Vec<u8>,
+    event: String,
+    /// Every `data` value, each followed by LF.
+    data: String,
+    /// Bytes of the event being read, line ends excluded.
+    size: usize,
+    /// The last byte was a CR: an LF right after it ends no other line.
+    after_cr: bool,
+    /// A line has ended: a byte order mark is skipped only at the start.
+    started: bool,
+    /// Lines that are not UTF-8 fail instead of being read with replacement characters.
+    strict: bool,
 }
 
 impl SseSplitter {
+    /// A splitter that fails on a line that is not UTF-8 (the default replaces the bad
+    /// bytes, for streams that are relayed anyway).
+    pub fn strict() -> Self {
+        Self {
+            strict: true,
+            ..Self::default()
+        }
+    }
+
     /// Feeds a chunk; returns the events it completed.
-    pub fn push(&mut self, chunk: &[u8]) -> Vec<SseEvent> {
-        self.buf.extend_from_slice(chunk);
+    pub fn push(&mut self, chunk: &[u8]) -> Result<Vec<SseEvent>, SseError> {
         let mut out = vec![];
-        while let Some((end, sep)) = find_event_end(&self.buf) {
-            let raw: Vec<u8> = self.buf.drain(..end + sep).collect();
-            let text = String::from_utf8_lossy(&raw[..end]);
-            let mut ev = SseEvent {
-                event: String::new(),
-                data: String::new(),
-            };
-            for line in text.lines() {
-                if let Some(v) = line.strip_prefix("event:") {
-                    ev.event = v.trim_start().to_string();
-                } else if let Some(v) = line.strip_prefix("data:") {
-                    if !ev.data.is_empty() {
-                        ev.data.push('\n');
-                    }
-                    ev.data.push_str(v.strip_prefix(' ').unwrap_or(v));
+        let mut rest = chunk;
+        while let Some((&first, tail)) = rest.split_first() {
+            if std::mem::take(&mut self.after_cr) && first == b'\n' {
+                rest = tail;
+                continue;
+            }
+            match rest.iter().position(|&b| b == b'\n' || b == b'\r') {
+                None => {
+                    self.take(rest)?;
+                    break;
+                }
+                Some(i) => {
+                    self.take(&rest[..i])?;
+                    self.after_cr = rest[i] == b'\r';
+                    rest = &rest[i + 1..];
+                    self.end_line(&mut out)?;
                 }
             }
-            if !ev.data.is_empty() || !ev.event.is_empty() {
-                out.push(ev);
+        }
+        Ok(out)
+    }
+
+    fn take(&mut self, bytes: &[u8]) -> Result<(), SseError> {
+        self.size += bytes.len();
+        if self.size > MAX_EVENT_BYTES {
+            return Err(SseError::TooLarge);
+        }
+        self.line.extend_from_slice(bytes);
+        Ok(())
+    }
+
+    fn end_line(&mut self, out: &mut Vec<SseEvent>) -> Result<(), SseError> {
+        let mut line = std::mem::take(&mut self.line);
+        let mut l = line.as_slice();
+        if !std::mem::replace(&mut self.started, true) {
+            l = l.strip_prefix("\u{feff}".as_bytes()).unwrap_or(l);
+        }
+        if l.is_empty() {
+            self.size = 0;
+            let event = std::mem::take(&mut self.event);
+            let mut data = std::mem::take(&mut self.data);
+            if data.pop().is_some() {
+                out.push(SseEvent {
+                    event: if event.is_empty() {
+                        "message".into()
+                    } else {
+                        event
+                    },
+                    data,
+                });
+            }
+        } else if l[0] != b':' {
+            let (name, value) = match l.iter().position(|&b| b == b':') {
+                Some(i) => {
+                    let v = &l[i + 1..];
+                    (&l[..i], v.strip_prefix(b" ").unwrap_or(v))
+                }
+                None => (l, &b""[..]),
+            };
+            match name {
+                b"event" => self.event = self.text(value)?,
+                b"data" => {
+                    let value = self.text(value)?;
+                    self.data.push_str(&value);
+                    self.data.push('\n');
+                }
+                _ => {}
             }
         }
-        out
+        line.clear();
+        self.line = line;
+        Ok(())
     }
-}
 
-/// Position and length of the first blank-line separator (`\n\n` or `\r\n\r\n`).
-fn find_event_end(buf: &[u8]) -> Option<(usize, usize)> {
-    (0..buf.len()).find_map(|i| {
-        if buf[i..].starts_with(b"\n\n") {
-            Some((i, 2))
-        } else if buf[i..].starts_with(b"\r\n\r\n") {
-            Some((i, 4))
-        } else {
-            None
+    fn text(&self, bytes: &[u8]) -> Result<String, SseError> {
+        match std::str::from_utf8(bytes) {
+            Ok(s) => Ok(s.to_string()),
+            Err(_) if self.strict => Err(SseError::InvalidUtf8),
+            Err(_) => Ok(String::from_utf8_lossy(bytes).into_owned()),
         }
-    })
+    }
 }
 
 /// Minimal generator: runs `f` in a task feeding a bounded channel. Dropping the
@@ -663,24 +806,249 @@ mod tests {
         assert_eq!(e.message, "the provider returned HTTP 401");
     }
 
+    fn ev(event: &str, data: &str) -> SseEvent {
+        SseEvent {
+            event: event.into(),
+            data: data.into(),
+        }
+    }
+
     #[test]
     fn sse_splitter_handles_split_chunks() {
         let mut s = SseSplitter::default();
-        assert!(s.push(b"event: ping\ndata: {\"type\"").is_empty());
-        let evs = s.push(b":\"ping\"}\n\nevent: message_stop\r\ndata: {}\r\n\r\nda");
+        assert!(s.push(b"event: ping\ndata: {\"type\"").unwrap().is_empty());
+        let evs = s
+            .push(b":\"ping\"}\n\nevent: message_stop\r\ndata: {}\r\n\r\nda")
+            .unwrap();
         assert_eq!(
             evs,
-            vec![
-                SseEvent {
-                    event: "ping".into(),
-                    data: "{\"type\":\"ping\"}".into()
-                },
-                SseEvent {
-                    event: "message_stop".into(),
-                    data: "{}".into()
-                },
-            ]
+            vec![ev("ping", "{\"type\":\"ping\"}"), ev("message_stop", "{}")]
         );
-        assert_eq!(s.push(b"ta: x\n\n")[0].data, "x");
+        assert_eq!(s.push(b"ta: x\n\n").unwrap(), vec![ev("message", "x")]);
+        // A character split between chunks is read whole.
+        let e = "data: è\n\n".as_bytes();
+        assert!(s.push(&e[..7]).unwrap().is_empty());
+        assert_eq!(s.push(&e[7..]).unwrap(), vec![ev("message", "è")]);
+    }
+
+    #[test]
+    fn a_line_ends_with_crlf_lf_or_cr_even_split_between_chunks() {
+        let mut s = SseSplitter::default();
+        // A CRLF split in two is one line end: no blank line, no early event.
+        assert!(s.push(b"data: a\r").unwrap().is_empty());
+        assert!(s.push(b"\n").unwrap().is_empty());
+        assert_eq!(s.push(b"\r\n").unwrap(), vec![ev("message", "a")]);
+        assert_eq!(
+            s.push(b"data: b\r\rdata: c\n\ndata: d\n\r\n").unwrap(),
+            vec![ev("message", "b"), ev("message", "c"), ev("message", "d")]
+        );
+        assert_eq!(
+            s.push(b"data: e\ndata:f\n\n").unwrap(),
+            vec![ev("message", "e\nf")]
+        );
+    }
+
+    #[test]
+    fn comments_other_fields_a_bom_and_events_without_data_are_skipped() {
+        let mut s = SseSplitter::default();
+        let evs = s
+            .push(
+                "\u{feff}: keep-alive\nid: 7\nretry: 10\nevent: delta\ndata\n\n\
+                 event: lonely\n\ndata:x\n\n"
+                    .as_bytes(),
+            )
+            .unwrap();
+        assert_eq!(evs, vec![ev("delta", ""), ev("message", "x")]);
+        // The mark goes only at the very start: before a field, the field still counts.
+        let mut s = SseSplitter::default();
+        let evs = s.push("\u{feff}data: a\n\n\u{feff}data: b\n\n".as_bytes());
+        assert_eq!(evs.unwrap(), vec![ev("message", "a")]);
+    }
+
+    #[test]
+    fn an_event_holds_at_most_the_limit_however_it_arrives() {
+        let mib = vec![b'a'; 1 << 20];
+        // One line in pieces: the piece that crosses the limit fails.
+        let mut s = SseSplitter::default();
+        s.push(b"data: ").unwrap();
+        for _ in 0..15 {
+            assert!(s.push(&mib).unwrap().is_empty());
+        }
+        assert_eq!(s.push(&mib), Err(SseError::TooLarge));
+        // Many lines without a blank one count together.
+        let mut line = b"data: ".to_vec();
+        line.extend_from_slice(&mib);
+        line.push(b'\n');
+        let mut s = SseSplitter::default();
+        let r = (0..17).map(|_| s.push(&line)).find(Result::is_err);
+        assert_eq!(r, Some(Err(SseError::TooLarge)));
+        // The count starts again at each event.
+        let mut s = SseSplitter::default();
+        let mut event = b"data: ".to_vec();
+        event.extend_from_slice(&vec![b'a'; 10 << 20]);
+        event.extend_from_slice(b"\n\n");
+        for _ in 0..3 {
+            assert_eq!(s.push(&event).unwrap().len(), 1);
+        }
+    }
+
+    #[test]
+    fn a_strict_splitter_fails_on_bytes_that_are_not_utf8() {
+        assert_eq!(
+            SseSplitter::strict().push(b"data: \xff\n\n"),
+            Err(SseError::InvalidUtf8)
+        );
+        assert_eq!(
+            SseSplitter::default().push(b"data: \xff\n\n").unwrap(),
+            vec![ev("message", "\u{fffd}")]
+        );
+    }
+
+    /// A server that answers one request with `head`, then `first`, then `chunk` until it
+    /// has written `max` bytes or the client goes away; counts the bytes written.
+    async fn server(
+        head: &'static str,
+        first: &'static [u8],
+        chunk: Vec<u8>,
+        max: usize,
+    ) -> (String, Arc<std::sync::atomic::AtomicUsize>) {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let written = Arc::new(AtomicUsize::new(0));
+        let count = written.clone();
+        tokio::spawn(async move {
+            let (mut sock, _) = listener.accept().await.unwrap();
+            let mut req = Vec::new();
+            let mut buf = [0u8; 4096];
+            while !req.windows(4).any(|w| w == b"\r\n\r\n") {
+                match sock.read(&mut buf).await {
+                    Ok(0) | Err(_) => return,
+                    Ok(n) => req.extend_from_slice(&buf[..n]),
+                }
+            }
+            if sock.write_all(head.as_bytes()).await.is_err()
+                || sock.write_all(first).await.is_err()
+            {
+                return;
+            }
+            while count.load(Ordering::SeqCst) < max {
+                if sock.write_all(&chunk).await.is_err() {
+                    return;
+                }
+                count.fetch_add(chunk.len(), Ordering::SeqCst);
+            }
+            tokio::time::sleep(Duration::from_secs(30)).await;
+        });
+        (format!("http://{addr}/"), written)
+    }
+
+    const JSON_HEAD: &str =
+        "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\nconnection: close\r\n\r\n";
+    const FAMILY: ProviderFamily = ProviderFamily::OpenaiCompatible;
+
+    fn written(w: &std::sync::atomic::AtomicUsize) -> usize {
+        w.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    #[tokio::test]
+    async fn a_body_over_the_limit_is_never_held_whole() {
+        for raw in [false, true] {
+            let (url, w) = server(JSON_HEAD, b"", vec![b'a'; 64 << 10], 200 << 20).await;
+            let resp = reqwest::get(&url).await.unwrap();
+            let e = if raw {
+                raw_body(
+                    resp,
+                    Duration::from_secs(30),
+                    Duration::from_secs(30),
+                    FAMILY,
+                )
+                .await
+                .err()
+                .expect("over the limit")
+            } else {
+                json_body(resp, Duration::from_secs(30), FAMILY)
+                    .await
+                    .expect_err("over the limit")
+            };
+            assert_eq!(
+                (e.category, e.retryable, e.message.as_str()),
+                (
+                    ErrorCategory::ProviderError,
+                    false,
+                    "the provider response exceeds 64 MiB"
+                )
+            );
+            // Reading stopped at the limit: far from the 200 MiB on offer.
+            assert!(
+                written(&w) < MAX_RESPONSE_BYTES + (16 << 20),
+                "{}",
+                written(&w)
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn an_announced_length_over_the_limit_is_refused_before_reading() {
+        let head = "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: 104857600\r\n\r\n";
+        let (url, _) = server(head, b"", vec![], 0).await;
+        let resp = reqwest::get(&url).await.unwrap();
+        // Nothing comes: without the check, the read would wait for the deadline.
+        let e = json_body(resp, Duration::from_secs(20), FAMILY)
+            .await
+            .expect_err("announced over the limit");
+        assert_eq!(e.message, "the provider response exceeds 64 MiB");
+    }
+
+    #[tokio::test]
+    async fn an_error_body_is_read_only_at_its_start() {
+        let head = "HTTP/1.1 500 Internal Server Error\r\ncontent-type: application/json\r\nconnection: close\r\n\r\n";
+        let (url, w) = server(head, b"", vec![b'a'; 64 << 10], 200 << 20).await;
+        let e = send(
+            reqwest::Client::new().get(&url),
+            Duration::from_secs(20),
+            FAMILY,
+        )
+        .await
+        .expect_err("an error");
+        assert_eq!(e.provider.unwrap().http_status, Some(500));
+        assert!(written(&w) < 16 << 20, "{}", written(&w));
+    }
+
+    #[tokio::test]
+    async fn a_stream_event_over_the_limit_stops_the_stream() {
+        let head =
+            "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\nconnection: close\r\n\r\n";
+        // A whole event, then lines of one event that never ends.
+        let mut line = b"data: ".to_vec();
+        line.extend_from_slice(&[b'a'; 64 << 10]);
+        line.push(b'\n');
+        let (url, w) = server(head, b"data: {\"a\":1}\n\n", line, 200 << 20).await;
+        let resp = reqwest::get(&url).await.unwrap();
+        let got: Vec<_> = sse(
+            resp,
+            Duration::from_secs(20),
+            Duration::from_secs(60),
+            FAMILY,
+        )
+        .collect()
+        .await;
+        assert_eq!(got.len(), 2, "{got:?}");
+        assert_eq!(got[0].as_ref().unwrap(), &ev("message", "{\"a\":1}"));
+        let e = got[1].as_ref().unwrap_err();
+        assert_eq!(
+            (e.category, e.retryable, e.message.as_str()),
+            (
+                ErrorCategory::ProviderError,
+                false,
+                "a provider stream event exceeds 16 MiB"
+            )
+        );
+        assert!(
+            written(&w) < MAX_EVENT_BYTES + (16 << 20),
+            "{}",
+            written(&w)
+        );
     }
 }
