@@ -1,4 +1,4 @@
-//! Configuration snapshot of the data plane (schema `spec/schemas/snapshot/0.10`).
+//! Configuration snapshot of the data plane (schema `spec/schemas/snapshot/0.11`).
 //!
 //! A node keeps one [`Snapshot`] in memory and serves every request from it, without
 //! touching a database (invariant 4). Loading validates the document against the JSON
@@ -13,15 +13,15 @@ use time::OffsetDateTime;
 /// JSON Schema of the snapshot, compiled into the binary so that a node never accepts a
 /// document the control plane could not have produced.
 pub const SNAPSHOT_SCHEMA: &str =
-    include_str!("../../../spec/schemas/snapshot/0.10/snapshot.schema.json");
+    include_str!("../../../spec/schemas/snapshot/0.11/snapshot.schema.json");
 
 /// The `schema_version` this release reads from the control plane and compiles.
-pub const SNAPSHOT_SCHEMA_VERSION: &str = "0.10.0";
+pub const SNAPSHOT_SCHEMA_VERSION: &str = "0.11.0";
 
 /// The previous minor version, read only from a node's own disk copy (ADR-0031): a minor
 /// version only adds optional fields whose absence means the previous behaviour, so the
 /// current schema accepts it once `schema_version` is replaced.
-pub const PREVIOUS_SNAPSHOT_SCHEMA_VERSION: &str = "0.9.0";
+pub const PREVIOUS_SNAPSHOT_SCHEMA_VERSION: &str = "0.10.0";
 
 /// Why a snapshot was refused.
 #[derive(Debug, thiserror::Error)]
@@ -211,6 +211,10 @@ pub struct Capabilities {
     pub reasoning: bool,
     pub opaque_reasoning: bool,
     pub structured_output: bool,
+    /// Receives the forwarded fields that ask for it, `logprobs` and `top_logprobs`
+    /// (0.11, ADR-0058). Absent: false, the behaviour of 0.10, which forwarded none.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub logprobs: bool,
     pub prompt_caching: bool,
     pub supports_n: bool,
     pub supports_freeform_tools: bool,
@@ -930,8 +934,8 @@ impl Snapshot {
 mod tests {
     use super::*;
 
-    const EXAMPLE: &str = include_str!("../../../spec/fixtures/snapshot/0.10/example.json");
-    const PREVIOUS: &str = include_str!("../../../spec/fixtures/snapshot/0.9/example.json");
+    const EXAMPLE: &str = include_str!("../../../spec/fixtures/snapshot/0.11/example.json");
+    const PREVIOUS: &str = include_str!("../../../spec/fixtures/snapshot/0.10/example.json");
     /// Two minors back: only its content, read as the current version, for the rules of
     /// the fields it lacks.
     const OLDER: &str = include_str!("../../../spec/fixtures/snapshot/0.8/example.json");
@@ -949,21 +953,20 @@ mod tests {
     fn the_previous_minor_is_read_only_from_the_disk_copy() {
         let from_cp = Snapshot::from_json(PREVIOUS.as_bytes()).unwrap_err();
         assert!(
-            matches!(&from_cp, SnapshotError::Version { found, .. } if found == "0.9.0"),
+            matches!(&from_cp, SnapshotError::Version { found, .. } if found == "0.10.0"),
             "{from_cp}"
         );
         let disk = Snapshot::from_disk_copy(PREVIOUS.as_bytes()).unwrap();
-        assert_eq!(disk.document.schema_version, "0.9.0");
+        assert_eq!(disk.document.schema_version, "0.10.0");
         assert!(
             disk.document
                 .deployments
                 .iter()
-                .all(|d| d.capabilities.streaming_tools.is_none()
-                    && d.capabilities.streaming_tools() == d.capabilities.tools),
-            "0.9 has no streaming_tools: it follows tools"
+                .all(|d| !d.capabilities.logprobs),
+            "0.10 has no logprobs: no deployment receives the forwarded fields"
         );
 
-        let older = PREVIOUS.replace("\"0.9.0\"", "\"0.8.0\"");
+        let older = PREVIOUS.replace("\"0.10.0\"", "\"0.9.0\"");
         let err = Snapshot::from_disk_copy(older.as_bytes()).unwrap_err();
         assert!(matches!(err, SnapshotError::Version { .. }), "{err}");
     }
@@ -1014,7 +1017,7 @@ mod tests {
         );
         // 0.8 has neither field: the family rule.
         assert_eq!(
-            local_of(&OLDER.replace("\"0.8.0\"", "\"0.10.0\"")),
+            local_of(&OLDER.replace("\"0.8.0\"", "\"0.11.0\"")),
             pairs(&[("dep_claudehaiku", false), ("dep_ollamanimble", true)])
         );
         // A provider that is not in house stays outside whatever its deployments say.

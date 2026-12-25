@@ -218,7 +218,7 @@ mod tests {
 
     use super::*;
 
-    const SNAPSHOT: &str = include_str!("../../../spec/fixtures/snapshot/0.10/example.json");
+    const SNAPSHOT: &str = include_str!("../../../spec/fixtures/snapshot/0.11/example.json");
     const VECTORS: &str = include_str!("../../../spec/fixtures/chat/0.1/tokens.json");
 
     /// The fixture key of the reference implementation: derived from a public string.

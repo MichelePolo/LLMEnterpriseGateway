@@ -133,7 +133,7 @@ paths:
           content:
             application/json:
               schema:
-                description: Snapshot document, schema `spec/schemas/snapshot/0.10/snapshot.schema.json`.
+                description: Snapshot document, schema `spec/schemas/snapshot/0.11/snapshot.schema.json`.
                 type: object
         '304':
           description: No newer snapshot within the wait time.

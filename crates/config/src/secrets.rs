@@ -22,7 +22,7 @@ use sha2::Sha256;
 
 /// JSON Schema of the plaintext content, checked after every opening.
 pub const SECRETS_SCHEMA: &str =
-    include_str!("../../../spec/schemas/snapshot/0.10/secrets.schema.json");
+    include_str!("../../../spec/schemas/snapshot/0.11/secrets.schema.json");
 
 /// Longest credential the content schema accepts, in characters.
 pub const MAX_CREDENTIAL_CHARS: usize = 8192;
@@ -318,7 +318,7 @@ impl Jwe {
 mod tests {
     use super::*;
 
-    const FIXTURE: &str = include_str!("../../../spec/fixtures/snapshot/0.10/example.json");
+    const FIXTURE: &str = include_str!("../../../spec/fixtures/snapshot/0.11/example.json");
 
     fn fixture_jwe() -> Jwe {
         let doc: serde_json::Value = serde_json::from_str(FIXTURE).unwrap();

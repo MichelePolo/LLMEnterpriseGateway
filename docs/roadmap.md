@@ -1938,6 +1938,9 @@ capacità `logprobs`; il payload 0.1.3 con `omitted: ["logprobs"]`; `extra_field
 simulazione delle policy e nella [SPI](spec/spi.md). Lo schema Cedar cambia con il codice,
 perché il nodo lo include e oggi non passa ancora `extra_fields`.
 
+**Snapshot 0.11 fatto:** il compilatore mette la capacità `logprobs` dei deployment, il
+nodo legge la 0.11 dal piano di controllo e la 0.10 dalla sua copia su disco.
+
 **Criterio di uscita:** `logprobs` arriva a un deployment OpenAI-compatibile e torna nella
 risposta, senza avviso. Con `mode=strict` la stessa richiesta passa verso quel deployment
 e toglie Anthropic dal piano. Un campo fuori dall'elenco resta un avviso.
