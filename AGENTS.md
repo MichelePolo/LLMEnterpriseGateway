@@ -15,7 +15,7 @@ classe ci sono le CLI di coding: Claude Code, Codex CLI e le CLI OpenAI-compatib
 
 **Fase attuale: la fase 8 (verificabilità): la 8.1 (vincoli, ricevuta, anteprima), la
 8.2 (`lgw confine`), la 8.3 (prove di capacità, nella 0.8.0) e la 8.4 (`lgw diagnose`,
-`lgw verify`) sono fatte; resta la 8.5. Della fase 7, chiusa con la 0.5.0, restano due prove di Michele, Codex con un
+`lgw verify`, nella 0.9.0) sono fatte; resta la 8.5. Della fase 7, chiusa con la 0.5.0, restano due prove di Michele, Codex con un
 agente e xAI con la chiave vera ([roadmap](docs/roadmap.md)).** Chi installa è con ogni probabilità un agente:
 installazione e gestione seguono una guida in Markdown a strati, di prima classe,
 pubblicata con ogni rilascio ([ADR-0030](docs/adr/0030-installazione-eseguibile-da-un-agente.md)).
