@@ -37,7 +37,7 @@ interroghi solo `DBA_TABLES` o `DBA_INDEXES` a seconda di cosa cerchi.
 | [spec/bifrost.md](spec/bifrost.md) | Cosa Bifrost lascia passare intatto, rotte e regole dell'adattatore | Verificato su v2.9.1; restano xAI con la chiave vera, vLLM e LM Studio |
 | [spec/configuration.md](spec/configuration.md) | Snapshot di configurazione, distribuzione ai nodi, versioni, export/import, primo avvio | Snapshot v0.10 e distribuzione 0.6.0; le prove di capacità della distribuzione 0.7.0 (fase 8.3, nella 0.8.0) le affida il piano di controllo e le esegue il nodo; export previsto, non implementato |
 | [spec/capability-tests.md](spec/capability-tests.md) | Prove di capacità: la suite, gli esiti e come si valutano, il costo, dove girano, «Applica» | Suite 0.1, fatta nella fase 8.3 e rilasciata con la 0.8.0 |
-| [spec/lgw.md](spec/lgw.md) | Il comando `lgw`: opzioni, uscita `--json`, codici d'uscita e d'errore, segreti in `lgw api` | v0.1, realizzato nella fase 7.5; `lgw client` nella 7.7 |
+| [spec/lgw.md](spec/lgw.md) | Il comando `lgw`: opzioni, uscita `--json`, codici d'uscita e d'errore, segreti in `lgw api` | v0.1, realizzato nella fase 7.5; `lgw client` nella 7.7; `lgw diagnose` e `lgw verify` nella 8.4 |
 
 ## Livello 2: aree trasversali
 
