@@ -3,6 +3,7 @@
 //! queries a database on the hot path.
 
 mod browser;
+mod capability_tests;
 mod capture;
 mod chat;
 mod constraints;

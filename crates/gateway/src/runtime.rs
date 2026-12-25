@@ -24,6 +24,10 @@ use lgw_spi::{
     ProviderAdapter, RawRequest, RawResponse, RouteRequest, RoutingStrategy, Timeouts,
 };
 
+/// `provider.code` of a call this node did not make because it cannot read the provider's
+/// credential.
+pub(crate) const NOT_CONFIGURED: &str = "provider_not_configured";
+
 /// A deployment ready to call.
 #[derive(Clone)]
 pub struct Target {
@@ -266,7 +270,7 @@ impl Unconfigured {
             provider: Some(Box::new(ProviderErrorDetail {
                 family: Some(self.family),
                 http_status: None,
-                code: Some("provider_not_configured".into()),
+                code: Some(NOT_CONFIGURED.into()),
                 body: None,
             })),
         }
@@ -368,7 +372,9 @@ impl Runtime {
         self.bifrost_url.as_deref()
     }
 
-    fn target(&self, deployment_id: &str) -> Option<Target> {
+    /// The deployment `deployment_id` ready to call, without routing: what a capability
+    /// test calls. `None` without the deployment, or without an adapter for its provider.
+    pub(crate) fn target(&self, deployment_id: &str) -> Option<Target> {
         let d = self.snapshot.deployment(deployment_id)?;
         let p = self.snapshot.provider(&d.provider_id)?;
         let mut adapter: Arc<dyn ProviderAdapter> = match p.adapter {

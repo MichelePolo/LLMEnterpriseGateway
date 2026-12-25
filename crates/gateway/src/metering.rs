@@ -88,6 +88,8 @@ pub struct UsageRecord {
     pub warnings: crate::receipt::Warnings,
     /// What the receipt needs, from the plan on (`x-gateway-receipt`).
     pub receipt: Option<crate::receipt::Receipt>,
+    /// (test id, probe) for the requests of a capability test (ADR-0056).
+    pub capability_test: Option<(String, &'static str)>,
 }
 
 fn snake<T: serde::Serialize>(v: T) -> Value {
@@ -191,6 +193,9 @@ impl UsageRecord {
         }
         if let Some(t) = self.time_to_first_token_ms {
             data["timing"]["time_to_first_token_ms"] = json!(t);
+        }
+        if let Some((test_id, probe)) = &self.capability_test {
+            data["capability_test"] = json!({"test_id": test_id, "probe": probe});
         }
         CloudEvent {
             specversion: "1.0".into(),
@@ -422,6 +427,7 @@ pub(crate) mod tests {
             constraints: None,
             warnings: Default::default(),
             receipt: None,
+            capability_test: None,
         }
     }
 
@@ -449,6 +455,15 @@ pub(crate) mod tests {
             per_request: None,
         });
         let p = serde_json::to_value(priced.to_event("/gateway/test")).unwrap();
+        let mut test = record();
+        test.api_key_id = lgw_capability_tests::api_key_id("ctest_0123456789abcdef");
+        test.capability_test = Some(("ctest_0123456789abcdef".into(), "vision"));
+        let t = serde_json::to_value(test.to_event("/gateway/test")).unwrap();
+        assert_eq!(
+            t["data"]["capability_test"],
+            json!({"test_id": "ctest_0123456789abcdef", "probe": "vision"})
+        );
+        assert!(e["data"].get("capability_test").is_none());
         // 10 input at 2 and 3 output at 10 per million
         assert_eq!(
             p["data"]["cost"],
@@ -459,7 +474,7 @@ pub(crate) mod tests {
         ))
         .unwrap();
         let validator = jsonschema::validator_for(&schema).unwrap();
-        for doc in [&e, &p] {
+        for doc in [&e, &p, &t] {
             let errors: Vec<String> = validator.iter_errors(doc).map(|e| e.to_string()).collect();
             assert!(errors.is_empty(), "{errors:?}");
         }

@@ -1,6 +1,6 @@
 # Specifica: prove di capacità
 
-**Stato: contratti della fase 8.3, codice da scrivere**
+**Stato: fase 8.3, il nodo esegue le prove; piano di controllo e console da scrivere**
 ([ADR-0056](../adr/0056-prove-di-capacita.md)). Suite 0.1:
 [suite.json](../../spec/fixtures/capability-tests/0.1/suite.json), con i
 [casi di valutazione](../../spec/fixtures/capability-tests/0.1/cases.json) e
@@ -10,6 +10,9 @@ l'implementazione di riferimento
 il lavoro `CapabilityTestJob` e il risultato `CapabilityTestOutcome` della
 [distribuzione](../../spec/openapi/distribution.yaml), l'esito di ogni prova in
 [result.schema.json](../../spec/schemas/capability-tests/0.1/result.schema.json).
+Il codice: il crate `lgw-capability-tests` (suite, richieste, valutazione, costo), che ripete
+i casi del riferimento nei suoi test, e l'esecuzione nel nodo, in
+`crates/gateway/src/capability_tests.rs`.
 
 Una prova di capacità manda a un deployment poche richieste fisse e guarda se la capacità
 c'è davvero. L'esito diventa una **capacità osservata**, accanto a quella dichiarata. Il
@@ -98,9 +101,11 @@ L'ordine conta, ed è quello dei [casi](../../spec/fixtures/capability-tests/0.1
    richiesta prima dell'invio, con il loro codice.
 2. **Avvisi della funzione.** Conta un avviso `parameter_dropped` con il campo di uno di
    quelli della prova (per esempio `tools` e `tool_choice` per gli strumenti,
-   `output_format` per lo schema), di un campo dentro di loro, o senza campo. Gli altri
-   avvisi, come la temperatura tolta o una funzione approssimata, si registrano ma non
-   decidono. Un avviso che conta sulla richiesta ferma la prova prima dell'invio: nessuna
+   `output_format` per lo schema), di un campo dentro di loro, o senza campo. Il campo si
+   confronta senza indici, come lo scrive la ricevuta: gli adattatori scrivono
+   `messages[0].content[1]` o `tools[0].strict`, la prova cerca `messages[].content[]` e
+   `tools`. Gli altri avvisi, come la temperatura tolta o una funzione approssimata, si
+   registrano ma non decidono. Un avviso che conta sulla richiesta ferma la prova prima dell'invio: nessuna
    chiamata e nessun costo.
 3. **Errori.** Un errore canonico, anche dentro uno stream, dà l'esito della tabella secondo
    la categoria.
@@ -153,7 +158,16 @@ Un deployment locale non chiede conferma.
 **Il tetto sul nodo.** Il nodo tiene il conto della spesa della prova, dai costi dei suoi
 eventi. Prima di ogni richiesta, se la spesa più il caso peggiore di quella richiesta supera
 l'importo confermato, quella prova e le seguenti finiscono `inconclusive` con `cost_cap`. Il
-secondo invio senza temperatura passa dalla stessa regola.
+secondo invio senza temperatura passa dalla stessa regola. Una richiesta che il provider può
+aver addebitato senza dire quanto conta per il tetto il suo caso peggiore: tagliata dalla
+scadenza o da un timeout, uno stream interrotto dopo l'inizio, una risposta senza uso, una
+risposta che il gateway non sa leggere. Il suo evento porta l'uso stimato, come una
+richiesta normale interrotta; una richiesta finita in errore non ne porta, come sul percorso
+normale. Conta zero solo una richiesta che non è mai arrivata al provider (connessione
+fallita, regole di uscita, credenziale mancante, traduzione rifiutata) o a cui il provider ha
+risposto con uno stato d'errore, tranne 408 e 504, che un proxy davanti al provider può
+mandare mentre il modello lavora. Il nodo legge al più 1 MiB di uno stream di una prova,
+contando i byte di ogni evento serializzato, poi lo considera interrotto.
 
 ## Dove girano
 

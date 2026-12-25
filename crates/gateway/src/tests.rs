@@ -3288,3 +3288,683 @@ async fn constraints_keep_requests_away_from_the_remote_provider() {
         "control: the real request reaches the provider"
     );
 }
+
+/// A provider for the capability tests: it answers every probe of the suite as a capable
+/// model would, and finds the color of an image by comparing it with the suite's. Some
+/// upstream models misbehave: `gpt-oss:120b-cloud` answers a stream with tools in text
+/// only, `no-temperature` refuses the temperature, `slow` takes half a second, `no-usage`
+/// never reports its usage, `garbage` answers 200 with a body that is not JSON and
+/// `server-error` answers 500. Every body it receives is kept.
+async fn fake_capable(seen: Arc<Mutex<Vec<Value>>>) -> String {
+    serve(Router::new().route(
+        "/v1/chat/completions",
+        post(move |Json(body): Json<Value>| async move {
+            seen.lock().unwrap().push(body.clone());
+            let model = body["model"].as_str().unwrap_or_default().to_string();
+            let usage = if model == "no-usage" {
+                Value::Null
+            } else {
+                json!({"prompt_tokens": 100, "completion_tokens": 10, "total_tokens": 110})
+            };
+            match model.as_str() {
+                "garbage" => {
+                    return ([(header::CONTENT_TYPE, "application/json")], "{\"choices\": [")
+                        .into_response();
+                }
+                "server-error" => {
+                    return (
+                        StatusCode::INTERNAL_SERVER_ERROR,
+                        Json(json!({"error": {"message": "boom", "type": "server_error"}})),
+                    )
+                        .into_response();
+                }
+                _ => {}
+            }
+            if model == "no-temperature" && body.get("temperature").is_some() {
+                return (
+                    StatusCode::BAD_REQUEST,
+                    Json(json!({"error": {"message": "temperature is not supported", "type": "invalid_request_error"}})),
+                )
+                    .into_response();
+            }
+            if model == "slow" {
+                tokio::time::sleep(Duration::from_millis(500)).await;
+            }
+            let tools = body["tools"].as_array().is_some_and(|t| !t.is_empty());
+            if tools && body["stream"] == true {
+                let sse = if model == "gpt-oss:120b-cloud" {
+                    "data: {\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"n = 7\"},\"finish_reason\":\"stop\"}]}\n\n".to_string()
+                } else {
+                    "data: {\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"tool_calls\":[{\"index\":0,\"id\":\"call_1\",\"type\":\"function\",\"function\":{\"name\":\"record_number\",\"arguments\":\"{\\\"n\\\":\"}}]}}]}\n\n\
+data: {\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"7}\"}}]},\"finish_reason\":\"tool_calls\"}]}\n\n".to_string()
+                };
+                let sse = if usage.is_null() {
+                    format!("{sse}data: [DONE]\n\n")
+                } else {
+                    format!("{sse}data: {{\"choices\":[],\"usage\":{usage}}}\n\ndata: [DONE]\n\n")
+                };
+                return ([(header::CONTENT_TYPE, "text/event-stream")], sse).into_response();
+            }
+            let message = if tools {
+                json!({"role": "assistant", "content": null, "tool_calls": [{"id": "call_1", "type": "function",
+                    "function": {"name": "record_number", "arguments": "{\"n\": 7}"}}]})
+            } else if body.get("response_format").is_some() {
+                json!({"role": "assistant", "content": "{\"color\":\"blue\"}"})
+            } else if body.get("reasoning_effort").is_some() {
+                json!({"role": "assistant", "content": "95", "reasoning": "From 9:40 to 11:15 is 95 minutes."})
+            } else {
+                let text = body.to_string();
+                let suite = lgw_capability_tests::Suite::get();
+                let color = suite
+                    .colors
+                    .iter()
+                    .find(|(_, c)| text.contains(&c.png_base64))
+                    .map_or("none", |(name, _)| name.as_str());
+                json!({"role": "assistant", "content": format!("The image is {}.", color.to_uppercase())})
+            };
+            let finish = if tools { "tool_calls" } else { "stop" };
+            let mut answer = json!({"id": "x", "choices": [{"index": 0, "message": message, "finish_reason": finish}]});
+            if !usage.is_null() {
+                answer["usage"] = usage;
+            }
+            Json(answer).into_response()
+        }),
+    ))
+    .await
+}
+
+fn capability_job(deployment: &str, probes: &[&str], colors: &[&str]) -> capability_tests::Job {
+    let expires = time::OffsetDateTime::now_utc() + time::Duration::minutes(15);
+    let mut job = json!({
+        "kind": "capability", "id": "ctest_0123456789abcdef",
+        "organization_id": "org_default01", "project_id": "prj_default01",
+        "user_id": "usr_admin0001", "deployment_id": deployment,
+        "snapshot_version": 1, "suite_version": "0.1", "probes": probes,
+        "expires_at": expires.format(&time::format_description::well_known::Rfc3339).unwrap()
+    });
+    if !colors.is_empty() {
+        job["colors"] = json!(colors);
+    }
+    let job: capability_tests::Job = serde_json::from_value(job).unwrap();
+    job.check().unwrap();
+    job
+}
+
+/// Each probe of an outcome against the result schema of the suite, and the outcome
+/// against `CapabilityTestOutcome`.
+fn assert_valid_outcome(outcome: &Value) {
+    let schema: Value = serde_json::from_str(include_str!(
+        "../../../spec/schemas/capability-tests/0.1/result.schema.json"
+    ))
+    .unwrap();
+    let validator = jsonschema::validator_for(&schema).unwrap();
+    for p in outcome["probes"].as_array().unwrap() {
+        let errors: Vec<String> = validator.iter_errors(p).map(|e| e.to_string()).collect();
+        assert!(errors.is_empty(), "{errors:?} in {p}");
+    }
+    let keys: Vec<&str> = outcome
+        .as_object()
+        .unwrap()
+        .keys()
+        .map(String::as_str)
+        .collect();
+    for k in &keys {
+        assert!(
+            [
+                "suite_version",
+                "gateway_version",
+                "snapshot_version",
+                "upstream_model",
+                "probes"
+            ]
+            .contains(k),
+            "{k}"
+        );
+    }
+    assert_eq!(outcome["suite_version"], "0.1");
+    assert!(outcome["snapshot_version"].as_u64().unwrap() >= 1);
+}
+
+fn probe<'a>(outcome: &'a Value, name: &str) -> &'a Value {
+    outcome["probes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["name"] == name)
+        .unwrap_or_else(|| panic!("{name} in {outcome}"))
+}
+
+#[tokio::test]
+async fn a_capable_deployment_passes_every_probe() {
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let url = fake_capable(seen.clone()).await;
+    let (state, sink) = node(&url).await;
+    let probes = [
+        "tools",
+        "streaming_tools",
+        "structured_output",
+        "vision",
+        "reasoning",
+    ];
+    let job = capability_job("dep_ollamanimble", &probes, &["green", "yellow"]);
+    let outcome = capability_tests::run(&state, &job).await.unwrap();
+    let outcome = serde_json::to_value(&outcome).unwrap();
+    assert_valid_outcome(&outcome);
+    assert_eq!(outcome["upstream_model"], "nimble:latest");
+    // Outcomes, codes and numbers: never the text of an answer.
+    let text = outcome.to_string();
+    for answer in ["The image is", "From 9:40", "\"color\":\"blue\""] {
+        assert!(!text.contains(answer), "{answer} in {text}");
+    }
+    let names: Vec<&str> = outcome["probes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, probes, "in the order of the test");
+    for p in outcome["probes"].as_array().unwrap() {
+        assert_eq!(
+            (&p["outcome"], &p["code"]),
+            (&json!("passed"), &json!("ok")),
+            "{p}"
+        );
+    }
+    let vision = probe(&outcome, "vision");
+    assert_eq!(vision["requests"], 2);
+    assert_eq!(
+        vision["usage"],
+        json!({"input_tokens": 200, "output_tokens": 20})
+    );
+    // The deployment is priced at zero per request: a cost of zero, in its currency.
+    assert_eq!(vision["cost"], json!({"amount": "0", "currency": "USD"}));
+    assert_eq!(probe(&outcome, "tools")["requests"], 1);
+
+    // Temperature 0 everywhere but in the reasoning request; the images of the colors drawn.
+    let bodies = seen.lock().unwrap().clone();
+    assert_eq!(bodies.len(), 6);
+    for b in &bodies {
+        assert_eq!(b["model"], "nimble:latest");
+        let reasoning = b.get("reasoning_effort").is_some();
+        assert_eq!(b.get("temperature").is_none(), reasoning, "{b}");
+    }
+    let suite = lgw_capability_tests::Suite::get();
+    let green = &suite.colors[&lgw_capability_tests::Color::Green].png_base64;
+    let yellow = &suite.colors[&lgw_capability_tests::Color::Yellow].png_base64;
+    assert!(bodies[3].to_string().contains(green.as_str()));
+    assert!(bodies[4].to_string().contains(yellow.as_str()));
+
+    // One usage event per request, marked with the test and its probe.
+    let evs = events(&sink, 6).await;
+    assert_eq!(evs.len(), 6);
+    let schema: Value = serde_json::from_str(include_str!(
+        "../../../spec/schemas/events/0.1/usage.schema.json"
+    ))
+    .unwrap();
+    let validator = jsonschema::validator_for(&schema).unwrap();
+    let mut ids = Vec::new();
+    for (e, name) in evs.iter().zip([
+        "tools",
+        "streaming_tools",
+        "structured_output",
+        "vision",
+        "vision",
+        "reasoning",
+    ]) {
+        let doc = serde_json::to_value(e).unwrap();
+        let errors: Vec<String> = validator.iter_errors(&doc).map(|e| e.to_string()).collect();
+        assert!(errors.is_empty(), "{errors:?}");
+        let d = &e.data;
+        assert_eq!(
+            d["capability_test"],
+            json!({"test_id": "ctest_0123456789abcdef", "probe": name})
+        );
+        assert_eq!(
+            d["tenant"],
+            json!({"organization_id": "org_default01", "project_id": "prj_default01",
+                   "api_key_id": "cpt_0123456789abcdef", "user_id": "usr_admin0001"})
+        );
+        assert_eq!(d["model"], "nimble:latest");
+        assert_eq!(d["dialect"], "chat_completions");
+        assert_eq!(d["deployment"]["id"], "dep_ollamanimble");
+        assert_eq!(d["outcome"]["status"], "success");
+        ids.push(d["request_id"].clone());
+    }
+    let reported: Vec<Value> = outcome["probes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|p| p["request_ids"].as_array().unwrap().clone())
+        .collect();
+    assert_eq!(
+        reported, ids,
+        "the ids of the results are those of the events"
+    );
+}
+
+#[tokio::test]
+async fn a_probe_contradicts_a_declared_capability() {
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let url = fake_capable(seen.clone()).await;
+    let (state, _) = node(&url).await;
+    // The deployment declares tools: without streaming they work, in a stream they do not.
+    let job = capability_job("dep_ollamacloud", &["streaming_tools", "tools"], &[]);
+    let outcome = serde_json::to_value(capability_tests::run(&state, &job).await.unwrap()).unwrap();
+    assert_valid_outcome(&outcome);
+    let streaming = probe(&outcome, "streaming_tools");
+    assert_eq!(
+        (&streaming["outcome"], &streaming["code"]),
+        (&json!("failed"), &json!("no_tool_call"))
+    );
+    assert_eq!(probe(&outcome, "tools")["code"], "ok");
+    // No price for this deployment: no cost in the results.
+    assert!(streaming.get("cost").is_none(), "{streaming}");
+    assert_eq!(seen.lock().unwrap().len(), 2);
+
+    // A cap with no price to check it against stops every request before the call.
+    let mut capped = capability_job("dep_ollamacloud", &["streaming_tools", "tools"], &[]);
+    capped.max_cost = Some(capability_tests::Money {
+        amount: "1".into(),
+        currency: "USD".into(),
+    });
+    let outcome =
+        serde_json::to_value(capability_tests::run(&state, &capped).await.unwrap()).unwrap();
+    assert_valid_outcome(&outcome);
+    for p in outcome["probes"].as_array().unwrap() {
+        assert_eq!(
+            (&p["code"], &p["requests"]),
+            (&json!("cost_cap"), &json!(0)),
+            "{p}"
+        );
+    }
+    assert_eq!(seen.lock().unwrap().len(), 2, "no call past the cap");
+}
+
+#[tokio::test]
+async fn a_refused_temperature_is_sent_again_without_it() {
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let url = fake_capable(seen.clone()).await;
+    let (state, sink) = node_with(&url, |doc| {
+        doc["deployments"][2]["upstream_model"] = json!("no-temperature");
+    })
+    .await;
+    let job = capability_job("dep_ollamacloud", &["tools"], &[]);
+    let outcome = serde_json::to_value(capability_tests::run(&state, &job).await.unwrap()).unwrap();
+    assert_valid_outcome(&outcome);
+    let tools = probe(&outcome, "tools");
+    assert_eq!(
+        (&tools["code"], &tools["requests"]),
+        (&json!("ok"), &json!(2)),
+        "{tools}"
+    );
+    let bodies = seen.lock().unwrap().clone();
+    assert_eq!(bodies[0]["temperature"], 0.0);
+    assert!(bodies[1].get("temperature").is_none(), "{}", bodies[1]);
+    // Both calls reached the provider: both have their event, the first one an error.
+    let evs = events(&sink, 2).await;
+    assert_eq!(evs[0].data["outcome"]["error_category"], "invalid_request");
+    assert_eq!(evs[1].data["outcome"]["status"], "success");
+    assert_eq!(tools["request_ids"].as_array().unwrap().len(), 2);
+}
+
+#[tokio::test]
+async fn conditions_of_the_node_stop_a_test_before_any_call() {
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let url = fake_capable(seen.clone()).await;
+    // A spent budget of the organization.
+    let (state, sink) = node_with(&url, |doc| {
+        doc["limits"][0]["budget"]["amount"] = json!("0");
+    })
+    .await;
+    let job = capability_job("dep_ollamanimble", &["tools", "reasoning"], &[]);
+    let outcome = serde_json::to_value(capability_tests::run(&state, &job).await.unwrap()).unwrap();
+    assert_valid_outcome(&outcome);
+    for p in outcome["probes"].as_array().unwrap() {
+        assert_eq!(
+            (&p["outcome"], &p["code"]),
+            (&json!("inconclusive"), &json!("budget_exceeded"))
+        );
+    }
+
+    let (state, _) = node(&url).await;
+    // A deployment of another organization, or none.
+    let mut other = capability_job("dep_ollamanimble", &["tools"], &[]);
+    other.organization_id = "org_nochat001".into();
+    let outcome =
+        serde_json::to_value(capability_tests::run(&state, &other).await.unwrap()).unwrap();
+    assert_valid_outcome(&outcome);
+    assert_eq!(probe(&outcome, "tools")["code"], "deployment_missing");
+    assert!(outcome.get("upstream_model").is_none());
+    // A test past its expiry by this node's clock.
+    let mut late = capability_job("dep_ollamanimble", &["tools", "vision"], &["red", "red"]);
+    late.expires_at = "2026-01-01T00:00:00Z".into();
+    let outcome =
+        serde_json::to_value(capability_tests::run(&state, &late).await.unwrap()).unwrap();
+    assert_valid_outcome(&outcome);
+    for p in outcome["probes"].as_array().unwrap() {
+        assert_eq!(p["code"], "expired");
+    }
+    assert!(seen.lock().unwrap().is_empty());
+    assert!(events(&sink, 1).await.is_empty());
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_node_behind_the_snapshot_of_the_test_says_so() {
+    let (state, _) = node("http://127.0.0.1:9").await;
+    let mut job = capability_job("dep_ollamanimble", &["tools"], &[]);
+    job.snapshot_version = 2;
+    let started = tokio::time::Instant::now();
+    let outcome = serde_json::to_value(capability_tests::run(&state, &job).await.unwrap()).unwrap();
+    assert!(
+        started.elapsed() >= Duration::from_secs(30),
+        "it waits for the snapshot"
+    );
+    assert_valid_outcome(&outcome);
+    assert_eq!(probe(&outcome, "tools")["code"], "snapshot_behind");
+    assert_eq!(outcome["snapshot_version"], 1);
+}
+
+/// The whole channel against a fake control plane: the node declares the suite, takes the
+/// test, runs it on the deployment and hands the result back.
+#[tokio::test]
+async fn capability_tests_come_and_go_on_the_test_channel() {
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let url = fake_capable(seen.clone()).await;
+    let (state, _) = node(&url).await;
+    let job = serde_json::to_value({
+        let j = capability_job("dep_ollamanimble", &["tools", "vision"], &["blue", "red"]);
+        json!({"kind": "capability", "id": j.id, "organization_id": j.organization_id,
+               "project_id": j.project_id, "user_id": j.user_id, "deployment_id": j.deployment_id,
+               "snapshot_version": j.snapshot_version, "suite_version": j.suite_version,
+               "probes": ["tools", "vision"], "colors": ["blue", "red"], "expires_at": j.expires_at})
+    })
+    .unwrap();
+    let given = Arc::new(AtomicBool::new(false));
+    let queries = Arc::new(Mutex::new(Vec::<String>::new()));
+    let results = Arc::new(Mutex::new(Vec::<(String, Value)>::new()));
+    let control_plane = {
+        let (given, queries, results) = (given.clone(), queries.clone(), results.clone());
+        Router::new()
+            .route(
+                "/distribution/v1/provider-tests",
+                get(move |uri: axum::http::Uri| async move {
+                    let q = uri.query().unwrap_or_default().to_string();
+                    queries.lock().unwrap().push(q.clone());
+                    if q.contains("capability_suite=0.1") && !given.swap(true, Ordering::SeqCst) {
+                        return Json(job).into_response();
+                    }
+                    tokio::time::sleep(Duration::from_millis(50)).await;
+                    StatusCode::NO_CONTENT.into_response()
+                }),
+            )
+            .route(
+                "/distribution/v1/capability-tests/{id}/result",
+                post(
+                    move |Path(id): Path<String>, Json(body): Json<Value>| async move {
+                        results.lock().unwrap().push((id, body));
+                        StatusCode::NO_CONTENT
+                    },
+                ),
+            )
+    };
+    let base = serve(control_plane).await;
+    let poller = tokio::spawn(provider_tests::run(
+        state.clone(),
+        provider_tests::Channel {
+            base,
+            token: lgw_config::Secret::new("lgw_node_fixture-not-a-secret-0001"),
+            key: node_key(),
+        },
+    ));
+    for _ in 0..200 {
+        if !results.lock().unwrap().is_empty() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    poller.abort();
+    let results = results.lock().unwrap().clone();
+    assert_eq!(results.len(), 1, "one result");
+    let (id, outcome) = &results[0];
+    assert_eq!(id, "ctest_0123456789abcdef");
+    assert_valid_outcome(outcome);
+    assert_eq!(probe(outcome, "tools")["code"], "ok");
+    assert_eq!(probe(outcome, "vision")["code"], "ok");
+    assert_eq!(probe(outcome, "vision")["requests"], 2);
+    let queries = queries.lock().unwrap().clone();
+    assert!(queries[0].contains("capability_suite=0.1"), "{queries:?}");
+}
+
+/// The fake answers with 100 input and 10 output tokens; at 10 per million each request of
+/// a test costs 0.0011, and the worst case of a request is its estimate in the suite.
+fn priced(doc: &mut Value) {
+    doc["prices"][1] = json!({"deployment_id": "dep_ollamanimble", "organization_id": "org_default01",
+        "price_list_id": "prl_2026q4list", "currency": "USD", "effective_from": "2026-12-01T00:00:00Z",
+        "input_per_mtok": "10", "output_per_mtok": "10"});
+}
+
+#[tokio::test]
+async fn the_spend_of_a_test_counts_in_the_budgets_and_the_cap() {
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let url = fake_capable(seen.clone()).await;
+    // A budget that the first request spends: the second probe finds it exhausted.
+    let (state, _) = node_with(&url, |doc| {
+        priced(doc);
+        doc["limits"][0]["budget"]["amount"] = json!("0.001");
+    })
+    .await;
+    let job = capability_job("dep_ollamanimble", &["tools", "structured_output"], &[]);
+    let outcome = serde_json::to_value(capability_tests::run(&state, &job).await.unwrap()).unwrap();
+    assert_valid_outcome(&outcome);
+    let tools = probe(&outcome, "tools");
+    assert_eq!(tools["code"], "ok");
+    assert_eq!(
+        tools["cost"],
+        json!({"amount": "0.0011", "currency": "USD"})
+    );
+    assert_eq!(
+        probe(&outcome, "structured_output")["code"],
+        "budget_exceeded"
+    );
+
+    // A cap of 0.02: tools (worst case 0.01324) and structured output (0.0011 spent plus
+    // 0.01224) fit, the first image alone (0.02024) does not; the probes after it stop too.
+    let (state, _) = node_with(&url, priced).await;
+    let mut job = capability_job(
+        "dep_ollamanimble",
+        &["tools", "structured_output", "vision", "reasoning"],
+        &["red", "blue"],
+    );
+    job.max_cost = Some(capability_tests::Money {
+        amount: "0.02".into(),
+        currency: "USD".into(),
+    });
+    seen.lock().unwrap().clear();
+    let outcome = serde_json::to_value(capability_tests::run(&state, &job).await.unwrap()).unwrap();
+    assert_valid_outcome(&outcome);
+    let codes: Vec<&str> = outcome["probes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p["code"].as_str().unwrap())
+        .collect();
+    assert_eq!(codes, ["ok", "ok", "cost_cap", "cost_cap"]);
+    assert_eq!(seen.lock().unwrap().len(), 2);
+}
+
+/// A provider whose stream does not end: a thousand events of 64 KiB, counted as the node
+/// reads them (the body is produced only as fast as it is read). Each event is text, or
+/// with `tools` a new tool call whose name is the 64 KiB.
+async fn fake_endless(produced: Arc<std::sync::atomic::AtomicUsize>, tools: bool) -> String {
+    serve(Router::new().route(
+        "/v1/chat/completions",
+        post(move || async move {
+            let big = "x".repeat(64 * 1024);
+            let body = futures::StreamExt::map(futures::stream::iter(0..1000), move |i| {
+                produced.fetch_add(1, Ordering::SeqCst);
+                let delta = if tools {
+                    format!(
+                        "{{\"tool_calls\":[{{\"index\":{i},\"id\":\"call_{i}\",\"type\":\"function\",\"function\":{{\"name\":\"{big}\",\"arguments\":\"\"}}}}]}}"
+                    )
+                } else {
+                    format!("{{\"content\":\"{big}\"}}")
+                };
+                let event = format!("data: {{\"choices\":[{{\"index\":0,\"delta\":{delta}}}]}}\n\n");
+                Ok::<_, std::convert::Infallible>(bytes::Bytes::from(event))
+            });
+            (
+                [(header::CONTENT_TYPE, "text/event-stream")],
+                Body::from_stream(body),
+            )
+                .into_response()
+        }),
+    ))
+    .await
+}
+
+#[tokio::test]
+async fn a_stream_that_never_ends_stops_at_a_mebibyte_and_counts_its_worst_case() {
+    let produced = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let url = fake_endless(produced.clone(), false).await;
+    let (state, sink) = node_with(&url, priced).await;
+    // The interrupted stream counts its worst case, 0.01324: tools no longer fits in 0.02.
+    let mut job = capability_job("dep_ollamanimble", &["streaming_tools", "tools"], &[]);
+    job.max_cost = Some(capability_tests::Money {
+        amount: "0.02".into(),
+        currency: "USD".into(),
+    });
+    let outcome = serde_json::to_value(capability_tests::run(&state, &job).await.unwrap()).unwrap();
+    assert_valid_outcome(&outcome);
+    let streaming = probe(&outcome, "streaming_tools");
+    assert_eq!(streaming["code"], "stream_interrupted", "{streaming}");
+    assert_eq!(probe(&outcome, "tools")["code"], "cost_cap");
+    // Its event has an estimate, at most the output limit, as the request path does.
+    let evs = events(&sink, 1).await;
+    let usage = &evs[0].data["usage"];
+    assert_eq!(
+        (
+            &usage["input_tokens"],
+            &usage["output_tokens"],
+            &usage["source"]
+        ),
+        (&json!(300), &json!(1024), &json!("estimated")),
+        "{usage}"
+    );
+    assert_eq!(evs[0].data["cost"]["amount"], "0.01324");
+    // The node stopped reading after a mebibyte: far from the 64 MiB on offer.
+    let read = produced.load(Ordering::SeqCst);
+    assert!(read < 500, "{read} events of 64 KiB produced");
+}
+
+#[tokio::test]
+async fn a_call_cut_by_a_timeout_counts_its_worst_case_for_the_cap() {
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let url = fake_capable(seen.clone()).await;
+    let (state, _) = node_with(&url, |doc| {
+        priced(doc);
+        doc["deployments"][1]["upstream_model"] = json!("slow");
+        doc["providers"][1]["timeouts"]["first_byte_ms"] = json!(100);
+    })
+    .await;
+    // tools (0.01324, cut by the timeout) leaves no room for structured output (0.01224).
+    let mut job = capability_job("dep_ollamanimble", &["tools", "structured_output"], &[]);
+    job.max_cost = Some(capability_tests::Money {
+        amount: "0.02".into(),
+        currency: "USD".into(),
+    });
+    let outcome = serde_json::to_value(capability_tests::run(&state, &job).await.unwrap()).unwrap();
+    assert_valid_outcome(&outcome);
+    let codes: Vec<&str> = outcome["probes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p["code"].as_str().unwrap())
+        .collect();
+    assert_eq!(codes, ["timeout", "cost_cap"]);
+    assert_eq!(seen.lock().unwrap().len(), 1);
+}
+
+/// The codes of the probes of an outcome, in order.
+fn codes(outcome: &Value) -> Vec<String> {
+    outcome["probes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p["code"].as_str().unwrap().to_string())
+        .collect()
+}
+
+#[tokio::test]
+async fn a_stream_of_huge_tool_calls_stops_at_a_mebibyte_too() {
+    let produced = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let url = fake_endless(produced.clone(), true).await;
+    let (state, _) = node_with(&url, priced).await;
+    let job = capability_job("dep_ollamanimble", &["streaming_tools"], &[]);
+    let outcome = serde_json::to_value(capability_tests::run(&state, &job).await.unwrap()).unwrap();
+    assert_valid_outcome(&outcome);
+    assert_eq!(codes(&outcome), ["stream_interrupted"]);
+    // Every byte of an event counts, the name of a tool as much as text.
+    let read = produced.load(Ordering::SeqCst);
+    assert!(read < 500, "{read} events of 64 KiB produced");
+}
+
+/// With a cap of 0.02 on tools and structured output, the second probe fits only if the
+/// first one counts its real cost (0.0011) and not its worst case (0.01324).
+async fn capped_run(upstream_model: &str) -> (Value, usize, Arc<MemorySink>) {
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let url = fake_capable(seen.clone()).await;
+    let model = upstream_model.to_string();
+    let (state, sink) = node_with(&url, move |doc| {
+        priced(doc);
+        doc["deployments"][1]["upstream_model"] = json!(model);
+    })
+    .await;
+    let mut job = capability_job("dep_ollamanimble", &["tools", "structured_output"], &[]);
+    job.max_cost = Some(capability_tests::Money {
+        amount: "0.02".into(),
+        currency: "USD".into(),
+    });
+    let outcome = serde_json::to_value(capability_tests::run(&state, &job).await.unwrap()).unwrap();
+    assert_valid_outcome(&outcome);
+    let calls = seen.lock().unwrap().len();
+    (outcome, calls, sink)
+}
+
+#[tokio::test]
+async fn a_call_charged_without_a_usage_counts_its_worst_case_for_the_cap() {
+    // The control: with its usage, a call counts what it cost.
+    let (outcome, calls, _) = capped_run("capable").await;
+    assert_eq!(
+        (codes(&outcome), calls),
+        (vec!["ok".into(), "ok".into()], 2)
+    );
+
+    // An answer without usage: the probe passes, its event estimates the usage, and the cap
+    // counts the worst case.
+    let (outcome, calls, sink) = capped_run("no-usage").await;
+    assert_eq!(
+        (codes(&outcome), calls),
+        (vec!["ok".into(), "cost_cap".into()], 1)
+    );
+    let evs = events(&sink, 1).await;
+    let usage = &evs[0].data["usage"];
+    assert_eq!(
+        (&usage["input_tokens"], &usage["source"]),
+        (&json!(300), &json!("estimated")),
+        "{usage}"
+    );
+
+    // An answer the gateway could not read may have been charged.
+    let (outcome, calls, _) = capped_run("garbage").await;
+    assert_eq!(
+        (codes(&outcome), calls),
+        (vec!["provider_error".into(), "cost_cap".into()], 1)
+    );
+
+    // An error status is not charged: the cap stays where it was.
+    let (outcome, calls, _) = capped_run("server-error").await;
+    assert_eq!(
+        (codes(&outcome), calls),
+        (vec!["provider_error".into(), "provider_error".into()], 2)
+    );
+}

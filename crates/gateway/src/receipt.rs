@@ -81,8 +81,10 @@ impl Warnings {
 impl<'a> Extend<&'a Warning> for Warnings {
     fn extend<I: IntoIterator<Item = &'a Warning>>(&mut self, iter: I) {
         for w in iter {
-            self.0
-                .insert((w.code.as_str(), w.field.as_deref().map(without_indices)));
+            self.0.insert((
+                w.code.as_str(),
+                w.field.as_deref().map(lgw_canonical::without_indices),
+            ));
         }
     }
 }
@@ -93,23 +95,6 @@ impl<'a> FromIterator<&'a Warning> for Warnings {
         out.extend(iter);
         out
     }
-}
-
-/// `messages[12].content[3]` becomes `messages[].content[]`; brackets with anything else
-/// than digits stay as they are.
-fn without_indices(field: &str) -> String {
-    let mut out = String::with_capacity(field.len());
-    let mut rest = field;
-    while let Some(open) = rest.find('[') {
-        out.push_str(&rest[..=open]);
-        rest = &rest[open + 1..];
-        let digits = rest.bytes().take_while(u8::is_ascii_digit).count();
-        if rest[digits..].starts_with(']') {
-            rest = &rest[digits..];
-        }
-    }
-    out.push_str(rest);
-    out
 }
 
 /// The `warnings` member, and `warnings_omitted` beyond [`MAX_LISTED`].
@@ -200,18 +185,6 @@ mod tests {
             w.labels().collect::<Vec<_>>(),
             ["parameter_dropped", "parameter_dropped:generation.seed"]
         );
-    }
-
-    #[test]
-    fn fields_lose_their_indices() {
-        assert_eq!(
-            without_indices("messages[12].content[3]"),
-            "messages[].content[]"
-        );
-        assert_eq!(without_indices("tools[0]"), "tools[]");
-        assert_eq!(without_indices("generation.seed"), "generation.seed");
-        assert_eq!(without_indices("a[x1].b[2"), "a[x1].b[2");
-        assert_eq!(without_indices("[7][]"), "[][]");
     }
 
     #[test]

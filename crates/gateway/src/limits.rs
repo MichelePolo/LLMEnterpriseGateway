@@ -29,7 +29,8 @@ use std::time::{Duration, Instant};
 
 use lgw_canonical::{CanonicalError, ErrorCategory, Usage};
 use lgw_config::{
-    ApiKey, BudgetPeriod, LimitLevel, LimitSet, OnExhausted, RateLimit, RateMetric, Snapshot, money,
+    ApiKey, Budget, BudgetPeriod, LimitLevel, LimitSet, OnExhausted, RateLimit, RateMetric,
+    Snapshot, money,
 };
 use serde::Deserialize;
 use time::OffsetDateTime;
@@ -218,6 +219,48 @@ fn chain(key: &ApiKey) -> [Scope; 3] {
         (LimitLevel::Project, key.project_id.clone()),
         (LimitLevel::Organization, key.organization_id.clone()),
     ]
+}
+
+/// Refuses when the budget of `scope` is spent and blocks; notes the budget for the store
+/// sync and its currency in `spend`, the levels the admission records its cost on.
+fn check_budget(
+    inner: &mut Inner,
+    scope: &Scope,
+    b: &Budget,
+    spend: &mut [(Scope, Option<String>)],
+    now: i64,
+    store_ok: bool,
+) -> Result<(), CanonicalError> {
+    inner.budgets.insert(scope.clone(), b.period);
+    if let Some(e) = spend.iter_mut().find(|(s, _)| s == scope) {
+        e.1 = Some(b.currency.clone());
+    }
+    let amount = money::parse(&b.amount).unwrap_or(0);
+    let spent = inner.spent(scope, b.period, now, store_ok);
+    if spent < amount {
+        return Ok(());
+    }
+    match b.on_exhausted {
+        OnExhausted::Block => {
+            let end = b.period.end(at(now)).unix_timestamp();
+            tracing::info!(level = level_name(scope.0), id = %scope.1, spent = %money::format(spent), budget = %b.amount, "budget exhausted: request refused");
+            Err(refused(
+                ErrorCategory::QuotaExceeded,
+                end - now,
+                format!(
+                    "Budget {} {} esaurito ({} {}): torna disponibile con il prossimo periodo",
+                    period_it(b.period),
+                    level_it(scope.0),
+                    b.amount,
+                    b.currency
+                ),
+            ))
+        }
+        OnExhausted::AlertOnly => {
+            tracing::warn!(level = level_name(scope.0), id = %scope.1, spent = %money::format(spent), budget = %b.amount, "budget exhausted (alert only)");
+            Ok(())
+        }
+    }
 }
 
 fn floor(t: i64, step: i64) -> i64 {
@@ -719,6 +762,43 @@ impl Limiter {
         Ok(Arc::new(admission))
     }
 
+    /// The budgets of a project and of its organization, for the requests of a capability
+    /// test (docs/spec/capability-tests.md#dove-girano): they skip the admission and the
+    /// rate limits, but a budget that blocks refuses them, and once recorded their cost
+    /// counts on both levels like any other.
+    pub fn admit_budgets(
+        self: &Arc<Self>,
+        snapshot: &Snapshot,
+        organization_id: &str,
+        project_id: &str,
+        now: i64,
+    ) -> Result<Arc<Admission>, CanonicalError> {
+        let scopes = [
+            (LimitLevel::Project, project_id.to_string()),
+            (LimitLevel::Organization, organization_id.to_string()),
+        ];
+        let mut admission = Admission {
+            limiter: self.clone(),
+            concurrent: Vec::new(),
+            lease: None,
+            token_windows: Vec::new(),
+            spend: scopes.iter().map(|s| (s.clone(), None)).collect(),
+            observed: AtomicBool::new(false),
+        };
+        let store_ok = self.store_ok.load(Ordering::Relaxed);
+        let mut inner = self.lock();
+        for scope in &scopes {
+            let budget = snapshot
+                .limits(scope.0, &scope.1)
+                .and_then(|l| l.budget.as_ref());
+            if let Some(b) = budget {
+                check_budget(&mut inner, scope, b, &mut admission.spend, now, store_ok)?;
+            }
+        }
+        drop(inner);
+        Ok(Arc::new(admission))
+    }
+
     /// Refuses the request if what this node knows leaves no room: an exhausted budget, a
     /// window whose count reached its limit, as many requests of its own in flight as a
     /// limit of concurrent requests. Counts nothing: a refused request takes nothing.
@@ -733,34 +813,7 @@ impl Limiter {
         let store_ok = self.store_ok.load(Ordering::Relaxed);
         for (scope, set) in sets {
             if let Some(b) = set.budget.as_ref().filter(|_| budgets) {
-                inner.budgets.insert(scope.clone(), b.period);
-                if let Some(e) = spend.iter_mut().find(|(s, _)| s == scope) {
-                    e.1 = Some(b.currency.clone());
-                }
-                let amount = money::parse(&b.amount).unwrap_or(0);
-                let spent = inner.spent(scope, b.period, now, store_ok);
-                if spent >= amount {
-                    match b.on_exhausted {
-                        OnExhausted::Block => {
-                            let end = b.period.end(at(now)).unix_timestamp();
-                            tracing::info!(level = level_name(scope.0), id = %scope.1, spent = %money::format(spent), budget = %b.amount, "budget exhausted: request refused");
-                            return Err(refused(
-                                ErrorCategory::QuotaExceeded,
-                                end - now,
-                                format!(
-                                    "Budget {} {} esaurito ({} {}): torna disponibile con il prossimo periodo",
-                                    period_it(b.period),
-                                    level_it(scope.0),
-                                    b.amount,
-                                    b.currency
-                                ),
-                            ));
-                        }
-                        OnExhausted::AlertOnly => {
-                            tracing::warn!(level = level_name(scope.0), id = %scope.1, spent = %money::format(spent), budget = %b.amount, "budget exhausted (alert only)");
-                        }
-                    }
-                }
+                check_budget(inner, scope, b, spend, now, store_ok)?;
             }
             for r in &set.rate_limits {
                 let full = if r.metric == RateMetric::ConcurrentRequests {

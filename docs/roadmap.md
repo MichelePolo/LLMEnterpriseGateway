@@ -41,7 +41,7 @@ l'applicazione d'esempio in CI e la 0.7.0, che porta le ricevute in `lgw confine
 si è chiusa con la prova nella CI di un'applicazione di Michele, con il `lgw` della 0.7.0.
 La [8.3](#fase-83-prove-di-capacità) è partita dal suo ADR, scritto il 2026-12-24 con le
 scelte di Michele e accettato il 2026-12-25; lo stesso giorno sono arrivati i contratti
-([specifica](spec/capability-tests.md)).
+([specifica](spec/capability-tests.md)) e il nodo che esegue le prove.
 
 La fase 7 si è chiusa il 2026-12-21 con la 0.5.0, il primo rilascio pubblico, scelta di
 Michele dello stesso giorno. Versione 0.x: API e formati possono ancora cambiare da una
@@ -1797,9 +1797,12 @@ Il lavoro, in ordine:
    - `streaming_tools` nelle capacità e nello snapshot 0.10;
    - il segno di prova nell'evento di consumo (0.1.5);
    - le regole in [security.md](security.md#prove-di-capacità).
-3. Il nodo: prende le prove, le esegue sulla destinazione del deployment e valuta gli esiti.
-   Prima parte, il 2026-12-25: `streaming_tools` nel router e nell'Admin API, con lo
-   snapshot 0.10.
+3. Il nodo, fatto il 2026-12-25: prende le prove, le esegue sulla destinazione del
+   deployment e valuta gli esiti. Prima `streaming_tools` nel router e nell'Admin API, con
+   lo snapshot 0.10; poi il crate `lgw-capability-tests`, che ripete i casi del
+   riferimento, e l'esecuzione nel nodo, con eventi di consumo, budget e tetto di spesa.
+   Scrivendolo è venuto fuori che gli adattatori scrivono i campi degli avvisi con gli
+   indici: il riferimento ora li confronta senza, come la ricevuta.
 4. Il piano di controllo: stima del costo, lancio asincrono, salvataggio degli esiti,
    Admin API.
 5. La console: dichiarate e osservate affiancate, smentite, «Applica», matrice per

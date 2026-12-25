@@ -2,8 +2,13 @@
 //! snapshot one. The node takes one test at a time, opens the request encrypted for it,
 //! runs the test with its own network, DNS and the Bifrost of its snapshot, and hands back
 //! only the fields it read. It runs outside the request path: serving never waits for it.
+//!
+//! The same poll brings the capability tests (ADR-0056) when the node declares the suite
+//! it knows. One of them runs in a task of its own, for up to 15 minutes; meanwhile the
+//! node asks for connection tests only.
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use lgw_config::Secret;
@@ -18,6 +23,7 @@ use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 
 use crate::AppState;
+use crate::capability_tests;
 
 /// How often a node asks again a control plane that does not know the operation.
 const OLD_CONTROL_PLANE_RETRY: Duration = Duration::from_secs(300);
@@ -38,10 +44,20 @@ struct Job {
 }
 
 enum Poll {
-    Job(Job),
+    /// A connection test, or a capability test with `"kind": "capability"`.
+    Job(Value),
     Idle,
     /// `404`: the control plane is older than ADR-0035.
     Unknown,
+}
+
+/// Set while a capability test runs; cleared when its task ends, even by a panic.
+struct Busy(Arc<AtomicBool>);
+
+impl Drop for Busy {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::Release);
+    }
 }
 
 pub async fn run(state: Arc<AppState>, channel: Channel) {
@@ -50,17 +66,35 @@ pub async fn run(state: Arc<AppState>, channel: Channel) {
         .timeout(Duration::from_secs(45))
         .build()
         .expect("static client configuration");
-    let url = format!(
+    let channel = Arc::new(channel);
+    let base = format!(
         "{}/distribution/v1/provider-tests?wait=30",
         channel.base.trim_end_matches('/')
     );
+    let with_suite = format!(
+        "{base}&capability_suite={}",
+        lgw_capability_tests::Suite::get().version()
+    );
+    let busy = Arc::new(AtomicBool::new(false));
     let mut backoff = Duration::from_secs(1);
     let mut told_old = false;
     loop {
-        match poll(&client, &url, &channel.token).await {
+        // Capability tests only with a snapshot to run them on, and one at a time.
+        let free = !busy.load(Ordering::Acquire) && state.current().is_some();
+        let url = if free { &with_suite } else { &base };
+        match poll(&client, url, &channel.token).await {
+            Ok(Poll::Job(job)) if job["kind"] == "capability" => {
+                backoff = Duration::from_secs(1);
+                take_capability_test(&state, &client, &channel, &busy, job);
+            }
             Ok(Poll::Job(job)) => {
                 backoff = Duration::from_secs(1);
-                handle(&state, &client, &channel, job).await;
+                match serde_json::from_value::<Job>(job) {
+                    Ok(job) => handle(&state, &client, &channel, job).await,
+                    Err(e) => {
+                        tracing::warn!(error = %e, "connection test not as the contract says: dropped")
+                    }
+                }
             }
             Ok(Poll::Idle) => backoff = Duration::from_secs(1),
             Ok(Poll::Unknown) => {
@@ -93,6 +127,88 @@ async fn poll(client: &reqwest::Client, url: &str, token: &Secret) -> anyhow::Re
         StatusCode::NO_CONTENT => Ok(Poll::Idle),
         StatusCode::NOT_FOUND => Ok(Poll::Unknown),
         s => anyhow::bail!("control plane answered {s}"),
+    }
+}
+
+/// Starts a capability test in a task of its own, which hands the result back. A job that
+/// is not what the contract says is dropped: without a valid id there is nowhere to answer.
+fn take_capability_test(
+    state: &Arc<AppState>,
+    client: &reqwest::Client,
+    channel: &Arc<Channel>,
+    busy: &Arc<AtomicBool>,
+    job: Value,
+) {
+    let job = match serde_json::from_value::<capability_tests::Job>(job) {
+        Ok(job) => job,
+        Err(e) => {
+            tracing::warn!(error = %e, "capability test not as the contract says: dropped");
+            return;
+        }
+    };
+    if let Err(why) = job.check() {
+        tracing::warn!(test = %job.id, why, "capability test dropped");
+        return;
+    }
+    if busy.swap(true, Ordering::AcqRel) {
+        // The node did not ask for one: the control plane gives them only to who asks.
+        tracing::warn!(test = %job.id, "capability test while another runs: dropped");
+        return;
+    }
+    let busy = Busy(busy.clone());
+    let (state, client, channel) = (state.clone(), client.clone(), channel.clone());
+    tokio::spawn(async move {
+        let _busy = busy;
+        let (_, late) = job.deadlines();
+        let Some(outcome) = capability_tests::run(&state, &job).await else {
+            return;
+        };
+        hand_back_capability(&client, &channel, &job.id, &outcome, late).await;
+    });
+}
+
+/// Hands a capability test result back, trying again while the control plane can still
+/// accept it (`expires_at` + 60 s). It keeps the first result it gets: a repeat after a
+/// lost answer changes nothing.
+async fn hand_back_capability(
+    client: &reqwest::Client,
+    channel: &Channel,
+    id: &str,
+    outcome: &capability_tests::TestOutcome,
+    until: tokio::time::Instant,
+) {
+    let url = format!(
+        "{}/distribution/v1/capability-tests/{id}/result",
+        channel.base.trim_end_matches('/')
+    );
+    let mut backoff = Duration::from_secs(1);
+    loop {
+        let res = client
+            .post(&url)
+            .header(AUTHORIZATION, format!("Bearer {}", channel.token.expose()))
+            .json(outcome)
+            .send()
+            .await;
+        let error = match res.map(|r| r.status()) {
+            Ok(s) if s.is_success() => {
+                tracing::info!(test = %id, "capability test result handed back");
+                return;
+            }
+            Ok(s @ (StatusCode::NOT_FOUND | StatusCode::UNPROCESSABLE_ENTITY)) => {
+                // Too late, or a result the control plane refuses: trying again changes nothing.
+                tracing::warn!(test = %id, status = %s, "capability test result not accepted");
+                return;
+            }
+            Ok(s) => format!("control plane answered {s}"),
+            Err(e) => e.to_string(),
+        };
+        if tokio::time::Instant::now() + backoff >= until {
+            tracing::warn!(test = %id, error = %error, "capability test result lost: the control plane no longer accepts it");
+            return;
+        }
+        tracing::debug!(test = %id, error = %error, retry_in_s = backoff.as_secs(), "capability test result not handed back yet");
+        tokio::time::sleep(backoff).await;
+        backoff = (backoff * 2).min(Duration::from_secs(30));
     }
 }
 
