@@ -338,6 +338,21 @@ impl ProviderAdapter for BifrostAdapter {
         Ok(parsed)
     }
 
+    /// The same choice of route as [`Self::complete`]: only a Chat Completions body carries
+    /// forwarded fields, and the unified route's target refuses them.
+    fn extra_fields(&self, d: &Deployment, request: &CanonicalRequest) -> Vec<&'static str> {
+        if Self::check_family(d).is_err() {
+            return Vec::new();
+        }
+        if Self::unified_model(d).is_some() {
+            return chat::extra_fields(d, request, d.family);
+        }
+        if d.family == ProviderFamily::Openai && !Self::wants_responses(d, request) {
+            return chat::extra_fields(d, request, d.family);
+        }
+        Vec::new()
+    }
+
     /// The same choice of route as [`Self::complete`], with the translation of that route.
     fn request_warnings(&self, d: &Deployment, request: &CanonicalRequest) -> Option<Vec<Warning>> {
         Self::check_family(d).ok()?;
@@ -626,6 +641,7 @@ event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n";
                 reasoning: true,
                 supports_n: false,
                 max_output_tokens: Some(1000),
+                logprobs: false,
             },
             credential: None,
             extra_headers: Default::default(),
@@ -804,6 +820,50 @@ event: response.completed\ndata: {\"type\":\"response.completed\",\"response\":{
         let addr = listener.local_addr().unwrap();
         tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
         format!("http://{addr}")
+    }
+
+    #[test]
+    fn only_the_chat_route_of_openai_carries_the_forwarded_fields() {
+        // docs/spec/inference-api.md#campi-inoltrati, table of the destinations.
+        let adapter = BifrostAdapter::new(BifrostConfig {
+            base_url: "http://127.0.0.1:9".into(),
+        });
+        let mut req = request();
+        req.ext = serde_json::from_value(
+            serde_json::json!({"chat_completions": {"logprobs": true, "top_logprobs": 2}}),
+        )
+        .unwrap();
+        let mut d = deployment();
+        d.hints.logprobs = true;
+        d.upstream_model = "m".into();
+        let carried = |d: &Deployment, r: &CanonicalRequest| adapter.extra_fields(d, r);
+
+        // Anthropic: the body is Messages.
+        assert!(carried(&d, &req).is_empty());
+        // xAI and Google: the unified route drops them.
+        for family in [ProviderFamily::Xai, ProviderFamily::Google] {
+            d.family = family;
+            assert!(carried(&d, &req).is_empty(), "{family:?}");
+        }
+        // OpenAI on the Chat Completions route, with the capability.
+        d.family = ProviderFamily::Openai;
+        assert_eq!(carried(&d, &req), vec!["logprobs", "top_logprobs"]);
+        d.hints.logprobs = false;
+        assert!(carried(&d, &req).is_empty());
+        // OpenAI with reasoning and function tools: the body is Responses (rule 11).
+        d.hints.logprobs = true;
+        req.tools = Some(vec![
+            serde_json::from_value(serde_json::json!({
+                "kind": "function", "name": "Read",
+                "parameters": {"type": "object", "properties": {}},
+            }))
+            .unwrap(),
+        ]);
+        req.reasoning = Some(
+            serde_json::from_value(serde_json::json!({"mode": "effort", "effort": "high"}))
+                .unwrap(),
+        );
+        assert!(carried(&d, &req).is_empty());
     }
 
     #[tokio::test]

@@ -11,6 +11,7 @@ use lgw_canonical::{
 };
 use serde_json::{Map, Value, json};
 
+use crate::forwarded::{self, Capability};
 use crate::ingress::tool_arguments;
 use crate::{blocks_to_content, stop_reason, text_block, usage_from_chat, zero_usage};
 
@@ -41,6 +42,26 @@ pub struct Target {
     /// with a warning, and the cache key without one, like cache markers: it changes
     /// what is cached, not the answer.
     pub verbosity_and_cache_key: bool,
+    /// Receives the forwarded fields that need the capability `logprobs` (ADR-0058): the
+    /// deployment has it and the route carries them, which Bifrost's unified route does not.
+    pub logprobs: bool,
+}
+
+impl Target {
+    fn has(&self, capability: Capability) -> bool {
+        match capability {
+            Capability::Logprobs => self.logprobs,
+        }
+    }
+}
+
+/// The forwarded fields of `req` the body for `target` carries
+/// (docs/spec/inference-api.md#campi-inoltrati), the answer of the SPI `extra_fields`.
+pub fn extra_fields(req: &CanonicalRequest, target: Target) -> Vec<&'static str> {
+    forwarded::forwarded(req, |c| target.has(c))
+        .into_iter()
+        .map(|(name, _)| name)
+        .collect()
 }
 
 /// A request ready to send, with what the translation changed.
@@ -50,6 +71,8 @@ pub struct ProviderRequest {
     pub warnings: Vec<Warning>,
     /// Free-form tools translated to functions: their calls must be unwrapped back.
     pub freeform_tools: HashSet<String>,
+    /// Response fields to copy back, for the forwarded fields the body carries.
+    pub returned: Vec<&'static str>,
 }
 
 fn warn(code: WarningCode, field: &str, message: impl Into<String>) -> Warning {
@@ -413,10 +436,17 @@ pub fn build_request(
             },
         );
     }
+    let sent = forwarded::forwarded(req, |c| target.has(c));
+    let names: Vec<&str> = sent.iter().map(|(name, _)| *name).collect();
+    let returned = forwarded::returned(&names);
+    for (name, value) in sent {
+        body.insert(name.into(), value.clone());
+    }
     Ok(ProviderRequest {
         body: Value::Object(body),
         warnings,
         freeform_tools,
+        returned,
     })
 }
 
@@ -480,13 +510,15 @@ fn reasoning_text(v: &Value) -> Option<String> {
     (!text.is_empty()).then_some(text)
 }
 
-/// Parses a complete response. `model` is the logical model the client asked for.
+/// Parses a complete response. `model` is the logical model the client asked for;
+/// `returned` the response fields of the forwarded fields sent, copied into `Choice.ext`.
 pub fn parse_response(
     body: &Value,
     id: String,
     model: String,
     origin: ProviderOrigin,
     freeform: &HashSet<String>,
+    returned: &[&str],
 ) -> Result<CanonicalResponse, CanonicalError> {
     let list = body
         .get("choices")
@@ -545,7 +577,7 @@ pub fn parse_response(
                 ));
             }
             Choice {
-                ext: None,
+                ext: forwarded::choice_ext(c, returned),
                 index: c
                     .get("index")
                     .and_then(Value::as_u64)
@@ -578,6 +610,28 @@ pub fn parse_response(
     })
 }
 
+/// Where the `extension` event of a provider chunk goes among the events of its choice
+/// (docs/spec/canonical-model.md#extensions): just before the first delta after the last
+/// `block_start`, or before the `choice_end`, or last.
+fn extension_position(events: &[StreamEvent]) -> usize {
+    let from = events
+        .iter()
+        .rposition(|e| matches!(e, StreamEvent::BlockStart { .. }))
+        .map_or(0, |i| i + 1);
+    events[from..]
+        .iter()
+        .position(|e| {
+            matches!(
+                e,
+                StreamEvent::TextDelta { .. }
+                    | StreamEvent::ReasoningDelta { .. }
+                    | StreamEvent::ToolInputDelta { .. }
+                    | StreamEvent::ChoiceEnd { .. }
+            )
+        })
+        .map_or(events.len(), |i| from + i)
+}
+
 #[derive(Debug)]
 enum Open {
     Text(String),
@@ -606,6 +660,8 @@ pub struct StreamParser {
     origin: ProviderOrigin,
     multi: bool,
     freeform: HashSet<String>,
+    /// Response fields of the forwarded fields sent, carried by `extension` events.
+    returned: Vec<&'static str>,
     started: bool,
     choices: HashMap<u32, ChoiceState>,
     usage: Option<Usage>,
@@ -626,10 +682,18 @@ impl StreamParser {
             origin,
             multi,
             freeform,
+            returned: Vec::new(),
             started: false,
             choices: HashMap::new(),
             usage: None,
         }
+    }
+
+    /// Copies the response fields `returned` of the forwarded fields sent into `extension`
+    /// events.
+    pub fn returning(mut self, returned: Vec<&'static str>) -> Self {
+        self.returned = returned;
+        self
     }
 
     fn choice_field(&self, c: u32) -> Option<u32> {
@@ -727,6 +791,7 @@ impl StreamParser {
         {
             let c = ch.get("index").and_then(Value::as_u64).unwrap_or(0) as u32;
             let choice = self.choice_field(c);
+            let start = out.len();
             let delta = ch.get("delta").cloned().unwrap_or(Value::Null);
             if let Some(r) = reasoning_text(&delta) {
                 let index = match self.choices.get_mut(&c).and_then(|s| s.open.as_mut()) {
@@ -846,6 +911,10 @@ impl StreamParser {
                     choice,
                     stop_reason: stop_reason(f),
                 });
+            }
+            if let Some(ext) = forwarded::choice_ext(ch, &self.returned) {
+                let at = extension_position(&out[start..]) + start;
+                out.insert(at, StreamEvent::Extension { choice, ext });
             }
         }
         out

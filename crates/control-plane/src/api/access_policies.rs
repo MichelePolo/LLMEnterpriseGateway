@@ -369,6 +369,9 @@ pub struct EvaluateInput {
     images: bool,
     #[serde(default)]
     max_output_tokens: Option<u32>,
+    /// The forwarded fields of the simulated request (ADR-0058).
+    #[serde(default)]
+    extra_fields: Vec<String>,
     /// Time of the simulated request; now when absent.
     #[serde(default)]
     at: Option<String>,
@@ -400,6 +403,24 @@ pub async fn evaluate(
             "chat_completions, messages, responses or embeddings",
         ));
     }
+    let mut extra_fields = input.extra_fields.clone();
+    if extra_fields
+        .iter()
+        .any(|f| !lgw_dialect_chat::forwarded::is_listed(f))
+    {
+        return Err(ApiError::validation(
+            "/extra_fields",
+            "forwarded fields of Chat Completions: logprobs, top_logprobs",
+        ));
+    }
+    if !extra_fields.is_empty() && input.dialect != "chat_completions" {
+        return Err(ApiError::validation(
+            "/extra_fields",
+            "forwarded fields exist only on chat_completions",
+        ));
+    }
+    extra_fields.sort();
+    extra_fields.dedup();
     let at = match &input.at {
         Some(s) => OffsetDateTime::parse(s, &time::format_description::well_known::Rfc3339)
             .map_err(|_| ApiError::validation("/at", "RFC 3339 timestamp"))?,
@@ -464,6 +485,7 @@ pub async fn evaluate(
         tools: input.tools,
         images: input.images,
         max_output_tokens: input.max_output_tokens,
+        extra_fields,
         ..Default::default()
     }
     .at_unix(at.unix_timestamp());
@@ -535,6 +557,7 @@ pub async fn evaluate(
             "hour": ctx.hour,
             "weekday": ctx.weekday,
             "max_output_tokens": ctx.max_output_tokens,
+            "extra_fields": ctx.extra_fields,
         },
         "targets": targets,
     })))

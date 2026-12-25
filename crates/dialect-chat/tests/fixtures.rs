@@ -59,6 +59,7 @@ fn ingress_requests_match_the_canonical_form() {
             "canonical.request.chat_completions.json",
         ),
         ("11-multiple-choices", "canonical.request.json"),
+        ("13-logprobs", "canonical.request.json"),
     ] {
         let want: CanonicalRequest = serde_json::from_value(json(name, expected)).unwrap();
         let (got, opts) = ingress::parse_request(
@@ -90,17 +91,117 @@ fn ingress_reports_unknown_fields() {
 
 #[test]
 fn ingress_renders_the_response() {
-    let resp: CanonicalResponse =
-        serde_json::from_value(json("01-text-simple", "canonical.response.json")).unwrap();
+    for name in ["01-text-simple", "13-logprobs"] {
+        let resp: CanonicalResponse =
+            serde_json::from_value(json(name, "canonical.response.json")).unwrap();
+        assert_eq!(
+            strip_created(ingress::render_response(&resp, 0)),
+            strip_created(json(name, "chat_completions.response.json")),
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn ingress_refuses_a_wrong_forwarded_value_as_a_known_field() {
+    let want: CanonicalRequest = serde_json::from_value(json(
+        "01-text-simple",
+        "canonical.request.chat_completions.json",
+    ))
+    .unwrap();
+    let body = serde_json::json!({"model": "m", "messages": [{"role": "user", "content": "hi"}], "top_logprobs": 21});
+    let err = ingress::parse_request(&body, "r".into(), want.client).unwrap_err();
+    assert_eq!(err.category, lgw_canonical::ErrorCategory::InvalidRequest);
+    let (status, body) = ingress::render_error(&err);
+    assert_eq!(status, 400);
+    assert_eq!(body["error"]["code"], "invalid_request");
+    assert_eq!(body["error"]["param"], "top_logprobs");
+}
+
+fn render(events: &[StreamEvent]) -> Vec<Value> {
+    let mut r = ingress::StreamRenderer::new("m".into(), 0, false);
+    events
+        .iter()
+        .flat_map(|e| r.on_event(e))
+        .filter_map(|o| match o {
+            SseOut::Data(v) => Some(v["choices"].clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn logprobs_wait_for_the_next_chunk_of_their_choice() {
+    let lp = |t: &str| serde_json::json!({"content": [{"token": t, "logprob": -0.1, "bytes": []}]});
+    let ext = |t: &str| {
+        serde_json::from_value::<lgw_canonical::Extensions>(
+            serde_json::json!({"chat_completions": {"logprobs": lp(t), "other": 1}}),
+        )
+        .unwrap()
+    };
+    let start = StreamEvent::ResponseStart {
+        id: "r".into(),
+        model: "m".into(),
+        deployment: None,
+    };
+    let end = StreamEvent::ResponseEnd {
+        usage: lgw_canonical::Usage {
+            input_tokens: 1,
+            cache_read_tokens: None,
+            cache_write_tokens: None,
+            cache_write_ttl_seconds: None,
+            output_tokens: 1,
+            reasoning_tokens: None,
+            units: None,
+            source: lgw_canonical::UsageSource::Provider,
+        },
+        warnings: None,
+    };
+    // Before a choice_end: on the last chunk, with the finish reason.
+    let got = render(&[
+        start.clone(),
+        StreamEvent::Extension {
+            choice: None,
+            ext: ext("a"),
+        },
+        StreamEvent::ChoiceEnd {
+            choice: None,
+            stop_reason: lgw_canonical::StopReason::EndTurn,
+        },
+        end.clone(),
+    ]);
     assert_eq!(
-        strip_created(ingress::render_response(&resp, 0)),
-        strip_created(json("01-text-simple", "chat_completions.response.json"))
+        got,
+        vec![
+            serde_json::json!([{"index": 0, "delta": {}, "logprobs": lp("a"), "finish_reason": "stop"}])
+        ]
+    );
+    // Two in a row, and one left at the end: each in a chunk of its own. Only the fields
+    // the list declares come back.
+    let got = render(&[
+        start,
+        StreamEvent::Extension {
+            choice: Some(1),
+            ext: ext("a"),
+        },
+        StreamEvent::Extension {
+            choice: Some(1),
+            ext: ext("b"),
+        },
+        end,
+    ]);
+    assert_eq!(
+        got,
+        vec![
+            serde_json::json!([{"index": 1, "delta": {}, "logprobs": lp("a"), "finish_reason": null}]),
+            serde_json::json!([{"index": 1, "delta": {}, "logprobs": lp("b"), "finish_reason": null}]),
+        ]
     );
 }
 
 #[test]
 fn ingress_renders_streams() {
-    for name in ["02-text-streaming", "11-multiple-choices"] {
+    for name in ["02-text-streaming", "11-multiple-choices", "13-logprobs"] {
         let events: Vec<StreamEvent> =
             serde_json::from_value(json(name, "canonical.stream.json")).unwrap();
         let mut r = ingress::StreamRenderer::new(events_model(&events), 0, true);
@@ -238,6 +339,96 @@ fn egress_parses_a_stream() {
 }
 
 #[test]
+fn egress_forwards_the_listed_fields_only_with_the_capability() {
+    let req: CanonicalRequest =
+        serde_json::from_value(json("13-logprobs", "canonical.request.json")).unwrap();
+    let vllm = Target {
+        logprobs: true,
+        ..Target::default()
+    };
+    let out = egress::build_request(&req, "qwen3-8b", vllm).unwrap();
+    assert_eq!(
+        out.body,
+        json("13-logprobs", "chat_completions.provider-request.json")
+    );
+    assert!(out.warnings.is_empty(), "{:?}", out.warnings);
+    assert_eq!(out.returned, vec!["logprobs"]);
+    assert_eq!(
+        egress::extra_fields(&req, vllm),
+        vec!["logprobs", "top_logprobs"]
+    );
+
+    // Without the capability the body carries neither, and nothing comes back: the core
+    // gives the warnings (SPI `extra_fields`).
+    let out = egress::build_request(&req, "qwen3-8b", Target::default()).unwrap();
+    for absent in ["logprobs", "top_logprobs"] {
+        assert!(out.body.get(absent).is_none(), "{absent}");
+    }
+    assert!(out.returned.is_empty());
+    assert!(egress::extra_fields(&req, Target::default()).is_empty());
+}
+
+#[test]
+fn egress_copies_back_logprobs_only_when_they_were_forwarded() {
+    let want: CanonicalResponse =
+        serde_json::from_value(json("13-logprobs", "canonical.response.json")).unwrap();
+    let body = json("13-logprobs", "chat_completions.provider-response.json");
+    let origin = want.deployment.clone().unwrap();
+    let got = egress::parse_response(
+        &body,
+        want.id.clone(),
+        want.model.clone(),
+        origin.clone(),
+        &HashSet::new(),
+        &["logprobs"],
+    )
+    .unwrap();
+    assert_eq!(got, want);
+    let got = egress::parse_response(
+        &body,
+        want.id.clone(),
+        want.model.clone(),
+        origin,
+        &HashSet::new(),
+        &[],
+    )
+    .unwrap();
+    assert_eq!(got.choices[0].ext, None);
+}
+
+#[test]
+fn egress_puts_the_extension_event_before_the_deltas_of_its_chunk() {
+    let want: Vec<StreamEvent> =
+        serde_json::from_value(json("13-logprobs", "canonical.stream.json")).unwrap();
+    let StreamEvent::ResponseStart {
+        id,
+        model,
+        deployment,
+    } = &want[0]
+    else {
+        panic!()
+    };
+    let mut p = egress::StreamParser::new(
+        id.clone(),
+        model.clone(),
+        deployment.clone().unwrap(),
+        true,
+        HashSet::new(),
+    )
+    .returning(vec!["logprobs"]);
+    // The provider sends the same chunks the client gets.
+    let mut got = Vec::new();
+    for chunk in sse_data(&case("13-logprobs", "chat_completions.stream.sse")) {
+        if chunk == "[DONE]" {
+            got.extend(p.finish());
+        } else {
+            got.extend(p.on_chunk(&chunk));
+        }
+    }
+    assert_eq!(got, want);
+}
+
+#[test]
 fn egress_parses_multiple_choices_and_tool_calls() {
     let origin = serde_json::from_value(
         serde_json::json!({"family": "openai_compatible", "deployment": "dep_x"}),
@@ -361,8 +552,15 @@ fn egress_reads_reasoning_details_when_the_plain_fields_are_missing() {
         deployment: "dep_g".into(),
         model: Some("gemini-3-flash-preview".into()),
     };
-    let resp =
-        egress::parse_response(&body, "req_1".into(), "m".into(), origin, &HashSet::new()).unwrap();
+    let resp = egress::parse_response(
+        &body,
+        "req_1".into(),
+        "m".into(),
+        origin,
+        &HashSet::new(),
+        &[],
+    )
+    .unwrap();
     let content = &resp.choices[0].output.content;
     assert_eq!(content.len(), 2, "{content:?}");
     assert!(matches!(&content[0],

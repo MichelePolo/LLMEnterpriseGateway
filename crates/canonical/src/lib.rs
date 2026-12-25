@@ -23,7 +23,7 @@ pub use response::*;
 pub use stream::*;
 
 /// Version of the canonical model implemented by this crate.
-pub const SCHEMA_VERSION: &str = "0.2.1";
+pub const SCHEMA_VERSION: &str = "0.2.2";
 
 /// Free-form extension object (`ext`): vendor fields the canonical model does not name.
 pub type Extensions = serde_json::Map<String, serde_json::Value>;

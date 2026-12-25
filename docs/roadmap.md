@@ -15,7 +15,7 @@ lavoro esplorativo dichiarato.
 | 5b. CLI di coding | Claude Code via Messages con inoltro fedele, Codex CLI via Responses, una CLI Chat Completions | Sessioni reali registrate funzionanti ([clients.md](clients.md#criteri-di-accettazione)) | Fatto (Codex e Aider verificati in sessioni reali; la prova reale di Claude Code, rinviata per mancanza di credito API, è riuscita nella 6.5 il 2026-12-15) |
 | 6. MVP | Tutte le funzioni del perimetro del primo rilascio ([vision.md](vision.md#perimetro)), in sei sotto-fasi | Un criterio per sotto-fase (sotto) | Fatto il 2026-12-16 (6.3 provata con Google, 6.4 sul PC il 2026-12-14, 6.5 e 6.6 il 2026-12-16; xAI solo con un provider finto, la prova vera passa alla 7.6) |
 | 7. Primo rilascio | Aggiornamenti senza fermare il traffico, credenziali dall'Admin API, chat nella console, sicurezza, più nodi, pacchetto e guida d'installazione per agenti ([ADR-0030](adr/0030-installazione-eseguibile-da-un-agente.md)), misure finali, configurazione iniziale in locale con Ollama e le CLI di coding ([ADR-0052](adr/0052-configurazione-iniziale-in-locale.md)) | Un criterio per sotto-fase (sotto); il primo rilascio pubblico chiude la fase | Fatto il 2026-12-21 con la 0.5.0, il primo rilascio pubblico. Restano due prove di Michele: Codex nella prova con un agente (7.5), xAI con la chiave vera e le tracce verso Bifrost (7.6) |
-| 8. Verificabilità | Vincoli dichiarati dall'applicazione e ricevuta di ogni richiesta ([ADR-0054](adr/0054-vincoli-della-richiesta-e-ricevuta.md)), prova di confinamento con `lgw confine` ([ADR-0055](adr/0055-prova-di-confinamento.md)), prove di capacità, operazioni da agente, inoltro dei campi sconosciuti | Un criterio per sotto-fase (sotto); un'applicazione reale usa vincoli e ricevute e passa la prova di confinamento nella sua CI | In corso: ADR 0054 e 0055 accettati il 2026-12-24; la 8.1 e la 8.2 fatte lo stesso giorno, chiuse con un'applicazione di Michele: una sessione reale per la 8.1, la prova di confinamento nella sua CI per la 8.2; la 8.3 è partita con l'ADR 0056, accettato il 2026-12-25, e si è chiusa lo stesso giorno con la 0.8.0 e una sessione sul PC di Michele con tre modelli Ollama; la 8.4 è partita con l'ADR 0057, accettato il 2026-12-25, e si è chiusa lo stesso giorno con `lgw diagnose` e `lgw verify`, verificati dalla prova della guida in CI e rilasciati con la 0.9.0; la 8.5 è partita con l'ADR 0058, accettato il 2026-12-25 |
+| 8. Verificabilità | Vincoli dichiarati dall'applicazione e ricevuta di ogni richiesta ([ADR-0054](adr/0054-vincoli-della-richiesta-e-ricevuta.md)), prova di confinamento con `lgw confine` ([ADR-0055](adr/0055-prova-di-confinamento.md)), prove di capacità, operazioni da agente, inoltro dei campi sconosciuti | Un criterio per sotto-fase (sotto); un'applicazione reale usa vincoli e ricevute e passa la prova di confinamento nella sua CI | In corso: ADR 0054 e 0055 accettati il 2026-12-24; la 8.1 e la 8.2 fatte lo stesso giorno, chiuse con un'applicazione di Michele: una sessione reale per la 8.1, la prova di confinamento nella sua CI per la 8.2; la 8.3 è partita con l'ADR 0056, accettato il 2026-12-25, e si è chiusa lo stesso giorno con la 0.8.0 e una sessione sul PC di Michele con tre modelli Ollama; la 8.4 è partita con l'ADR 0057, accettato il 2026-12-25, e si è chiusa lo stesso giorno con `lgw diagnose` e `lgw verify`, verificati dalla prova della guida in CI e rilasciati con la 0.9.0; la 8.5 è partita con l'ADR 0058, accettato il 2026-12-25, e si è chiusa lo stesso giorno con il codice dei campi inoltrati, verificato in CI con un server finto |
 
 ## Prossimo passo consigliato
 
@@ -1935,15 +1935,28 @@ una regola per campo ([mappature](spec/canonical-mappings.md#richiesta)).
 modello canonico 0.2.2 (`Choice.ext` e l'evento `extension`) con il caso
 [13-logprobs](../spec/fixtures/canonical/0.2/13-logprobs/case.json); lo snapshot 0.11 con la
 capacità `logprobs`; il payload 0.1.3 con `omitted: ["logprobs"]`; `extra_fields` nella
-simulazione delle policy e nella [SPI](spec/spi.md). Lo schema Cedar cambia con il codice,
-perché il nodo lo include e oggi non passa ancora `extra_fields`.
+simulazione delle policy e nella [SPI](spec/spi.md). Lo schema Cedar è passato alla 0.2 con
+il codice, perché il nodo lo include.
 
 **Snapshot 0.11 fatto:** il compilatore mette la capacità `logprobs` dei deployment, il
 nodo legge la 0.11 dal piano di controllo e la 0.10 dalla sua copia su disco.
 
+**Codice fatto:** il dialetto Chat controlla i campi dell'elenco e li mette in
+`ext.chat_completions`. Gli adattatori `openai-compatible` e `bifrost` li scrivono verso le
+destinazioni con la capacità (SPI 0.6.0, `extra_fields`) e ricopiano `choices[].logprobs`,
+nella risposta intera e nello stream; verso le altre il nucleo dà gli avvisi. Le policy li
+vedono in `context.extra_fields` (schema Cedar 0.2), anche nel pannello di prova della
+console, e il payload salvato non li contiene.
+
 **Criterio di uscita:** `logprobs` arriva a un deployment OpenAI-compatibile e torna nella
 risposta, senza avviso. Con `mode=strict` la stessa richiesta passa verso quel deployment
 e toglie Anthropic dal piano. Un campo fuori dall'elenco resta un avviso.
+
+**Chiusa** il 2026-12-25, con il test del nodo verso un server Ollama finto: la risposta e
+lo stream portano i logprobs senza avvisi, il piano in `strict` tiene Ollama e toglie
+Anthropic, e un deployment senza la capacità dà i due avvisi. `logit_bias` resta un campo
+sconosciuto con il suo avviso. Una prova con un modello in casa vero resta facoltativa:
+quella sera l'Ollama del PC di Michele non rispondeva.
 
 ### Criterio di uscita della fase
 

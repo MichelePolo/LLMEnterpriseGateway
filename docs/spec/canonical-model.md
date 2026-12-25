@@ -1,8 +1,8 @@
 # Specifica: modello canonico (v0.2)
 
-**Stato: v0.2 (`0.2.1`) in uso** (la 0.2 aggiunge gli [embedding](#embedding), la 0.2.1 i
-vincoli della richiesta e i campi sconosciuti); la `0.2.2`, con quello che torna per i
-[campi inoltrati](#extensions), è un contratto che aspetta il codice della fase 8.5. Con
+**Stato: v0.2 (`0.2.2`) in uso** (la 0.2 aggiunge gli [embedding](#embedding), la 0.2.1 i
+vincoli della richiesta e i campi sconosciuti, la 0.2.2 quello che torna per i
+[campi inoltrati](#extensions), dalla fase 8.5). Con
 [JSON Schema](../../spec/schemas/canonical/0.2/) e
 [casi di andata e ritorno](../../spec/fixtures/canonical/0.2/README.md). Questo documento
 definisce entità, campi e regole del formato interno del gateway. Le tabelle campo per
@@ -398,7 +398,7 @@ Regole:
 
 ### Versionamento
 
-Il modello canonico ha una versione semantica (`MAJOR.MINOR.PATCH`, ora `0.2.1`, con la `0.2.2` in arrivo; la 0.2
+Il modello canonico ha una versione semantica (`MAJOR.MINOR.PATCH`, ora `0.2.2`; la 0.2
 aggiunge gli embedding e il dialetto `embeddings`, la 0.2.1 `ClientContext.constraints`, `ClientContext.unknown_fields` e `CanonicalError.code`, la 0.2.2 `Choice.ext` e l'evento `extension`). Gli
 oggetti in memoria non la portano. La versione si scrive solo dove il dato esce dalla
 memoria, sempre attraverso un'unica funzione di serializzazione verificata dai test:

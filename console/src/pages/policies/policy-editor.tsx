@@ -44,6 +44,8 @@ const TEMPLATES = {
     '// Modelli remoti solo dalle 7 alle 19 UTC, dal lunedì al venerdì\nforbid (principal, action, resource)\n  when { !resource.local && (context.hour < 7 || context.hour >= 19 || context.weekday > 5) };',
   maxTokens:
     '// Al massimo 8192 token in uscita per richiesta\nforbid (principal, action, resource)\n  when { context has max_output_tokens && context.max_output_tokens > 8192 };',
+  localLogprobs:
+    '// I logprobs solo verso i modelli ospitati in casa\nforbid (principal, action == Lgw::Action::"infer", resource)\n  when { context.extra_fields.contains("logprobs") && !resource.local };',
 } as const
 type Template = keyof typeof TEMPLATES
 
@@ -266,6 +268,7 @@ function TestPanel({
   const [stream, setStream] = useState(false)
   const [tools, setTools] = useState(false)
   const [images, setImages] = useState(false)
+  const [logprobs, setLogprobs] = useState(false)
   const [maxTokens, setMaxTokens] = useState('')
   const [at, setAt] = useState('')
   const key = keyId || apiKeys.data?.[0]?.id || ''
@@ -284,6 +287,8 @@ function TestPanel({
               stream,
               tools,
               images,
+              // Forwarded fields exist only on Chat Completions (ADR-0058).
+              ...(logprobs && dialect === 'chat_completions' && { extra_fields: ['logprobs' as const] }),
               ...(maxTokens.trim() !== '' && { max_output_tokens: Number(maxTokens) }),
               ...(at && { at: new Date(`${at}Z`).toISOString() }),
               ...(source.trim() !== '' && { draft: { policy_id: policy?.id, source, enabled } }),
@@ -364,6 +369,17 @@ function TestPanel({
             </Label>
           </div>
         ))}
+        <div className="flex items-center gap-2">
+          <Checkbox
+            id="test-logprobs"
+            checked={logprobs && dialect === 'chat_completions'}
+            disabled={dialect !== 'chat_completions'}
+            onCheckedChange={(c) => setLogprobs(c === true)}
+          />
+          <Label htmlFor="test-logprobs" className="font-normal">
+            {t('policies.test.logprobs')}
+          </Label>
+        </div>
       </div>
       <Button type="button" variant="outline" onClick={() => run.mutate()} disabled={run.isPending || !key || !modelName}>
         <FlaskConical aria-hidden />

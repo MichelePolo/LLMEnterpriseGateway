@@ -2149,6 +2149,7 @@ dependencies = [
  "lgw-capability-tests",
  "lgw-config",
  "lgw-dev-oidc",
+ "lgw-dialect-chat",
  "lgw-policy",
  "lgw-provider-probe",
  "openidconnect",

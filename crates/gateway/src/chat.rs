@@ -171,7 +171,7 @@ pub async fn chat_completions(
                     record.duration_ms = ctx.started.elapsed().as_millis() as u64;
                     let rendered = ingress::render_response(&resp, unix_now());
                     if let Some(c) = record.capture.as_mut() {
-                        c.push_response(&serde_json::to_vec(&rendered).unwrap_or_default());
+                        c.push_response_without_logprobs(&rendered);
                     }
                     state.metering.record(&mut record);
                     let mut out = axum::Json(rendered).into_response();
@@ -271,6 +271,13 @@ fn stream_response(
                 },
                 None => return None,
             };
+            if let StreamEvent::Extension { ext, .. } = &ev
+                && lgw_dialect_chat::forwarded::response_fields(ext)
+                    .next()
+                    .is_some()
+            {
+                st.meter.omit_logprobs();
+            }
             let bytes = sse_bytes(st.renderer.on_event(&ev));
             st.meter.capture(&bytes);
             st.meter.observe(&ev);

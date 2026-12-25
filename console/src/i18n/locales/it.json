@@ -1411,7 +1411,8 @@
       "noProvider": "Escludi un provider",
       "noStreaming": "Niente streaming per il progetto",
       "officeHours": "Modelli remoti solo in orario d'ufficio",
-      "maxTokens": "Limite ai token in uscita"
+      "maxTokens": "Limite ai token in uscita",
+      "localLogprobs": "I logprobs solo verso i modelli locali"
     },
     "editor": {
       "createTitle": "Nuova policy",
@@ -1436,6 +1437,7 @@
       "stream": "Streaming",
       "tools": "Con strumenti",
       "images": "Con immagini",
+      "logprobs": "Chiede i logprobs (solo Chat Completions)",
       "run": "Prova la richiesta",
       "allow": "Passa",
       "deny": "Rifiutata con 403",

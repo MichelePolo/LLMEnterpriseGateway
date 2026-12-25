@@ -367,7 +367,7 @@ Un campo di primo livello del corpo che il gateway non conosce arriva solo dove 
 inoltra il corpo originale: Messages verso Anthropic e Responses verso OpenAI, in inoltro
 fedele. Verso ogni altra destinazione si perde, e il nodo lo dice con un avviso
 `parameter_dropped` che ha per campo il nome scritto dal client, per esempio
-`parameter_dropped:logprobs`. Vale in ogni modalità: in `compatible` l'avviso finisce nella
+`parameter_dropped:logit_bias`. Vale in ogni modalità: in `compatible` l'avviso finisce nella
 ricevuta, in `strict` e `native` toglie la destinazione dal piano.
 
 Chat Completions ed embeddings non hanno inoltro fedele: il nodo ricostruisce sempre la

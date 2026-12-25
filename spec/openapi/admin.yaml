@@ -5105,6 +5105,7 @@ components:
           description: |
             Forwarded fields present in the simulated request, as the rules read them in
             `context.extra_fields` (docs/spec/inference-api.md#campi-inoltrati). Empty when absent.
+            Only with the dialect `chat_completions`: with another one, `400 validation_failed`.
           items:
             type: string
             enum: [logprobs, top_logprobs]
@@ -5140,7 +5141,7 @@ components:
         context:
           type: object
           description: The Cedar `context` the rules read.
-          required: [dialect, stream, tools, images, hour, weekday]
+          required: [dialect, stream, tools, images, hour, weekday, extra_fields]
           properties:
             dialect:
               type: string
@@ -5162,7 +5163,7 @@ components:
               type: [integer, 'null']
             extra_fields:
               type: array
-              description: The forwarded fields of the request; present once the node reads them (phase 8.5).
+              description: The forwarded fields of the request, in alphabetical order; empty when it has none.
               items:
                 type: string
         targets:
