@@ -21,8 +21,8 @@ use crate::egress;
 use crate::error::{ApiError, ApiResult};
 use crate::health;
 use crate::http::{
-    PageParams, change_reason, check_if_match, merge_patch, no_content, page, parse_body, resource,
-    ts, ts_opt,
+    PageParams, change_reason, check_if_match, merge_patch, no_content, page, parse_body,
+    plain_name, resource, ts, ts_opt,
 };
 use crate::idempotency;
 use crate::state::AppState;
@@ -230,7 +230,7 @@ fn validate_name(name: &str) -> ApiResult<()> {
     if name.trim().is_empty() || name.len() > 200 {
         return Err(ApiError::validation("/name", "1 to 200 characters"));
     }
-    Ok(())
+    plain_name("/name", name)
 }
 
 /// The parsed, normalized form of a provider URL: what is checked is what is served.

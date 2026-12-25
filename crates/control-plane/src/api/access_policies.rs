@@ -21,8 +21,8 @@ use crate::auth::{OrgRole, Principal};
 use crate::crypto::new_id;
 use crate::error::{ApiError, ApiResult};
 use crate::http::{
-    PageParams, change_reason, check_if_match, merge_patch, no_content, page, parse_body, resource,
-    ts,
+    PageParams, change_reason, check_if_match, merge_patch, no_content, page, parse_body,
+    plain_name, resource, ts,
 };
 use crate::idempotency;
 use crate::state::AppState;
@@ -65,6 +65,7 @@ impl PolicyInput {
         if name.is_empty() || name.chars().count() > 128 {
             return Err(ApiError::validation("/name", "1 to 128 characters"));
         }
+        plain_name("/name", &self.name)?;
         if self
             .description
             .as_ref()

@@ -213,6 +213,7 @@ Regole di [ADR-0036](../adr/0036-chat-nella-console.md). `POST
 | Dominio già di un'altra organizzazione | `409 domain_claimed` |
 | Dominio non in forma canonica (minuscolo, IDNA A-label, senza punto finale) | `422 domain_not_canonical` |
 | Import con domini o lista di uscita diversi da quelli attuali | `403 installation_scope` |
+| Un nome o un nome visualizzato (organizzazione, progetto, chiave, token, nodo, provider, deployment, modello logico, listino, policy, identity provider, setup) contiene un carattere di controllo (U+0000–U+001F, U+007F–U+009F) o un controllo bidirezionale (U+200E, U+200F, U+202A–U+202E, U+2066–U+2069); il controllo vale sul valore ricevuto, prima di togliere gli spazi ai bordi, e le descrizioni restano testo libero | `400 validation_failed` |
 
 ## Verifica
 

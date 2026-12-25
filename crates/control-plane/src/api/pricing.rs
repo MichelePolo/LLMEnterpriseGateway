@@ -21,7 +21,9 @@ use crate::audit::{self, Change, Event};
 use crate::auth::{OrgRole, Principal};
 use crate::crypto::new_id;
 use crate::error::{ApiError, ApiResult};
-use crate::http::{PageParams, change_reason, page, parse_body, parse_ts, resource, ts};
+use crate::http::{
+    PageParams, change_reason, page, parse_body, parse_ts, plain_name, resource, ts,
+};
 use crate::idempotency;
 use crate::state::AppState;
 
@@ -92,6 +94,7 @@ impl PriceListInput {
         if self.name.trim().is_empty() || self.name.len() > 200 {
             return Err(ApiError::validation("/name", "1 to 200 characters"));
         }
+        plain_name("/name", &self.name)?;
         let effective_from = parse_ts("/effective_from", &self.effective_from)?;
         if self.entries.is_empty() {
             return Err(ApiError::validation("/entries", "at least one entry"));

@@ -18,7 +18,9 @@ use crate::auth::{OrgRole, Principal};
 use crate::crypto::new_id;
 use crate::egress;
 use crate::error::{ApiError, ApiResult};
-use crate::http::{change_reason, check_if_match, no_content, parse_body, resource, ts, ts_opt};
+use crate::http::{
+    change_reason, check_if_match, no_content, parse_body, plain_name, resource, ts, ts_opt,
+};
 use crate::idempotency;
 use crate::oidc::{self, GOOGLE_ISSUER, IdpConfig};
 use crate::state::AppState;
@@ -119,6 +121,7 @@ async fn validate(conn: &mut PgConnection, org_id: &str, f: &mut Fields) -> ApiR
     if f.display_name.is_empty() || f.display_name.len() > 200 {
         return Err(ApiError::validation("/display_name", "1 to 200 characters"));
     }
+    plain_name("/display_name", &f.display_name)?;
     f.client_id = f.client_id.trim().to_string();
     if f.client_id.is_empty() || f.client_id.len() > 500 {
         return Err(ApiError::validation("/client_id", "1 to 500 characters"));
