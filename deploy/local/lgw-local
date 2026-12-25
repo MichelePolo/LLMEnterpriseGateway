@@ -10,6 +10,9 @@
 #   lgw-local rollback                           back to the previous build
 #   lgw-local backup | restore FILE              database dumps
 #   lgw-local status | logs [gateway|control-plane] | start | stop | restart
+#
+# Every build also puts `lgw` of the same ref in ~/.local/bin, for `lgw confine` and the
+# CLIs that the *-gw launchers do not cover (`lgw client`).
 set -euo pipefail
 
 CONF=${LGW_CONFIG_DIR:-$HOME/.config/lgw}
@@ -153,12 +156,12 @@ build() { # ref
     build_binaries
 }
 
-# The two binaries, the control plane with the console inside. Up to date, it costs a
-# second: `promote-built` calls it again, because the `build` of an lgw-local from before
-# ADR-0037 compiles the control plane without the console.
+# The binaries: the control plane with the console inside, the node and `lgw`. Up to date,
+# it costs a second: `promote-built` calls it again, because the `build` of an older
+# lgw-local compiles the control plane without the console (ADR-0037), and no `lgw`.
 build_binaries() {
     (cd "$CACHE/src" && CARGO_TARGET_DIR=$CACHE/target cargo build --release --locked \
-        -p lgw-control-plane -p lgw-gateway --features lgw-control-plane/console)
+        -p lgw-control-plane -p lgw-gateway -p lgw-cli --features lgw-control-plane/console)
 }
 
 # Copies the build into $DATA, keeping the previous one for `rollback`. Renames are
@@ -168,7 +171,7 @@ stage() {
     mkdir -p "$DATA/bin/prev" "$DATA/deploy" "$DATA/clients" "$DATA/node" "$DATA/backups"
     chmod 700 "$DATA" "$DATA/node" "$DATA/backups"
     local b
-    for b in control-plane gateway; do
+    for b in control-plane gateway lgw; do
         [[ -f $DATA/bin/$b ]] && cp -p "$DATA/bin/$b" "$DATA/bin/prev/$b"
         cp "$CACHE/target/release/$b" "$DATA/bin/$b.new" && mv "$DATA/bin/$b.new" "$DATA/bin/$b"
     done
@@ -195,6 +198,10 @@ link_commands() {
     ln -sfn "$DATA/lgw-local" "$BIN_LINKS/lgw-local"
     local c
     for c in "$DATA"/clients/*; do ln -sfn "$c" "$BIN_LINKS/$(basename "$c")"; done
+    # An `lgw` that is not a link of ours, installed some other way, stays.
+    if [[ -f $DATA/bin/lgw && ( ! -e $BIN_LINKS/lgw || -L $BIN_LINKS/lgw ) ]]; then
+        ln -sfn "$DATA/bin/lgw" "$BIN_LINKS/lgw"
+    fi
 }
 
 # Bifrost keeps no state since ADR-0034, but its image declares VOLUME /app/data and
@@ -335,7 +342,9 @@ cmd_rollback() {
     [[ -f $DATA/bin/prev/console-embedded ]] \
         || die "la build precedente serviva la console con Caddy, che non c'è più (ADR-0037): vedi «Tornare a una build con Caddy» in docs/daily-use.md"
     local b
-    for b in control-plane gateway; do
+    for b in control-plane gateway lgw; do
+        # A build from before `lgw` has none to go back to: the newer one stays.
+        [[ -f $DATA/bin/prev/$b ]] || continue
         cp "$DATA/bin/prev/$b" "$DATA/bin/$b.new" && mv "$DATA/bin/$b.new" "$DATA/bin/$b"
     done
     [[ -f $DATA/bin/prev/VERSION ]] && cp "$DATA/bin/prev/VERSION" "$DATA/VERSION"
