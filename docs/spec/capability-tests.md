@@ -1,7 +1,8 @@
 # Specifica: prove di capacità
 
 **Stato: fase 8.3, il nodo esegue le prove, il piano di controllo le affida e ne salva gli
-esiti, la console mostra la matrice e le lancia; resta la prova del criterio di uscita**
+esiti, la console mostra la matrice e le lancia, la CI prova tutto con un Ollama finto; resta
+la sessione sul PC di Michele**
 ([ADR-0056](../adr/0056-prove-di-capacita.md)). Suite 0.1:
 [suite.json](../../spec/fixtures/capability-tests/0.1/suite.json), con i
 [casi di valutazione](../../spec/fixtures/capability-tests/0.1/cases.json) e
