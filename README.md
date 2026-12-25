@@ -14,7 +14,7 @@ immagini container, il comando `lgw` e la guida d'installazione.
 La prossima fase, la 8, punta sulla verificabilità: un'applicazione dichiara dove possono
 andare i suoi dati e riceve la prova di dove sono andati
 ([roadmap](docs/roadmap.md#fase-8-verificabilità)). È in corso: le prime due parti sono
-nella 0.7.0, la terza nella 0.8.0. Il nodo applica i vincoli della richiesta, scrive la
+nella 0.7.0, la terza nella 0.8.0, la quarta arriva con la prossima versione. Il nodo applica i vincoli della richiesta, scrive la
 ricevuta di ogni risposta, che l'Admin API rilegge dal ledger, e mostra in anteprima il
 piano di una richiesta senza chiamare nessun provider. `lgw confine` esegue i test di
 un'applicazione in un container dove l'unica strada è il gateway, riporta ogni altro
@@ -41,8 +41,10 @@ richiesta, e la console mostra le capacità smentite e le corregge con «Applica
 - **Console web** in italiano e in inglese, dalla procedura guidata del primo avvio alla
   chat con i modelli configurati.
 - **Installazione per persone e agenti.** Il comando `lgw` installa, aggiorna senza
-  fermare il traffico, fa backup e ripristino. La guida è scritta anche per un agente di
-  coding, e i suoi comandi girano in CI.
+  fermare il traffico, fa backup e ripristino. `lgw diagnose` raccoglie lo stato in un
+  documento senza segreti, e `lgw verify` prova ogni modello prima e dopo un aggiornamento
+  e ne confronta gli esiti. La guida è scritta anche per un agente di coding, e i suoi
+  comandi girano in CI.
 
 ## Provarlo
 
