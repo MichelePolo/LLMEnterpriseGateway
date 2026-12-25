@@ -102,9 +102,11 @@ Per ogni modello logico abilitato di ogni organizzazione, `lgw verify` fa due co
 1. **Un'anteprima** con `x-gateway-dry-run: ?1`, senza vincoli: il piano che il gateway
    seguirebbe davvero.
 2. **Una richiesta vera piccola:**
-   - in Chat Completions, se almeno un deployment della rotta ha la capacità `chat`, con
-     un messaggio fisso e `max_tokens` 16;
-   - altrimenti negli embeddings, con un testo fisso.
+   - in Chat Completions, con un messaggio fisso e `max_tokens` 16;
+   - negli embeddings, con un testo fisso, se l'anteprima in Chat Completions toglie tutte
+     le destinazioni perché manca la capacità `chat`. Allora anche l'anteprima si ripete
+     negli embeddings. Così il dialetto lo decide il piano del gateway, con le capacità
+     effettive dello snapshot, e `lgw` non le ricalcola.
 
 **La cautela sui costi.** Senza `--allow-remote`, la richiesta vera:
 
