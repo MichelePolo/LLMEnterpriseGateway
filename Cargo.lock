@@ -2097,6 +2097,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "lgw-capability-tests"
+version = "0.7.0"
+dependencies = [
+ "jsonschema",
+ "lgw-canonical",
+ "lgw-config",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "lgw-cli"
 version = "0.7.0"
 dependencies = [
@@ -2255,6 +2266,7 @@ dependencies = [
  "lgw-adapter-common",
  "lgw-adapter-openai-compatible",
  "lgw-canonical",
+ "lgw-capability-tests",
  "lgw-config",
  "lgw-dialect-chat",
  "lgw-dialect-embeddings",

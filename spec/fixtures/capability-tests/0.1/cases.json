@@ -193,6 +193,23 @@
       "code": "dropped_by_adapter"
     },
     {
+      "name": "the field as the adapters write it, with its index, counts",
+      "probe": "tools",
+      "observations": [
+        {
+          "request_warnings": [
+            {
+              "code": "parameter_dropped",
+              "message": "warning from the test case",
+              "field": "tools[0].strict"
+            }
+          ]
+        }
+      ],
+      "outcome": "failed",
+      "code": "dropped_by_adapter"
+    },
+    {
       "name": "a similar name is not a field of the feature",
       "probe": "tools",
       "observations": [
@@ -594,10 +611,7 @@
                       "name": "record_number",
                       "input": {
                         "kind": "json",
-                        "raw": "{\"n\":NaN}",
-                        "value": {
-                          "n": NaN
-                        }
+                        "raw": "{\"n\":NaN}"
                       }
                     }
                   ]
@@ -2257,6 +2271,27 @@
               "code": "parameter_dropped",
               "message": "warning from the test case",
               "field": "messages[].content[]"
+            }
+          ]
+        }
+      ],
+      "outcome": "failed",
+      "code": "dropped_by_adapter"
+    },
+    {
+      "name": "images dropped with the indices of the adapter stop the probe",
+      "probe": "vision",
+      "colors": [
+        "green",
+        "yellow"
+      ],
+      "observations": [
+        {
+          "request_warnings": [
+            {
+              "code": "parameter_dropped",
+              "message": "warning from the test case",
+              "field": "messages[0].content[1]"
             }
           ]
         }

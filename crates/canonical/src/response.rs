@@ -52,6 +52,25 @@ pub enum WarningCode {
     HostedToolRemoved,
 }
 
+/// The field of a warning without its indices: `messages[12].content[3]` becomes
+/// `messages[].content[]`; brackets with anything else than digits stay as they are. The
+/// adapters write the indices of the request, the receipt, the usage event and the
+/// capability tests compare fields without them (docs/spec/inference-api.md#ricevuta).
+pub fn without_indices(field: &str) -> String {
+    let mut out = String::with_capacity(field.len());
+    let mut rest = field;
+    while let Some(open) = rest.find('[') {
+        out.push_str(&rest[..=open]);
+        rest = &rest[open + 1..];
+        let digits = rest.bytes().take_while(u8::is_ascii_digit).count();
+        if rest[digits..].starts_with(']') {
+            rest = &rest[digits..];
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
 impl WarningCode {
     pub fn as_str(self) -> &'static str {
         match self {
@@ -99,4 +118,22 @@ pub struct Usage {
 pub enum UsageSource {
     Provider,
     Estimated,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::without_indices;
+
+    #[test]
+    fn fields_lose_their_indices() {
+        assert_eq!(
+            without_indices("messages[12].content[3]"),
+            "messages[].content[]"
+        );
+        assert_eq!(without_indices("tools[0].strict"), "tools[].strict");
+        assert_eq!(without_indices("generation.seed"), "generation.seed");
+        assert_eq!(without_indices("a[x1].b[2"), "a[x1].b[2");
+        assert_eq!(without_indices("a[x].b[]"), "a[x].b[]");
+        assert_eq!(without_indices("[7][]"), "[][]");
+    }
 }

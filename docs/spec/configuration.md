@@ -2,7 +2,7 @@
 
 **Stato: snapshot v0.10 e protocollo di distribuzione implementati; il nodo legge la v0.10 e,
 dalla sua copia su disco, la v0.9. Le prove di capacità della distribuzione 0.7 (fase 8.3)
-sono un contratto, con il codice da scrivere**
+le esegue il nodo; il piano di controllo che le affida è da scrivere**
 ([JSON Schema](../../spec/schemas/snapshot/0.10/snapshot.schema.json),
 [esempio](../../spec/fixtures/snapshot/0.10/example.json),
 [contratto della distribuzione](../../spec/openapi/distribution.yaml)). Da specificare:
@@ -399,14 +399,15 @@ nodo, con l'adattatore vero: il piano di controllo non le fa mai.
    confermato. Prompt, schemi e immagini stanno nella suite del nodo.
 3. Il nodo usa il deployment del suo snapshot, con la credenziale e il Bifrost di quello
    snapshot. Se lo snapshot è più vecchio di quello della prova, aspetta fino a 30 secondi
-   il nuovo. Esegue una prova di capacità alla volta: intanto chiede senza
-   `capability_suite` e riceve solo prove di connessione.
+   il nuovo. Esegue una prova di capacità alla volta, e solo quando ha uno snapshot:
+   altrimenti chiede senza `capability_suite` e riceve solo prove di connessione.
 4. Ogni richiesta manda un evento di consumo con il segno `capability_test`, come le altre
    per ledger e budget.
 5. Il nodo manda gli esiti con `POST /distribution/v1/capability-tests/{id}/result`
    (`CapabilityTestOutcome`): esiti, codici e numeri, mai il testo delle risposte. Ha 15
    minuti dalla presa (`expires_at`); il piano di controllo accetta il risultato fino a 60
-   secondi dopo e tiene il primo.
+   secondi dopo e tiene il primo. Se la consegna non riesce, il nodo riprova fino a quel
+   limite; un `404` o un `422` la chiudono.
 
 ### Snapshot compilato
 

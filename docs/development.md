@@ -19,6 +19,7 @@ Le scelte di fondo sono negli ADR [0002](adr/0002-rust-e-react.md),
 | `crates/adapter-bifrost` | `ProviderAdapter` verso il sidecar Bifrost, unico crate che conosce Bifrost (invariante 2) |
 | `crates/adapter-openai-compatible` | `ProviderAdapter` nativo verso Ollama, vLLM, LM Studio, per chat ed embedding |
 | `crates/egress` | Regole di uscita verso le destinazioni scelte da un admin di organizzazione e il resolver DNS che le applica a ogni connessione, nel nodo e nel piano di controllo ([ADR-0038](adr/0038-controlli-di-rete-a-ogni-connessione.md)) |
+| `crates/capability-tests` | Prove di capacità: la suite 0.1 compilata dentro, le richieste canoniche delle prove, la valutazione, la stima del costo e il tetto, condivise da nodo e piano di controllo ([spec/capability-tests.md](spec/capability-tests.md)) |
 | `crates/provider-probe` | Prova di connessione di un provider, condivisa da nodo e piano di controllo; contenuto cifrato della richiesta per un nodo ([ADR-0035](adr/0035-prova-di-connessione-eseguita-da-un-nodo.md)) |
 | `crates/policy` | Policy Cedar: schema del gateway (`spec/cedar/`), validazione e valutazione, usate da nodo e piano di controllo ([ADR-0026](adr/0026-policy-cedar-sulle-destinazioni.md)) |
 | `crates/gateway` | Binario `gateway`: nodo del piano dati (componenti 2-8): autenticazione, routing con fallback, metering, tracce, pull dello snapshot firmato |

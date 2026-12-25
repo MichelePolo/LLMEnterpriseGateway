@@ -368,7 +368,9 @@ impl Runtime {
         self.bifrost_url.as_deref()
     }
 
-    fn target(&self, deployment_id: &str) -> Option<Target> {
+    /// The deployment `deployment_id` ready to call, without routing: what a capability
+    /// test calls. `None` without the deployment, or without an adapter for its provider.
+    pub(crate) fn target(&self, deployment_id: &str) -> Option<Target> {
         let d = self.snapshot.deployment(deployment_id)?;
         let p = self.snapshot.provider(&d.provider_id)?;
         let mut adapter: Arc<dyn ProviderAdapter> = match p.adapter {

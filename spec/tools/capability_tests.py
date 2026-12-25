@@ -88,7 +88,8 @@ def png(rgb, size=64):
 
 
 def load(path):
-    return json.loads((ROOT / path).read_text())
+    """A JSON document as RFC 8259 reads it: Python would accept NaN, the nodes would not."""
+    return strict_json((ROOT / path).read_text())
 
 
 def probe_of(suite, name):
@@ -109,15 +110,22 @@ def request_of(suite, probe, index, colors=None, api_key_id="cpt_0123456789"):
             "client": {"dialect": "chat_completions", "api_key_id": api_key_id}}
 
 
+def without_indices(field):
+    """messages[0].content[1] becomes messages[].content[], as the receipt writes it."""
+    return re.sub(r"\[[0-9]+\]", "[]", field)
+
+
 def is_feature(warning, fields):
     """A warning counts for the probe when the adapter dropped a parameter of the feature: code
-    parameter_dropped, and no field or one of the probe's fields or a field inside one of them.
-    Other warnings, like an approximated parameter or a dropped temperature, are recorded only."""
+    parameter_dropped, and no field or one of the probe's fields or a field inside one of them,
+    compared without indices. Other warnings, like an approximated parameter or a dropped
+    temperature, are recorded only."""
     if warning["code"] != "parameter_dropped":
         return False
     field = warning.get("field")
     if field is None:
         return True
+    field = without_indices(field)
     return any(field == f or field.startswith(f + ".") or field.startswith(f + "[") for f in fields)
 
 

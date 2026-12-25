@@ -192,6 +192,7 @@ fn blank_record(
         constraints: None,
         warnings: Default::default(),
         receipt: None,
+        capability_test: None,
     }
 }
 

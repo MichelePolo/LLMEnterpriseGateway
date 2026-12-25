@@ -2,6 +2,7 @@
 resolver = "3"
 members = [
     "crates/canonical",
+    "crates/capability-tests",
     "crates/spi",
     "crates/config",
     "crates/adapter-common",
@@ -29,6 +30,7 @@ publish = false
 
 [workspace.dependencies]
 lgw-canonical = { path = "crates/canonical" }
+lgw-capability-tests = { path = "crates/capability-tests" }
 lgw-spi = { path = "crates/spi" }
 lgw-config = { path = "crates/config" }
 lgw-adapter-common = { path = "crates/adapter-common" }
