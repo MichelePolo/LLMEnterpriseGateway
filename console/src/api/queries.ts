@@ -1,4 +1,5 @@
-import { queryOptions, useQueries, useQuery } from '@tanstack/react-query'
+import { queryOptions, useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useEffect, useRef } from 'react'
 
 import { adminApi, call, fetchAll, type Schemas } from './client'
 
@@ -24,6 +25,7 @@ export type IdentityProvider = Schemas['IdentityProvider']
 export type PriceList = Schemas['PriceList']
 export type UsageReport = Schemas['UsageReport']
 export type ClientAccess = Schemas['ClientAccess']
+export type CapabilityTest = Schemas['CapabilityTest']
 
 export const keys = {
   organizations: ['organizations'] as const,
@@ -31,6 +33,7 @@ export const keys = {
   projects: (org: string) => ['org', org, 'projects'] as const,
   providers: (org: string) => ['org', org, 'providers'] as const,
   deployments: (org: string, provider: string) => ['org', org, 'deployments', provider] as const,
+  capabilityTests: (org: string, provider: string) => ['org', org, 'capability-tests', provider] as const,
   upstreamModels: (org: string, provider: string) => ['org', org, 'upstream-models', provider] as const,
   models: (org: string) => ['org', org, 'models'] as const,
   apiKeys: (org: string, project: string) => ['org', org, 'keys', project] as const,
@@ -116,6 +119,37 @@ async function listDeployments(org: string, provider: string) {
 
 export function useDeployments(org: string, provider: string) {
   return useQuery({ queryKey: keys.deployments(org, provider), queryFn: () => listDeployments(org, provider) })
+}
+
+/** A capability test still waiting for a node or running on one. */
+export const isActive = (t: CapabilityTest) => t.state === 'queued' || t.state === 'running'
+
+/**
+ * The latest capability tests of a provider's deployments, newest first. While one is
+ * queued or running the list is read again every two seconds; when one ends, the
+ * deployments are read again too, since their observed capabilities changed.
+ */
+export function useCapabilityTests(org: string, provider: string) {
+  const queryClient = useQueryClient()
+  const query = useQuery({
+    queryKey: keys.capabilityTests(org, provider),
+    queryFn: async () =>
+      (
+        await call(
+          adminApi.GET('/organizations/{org_id}/capability-tests', {
+            params: { path: { org_id: org }, query: { provider_id: provider, limit: 50 } },
+          }),
+        )
+      ).data.data,
+    refetchInterval: (q) => (q.state.data?.some(isActive) ? 2000 : false),
+  })
+  const active = query.data?.filter(isActive).length ?? 0
+  const before = useRef(active)
+  useEffect(() => {
+    if (active < before.current) void queryClient.invalidateQueries({ queryKey: keys.deployments(org, provider) })
+    before.current = active
+  }, [active, org, provider, queryClient])
+  return query
 }
 
 /** Every deployment of the organization, with its provider: for routes and key filters. */

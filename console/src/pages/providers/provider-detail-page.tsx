@@ -21,6 +21,7 @@ import { BOOLEAN_CAPABILITIES } from '@/lib/capabilities'
 import { useAction } from '@/lib/use-action'
 import { NoOrganization } from '@/pages/no-organization'
 
+import { CapabilityTests } from './capability-tests'
 import { DeploymentFormDialog } from './deployment-form'
 import { HealthDetails } from './health'
 import { TrafficCell } from './traffic-cell'
@@ -239,6 +240,9 @@ function ProviderDetail({ orgId, providerId }: { orgId: string; providerId: stri
           )
         }
       </QueryState>
+      {deployments.data && deployments.data.length > 0 && (
+        <CapabilityTests orgId={orgId} providerId={providerId} deployments={deployments.data} isOrgAdmin={isOrgAdmin} />
+      )}
       <DeploymentFormDialog
         orgId={orgId}
         providerId={providerId}

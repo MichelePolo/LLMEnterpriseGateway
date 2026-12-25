@@ -689,6 +689,148 @@ describe('providers', () => {
   })
 })
 
+describe('capability tests', () => {
+  const OLLAMA = {
+    id: 'prv_0000000001',
+    created_at: '2026-12-15T08:00:00Z',
+    updated_at: '2026-12-15T08:00:00Z',
+    organization_id: 'org_0000000001',
+    name: 'Ollama',
+    family: 'ollama',
+    base_url: 'http://127.0.0.1:11434',
+    on_premises: true,
+    credential: { configured: false },
+    timeouts: { connect_ms: 2000, first_byte_ms: 120000, stream_idle_ms: 300000, total_ms: 900000 },
+    enabled: true,
+    health: { status: 'unknown' },
+    traffic: { via: 'direct', address: 'http://127.0.0.1:11434' },
+    capability_defaults: { chat: true, tools: true },
+    default_context_window: null,
+  }
+  const seen = (outcome: string, code: string) => ({
+    outcome,
+    code,
+    test_id: 'ctest_0000000001',
+    tested_at: '2026-12-25T09:00:00Z',
+    suite_version: '0.1',
+    upstream_model: 'qwen4:35b',
+    stale: false,
+  })
+  const CAPS = { chat: true, tools: true, streaming_tools: true, structured_output: true, vision: true, reasoning: false }
+  const deployment = (id: string, name: string, extra: object) => ({
+    id,
+    name,
+    upstream_model: name,
+    enabled: true,
+    remote_execution: false,
+    capabilities: CAPS,
+    capability_overrides: {},
+    observed_capabilities: {},
+    revision: 3,
+    ...extra,
+  })
+  const QWEN = deployment('dep_0000000001', 'qwen4:35b', {
+    observed_capabilities: {
+      tools: seen('passed', 'ok'),
+      streaming_tools: seen('passed', 'ok'),
+      structured_output: seen('inconclusive', 'timeout'),
+      vision: seen('failed', 'wrong_color'),
+      reasoning: seen('passed', 'ok'),
+    },
+  })
+  const PRICED = deployment('dep_0000000002', 'gpt-oss:120b-cloud', { remote_execution: true })
+  const UNPRICED = deployment('dep_0000000003', 'kimi-k3:cloud', { remote_execution: true })
+
+  it('shows a contradicted capability, applies the outcomes and launches tests within their cost', async () => {
+    tokenStore.set(ACCESS, false)
+    let ifMatch: string | null = null
+    let launched = 0
+    const { calls } = mockAdminApi({
+      'GET /setup': () => ({ body: { required: false } }),
+      'GET /me': () => ({ body: ME }),
+      ...ORG_READS,
+      'GET /organizations/org_0000000001/providers/prv_0000000001': () => ({ body: OLLAMA }),
+      'GET /organizations/org_0000000001/providers/prv_0000000001/deployments': () => ({
+        body: { data: [QWEN, PRICED, UNPRICED], next_cursor: null },
+      }),
+      'GET /organizations/org_0000000001/providers/prv_0000000001/deployments/dep_0000000001': () => ({
+        body: QWEN,
+        headers: { ETag: '"3"' },
+      }),
+      'POST /organizations/org_0000000001/providers/prv_0000000001/deployments/dep_0000000001/observed-capabilities/apply': (req) => {
+        ifMatch = req.headers.get('If-Match')
+        return { body: QWEN, headers: { 'X-Config-Version': '8' } }
+      },
+      'GET /organizations/org_0000000001/capability-tests': () => ({
+        body: {
+          data:
+            launched > 0
+              ? [{ id: 'ctest_0000000009', deployment_id: 'dep_0000000003', state: 'queued', probes: [], created_at: '2026-12-25T10:00:00Z' }]
+              : [],
+          next_cursor: null,
+        },
+      }),
+      'POST /organizations/org_0000000001/capability-tests/estimate': () => ({
+        body: {
+          suite_version: '0.1',
+          probes: ['tools', 'streaming_tools', 'structured_output', 'vision', 'reasoning'],
+          deployments: [
+            { deployment_id: 'dep_0000000001', local: true, estimate: null, confirmation: 'none' },
+            { deployment_id: 'dep_0000000002', local: false, estimate: { amount: '0.01324', currency: 'USD' }, confirmation: 'max_cost' },
+            { deployment_id: 'dep_0000000003', local: false, estimate: null, confirmation: 'accept_unknown_cost' },
+          ],
+        },
+      }),
+      'POST /organizations/org_0000000001/capability-tests': () => {
+        launched += 1
+        return { status: 202, body: { data: [{ id: `ctest_000000000${launched}`, state: 'queued' }] } }
+      },
+    })
+    await renderApp('/providers/prv_0000000001')
+
+    // The failed image test contradicts what qwen declares: the page says it.
+    expect(await screen.findByText('Le prove smentiscono 1 capacità dichiarata: «Applica» la corregge nel deployment.')).toBeTruthy()
+    const matrix = screen.getByRole('region', { name: 'Prove di capacità' })
+    expect(within(matrix).getByText('Smentita')).toBeTruthy()
+    expect(within(matrix).getByText('colore sbagliato')).toBeTruthy()
+    expect(within(matrix).getByText('Non conclusiva')).toBeTruthy()
+    expect(within(matrix).getByText('In più')).toBeTruthy()
+    expect(within(matrix).getAllByText('Mai provato')).toHaveLength(2)
+
+    // «Applica» sends only what changes a declared value, with If-Match.
+    fireEvent.click(within(matrix).getByRole('button', { name: 'Applica a qwen4:35b gli esiti che cambiano le capacità' }))
+    await waitFor(() => expect(calls.some((c) => c.path.endsWith('/observed-capabilities/apply'))).toBe(true))
+    expect(calls.find((c) => c.path.endsWith('/observed-capabilities/apply'))?.body).toEqual({ capabilities: ['vision', 'reasoning'] })
+    expect(ifMatch).toBe('"3"')
+    // The deployments without outcomes have nothing to apply.
+    expect(within(matrix).getAllByRole('button', { name: /^Applica a / })).toHaveLength(1)
+
+    // Three deployments, three costs: free in house, a ceiling, an unknown cost to accept.
+    fireEvent.click(within(matrix).getByRole('checkbox', { name: 'Seleziona tutti i deployment' }))
+    fireEvent.click(within(matrix).getByRole('button', { name: 'Prova i selezionati' }))
+    const dialog = await screen.findByRole('dialog')
+    expect(await within(dialog).findByText('In casa: nessun costo')).toBeTruthy()
+    expect(within(dialog).getByText(/^Fino a .*0,01324/)).toBeTruthy()
+    expect(within(dialog).getByText('Costo sconosciuto: nessun listino in vigore')).toBeTruthy()
+    const start = within(dialog).getByRole('button', { name: 'Avvia le prove' }) as HTMLButtonElement
+    expect(start.disabled).toBe(true)
+    fireEvent.click(within(dialog).getByRole('checkbox', { name: 'Accetto un costo sconosciuto per i deployment senza listino' }))
+    await waitFor(() => expect(start.disabled).toBe(false))
+    fireEvent.click(start)
+    await waitFor(() => expect(launched).toBe(3))
+    const bodies = calls.filter((c) => c.method === 'POST' && c.path.endsWith('/capability-tests')).map((c) => c.body)
+    const probes = ['tools', 'streaming_tools', 'structured_output', 'vision', 'reasoning']
+    expect(bodies).toEqual([
+      { deployment_ids: ['dep_0000000001'], probes },
+      { deployment_ids: ['dep_0000000002'], probes, max_cost_per_deployment: { amount: '0.01324', currency: 'USD' } },
+      { deployment_ids: ['dep_0000000003'], probes, accept_unknown_cost: true },
+    ])
+    // The queued test shows in its row, and that deployment cannot be picked again.
+    expect(await within(matrix).findByText('In coda')).toBeTruthy()
+    expect((within(matrix).getByRole('checkbox', { name: 'Seleziona kimi-k3:cloud' }) as HTMLButtonElement).disabled).toBe(true)
+  })
+})
+
 describe('providers through Bifrost', () => {
   it('lists the vendor models from Bifrost without wiping the capabilities set by hand', async () => {
     tokenStore.set(ACCESS, false)

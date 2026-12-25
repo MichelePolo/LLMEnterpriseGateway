@@ -1,7 +1,7 @@
 # Specifica: prove di capacità
 
-**Stato: fase 8.3, il nodo esegue le prove e il piano di controllo le affida e ne salva gli
-esiti; console da scrivere**
+**Stato: fase 8.3, il nodo esegue le prove, il piano di controllo le affida e ne salva gli
+esiti, la console mostra la matrice e le lancia; resta la prova del criterio di uscita**
 ([ADR-0056](../adr/0056-prove-di-capacita.md)). Suite 0.1:
 [suite.json](../../spec/fixtures/capability-tests/0.1/suite.json), con i
 [casi di valutazione](../../spec/fixtures/capability-tests/0.1/cases.json) e
@@ -248,6 +248,13 @@ elenco applica tutti gli esiti applicabili; con un elenco solo quelli.
 ### La matrice
 
 La console mostra gli esiti di tutti i deployment di un provider: è la matrice dei modelli di
-un'installazione, per esempio dei modelli Ollama. La
+un'installazione, per esempio dei modelli Ollama. Nella pagina del provider, ogni cella mette
+la capacità dichiarata sopra il verdetto dell'ultima prova: confermata, assente, **smentita**
+(dichiarata ma fallita, con il codice), in più (non dichiarata ma riuscita), non conclusiva,
+superata (`stale`) o non provata. Le smentite si contano in un avviso sopra la matrice.
+«Applica» manda solo gli esiti che cambiano un valore dichiarato: applicare un esito uguale
+fisserebbe soltanto il valore della famiglia. Il lancio mostra prima la stima di ogni
+deployment e lancia ciascuno da solo, con la propria stima come tetto; un costo sconosciuto
+va accettato esplicitamente. La
 [matrice pubblicata](inference-api.md#matrice-di-compatibilità) cambia una cella solo con
 un'esecuzione su un deployment di riferimento, citando data, versione del gateway e suite.
