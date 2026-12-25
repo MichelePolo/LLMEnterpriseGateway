@@ -689,9 +689,9 @@ richieste e le ricevute.
    La chiave si chiama `lgw verify <data e ora>` e scade dopo il `--timeout` più 5
    minuti. Il segreto resta in memoria: mai su disco, mai nell'uscita.
 4. Aspetta che i nodi attivi abbiano applicato la configurazione con le chiavi: la
-   versione di `x-gateway-config-version` nella risposta della creazione, letta con
-   `GET /organizations/{id}/config/propagation?version=`. Senza nodi attivi, o se non
-   succede in tempo, è `node.not_ready`.
+   versione corrente di ogni organizzazione dopo la creazione, che le comprende, letta
+   con `GET /organizations/{id}/config/propagation`. Senza nodi attivi, o se non succede
+   in tempo, è `node.not_ready`.
 5. Per ogni modello, al nodo dello slot attivo su `127.0.0.1`, la porta di `lgw status`:
    1. L'anteprima in Chat Completions, con `x-gateway-dry-run: ?1` e senza vincoli.
    2. Se l'anteprima toglie tutte le destinazioni perché manca la capacità `chat`,
