@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.8.0](https://github.com/MichelePolo/LLMEnterpriseGateway/compare/v0.7.0...v0.8.0) (2026-12-25)
+
+
+### Novità
+
+* capacità streaming_tools e snapshot 0.10 (fase 8.3) ([#158](https://github.com/MichelePolo/LLMEnterpriseGateway/issues/158)) ([966d3b0](https://github.com/MichelePolo/LLMEnterpriseGateway/commit/966d3b00eb44d81483dd0767ff5a1b07180abc6b))
+* il nodo esegue le prove di capacità (fase 8.3) ([#160](https://github.com/MichelePolo/LLMEnterpriseGateway/issues/160)) ([8e04eba](https://github.com/MichelePolo/LLMEnterpriseGateway/commit/8e04eba8183ea5da603407a992270a46f1d8efb7))
+* il piano di controllo affida le prove di capacità (fase 8.3) ([#161](https://github.com/MichelePolo/LLMEnterpriseGateway/issues/161)) ([42c2397](https://github.com/MichelePolo/LLMEnterpriseGateway/commit/42c2397a1b503966f57adbbccef1bce05e4f7f47))
+* la console mostra e lancia le prove di capacità (fase 8.3) ([#163](https://github.com/MichelePolo/LLMEnterpriseGateway/issues/163)) ([10a9f0c](https://github.com/MichelePolo/LLMEnterpriseGateway/commit/10a9f0ca358ccf2d9072e38a8afa769e26fceb5c))
+
+
+### Correzioni
+
+* il nodo torna a chiedere le prove di capacità appena è libero ([#165](https://github.com/MichelePolo/LLMEnterpriseGateway/issues/165)) ([2fc4420](https://github.com/MichelePolo/LLMEnterpriseGateway/commit/2fc4420d776335817197449f4e0020b00e1cf324))
+* limiti di dimensione sulle risposte dei provider ([#162](https://github.com/MichelePolo/LLMEnterpriseGateway/issues/162)) ([fc4c5e1](https://github.com/MichelePolo/LLMEnterpriseGateway/commit/fc4c5e166f8d4abfe83540575a7ac8a13f9f8b4e))
+
 ## [0.7.0](https://github.com/MichelePolo/LLMEnterpriseGateway/compare/v0.6.0...v0.7.0) (2026-12-24)
 
 
