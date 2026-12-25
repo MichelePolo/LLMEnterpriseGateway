@@ -1798,6 +1798,8 @@ Il lavoro, in ordine:
    - il segno di prova nell'evento di consumo (0.1.5);
    - le regole in [security.md](security.md#prove-di-capacità).
 3. Il nodo: prende le prove, le esegue sulla destinazione del deployment e valuta gli esiti.
+   Prima parte, il 2026-12-25: `streaming_tools` nel router e nell'Admin API, con lo
+   snapshot 0.10.
 4. Il piano di controllo: stima del costo, lancio asincrono, salvataggio degli esiti,
    Admin API.
 5. La console: dichiarate e osservate affiancate, smentite, «Applica», matrice per

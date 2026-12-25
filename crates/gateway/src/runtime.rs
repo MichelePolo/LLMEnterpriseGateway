@@ -647,6 +647,9 @@ impl Runtime {
                 }
                 if wants_tools && !c.tools {
                     out.push("tools");
+                } else if wants_tools && req.stream && !c.streaming_tools() {
+                    // Tools without streaming work, with streaming they get lost (ADR-0056).
+                    out.push("streaming_tools");
                 }
                 if n > 1 && !c.supports_n {
                     out.push("supports_n");

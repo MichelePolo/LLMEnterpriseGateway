@@ -306,7 +306,7 @@
           ]
         },
         "capabilities": {
-          "description": "Con capability: le capacità che mancano, con i nomi dell'Admin API (chat, tools, supports_n, embeddings), oppure adapter se il nodo non ha l'adattatore del provider.",
+          "description": "Con capability: le capacità che mancano, con i nomi dell'Admin API (chat, tools, streaming_tools, supports_n, embeddings), oppure adapter se il nodo non ha l'adattatore del provider.",
           "type": "array",
           "minItems": 1,
           "items": {

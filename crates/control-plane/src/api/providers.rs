@@ -757,6 +757,9 @@ pub struct Capabilities {
     pub embeddings: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tools: Option<bool>,
+    /// Tools in streaming requests (ADR-0056). Not set, it follows `tools`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub streaming_tools: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parallel_tool_calls: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -798,6 +801,8 @@ pub fn family_defaults(family: &str) -> Capabilities {
         chat: on(true),
         embeddings: on(false),
         tools: on(vendor),
+        // No value of its own: it follows `tools` (docs/spec/inference-api.md).
+        streaming_tools: None,
         parallel_tool_calls: on(vendor),
         vision: on(vendor),
         documents: on(matches!(family, "anthropic" | "openai" | "google")),
@@ -840,6 +845,7 @@ impl Capabilities {
             chat: self.chat.or(d.chat),
             embeddings: self.embeddings.or(d.embeddings),
             tools: self.tools.or(d.tools),
+            streaming_tools: self.streaming_tools.or(self.tools).or(d.tools),
             parallel_tool_calls: self.parallel_tool_calls.or(d.parallel_tool_calls),
             vision: self.vision.or(d.vision),
             documents: self.documents.or(d.documents),
@@ -1230,6 +1236,24 @@ mod tests {
         assert_eq!(ollama.chat, Some(true));
         assert_eq!(ollama.tools, Some(false));
         assert_eq!(ollama.structured_output, Some(true));
+    }
+
+    #[test]
+    fn streaming_tools_follow_tools_unless_set() {
+        let effective =
+            |caps: Capabilities, family: &str| caps.effective(family, None).streaming_tools;
+        assert_eq!(effective(Capabilities::default(), "anthropic"), Some(true));
+        assert_eq!(effective(Capabilities::default(), "ollama"), Some(false));
+        let tools = Capabilities {
+            tools: Some(true),
+            ..Default::default()
+        };
+        assert_eq!(effective(tools.clone(), "ollama"), Some(true));
+        let lost = Capabilities {
+            streaming_tools: Some(false),
+            ..tools
+        };
+        assert_eq!(effective(lost, "ollama"), Some(false));
     }
 
     #[test]

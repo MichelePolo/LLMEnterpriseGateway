@@ -230,7 +230,7 @@ async fn node_with(
 
 /// The example snapshot pointed at the fake providers, changed by `edit`.
 async fn snapshot_with(ollama_url: &str, edit: impl FnOnce(&mut Value)) -> Snapshot {
-    let raw = include_str!("../../../spec/fixtures/snapshot/0.9/example.json")
+    let raw = include_str!("../../../spec/fixtures/snapshot/0.10/example.json")
         .replace(
             "sha256:0000000000000000000000000000000000000000000000000000000000000000",
             &lgw_config::hash_api_key(KEY),
@@ -725,7 +725,7 @@ async fn the_node_calls_its_own_bifrost_over_the_snapshots() {
 
 #[test]
 fn a_snapshot_without_bifrost_stays_without() {
-    let raw = include_str!("../../../spec/fixtures/snapshot/0.9/example.json");
+    let raw = include_str!("../../../spec/fixtures/snapshot/0.10/example.json");
     let mut doc: Value = serde_json::from_str(raw).unwrap();
     doc["sidecars"] = json!({});
     doc["providers"]
@@ -2921,6 +2921,38 @@ async fn the_plan_names_policies_capabilities_and_vector_spaces() {
 
     tokio::time::sleep(Duration::from_millis(50)).await;
     assert!(sink.0.lock().unwrap().is_empty());
+}
+
+/// A deployment that loses tools in streaming (snapshot 0.10, ADR-0056) leaves the route
+/// of a streaming request with tools, and only of that one.
+#[tokio::test]
+async fn tools_in_a_stream_need_streaming_tools() {
+    let (state, _sink) = node_with("http://127.0.0.1:9", |doc| {
+        disclosed(doc);
+        doc["deployments"][1]["capabilities"]["streaming_tools"] = json!(false);
+    })
+    .await;
+    let with_tools = |stream: bool| {
+        let mut body = chat("local-chat", stream);
+        body["tools"] = json!([{"type": "function", "function": {"name": "record_number",
+            "parameters": {"type": "object", "properties": {"n": {"type": "integer"}}}}}]);
+        body.to_string()
+    };
+    let (status, _, out) = dry_run(&state, "/v1/chat/completions", with_tools(true), None).await;
+    let d = &plan(status, &out)["destinations"];
+    assert_eq!(d[0]["deployment_id"], "dep_ollamanimble");
+    assert_eq!(
+        d[0]["removed_by"],
+        json!({"reason": "capability", "capabilities": ["streaming_tools"]})
+    );
+    assert_eq!(d[1]["attempt"], 1);
+
+    for body in [with_tools(false), chat("local-chat", true).to_string()] {
+        let (status, _, out) = dry_run(&state, "/v1/chat/completions", body, None).await;
+        let d = &plan(status, &out)["destinations"];
+        assert_eq!(d[0]["deployment_id"], "dep_ollamanimble");
+        assert_eq!(d[0]["attempt"], 1, "{out}");
+    }
 }
 
 /// The errors before the plan are those of the real request.

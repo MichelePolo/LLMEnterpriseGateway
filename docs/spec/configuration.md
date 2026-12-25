@@ -1,12 +1,10 @@
 # Specifica: configurazione, snapshot e primo avvio
 
-**Stato: snapshot v0.9 e protocollo di distribuzione implementati; il nodo legge la v0.9 e,
-dalla sua copia su disco, la v0.8. La v0.10 e le prove di capacità della distribuzione 0.7
-(fase 8.3) sono contratti, con il codice da scrivere**
-([JSON Schema](../../spec/schemas/snapshot/0.9/snapshot.schema.json),
-[esempio](../../spec/fixtures/snapshot/0.9/example.json); v0.10:
-[JSON Schema](../../spec/schemas/snapshot/0.10/snapshot.schema.json),
-[esempio](../../spec/fixtures/snapshot/0.10/example.json);
+**Stato: snapshot v0.10 e protocollo di distribuzione implementati; il nodo legge la v0.10 e,
+dalla sua copia su disco, la v0.9. Le prove di capacità della distribuzione 0.7 (fase 8.3)
+sono un contratto, con il codice da scrivere**
+([JSON Schema](../../spec/schemas/snapshot/0.10/snapshot.schema.json),
+[esempio](../../spec/fixtures/snapshot/0.10/example.json),
 [contratto della distribuzione](../../spec/openapi/distribution.yaml)). Da specificare:
 schema dell'export della configurazione.
 
@@ -285,7 +283,7 @@ implementazione di riferimento in
 - `secrets` è un JWE (RFC 7516) in serializzazione JSON generale. L'header protetto è
   `{"enc":"A256GCM","cty":"application/json"}`. Il contenuto, cifrato una volta sola con
   una chiave del contenuto di 256 bit, segue
-  [secrets.schema.json](../../spec/schemas/snapshot/0.9/secrets.schema.json): la credenziale
+  [secrets.schema.json](../../spec/schemas/snapshot/0.10/secrets.schema.json): la credenziale
   di ogni provider dello snapshot che ne ha una, per id del provider.
 - Ogni nodo attivo è un destinatario, con `alg: A256KW` e `kid` uguale all'id del nodo: la
   chiave del contenuto avvolta con la chiave del nodo.
