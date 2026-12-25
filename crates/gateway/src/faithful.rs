@@ -16,8 +16,8 @@ use bytes::Bytes;
 use futures::StreamExt;
 use lgw_adapter_common::SseSplitter;
 use lgw_canonical::{
-    CanonicalError, CanonicalRequest, Dialect, ErrorCategory, ProviderOrigin, StopReason,
-    StreamEvent, Usage,
+    CanonicalError, CanonicalRequest, Dialect, ErrorCategory, ProviderFamily, ProviderOrigin,
+    StopReason, StreamEvent, Usage,
 };
 use lgw_config::ApiKey;
 use lgw_spi::{ByteStream, RawBody, RawRequest, RouteRequest};
@@ -429,6 +429,7 @@ async fn forward(
                 (d.side_parser)(t, request),
                 meter,
                 d.sse_error,
+                t.deployment.family,
             )
         }
         RawBody::Full(bytes) => {
@@ -461,13 +462,20 @@ struct Relay {
     side: Box<dyn SideParser>,
     meter: StreamMeter,
     sse_error: fn(&CanonicalError) -> Bytes,
+    family: ProviderFamily,
     done: bool,
 }
 
 impl Relay {
-    fn observe_chunk(&mut self, chunk: &[u8]) {
+    /// Reads a chunk for the usage before it goes to the client. An event over the limit
+    /// of the splitter stops the stream: the chunk is not passed on.
+    fn observe_chunk(&mut self, chunk: &[u8]) -> Result<(), CanonicalError> {
+        let events = self
+            .splitter
+            .push(chunk)
+            .map_err(|_| lgw_adapter_common::event_too_large(self.family))?;
         self.meter.capture(chunk);
-        for ev in self.splitter.push(chunk) {
+        for ev in events {
             let Ok(v) = serde_json::from_str::<Value>(&ev.data) else {
                 continue;
             };
@@ -475,6 +483,16 @@ impl Relay {
                 self.meter.observe(&c);
             }
         }
+        Ok(())
+    }
+
+    /// Ends the stream with `error`, told to the client in its dialect.
+    fn fail(&mut self, error: CanonicalError) -> Bytes {
+        self.done = true;
+        let bytes = (self.sse_error)(&error);
+        self.meter.capture(&bytes);
+        self.meter.observe(&StreamEvent::Error { error });
+        bytes
     }
 
     /// End of the provider stream. Returns the error to tell the client about when the
@@ -497,6 +515,7 @@ fn relay(
     side: Box<dyn SideParser>,
     meter: StreamMeter,
     sse_error: fn(&CanonicalError) -> Bytes,
+    family: ProviderFamily,
 ) -> Response {
     let st = Relay {
         inner,
@@ -504,6 +523,7 @@ fn relay(
         side,
         meter,
         sse_error,
+        family,
         done: false,
     };
     let body = futures::stream::unfold(st, |mut st| async move {
@@ -511,17 +531,11 @@ fn relay(
             return None;
         }
         match st.inner.next().await {
-            Some(Ok(chunk)) => {
-                st.observe_chunk(&chunk);
-                Some((Ok::<_, std::convert::Infallible>(chunk), st))
-            }
-            Some(Err(error)) => {
-                st.done = true;
-                let bytes = (st.sse_error)(&error);
-                st.meter.capture(&bytes);
-                st.meter.observe(&StreamEvent::Error { error });
-                Some((Ok(bytes), st))
-            }
+            Some(Ok(chunk)) => match st.observe_chunk(&chunk) {
+                Ok(()) => Some((Ok::<_, std::convert::Infallible>(chunk), st)),
+                Err(error) => Some((Ok(st.fail(error)), st)),
+            },
+            Some(Err(error)) => Some((Ok(st.fail(error)), st)),
             None => {
                 st.done = true;
                 st.observe_end()

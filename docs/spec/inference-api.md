@@ -64,6 +64,26 @@ del dialetto chiamato, con `request_too_large`, senza chiamare nessun provider. 
 limite era quello predefinito di Axum, 2 MB, e non era scritto da nessuna parte: bastava
 un'immagine grande da una CLI di coding per superarlo.
 
+## Limiti delle risposte dei provider
+
+Anche quello che arriva dal provider ha un limite. Un nodo serve organizzazioni diverse, e
+il provider di una non deve poter riempire la memoria del nodo, o tenerne occupata la CPU,
+a spese di tutte:
+
+- una risposta letta intera (non in streaming) è al massimo di **64 MiB**, il doppio del
+  limite delle richieste, per lasciare spazio agli embeddings in batch. La lunghezza
+  annunciata si controlla prima di leggere, i byte mentre arrivano;
+- in uno stream, un singolo evento SSE è al massimo di **16 MiB**, senza contare i fine
+  riga. Il conto riparte a ogni evento: uno stream lungo va bene finché i suoi eventi sono
+  normali. Il nodo legge lo stream una riga alla volta, guardando ogni byte una volta sola,
+  anche quando un evento arriva a pezzi minuscoli;
+- di un corpo d'errore si leggono solo i primi 64 KiB, entro il tempo del primo byte.
+
+Oltre, il nodo smette di leggere e risponde con l'errore del dialetto: `provider_error`,
+non ripetibile, perché il provider può aver già addebitato la richiesta, quindi il router
+non passa al bersaglio successivo. In uno stream già iniziato l'errore arriva come ultimo
+evento. I limiti valgono nella modalità tradotta e in quella fedele.
+
 ## Token della chat
 
 La chat della console ([ADR-0036](../adr/0036-chat-nella-console.md)) chiama il nodo
@@ -211,6 +231,7 @@ Anthropic), con codici HTTP coerenti:
 | Tutti i deployment della rotta falliti | 502 o 503 | |
 | Destinazione di un provider ospitato in casa rifiutata dalle regole di uscita | 502 | Errore del provider `provider_error`, codice `egress_denied`: il router lo tratta come un errore di connessione e passa al bersaglio successivo. Il client riceve l'errore normale del dialetto, senza indirizzi né dettagli della rete ([ADR-0038](../adr/0038-controlli-di-rete-a-ogni-connessione.md)) |
 | Timeout verso il provider | 504 | |
+| Risposta del provider oltre 64 MiB, o un suo evento SSE oltre 16 MiB | 502 | `provider_error` non ripetibile ([sopra](#limiti-delle-risposte-dei-provider)); in uno stream già iniziato, l'ultimo evento |
 | Provider sovraccarico (dialetto Anthropic) | 529 | Come Anthropic |
 | `store: true` o `previous_response_id` su `/v1/responses` | 400 | `unsupported_feature`, solo senza stato nel primo rilascio |
 | Header `x-gateway-constraints` che non si legge | 400 | `constraints_invalid`, con il motivo nel messaggio ([sotto](#vincoli-della-richiesta)) |

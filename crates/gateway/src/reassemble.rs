@@ -23,7 +23,7 @@ const MAX_INDEX: usize = 10_000;
 /// arrived whole; a stream that only carried an error gives the error body.
 pub fn reassemble(dialect: Dialect, sse: &[u8]) -> Option<Value> {
     let mut data = Vec::new();
-    for e in SseSplitter::default().push(sse) {
+    for e in SseSplitter::default().push(sse).ok()? {
         if e.data.is_empty() || e.data == "[DONE]" {
             continue;
         }

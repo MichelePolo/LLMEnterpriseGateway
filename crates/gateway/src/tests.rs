@@ -165,6 +165,33 @@ event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n";
 /// What the fake passthrough route saw for the last streaming request.
 static SEEN: Mutex<Option<(HeaderMap, String)>> = Mutex::new(None);
 
+/// Chunks of [`huge_event`] the fake provider produced, as the node read them.
+static HUGE_PRODUCED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// An Anthropic stream whose second event never ends: 400 chunks of 64 KiB of text in one
+/// `data` line (25 MiB), produced only as fast as they are read.
+fn huge_event() -> Response {
+    let start = futures::stream::once(async {
+        Ok::<_, std::convert::Infallible>(bytes::Bytes::from(
+            ANTHROPIC_SSE
+                .split("event: ping")
+                .next()
+                .unwrap()
+                .to_string()
+                + "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"",
+        ))
+    });
+    let text = futures::StreamExt::map(futures::stream::iter(0..400), |_| {
+        HUGE_PRODUCED.fetch_add(1, Ordering::SeqCst);
+        Ok(bytes::Bytes::from(vec![b'x'; 64 * 1024]))
+    });
+    (
+        [(header::CONTENT_TYPE, "text/event-stream")],
+        Body::from_stream(futures::StreamExt::chain(start, text)),
+    )
+        .into_response()
+}
+
 async fn fake_bifrost() -> String {
     serve(
         Router::new()
@@ -173,11 +200,15 @@ async fn fake_bifrost() -> String {
                 post(|headers: HeaderMap, raw: String| async move {
                     let body: Value = serde_json::from_str(&raw).unwrap();
                     assert_eq!(body["model"], "claude-haiku-4-5");
+                    let content = body["messages"][0]["content"].as_str();
+                    if body["stream"] == true && content == Some("huge event") {
+                        return huge_event().into_response();
+                    }
                     if body["stream"] == true {
-                        // Only one test streams through this route: no race on SEEN.
+                        // Only one other test streams through this route: no race on SEEN.
                         *SEEN.lock().unwrap() = Some((headers, raw));
                     }
-                    match body["messages"][0]["content"].as_str() {
+                    match content {
                         Some("overloaded") => (StatusCode::from_u16(529).unwrap(), [("retry-after", "3")], Json(json!({"type": "error", "error": {"type": "overloaded_error", "message": "Overloaded"}}))).into_response(),
                         Some("bad credentials") => (StatusCode::UNAUTHORIZED, Json(json!({"type": "error", "error": {"type": "authentication_error", "message": "invalid x-api-key"}}))).into_response(),
                         _ if body["stream"] == true => ([(header::CONTENT_TYPE, "text/event-stream"), (header::HeaderName::from_static("anthropic-organization-id"), "org-secret")], ANTHROPIC_SSE).into_response(),
@@ -692,6 +723,35 @@ async fn messages_are_forwarded_faithfully() {
     let ev = events(&sink, 1).await;
     assert_eq!(ev[0].data["dialect"], "messages");
     assert_eq!(ev[0].data["usage"]["input_tokens"], 11);
+}
+
+/// A faithful stream whose event never ends: the node stops reading it at 16 MiB, ends
+/// the stream with an error in the dialect and records the error.
+#[tokio::test]
+async fn a_faithful_stream_event_over_the_limit_stops_the_stream() {
+    let (state, sink) = node(&fake_ollama().await).await;
+    let (status, _, body) = call_at(
+        &state,
+        "/v1/messages",
+        claude_code_body("huge event", true),
+        Some(KEY),
+        CLAUDE_CODE,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(body.starts_with("event: message_start"), "{}", &body[..200]);
+    let tail = &body[body.len().saturating_sub(400)..];
+    assert!(tail.contains("event: error"), "{tail}");
+    assert!(
+        body.len() < lgw_adapter_common::MAX_EVENT_BYTES + (1 << 20),
+        "{}",
+        body.len()
+    );
+    // 16 MiB is 256 chunks: the node stopped well before the 400 on offer.
+    let produced = HUGE_PRODUCED.load(Ordering::SeqCst);
+    assert!(produced < 360, "{produced} chunks produced");
+    let ev = events(&sink, 1).await;
+    assert_eq!(ev[0].data["outcome"]["status"], "error", "{}", ev[0].data);
 }
 
 /// Two slots on one host each call their own Bifrost (ADR-0043), whatever address the
