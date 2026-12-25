@@ -678,7 +678,7 @@ lgw verify --json
 | `--baseline <file>` | Il riferimento del confronto: un'uscita salvata di `lgw verify`. Senza, l'ultima salvata in `verify/` |
 
 `--timeout` vale per tutta la verifica: l'attesa della configurazione nei nodi, le
-richieste e le ricevute.
+richieste e le ricevute. Per `verify` vale al più 24 ore, anche se è più lungo.
 
 ### Cosa fa
 
@@ -722,7 +722,8 @@ richieste e le ricevute.
    `node.not_ready`. Una richiesta vera senza risposta entro il `--timeout`, per esempio
    un modello locale lento, è `error` con `http_status` nullo. La risposta del modello non
    si legge: restano stato, `x-gateway-request-id` e ricevuta.
-6. Revoca le chiavi, anche dopo un errore. Se `lgw` muore prima, scadono da sole.
+6. Revoca le chiavi, anche dopo un errore o un panico. Se `lgw` muore prima, scadono da
+   sole.
 7. Legge le ricevute delle chiavi con `GET /usage/receipts?key_id=`, da 60 secondi prima
    dell'inizio, ogni 2 secondi, finché ha quella di ogni richiesta vera, entro il
    `--timeout`. Una ricevuta che manca lascia `receipt` nullo, con l'avviso

@@ -38,6 +38,8 @@ const KEY_GRACE: Duration = Duration::from_secs(5 * 60);
 const RECEIPT_MARGIN: time::Duration = time::Duration::seconds(60);
 const RECEIPT_POLL: Duration = Duration::from_secs(2);
 const PROPAGATION_POLL: Duration = Duration::from_secs(1);
+/// The longest `--timeout` of a verification: the keys live as long, plus [`KEY_GRACE`].
+const LONGEST: Duration = Duration::from_secs(24 * 3600);
 /// The wait after a `429` without `retry-after`.
 const RETRY_AFTER_DEFAULT: u64 = 5;
 /// Receipts read at most per key.
@@ -56,6 +58,7 @@ const FAMILIES: &[&str] = &[
 ];
 
 pub fn run(dir: &InstallDir, args: &VerifyArgs, timeout: Duration) -> Result<Report, Failure> {
+    let timeout = timeout.min(LONGEST);
     let deadline = Instant::now() + timeout;
     let state = dir.load_state()?;
     supported(&state.version)?;
@@ -340,17 +343,32 @@ impl Key {
     }
 }
 
-struct Keys(Vec<Key>);
+/// The keys of a verification. Revoked by [`Keys::revoke`], or when they are dropped
+/// without it: after an early return, or a panic.
+struct Keys<'a> {
+    api: &'a Admin<'a>,
+    keys: Vec<Key>,
+    revoked: bool,
+}
 
-impl Keys {
+impl Drop for Keys<'_> {
+    fn drop(&mut self) {
+        if !self.revoked {
+            // Nothing to report it to: a key left behind expires by itself.
+            let _ = self.revoke();
+        }
+    }
+}
+
+impl<'a> Keys<'a> {
     /// One key per project that serves, named after the start. If one cannot be created,
-    /// those created before are revoked.
+    /// those created before are revoked when the keys are dropped.
     fn create(
-        api: &Admin,
+        api: &'a Admin<'a>,
         targets: &[Target],
         started: OffsetDateTime,
         timeout: Duration,
-    ) -> Result<Keys, Failure> {
+    ) -> Result<Keys<'a>, Failure> {
         let lifetime = time::Duration::try_from(timeout + KEY_GRACE).map_err(Failure::internal)?;
         let body = json!({
             "name": format!("lgw verify {}", rfc3339(started)),
@@ -360,23 +378,19 @@ impl Keys {
             .iter()
             .map(|t| (t.organization_id.as_str(), t.project_id.as_str()))
             .collect();
-        let mut keys = Keys(Vec::new());
+        let mut keys = Keys {
+            api,
+            keys: Vec::new(),
+            revoked: false,
+        };
         for (org, project) in wanted {
-            match create_key(api, org, project, &body) {
-                Ok(key) => keys.0.push(key),
-                Err(failure) => {
-                    // The failure to create is the one to report; a key that is not
-                    // revoked now expires by itself.
-                    let _ = keys.revoke(api);
-                    return Err(failure);
-                }
-            }
+            keys.keys.push(create_key(api, org, project, &body)?);
         }
         Ok(keys)
     }
 
     fn of(&self, t: &Target) -> &Key {
-        self.0
+        self.keys
             .iter()
             .find(|k| k.organization_id == t.organization_id && k.project_id == t.project_id)
             .expect("a key for every project of the targets")
@@ -384,8 +398,13 @@ impl Keys {
 
     /// Waits until the active nodes have applied the current version of every
     /// organization with a key: it is later than the keys, so it has them.
-    fn applied(&self, api: &Admin, deadline: Instant) -> Result<(), Failure> {
-        let orgs: BTreeSet<&str> = self.0.iter().map(|k| k.organization_id.as_str()).collect();
+    fn applied(&self, deadline: Instant) -> Result<(), Failure> {
+        let api = self.api;
+        let orgs: BTreeSet<&str> = self
+            .keys
+            .iter()
+            .map(|k| k.organization_id.as_str())
+            .collect();
         for org in orgs {
             let path = format!("/organizations/{}/config/propagation", encode(org));
             loop {
@@ -416,11 +435,12 @@ impl Keys {
     }
 
     /// Revokes every key, also after a failure of one of them; the first failure comes
-    /// back.
-    fn revoke(&self, api: &Admin) -> Result<(), Failure> {
+    /// back. Once: a failure is not tried again on drop.
+    fn revoke(&mut self) -> Result<(), Failure> {
+        self.revoked = true;
         let mut first = None;
-        for key in &self.0 {
-            if let Err(f) = revoke_key(api, key) {
+        for key in &self.keys {
+            if let Err(f) = revoke_key(self.api, key) {
                 first.get_or_insert(f);
             }
         }
@@ -567,7 +587,7 @@ impl Node {
             }
             _ => return Ok(first),
         };
-        if Instant::now() + wait >= deadline {
+        if wait >= deadline.saturating_duration_since(Instant::now()) {
             return Ok(first);
         }
         std::thread::sleep(wait);
@@ -662,15 +682,15 @@ struct Check<'a> {
 
 impl Check<'_> {
     fn models(&self, targets: &[Target]) -> Result<Checked, Failure> {
-        let keys = Keys::create(self.api, targets, self.started, self.timeout)?;
-        let checked = keys.applied(self.api, self.deadline).and_then(|()| {
+        let mut keys = Keys::create(self.api, targets, self.started, self.timeout)?;
+        let checked = keys.applied(self.deadline).and_then(|()| {
             targets
                 .iter()
                 .map(|t| self.model(t, &keys.of(t).secret))
                 .collect::<Result<Vec<_>, _>>()
         });
         // Revoked also after a failure: the failure of the check comes first.
-        let revoked = keys.revoke(self.api);
+        let revoked = keys.revoke();
         let mut models = checked?;
         revoked?;
         let missing = self.receipts(&keys, &mut models)?;
@@ -775,7 +795,7 @@ impl Check<'_> {
         for m in models.iter() {
             if let Some(id) = m["request"]["request_id"].as_str() {
                 let key = keys
-                    .0
+                    .keys
                     .iter()
                     .find(|k| {
                         k.organization_id == m["organization_id"] && k.project_id == m["project_id"]
@@ -789,7 +809,7 @@ impl Check<'_> {
         }
         let mut found: BTreeMap<String, Value> = BTreeMap::new();
         loop {
-            for key in &keys.0 {
+            for key in &keys.keys {
                 let Some(ids) = wanted.get(key.id.as_str()) else {
                     continue;
                 };

@@ -301,13 +301,18 @@ fn a_preview_error_skips_the_request_and_a_missing_receipt_is_named() {
     assert_eq!(node_requests.try_iter().count(), 3);
 
     // The deadline has passed: one read, and the receipt is still missing.
-    let keys = Keys(vec![Key {
-        organization_id: "org_1".into(),
-        project_id: "prj_1".into(),
-        id: "key_1".into(),
-        etag: None,
-        secret: Secret::new("lgw_secret".into()),
-    }]);
+    let keys = Keys {
+        api: &api,
+        keys: vec![Key {
+            organization_id: "org_1".into(),
+            project_id: "prj_1".into(),
+            id: "key_1".into(),
+            etag: None,
+            secret: Secret::new("lgw_secret".into()),
+        }],
+        // Revoked already: nothing to do when dropped.
+        revoked: true,
+    };
     let late = Check {
         deadline: Instant::now(),
         ..check
@@ -316,6 +321,63 @@ fn a_preview_error_skips_the_request_and_a_missing_receipt_is_named() {
     let missing = late.receipts(&keys, &mut models).unwrap();
     assert_eq!(missing, ["broken"]);
     assert_eq!(models[1]["receipt"], Value::Null);
+}
+
+#[test]
+fn a_huge_retry_after_is_not_waited_and_does_not_overflow() {
+    let (port, requests) = serve(vec![
+        Reply::status(429).header("retry-after", "18446744073709551615"),
+    ]);
+    let node = Node { port, uid: uid() };
+    let answer = node
+        .post_with_retry(
+            "/v1/chat/completions",
+            &Secret::new("lgw_secret".into()),
+            &json!({}),
+            &[],
+            Instant::now() + Duration::from_secs(30),
+            false,
+        )
+        .unwrap()
+        .expect("an answer");
+    assert_eq!(answer.status, 429);
+    assert_eq!(requests.try_iter().count(), 1);
+}
+
+#[test]
+fn keys_dropped_without_revoke_are_revoked() {
+    let token = Secret::new("lgw_adm_test_token".into());
+    let (admin_port, admin_requests) = serve(vec![
+        Reply::json(201, r#"{"id": "key_1", "secret": "lgw_secret_one"}"#).header("etag", "\"1\""),
+        Reply::json(200, r#"{"id": "key_1", "status": "revoked"}"#),
+    ]);
+    let api = Admin {
+        port: admin_port,
+        uid: uid(),
+        token: &token,
+        command: COMMAND,
+    };
+    let target = Target {
+        organization_id: "org_1".into(),
+        model_id: "mdl_1".into(),
+        model: "m".into(),
+        project_id: "prj_1".into(),
+    };
+    // As after a panic between creation and revocation.
+    drop(
+        Keys::create(
+            &api,
+            &[target],
+            at("2026-12-25T10:00:00Z"),
+            Duration::from_secs(60),
+        )
+        .unwrap(),
+    );
+    let admin: Vec<Request> = admin_requests.try_iter().collect();
+    assert_eq!(
+        path(&admin[1]),
+        "/admin/v1/organizations/org_1/projects/prj_1/keys/key_1/revoke"
+    );
 }
 
 #[test]
