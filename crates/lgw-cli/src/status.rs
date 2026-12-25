@@ -55,6 +55,13 @@ fn tls_name(tls: Tls) -> &'static str {
 }
 
 pub fn status(dir: &InstallDir) -> Result<Report, Failure> {
+    let (_, result, text) = snapshot(dir)?;
+    Ok(Report::success(Command::Status, false, result, text))
+}
+
+/// What `status` shows: the state of the installation, the `result` of the contract and
+/// the text for people. `diagnose` starts from the same.
+pub fn snapshot(dir: &InstallDir) -> Result<(State, Value, String), Failure> {
     let state = dir.load_state()?;
     let containers = Compose::new(dir, &state.project).ps()?;
     let services: Vec<Value> = render::services(&state)
@@ -91,7 +98,7 @@ pub fn status(dir: &InstallDir) -> Result<Report, Failure> {
         "setup_completed": state.setup_completed,
         "services": services,
     });
-    Ok(Report::success(Command::Status, false, result, text))
+    Ok((state, result, text))
 }
 
 impl Service {
@@ -113,19 +120,33 @@ impl Service {
 
 /// `10m`, `2h`, `1h30m`, `45s`: what `docker compose logs --since` reads as a duration.
 fn is_duration(text: &str) -> bool {
-    let mut digits = false;
+    duration_seconds(text).is_some()
+}
+
+/// A duration with the syntax of `--since`, in seconds; `None` if it is not one.
+pub fn duration_seconds(text: &str) -> Option<u64> {
+    let mut total: u64 = 0;
+    let mut number: Option<u64> = None;
     let mut parts = 0;
     for c in text.chars() {
         match c {
-            '0'..='9' => digits = true,
-            'h' | 'm' | 's' if digits => {
-                digits = false;
+            '0'..='9' => {
+                let digit = u64::from(c.to_digit(10)?);
+                number = Some(number.unwrap_or(0).checked_mul(10)?.checked_add(digit)?);
+            }
+            'h' | 'm' | 's' => {
+                let unit = match c {
+                    'h' => 3600,
+                    'm' => 60,
+                    _ => 1,
+                };
+                total = total.checked_add(number.take()?.checked_mul(unit)?)?;
                 parts += 1;
             }
-            _ => return false,
+            _ => return None,
         }
     }
-    !digits && parts > 0
+    (number.is_none() && parts > 0).then_some(total)
 }
 
 pub fn logs(dir: &InstallDir, args: &LogsArgs) -> Result<Report, Failure> {
@@ -324,5 +345,14 @@ mod tests {
         for bad in ["", "10", "m", "2d", "-1h", "1h 2m", "2026-12-19"] {
             assert!(!is_duration(bad), "{bad}");
         }
+    }
+
+    #[test]
+    fn a_duration_counts_its_seconds() {
+        assert_eq!(duration_seconds("45s"), Some(45));
+        assert_eq!(duration_seconds("10m"), Some(600));
+        assert_eq!(duration_seconds("1h30m"), Some(5400));
+        assert_eq!(duration_seconds("2h5s"), Some(7205));
+        assert_eq!(duration_seconds("99999999999999999999h"), None);
     }
 }

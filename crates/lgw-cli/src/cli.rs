@@ -99,6 +99,10 @@ pub enum Cmd {
         about = "Esegue un comando in un container senza uscita, dove l'unica strada è il gateway, e riporta ogni altro tentativo"
     )]
     Confine(ConfineArgs),
+    #[command(
+        about = "Raccoglie lo stato dell'installazione in un documento senza segreti: nodi, configurazione, provider, errori recenti"
+    )]
+    Diagnose(DiagnoseArgs),
     #[command(about = "Versione di lgw e delle immagini che installa")]
     Version,
     /// The sentinel of `lgw confine`, inside its container: not for people.
@@ -288,6 +292,17 @@ pub enum Service {
     Caddy,
     Postgres,
     Valkey,
+}
+
+#[derive(Clone, Debug, Args)]
+pub struct DiagnoseArgs {
+    #[arg(
+        long,
+        default_value = "1h",
+        value_name = "DURATA",
+        help = "La finestra di consumi ed errori, per esempio 30m o 2h; al più 31 giorni"
+    )]
+    pub since: String,
 }
 
 #[derive(Clone, Debug, Args)]

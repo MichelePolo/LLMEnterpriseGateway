@@ -622,9 +622,15 @@ lgw diagnose --json --since 2h
   - stato HTTP, categoria d'errore;
   - deployment dell'ultimo tentativo, id della chiave.
 
-  Mai `user_id`.
+  Mai `user_id`. Il modello è quello scritto dal client: esce solo se segue la regola dei
+  nomi dei modelli logici, altrimenti è `null`. Anche gli id e la categoria escono solo
+  con la loro forma: il documento lo legge un agente.
 - Di `base_url` solo schema, host, porta e percorso: credenziali e query si tolgono.
 - Niente log: per quelli c'è `lgw logs`.
+- Nel testo per le persone, i caratteri di controllo dei nomi diventano `\u{…}`.
+- Prima di ogni chiamata che porta il token, `lgw` ricontrolla che sulla porta ascolti
+  l'utente dei container: le chiamate sono tante, e nel frattempo un altro processo
+  potrebbe prendere la porta.
 
 ### Se qualcosa non risponde
 

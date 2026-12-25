@@ -1879,6 +1879,10 @@ Le scelte di Michele del 2026-12-25, tutte quelle raccomandate:
   riusciva e ora fallisce, o che prima restava in casa e ora no, è una regressione, con il
   codice d'uscita `8`.
 
+**Fatto:** i contratti in [lgw.md](spec/lgw.md#lgw-diagnose) e nello schema dell'uscita di
+`lgw` 0.1.5; `lgw diagnose`, con la sua parte di [diagnosi.md](install/diagnosi.md#lo-stato-dellinstallazione)
+eseguita da `guide_check.py`. Manca `lgw verify`.
+
 **Criterio di uscita:** dopo `lgw upgrade`, un agente segue la guida e verifica
 l'installazione con questi comandi, nella prova della guida in CI.
 

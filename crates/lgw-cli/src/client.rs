@@ -596,7 +596,7 @@ fn toml_str(s: &str) -> String {
 /// in spec/openapi/admin.yaml). The names go into the files of the CLIs, where some
 /// characters mean something: in OpenCode's, `{env:...}` and `{file:...}` would read the
 /// person's environment and files and send them to the gateway as a model name.
-fn valid_model_name(name: &str) -> bool {
+pub fn valid_model_name(name: &str) -> bool {
     let mut chars = name.chars();
     name.len() <= 128
         && chars.next().is_some_and(|c| c.is_ascii_alphanumeric())

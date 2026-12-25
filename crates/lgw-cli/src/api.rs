@@ -358,6 +358,75 @@ pub fn call(
     Ok(Answer { status, etag, body })
 }
 
+/// The longest page of the Admin API.
+const PAGE: usize = 200;
+
+/// The Admin API of the installation with its token, for the commands that make several
+/// calls (`diagnose`, `verify`). An answer other than `2xx` is a failure named after
+/// `command`: `api.unavailable` for a `5xx` or no answer, `api.request_refused` otherwise.
+pub struct Admin<'a> {
+    pub port: u16,
+    /// The user of the containers: the only one the token goes to.
+    pub uid: u32,
+    pub token: &'a Secret,
+    pub command: &'static str,
+}
+
+impl Admin<'_> {
+    /// One call; the body of a `2xx`, or null without one.
+    pub fn send(
+        &self,
+        method: &Method,
+        path: &str,
+        body: Option<&Value>,
+        headers: &[(&str, &str)],
+    ) -> Result<Value, Failure> {
+        // Before every call, not once: over many calls the control plane may stop, and
+        // another process take its port.
+        if !crate::host::control_plane_listening(self.port, self.uid)? {
+            return Err(unavailable(self.port, "nobody listens on the port"));
+        }
+        let answer = call(self.port, method, path, body, Some(self.token), headers)?;
+        if (200..300).contains(&answer.status) {
+            return Ok(answer.body.unwrap_or(Value::Null));
+        }
+        Err(crate::install::refused_during(answer, self.command))
+    }
+
+    pub fn get(&self, path: &str) -> Result<Value, Failure> {
+        self.send(&Method::GET, path, None, &[])
+    }
+
+    /// Every element of a list, page after page, up to `at_most`. The second value says
+    /// whether the list had more.
+    pub fn list(&self, path: &str, at_most: usize) -> Result<(Vec<Value>, bool), Failure> {
+        let join = if path.contains('?') { '&' } else { '?' };
+        let mut items = Vec::new();
+        let mut cursor: Option<String> = None;
+        loop {
+            let limit = PAGE.min(at_most - items.len());
+            let mut page_path = format!("{path}{join}limit={limit}");
+            if let Some(c) = &cursor {
+                page_path.push_str(&format!("&cursor={}", encode(c)));
+            }
+            let page = self.get(&page_path)?;
+            items.extend(page["data"].as_array().cloned().unwrap_or_default());
+            cursor = page["next_cursor"].as_str().map(str::to_string);
+            if cursor.is_none() {
+                return Ok((items, false));
+            }
+            if items.len() >= at_most {
+                return Ok((items, true));
+            }
+        }
+    }
+}
+
+/// A value for a query string.
+pub fn encode(value: &str) -> String {
+    url::form_urlencoded::byte_serialize(value.as_bytes()).collect()
+}
+
 /// The pointers of the secret fields of `value`.
 fn secret_pointers(value: &Value, at: &str, found: &mut Vec<(String, String)>) {
     match value {
