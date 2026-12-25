@@ -158,7 +158,11 @@ Un deployment locale non chiede conferma.
 **Il tetto sul nodo.** Il nodo tiene il conto della spesa della prova, dai costi dei suoi
 eventi. Prima di ogni richiesta, se la spesa più il caso peggiore di quella richiesta supera
 l'importo confermato, quella prova e le seguenti finiscono `inconclusive` con `cost_cap`. Il
-secondo invio senza temperatura passa dalla stessa regola.
+secondo invio senza temperatura passa dalla stessa regola. Una richiesta che il provider può
+aver addebitato senza dire quanto (tagliata dalla scadenza o da un timeout, o uno stream
+interrotto dopo l'inizio) conta per il tetto il suo caso peggiore, e il suo evento porta
+l'uso stimato, come una richiesta normale interrotta. Il nodo legge al più 1 MiB di
+contenuto di uno stream di una prova, poi lo considera interrotto.
 
 ## Dove girano
 

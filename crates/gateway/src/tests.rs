@@ -3307,6 +3307,9 @@ async fn fake_capable(seen: Arc<Mutex<Vec<Value>>>) -> String {
                 )
                     .into_response();
             }
+            if model == "slow" {
+                tokio::time::sleep(Duration::from_millis(500)).await;
+            }
             let tools = body["tools"].as_array().is_some_and(|t| !t.is_empty());
             if tools && body["stream"] == true {
                 let sse = if model == "gpt-oss:120b-cloud" {
@@ -3760,4 +3763,90 @@ async fn the_spend_of_a_test_counts_in_the_budgets_and_the_cap() {
         .collect();
     assert_eq!(codes, ["ok", "ok", "cost_cap", "cost_cap"]);
     assert_eq!(seen.lock().unwrap().len(), 2);
+}
+
+/// A provider whose stream does not end: a thousand events of 64 KiB of text, counted as
+/// the node reads them (the body is produced only as fast as it is read).
+async fn fake_endless(produced: Arc<std::sync::atomic::AtomicUsize>) -> String {
+    serve(Router::new().route(
+        "/v1/chat/completions",
+        post(move || async move {
+            let event = bytes::Bytes::from(format!(
+                "data: {{\"choices\":[{{\"index\":0,\"delta\":{{\"content\":\"{}\"}}}}]}}\n\n",
+                "x".repeat(64 * 1024)
+            ));
+            let body = futures::StreamExt::map(futures::stream::iter(0..1000), move |_| {
+                produced.fetch_add(1, Ordering::SeqCst);
+                Ok::<_, std::convert::Infallible>(event.clone())
+            });
+            (
+                [(header::CONTENT_TYPE, "text/event-stream")],
+                Body::from_stream(body),
+            )
+                .into_response()
+        }),
+    ))
+    .await
+}
+
+#[tokio::test]
+async fn a_stream_that_never_ends_stops_at_a_mebibyte_and_counts_its_worst_case() {
+    let produced = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let url = fake_endless(produced.clone()).await;
+    let (state, sink) = node_with(&url, priced).await;
+    // The interrupted stream counts its worst case, 0.01324: tools no longer fits in 0.02.
+    let mut job = capability_job("dep_ollamanimble", &["streaming_tools", "tools"], &[]);
+    job.max_cost = Some(capability_tests::Money {
+        amount: "0.02".into(),
+        currency: "USD".into(),
+    });
+    let outcome = serde_json::to_value(capability_tests::run(&state, &job).await.unwrap()).unwrap();
+    assert_valid_outcome(&outcome);
+    let streaming = probe(&outcome, "streaming_tools");
+    assert_eq!(streaming["code"], "stream_interrupted", "{streaming}");
+    assert_eq!(probe(&outcome, "tools")["code"], "cost_cap");
+    // Its event has an estimate, at most the output limit, as the request path does.
+    let evs = events(&sink, 1).await;
+    let usage = &evs[0].data["usage"];
+    assert_eq!(
+        (
+            &usage["input_tokens"],
+            &usage["output_tokens"],
+            &usage["source"]
+        ),
+        (&json!(300), &json!(1024), &json!("estimated")),
+        "{usage}"
+    );
+    assert_eq!(evs[0].data["cost"]["amount"], "0.01324");
+    // The node stopped reading after a mebibyte: far from the 64 MiB on offer.
+    let read = produced.load(Ordering::SeqCst);
+    assert!(read < 500, "{read} events of 64 KiB produced");
+}
+
+#[tokio::test]
+async fn a_call_cut_by_a_timeout_counts_its_worst_case_for_the_cap() {
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let url = fake_capable(seen.clone()).await;
+    let (state, _) = node_with(&url, |doc| {
+        priced(doc);
+        doc["deployments"][1]["upstream_model"] = json!("slow");
+        doc["providers"][1]["timeouts"]["first_byte_ms"] = json!(100);
+    })
+    .await;
+    // tools (0.01324, cut by the timeout) leaves no room for structured output (0.01224).
+    let mut job = capability_job("dep_ollamanimble", &["tools", "structured_output"], &[]);
+    job.max_cost = Some(capability_tests::Money {
+        amount: "0.02".into(),
+        currency: "USD".into(),
+    });
+    let outcome = serde_json::to_value(capability_tests::run(&state, &job).await.unwrap()).unwrap();
+    assert_valid_outcome(&outcome);
+    let codes: Vec<&str> = outcome["probes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p["code"].as_str().unwrap())
+        .collect();
+    assert_eq!(codes, ["timeout", "cost_cap"]);
+    assert_eq!(seen.lock().unwrap().len(), 1);
 }

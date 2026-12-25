@@ -7,7 +7,7 @@
 mod cost;
 mod evaluate;
 
-pub use cost::{Confirmation, UnitPrice, allowed, confirmation, estimate};
+pub use cost::{Confirmation, UnitPrice, allowed, ceiling, confirmation, estimate};
 pub use evaluate::{Observation, Seen, category, evaluate_one, is_feature, worst};
 
 use std::collections::BTreeMap;

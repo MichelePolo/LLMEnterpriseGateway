@@ -6,7 +6,7 @@
 use lgw_canonical::{ClientContext, Dialect, Warning};
 use lgw_capability_tests::{
     Code, Color, Observation, Outcome, ProbeName, Seen, Suite, UnitPrice, Verdict, allowed,
-    api_key_id, confirmation, estimate, evaluate_one, valid_test_id, worst,
+    api_key_id, ceiling, confirmation, estimate, evaluate_one, valid_test_id, worst,
 };
 use lgw_config::money;
 use serde_json::{Value, json};
@@ -109,6 +109,17 @@ fn the_cap_matches_the_reference() {
         );
         assert_eq!(got, c["allowed"].as_bool().unwrap(), "«{name}»");
     }
+}
+
+#[test]
+fn the_ceiling_of_a_request_is_what_the_cap_counts() {
+    let probe = Suite::get().probe(ProbeName::Tools);
+    let price = UnitPrice::parse(Some("3"), Some("15"), None).unwrap();
+    // 300 × 3 + 1024 × 15 per million: the vector «exactly at the cap».
+    assert_eq!(money::format(ceiling(probe, 0, &price)), "0.01626");
+    let odd = UnitPrice::parse(Some("0.0000000001"), None, None).unwrap();
+    assert_eq!(ceiling(probe, 0, &odd), 1, "rounded up, never down to zero");
+    assert_eq!(ceiling(probe, 9, &price), 0);
 }
 
 #[test]

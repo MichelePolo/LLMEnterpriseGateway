@@ -15,7 +15,8 @@ use lgw_canonical::{
     StreamEvent, Usage, Warning,
 };
 use lgw_capability_tests::{
-    Code, Color, Observation, Outcome, Probe, ProbeName, Seen, Suite, UnitPrice, Verdict,
+    Code, Color, Observation, Outcome, Probe, ProbeName, ProbeRequest, Seen, Suite, UnitPrice,
+    Verdict,
 };
 use lgw_config::money::{self, Amount};
 use lgw_spi::{EventStream, RouteRequest};
@@ -37,9 +38,12 @@ const SNAPSHOT_WAIT: Duration = Duration::from_secs(30);
 const SNAPSHOT_POLL: Duration = Duration::from_millis(250);
 /// After `expires_at` the control plane still accepts the result for this long.
 pub const LATE_RESULT: Duration = Duration::from_secs(60);
-/// Events of one stream past which the node stops reading it: far more than the output
-/// limits of the suite allow, so only a provider that misbehaves gets there.
+/// Events, and bytes of content, of one stream past which the node stops reading it: far
+/// more than the output limits of the suite allow, so only a provider that misbehaves gets
+/// there. The node keeps the events of a probe's stream to judge them, unlike the request
+/// path, which passes them on: without these bounds a provider could fill its memory.
 const MAX_STREAM_EVENTS: usize = 20_000;
+const MAX_STREAM_BYTES: usize = 1 << 20;
 
 /// `CapabilityTestJob` of distribution.yaml.
 #[derive(Debug, Clone, Deserialize)]
@@ -462,7 +466,7 @@ impl<'a> Runner<'a> {
         };
         let seen = tokio::time::timeout_at(self.deadline, call).await.ok();
         self.record(
-            probe,
+            (probe, index),
             req,
             seen.as_ref(),
             request_warnings,
@@ -477,7 +481,7 @@ impl<'a> Runner<'a> {
     #[allow(clippy::too_many_arguments)]
     fn record(
         &mut self,
-        probe: &Probe,
+        (probe, index): (&Probe, usize),
         req: &CanonicalRequest,
         seen: Option<&Seen>,
         request_warnings: &[Warning],
@@ -485,7 +489,7 @@ impl<'a> Runner<'a> {
         admission: Arc<Admission>,
         g: &mut Gathered,
     ) {
-        let s = Summary::of(seen);
+        let s = Summary::of(seen, &probe.requests[index]);
         let t = &self.target;
         let mut warnings: Warnings = request_warnings.iter().collect();
         warnings.extend(&s.warnings);
@@ -551,8 +555,15 @@ impl<'a> Runner<'a> {
                 *sum.reasoning_tokens.get_or_insert(0) += r;
             }
         }
+        // A call the provider may have charged without saying how much counts its worst
+        // case for the cap: the cap must not open wider because a stream broke off.
+        let worst = match (&self.price, s.unknown_usage) {
+            (Some(price), true) => lgw_capability_tests::ceiling(probe, index, price),
+            _ => 0,
+        };
+        let event_cost = cost.as_ref().map_or(0, |(amount, _)| *amount);
+        self.spent += event_cost.max(worst);
         if let Some((amount, currency)) = cost {
-            self.spent += amount;
             match &mut g.cost {
                 Some((total, _)) => *total += amount,
                 None => g.cost = Some((amount, currency)),
@@ -584,22 +595,56 @@ fn rejected(seen: &Seen) -> bool {
     }
 }
 
-/// The events of a stream up to its end, an error, or [`MAX_STREAM_EVENTS`]: a stream cut
-/// short has no `response_end`, and the probe says `stream_interrupted`.
+/// The events of a stream up to its end, an error, [`MAX_STREAM_EVENTS`] or
+/// [`MAX_STREAM_BYTES`] of content: a stream cut short has no `response_end`, and the
+/// probe says `stream_interrupted`.
 async fn collect(mut events: EventStream) -> Vec<StreamEvent> {
     let mut out = Vec::new();
+    let mut bytes = 0;
     while let Some(item) = events.next().await {
         let ev = item.unwrap_or_else(|error| StreamEvent::Error { error });
         let end = matches!(
             ev,
             StreamEvent::ResponseEnd { .. } | StreamEvent::Error { .. }
         );
+        bytes += content_len(&ev);
         out.push(ev);
-        if end || out.len() >= MAX_STREAM_EVENTS {
+        if end || out.len() >= MAX_STREAM_EVENTS || bytes > MAX_STREAM_BYTES {
             break;
         }
     }
     out
+}
+
+/// The bytes of content an event carries.
+fn content_len(ev: &StreamEvent) -> usize {
+    match ev {
+        StreamEvent::TextDelta { text, .. }
+        | StreamEvent::ReasoningDelta { text, .. }
+        | StreamEvent::ReasoningSummaryDelta { text, .. } => text.len(),
+        StreamEvent::ToolInputDelta { raw, .. } => raw.len(),
+        StreamEvent::OpaqueDelta {
+            signature,
+            encrypted,
+            ..
+        } => signature.as_ref().map_or(0, String::len) + encrypted.as_ref().map_or(0, String::len),
+        StreamEvent::BlockEnd { block, .. } => serde_json::to_vec(block).map_or(0, |v| v.len()),
+        _ => 0,
+    }
+}
+
+/// The output characters of a stream so far, for an estimate (as the request path does).
+fn output_chars(events: &[StreamEvent]) -> usize {
+    events
+        .iter()
+        .map(|e| match e {
+            StreamEvent::TextDelta { text, .. } | StreamEvent::ReasoningDelta { text, .. } => {
+                text.len()
+            }
+            StreamEvent::ToolInputDelta { raw, .. } => raw.len(),
+            _ => 0,
+        })
+        .sum()
 }
 
 /// What the usage event of a call says.
@@ -608,20 +653,45 @@ struct Summary {
     stop: Option<StopReason>,
     error: Option<String>,
     warnings: Vec<Warning>,
+    /// The provider may have charged the call without saying how much: cut by the deadline
+    /// or by a timeout, or a stream that broke off after it started. The usage, if any, is
+    /// an estimate.
+    unknown_usage: bool,
+}
+
+/// Usage the provider did not report: the input the suite estimates for the request and
+/// the output received so far, about four characters per token, at most the output limit
+/// of the request.
+fn estimate(request: &ProbeRequest, output_chars: usize) -> Usage {
+    let usage = crate::metering::estimated_usage(0, output_chars);
+    Usage {
+        input_tokens: request.input_tokens_estimate,
+        output_tokens: usage.output_tokens.min(request.max_output_tokens()),
+        ..usage
+    }
 }
 
 impl Summary {
-    /// `None` is a call the test's deadline cut short.
-    fn of(seen: Option<&Seen>) -> Summary {
+    /// `None` is a call the test's deadline cut short; `request` is the one of the suite.
+    fn of(seen: Option<&Seen>, request: &ProbeRequest) -> Summary {
         let mut s = Summary {
             usage: None,
             stop: None,
             error: None,
             warnings: Vec::new(),
+            unknown_usage: false,
         };
         match seen {
-            None => s.error = Some(category_name(ErrorCategory::Timeout)),
-            Some(Seen::Error(e)) => s.error = Some(category_name(e.category)),
+            None => {
+                s.error = Some(category_name(ErrorCategory::Timeout));
+                s.usage = Some(estimate(request, 0));
+                s.unknown_usage = true;
+            }
+            Some(Seen::Error(e)) => {
+                s.error = Some(category_name(e.category));
+                // An answer of the provider with an error is not charged, a timeout may be.
+                s.unknown_usage = e.category == ErrorCategory::Timeout;
+            }
             Some(Seen::Response(r)) => {
                 s.usage = Some(r.usage.clone());
                 s.stop = r.choices.first().map(|c| c.stop_reason);
@@ -650,6 +720,26 @@ impl Summary {
                 if !ended && s.error.is_none() {
                     // As a client of the translated route would see it.
                     s.error = Some(category_name(ErrorCategory::ProviderError));
+                }
+                // Refused before any output (the temperature, say): nothing generated. A
+                // timeout is not a refusal: the provider may be generating.
+                let refused = events
+                    .iter()
+                    .find(|e| {
+                        !matches!(
+                            e,
+                            StreamEvent::ResponseStart { .. } | StreamEvent::Keepalive
+                        )
+                    })
+                    .is_some_and(|e| {
+                        matches!(e, StreamEvent::Error { error }
+                            if error.category != ErrorCategory::Timeout)
+                    });
+                if !ended && !refused {
+                    s.unknown_usage = true;
+                    if s.usage.is_none() {
+                        s.usage = Some(estimate(request, output_chars(events)));
+                    }
                 }
             }
         }
@@ -707,6 +797,50 @@ mod tests {
             StreamEvent::Error { error: invalid }
         ])));
         assert!(!rejected(&Seen::Stream(vec![start])));
+    }
+
+    #[test]
+    fn a_call_charged_without_saying_how_much_counts_its_worst_case() {
+        let request = &Suite::get().probe(ProbeName::StreamingTools).requests[0];
+        let start = StreamEvent::ResponseStart {
+            id: "r".into(),
+            model: "m".into(),
+            deployment: None,
+        };
+        let text = |t: &str| StreamEvent::TextDelta {
+            choice: None,
+            index: 0,
+            text: t.into(),
+        };
+        let error = |c| StreamEvent::Error {
+            error: simple(c, "x", None),
+        };
+        // Cut by the deadline: the input of the suite, no output.
+        let cut = Summary::of(None, request);
+        assert!(cut.unknown_usage);
+        assert_eq!(cut.usage.as_ref().map(|u| u.input_tokens), Some(300));
+        // A stream that broke off: the output received, at most the output limit.
+        let long = "x".repeat(40_000);
+        let broken = Summary::of(
+            Some(&Seen::Stream(vec![start.clone(), text(&long)])),
+            request,
+        );
+        assert!(broken.unknown_usage);
+        let u = broken.usage.unwrap();
+        assert_eq!(
+            (u.output_tokens, u.source),
+            (1024, lgw_canonical::UsageSource::Estimated)
+        );
+        // Refused before any output: nothing generated. A timeout may have been.
+        let refused = Seen::Stream(vec![start.clone(), error(ErrorCategory::InvalidRequest)]);
+        assert!(!Summary::of(Some(&refused), request).unknown_usage);
+        let idle = Seen::Stream(vec![start, error(ErrorCategory::Timeout)]);
+        assert!(Summary::of(Some(&idle), request).unknown_usage);
+        // An error answer is not charged, a timeout may be.
+        let answer = Seen::Error(simple(ErrorCategory::RateLimited, "x", None));
+        assert!(!Summary::of(Some(&answer), request).unknown_usage);
+        let timeout = Seen::Error(simple(ErrorCategory::Timeout, "x", None));
+        assert!(Summary::of(Some(&timeout), request).unknown_usage);
     }
 
     #[test]

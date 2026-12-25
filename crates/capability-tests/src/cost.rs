@@ -68,6 +68,14 @@ pub fn estimate(probes: &[ProbeName], price: Option<&UnitPrice>) -> Option<Amoun
     Some(total.div_euclid(PER_MTOK) + i128::from(total.rem_euclid(PER_MTOK) != 0))
 }
 
+/// The worst case of request `index` of `probe`, rounded up to ten decimals: what the cap
+/// counts for a call whose usage the node does not know (cut by the deadline or a timeout,
+/// a stream that ended without its usage). Zero for an index the probe does not have.
+pub fn ceiling(probe: &Probe, index: usize, price: &UnitPrice) -> Amount {
+    let exact = probe.requests.get(index).map_or(0, |r| price.ceiling(r));
+    exact.div_euclid(PER_MTOK) + i128::from(exact.rem_euclid(PER_MTOK) != 0)
+}
+
 /// What the admin confirms to launch a test.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
