@@ -76,8 +76,8 @@
           }
         ],
         "usage": [
-          {"deployment_id": "dep_01a2758b03c177ff9fc640dd65ff1ac4", "provider_id": "prv_01a2758b037272239cdb40426cd9c3a2", "requests": 31, "errors": 0},
-          {"deployment_id": "dep_01a2758b03c177ff9fc640dd65ff1b20", "provider_id": "prv_01a2758b037272239cdb40426cd9c3b7", "requests": 6, "errors": 6}
+          {"deployment_id": "dep_01a2758b03c177ff9fc640dd65ff1ac4", "provider_family": "ollama", "requests": 31, "errors": 0},
+          {"deployment_id": "dep_01a2758b03c177ff9fc640dd65ff1b20", "provider_family": "anthropic", "requests": 6, "errors": 6}
         ],
         "recent_errors": [
           {

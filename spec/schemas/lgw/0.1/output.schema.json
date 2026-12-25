@@ -532,13 +532,13 @@
         },
         "usage": {
           "type": "array",
-          "description": "Requests and errors of the window by deployment and provider; null deployment_id for requests that failed before one was chosen.",
+          "description": "Requests and errors of the window by deployment, with the family of its provider (group_by provider of GET /usage); null deployment_id for requests that failed before one was chosen.",
           "items": {
             "type": "object",
-            "required": ["deployment_id", "provider_id", "requests", "errors"],
+            "required": ["deployment_id", "provider_family", "requests", "errors"],
             "properties": {
               "deployment_id": {"$ref": "#/$defs/nullable_id"},
-              "provider_id": {"$ref": "#/$defs/nullable_id"},
+              "provider_family": {"type": ["string", "null"]},
               "requests": {"type": "integer", "minimum": 0},
               "errors": {"type": "integer", "minimum": 0}
             },

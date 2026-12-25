@@ -602,7 +602,7 @@ lgw diagnose --json --since 2h
 | `nodes` | `GET /installation/nodes` | Per nodo: id, nome, slot (`a` e `b` per i nodi di `lgw`, `gateway-a` e `gateway-b`; `null` per gli altri), se è il nodo dello slot attivo, revocato, ultimo contatto e secondi da allora, snapshot applicato, `reads_credentials` |
 | `organizations[].config` | `GET /organizations/{id}/config/propagation` | Versione della configurazione, nodi attivi e nodi che l'hanno applicata |
 | `organizations[].providers` | `GET /organizations/{id}/providers` | Per provider: id, nome, famiglia, `on_premises`, `base_url` ridotto (sotto), abilitato, salute con i suoi numeri |
-| `organizations[].usage` | `GET /usage` con `granularity=total` e `group_by=deployment,provider` | Per deployment e provider: richieste ed errori nella finestra. Le richieste fallite prima di scegliere un deployment hanno `deployment_id` nullo |
+| `organizations[].usage` | `GET /usage` con `granularity=total` e `group_by=deployment,provider` | Per deployment, con la famiglia del suo provider: richieste ed errori nella finestra. Le richieste fallite prima di scegliere un deployment hanno `deployment_id` nullo |
 | `organizations[].recent_errors` | `GET /usage/receipts` | Le 20 ricevute più recenti della finestra con stato `error` |
 
 - La finestra va da `--since` fa fino a ora, con la sintassi di `lgw logs` (`45s`, `10m`,
