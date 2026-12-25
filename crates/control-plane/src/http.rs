@@ -83,6 +83,27 @@ pub fn change_reason(headers: &HeaderMap) -> Option<String> {
         .map(|v| v.chars().take(500).collect())
 }
 
+/// A character a name cannot hold: a control character (Unicode category Cc), or a
+/// bidirectional control that reorders what follows. Both can make a terminal or a page
+/// show something other than what is written (docs/spec/admin-api.md, "Regole di
+/// validazione importanti"; the same set as the `pattern` of the names in admin.yaml).
+pub fn hidden_char(c: char) -> bool {
+    c.is_control()
+        || matches!(c, '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}')
+}
+
+/// A name, or a display name, shown in the console and printed by `lgw`: without
+/// [`hidden_char`]s. The length stays with each resource, as before.
+pub fn plain_name(pointer: &str, name: &str) -> ApiResult<()> {
+    if name.chars().any(hidden_char) {
+        return Err(ApiError::validation(
+            pointer,
+            "no control characters or bidirectional controls",
+        ));
+    }
+    Ok(())
+}
+
 #[derive(Debug, Deserialize)]
 pub struct PageParams {
     #[serde(default, deserialize_with = "lenient_i64")]
@@ -186,6 +207,26 @@ pub fn parse_body<T: serde::de::DeserializeOwned>(body: Value) -> ApiResult<T> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn names_refuse_control_characters_and_bidirectional_controls() {
+        for name in ["Produzione", "Café — ufficio", "日本", "a b"] {
+            assert!(plain_name("/name", name).is_ok(), "{name}");
+        }
+        for name in [
+            "a\nb",
+            "tab\t",
+            "x\u{1b}[2J",
+            "\u{85}",
+            "\u{202E}evil",
+            "a\u{2066}b",
+            "\u{200F}",
+        ] {
+            let e = plain_name("/name", name).unwrap_err();
+            assert_eq!(e.status, 400, "{name:?}");
+            assert_eq!(e.code, "validation_failed", "{name:?}");
+        }
+    }
 
     #[test]
     fn merge_patch_follows_rfc_7396() {

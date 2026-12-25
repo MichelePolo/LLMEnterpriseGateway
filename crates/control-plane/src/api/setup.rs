@@ -17,7 +17,7 @@ use crate::audit::{self, Change, Event};
 use crate::auth::{RequestMeta, bearer};
 use crate::crypto::{hash_token, new_id, new_token};
 use crate::error::{ApiError, ApiResult};
-use crate::http::{parse_body, resource};
+use crate::http::{parse_body, plain_name, resource};
 use crate::state::AppState;
 
 use super::me::{access_token_json, insert_access_token};
@@ -122,6 +122,10 @@ pub async fn complete(
             "/organization_name",
             "1 to 200 characters",
         ));
+    }
+    plain_name("/organization_name", &org_name)?;
+    if let Some(display_name) = &req.administrator.display_name {
+        plain_name("/administrator/display_name", display_name)?;
     }
 
     let mut tx = state.pool.begin().await?;

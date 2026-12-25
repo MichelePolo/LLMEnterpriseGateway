@@ -20,7 +20,7 @@ use crate::audit::{self, Event};
 use crate::auth::{Credential, Principal, RequestMeta, SESSION_COOKIE, SESSION_LIFETIME, cookie};
 use crate::crypto::{hash_token, new_id, random_secret};
 use crate::error::{ApiError, ApiResult};
-use crate::http::parse_body;
+use crate::http::{hidden_char, parse_body};
 use crate::oidc::{self, VerifiedIdentity};
 use crate::state::AppState;
 
@@ -508,9 +508,12 @@ async fn admit(
                         return Err(Ok(denied("not_a_member", "not invited")));
                     }
                     let uid = new_id("usr");
+                    // The name comes from the identity provider: drop the characters
+                    // the Admin API refuses in names instead of failing the login.
                     let name = id
                         .name
-                        .clone()
+                        .as_deref()
+                        .map(|n| n.chars().filter(|c| !hidden_char(*c)).collect::<String>())
                         .filter(|n| !n.trim().is_empty())
                         .unwrap_or_else(|| email.split('@').next().unwrap_or("user").to_string());
                     sqlx::query("INSERT INTO users (id, email, display_name) VALUES ($1, $2, $3)")

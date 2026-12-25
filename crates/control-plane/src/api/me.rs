@@ -16,7 +16,7 @@ use crate::audit::{self, Event};
 use crate::auth::{Credential, Principal};
 use crate::crypto::{NewToken, new_id, new_token};
 use crate::error::{ApiError, ApiResult};
-use crate::http::{PageParams, no_content, page, parse_body, resource, ts, ts_opt};
+use crate::http::{PageParams, no_content, page, parse_body, plain_name, resource, ts, ts_opt};
 use crate::idempotency;
 use crate::state::AppState;
 
@@ -198,6 +198,7 @@ pub async fn create_token(
         if input.name.trim().is_empty() || input.name.len() > 200 {
             return Err(ApiError::validation("/name", "1 to 200 characters"));
         }
+        plain_name("/name", &input.name)?;
         let days = input.expires_in_days.unwrap_or(90);
         if !(1..=365).contains(&days) {
             return Err(ApiError::validation(

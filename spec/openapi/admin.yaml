@@ -3159,8 +3159,10 @@ components:
               description: Must log in through the identity provider configured here.
             display_name:
               type: string
+              pattern: '^[^\u0000-\u001F\u007F-\u009F\u200E\u200F\u202A-\u202E\u2066-\u2069]*$'
         organization_name:
           type: string
+          pattern: '^[^\u0000-\u001F\u007F-\u009F\u200E\u200F\u202A-\u202E\u2066-\u2069]*$'
           default: default
         identity_provider:
           $ref: '#/components/schemas/IdentityProviderInput'
@@ -3197,6 +3199,7 @@ components:
           type: string
           minLength: 1
           maxLength: 200
+          pattern: '^[^\u0000-\u001F\u007F-\u009F\u200E\u200F\u202A-\u202E\u2066-\u2069]*$'
         expires_in_days:
           type: integer
           minimum: 1
@@ -3250,6 +3253,7 @@ components:
           type: string
           minLength: 1
           maxLength: 200
+          pattern: '^[^\u0000-\u001F\u007F-\u009F\u200E\u200F\u202A-\u202E\u2066-\u2069]*$'
       additionalProperties: false
     Node:
       allOf:
@@ -3307,6 +3311,7 @@ components:
           type: string
           minLength: 1
           maxLength: 200
+          pattern: '^[^\u0000-\u001F\u007F-\u009F\u200E\u200F\u202A-\u202E\u2066-\u2069]*$'
         slug: {$ref: '#/components/schemas/Slug'}
         allowed_email_domains:
           type: array
@@ -3323,6 +3328,7 @@ components:
           type: string
           minLength: 1
           maxLength: 200
+          pattern: '^[^\u0000-\u001F\u007F-\u009F\u200E\u200F\u202A-\u202E\u2066-\u2069]*$'
         status: {$ref: '#/components/schemas/OrganizationStatus'}
         settings: {$ref: '#/components/schemas/OrganizationSettings'}
       additionalProperties: false
@@ -3392,6 +3398,7 @@ components:
           type: string
           minLength: 1
           maxLength: 200
+          pattern: '^[^\u0000-\u001F\u007F-\u009F\u200E\u200F\u202A-\u202E\u2066-\u2069]*$'
         slug: {$ref: '#/components/schemas/Slug'}
         description:
           type: string
@@ -3403,6 +3410,7 @@ components:
           type: string
           minLength: 1
           maxLength: 200
+          pattern: '^[^\u0000-\u001F\u007F-\u009F\u200E\u200F\u202A-\u202E\u2066-\u2069]*$'
         description:
           type: string
       additionalProperties: false
@@ -3446,6 +3454,7 @@ components:
           type: string
           minLength: 1
           maxLength: 200
+          pattern: '^[^\u0000-\u001F\u007F-\u009F\u200E\u200F\u202A-\u202E\u2066-\u2069]*$'
         expires_at:
           oneOf:
             - $ref: '#/components/schemas/Timestamp'
@@ -3462,6 +3471,7 @@ components:
           type: string
           minLength: 1
           maxLength: 200
+          pattern: '^[^\u0000-\u001F\u007F-\u009F\u200E\u200F\u202A-\u202E\u2066-\u2069]*$'
         expires_at:
           oneOf:
             - $ref: '#/components/schemas/Timestamp'
@@ -3667,6 +3677,7 @@ components:
           description: '`google` presets the issuer and scopes; `oidc` is any standard OpenID Connect provider.'
         display_name:
           type: string
+          pattern: '^[^\u0000-\u001F\u007F-\u009F\u200E\u200F\u202A-\u202E\u2066-\u2069]*$'
         issuer:
           type: string
           format: uri
@@ -3708,6 +3719,7 @@ components:
       properties:
         display_name:
           type: string
+          pattern: '^[^\u0000-\u001F\u007F-\u009F\u200E\u200F\u202A-\u202E\u2066-\u2069]*$'
         client_id:
           type: string
         client_secret: {$ref: '#/components/schemas/SecretInput'}
@@ -3798,6 +3810,7 @@ components:
           type: string
           minLength: 1
           maxLength: 200
+          pattern: '^[^\u0000-\u001F\u007F-\u009F\u200E\u200F\u202A-\u202E\u2066-\u2069]*$'
         family: {$ref: '#/components/schemas/ProviderFamily'}
         base_url:
           type: string
@@ -3857,6 +3870,7 @@ components:
           type: string
           minLength: 1
           maxLength: 200
+          pattern: '^[^\u0000-\u001F\u007F-\u009F\u200E\u200F\u202A-\u202E\u2066-\u2069]*$'
         base_url:
           type: string
           format: uri
@@ -4205,6 +4219,7 @@ components:
           type: string
           minLength: 1
           maxLength: 200
+          pattern: '^[^\u0000-\u001F\u007F-\u009F\u200E\u200F\u202A-\u202E\u2066-\u2069]*$'
         upstream_model:
           type: string
           description: Model name as the provider knows it, for example `claude-sonnet-4-6` or `llama3.1:70b`.
@@ -4224,6 +4239,7 @@ components:
           type: string
           minLength: 1
           maxLength: 200
+          pattern: '^[^\u0000-\u001F\u007F-\u009F\u200E\u200F\u202A-\u202E\u2066-\u2069]*$'
         upstream_model:
           type: string
         capabilities: {$ref: '#/components/schemas/Capabilities'}
@@ -4636,6 +4652,7 @@ components:
             with fixed names. For Claude Code model discovery it must contain `claude`.
         display_name:
           type: string
+          pattern: '^[^\u0000-\u001F\u007F-\u009F\u200E\u200F\u202A-\u202E\u2066-\u2069]*$'
         description:
           type: string
         route: {$ref: '#/components/schemas/Route'}
@@ -4672,6 +4689,7 @@ components:
           pattern: '^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$'
         display_name:
           type: string
+          pattern: '^[^\u0000-\u001F\u007F-\u009F\u200E\u200F\u202A-\u202E\u2066-\u2069]*$'
         description:
           type: string
         route: {$ref: '#/components/schemas/Route'}
@@ -4753,6 +4771,7 @@ components:
       properties:
         name:
           type: string
+          pattern: '^[^\u0000-\u001F\u007F-\u009F\u200E\u200F\u202A-\u202E\u2066-\u2069]*$'
         effective_from: {$ref: '#/components/schemas/Timestamp'}
         entries:
           type: array
@@ -4981,6 +5000,7 @@ components:
       properties:
         name:
           type: string
+          pattern: '^[^\u0000-\u001F\u007F-\u009F\u200E\u200F\u202A-\u202E\u2066-\u2069]*$'
         description:
           type: string
         language:
@@ -5002,6 +5022,7 @@ components:
       properties:
         name:
           type: string
+          pattern: '^[^\u0000-\u001F\u007F-\u009F\u200E\u200F\u202A-\u202E\u2066-\u2069]*$'
         description:
           type: string
         source:

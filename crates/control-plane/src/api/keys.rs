@@ -17,8 +17,8 @@ use crate::auth::{Principal, ProjectRole};
 use crate::crypto::{NewToken, new_id, new_token};
 use crate::error::{ApiError, ApiResult};
 use crate::http::{
-    PageParams, change_reason, check_if_match, merge_patch, page, parse_body, parse_ts, resource,
-    ts, ts_opt,
+    PageParams, change_reason, check_if_match, merge_patch, page, parse_body, parse_ts, plain_name,
+    resource, ts, ts_opt,
 };
 use crate::idempotency;
 use crate::state::AppState;
@@ -223,6 +223,7 @@ pub async fn create(
         if name.is_empty() || name.len() > 200 {
             return Err(ApiError::validation("/name", "1 to 200 characters"));
         }
+        plain_name("/name", &input.name)?;
         let expires_at = future("/expires_at", input.expires_at.as_deref())?;
         let mut tx = state.pool.begin().await?;
         check_models(&mut tx, &org_id, &input.allowed_models).await?;
@@ -338,6 +339,7 @@ pub async fn patch(
     if name.is_empty() || name.len() > 200 {
         return Err(ApiError::validation("/name", "1 to 200 characters"));
     }
+    plain_name("/name", &input.name)?;
     // An unchanged expiry stays valid even if it is near; a new one must be in the future.
     let expires_at = match input.expires_at.as_deref() {
         Some(raw) if Some(raw) == current["expires_at"].as_str() => {

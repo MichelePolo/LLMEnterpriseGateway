@@ -918,3 +918,81 @@ async fn every_signed_in_user_reads_the_gateway_url() {
     h.settled().await;
     assert_eq!(h.version(), before);
 }
+
+/// Names shown in the console, in receipts and in the output of `lgw` refuse control
+/// characters and bidirectional controls, which could fake or hide text around them.
+#[tokio::test]
+async fn names_refuse_control_characters() {
+    let Some(h) = harness().await else { return };
+    let refused = |r: &common::Res, pointer: &str| {
+        assert_eq!(r.status, StatusCode::BAD_REQUEST, "{}", r.body);
+        assert_eq!(r.body["code"], "validation_failed", "{}", r.body);
+        assert_eq!(r.body["errors"][0]["pointer"], pointer, "{}", r.body);
+    };
+    let r = h
+        .call(
+            "POST",
+            "/admin/v1/setup",
+            &h.setup_token,
+            &[],
+            Some(json!({"administrator": {"email": "admin@example.com", "display_name": "Ada\u{202E}nimda"}})),
+        )
+        .await;
+    refused(&r, "/administrator/display_name");
+    let r = h
+        .call(
+            "POST",
+            "/admin/v1/setup",
+            &h.setup_token,
+            &[],
+            Some(json!({"administrator": {"email": "admin@example.com"}, "organization_name": "Acme\nInc"})),
+        )
+        .await;
+    refused(&r, "/organization_name");
+
+    let (token, org, _, prv) = configured(&h).await;
+    let projects = format!("/admin/v1/organizations/{org}/projects");
+    for name in ["Ricerca\u{1b}[2J", "Ricerca\u{2066}", "Ricerca\u{85}"] {
+        let r = h
+            .call("POST", &projects, &token, &[], Some(json!({"name": name})))
+            .await;
+        refused(&r, "/name");
+    }
+    let r = h
+        .call(
+            "POST",
+            &projects,
+            &token,
+            &[],
+            Some(json!({"name": "Café — ufficio 日本"})),
+        )
+        .await;
+    assert_eq!(r.status, 201, "{}", r.body);
+
+    let deployments = format!("/admin/v1/organizations/{org}/providers/{prv}/deployments");
+    let r = h
+        .call(
+            "POST",
+            &deployments,
+            &token,
+            &[],
+            Some(json!({"name": "nimble\u{7}", "upstream_model": "nimble:latest"})),
+        )
+        .await;
+    refused(&r, "/name");
+    let r = h.call("GET", &deployments, &token, &[], None).await;
+    let dep = r.body["data"][0]["id"].as_str().unwrap().to_string();
+    let r = h
+        .call(
+            "POST",
+            &format!("/admin/v1/organizations/{org}/models"),
+            &token,
+            &[],
+            Some(
+                json!({"name": "other-chat", "display_name": "Other\u{200F}",
+                "route": {"strategy": "priority", "targets": [{"deployment_id": dep}]}}),
+            ),
+        )
+        .await;
+    refused(&r, "/display_name");
+}

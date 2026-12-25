@@ -18,8 +18,8 @@ use crate::auth::{OrgRole, Principal};
 use crate::crypto::new_id;
 use crate::error::{ApiError, ApiResult};
 use crate::http::{
-    PageParams, change_reason, check_if_match, merge_patch, no_content, page, parse_body, resource,
-    ts,
+    PageParams, change_reason, check_if_match, merge_patch, no_content, page, parse_body,
+    plain_name, resource, ts,
 };
 use crate::idempotency;
 use crate::state::AppState;
@@ -111,6 +111,9 @@ impl ModelInput {
                 "/name",
                 "letters, digits and ._:/- up to 128, starting with a letter or digit",
             ));
+        }
+        if let Some(display_name) = &self.display_name {
+            plain_name("/display_name", display_name)?;
         }
         if !STRATEGIES.contains(&self.route.strategy.as_str()) {
             return Err(ApiError::unprocessable(

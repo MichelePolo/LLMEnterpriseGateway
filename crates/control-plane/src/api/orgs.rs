@@ -16,8 +16,8 @@ use crate::auth::{OrgRole, Principal, ProjectRole};
 use crate::crypto::new_id;
 use crate::error::{ApiError, ApiResult};
 use crate::http::{
-    PageParams, change_reason, check_if_match, merge_patch, no_content, page, parse_body, resource,
-    ts,
+    PageParams, change_reason, check_if_match, merge_patch, no_content, page, parse_body,
+    plain_name, resource, ts,
 };
 use crate::idempotency;
 use crate::state::AppState;
@@ -164,6 +164,7 @@ pub async fn create_org(
         if name.is_empty() || name.len() > 200 {
             return Err(ApiError::validation("/name", "1 to 200 characters"));
         }
+        plain_name("/name", &input.name)?;
         let slug = input.slug.unwrap_or_else(|| slugify(name));
         if !valid_slug(&slug) {
             return Err(ApiError::validation("/slug", "lowercase letters, digits and dashes"));
@@ -299,6 +300,7 @@ pub async fn patch_org(
     if name.is_empty() || name.len() > 200 {
         return Err(ApiError::validation("/name", "1 to 200 characters"));
     }
+    plain_name("/name", target["name"].as_str().unwrap_or_default())?;
     let status = target["status"].as_str().unwrap_or_default().to_string();
     if !matches!(status.as_str(), "active" | "disabled") {
         return Err(ApiError::validation("/status", "active or disabled"));
@@ -422,6 +424,7 @@ pub async fn create_project(
         if name.is_empty() || name.len() > 200 {
             return Err(ApiError::validation("/name", "1 to 200 characters"));
         }
+        plain_name("/name", &input.name)?;
         let slug = input.slug.unwrap_or_else(|| slugify(name));
         if !valid_slug(&slug) {
             return Err(ApiError::validation("/slug", "lowercase letters, digits and dashes"));
@@ -519,6 +522,7 @@ pub async fn patch_project(
     if p.name.trim().is_empty() || p.name.len() > 200 {
         return Err(ApiError::validation("/name", "1 to 200 characters"));
     }
+    plain_name("/name", &p.name)?;
     let updated = sqlx::query(
         "UPDATE projects SET name = $2, description = $3, revision = revision + 1, updated_at = now()
          WHERE id = $1 RETURNING *",

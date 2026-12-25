@@ -19,7 +19,8 @@ use crate::crypto::{new_id, new_token};
 use crate::egress::InstallationSettings;
 use crate::error::{ApiError, ApiResult};
 use crate::http::{
-    PageParams, change_reason, check_if_match, no_content, page, parse_body, resource, ts, ts_opt,
+    PageParams, change_reason, check_if_match, no_content, page, parse_body, plain_name, resource,
+    ts, ts_opt,
 };
 use crate::idempotency;
 use crate::state::AppState;
@@ -154,6 +155,7 @@ pub async fn create_node(
         if input.name.trim().is_empty() || input.name.len() > 200 {
             return Err(ApiError::validation("/name", "1 to 200 characters"));
         }
+        plain_name("/name", &input.name)?;
         let t = new_token(NODE_TOKEN_PREFIX);
         let id = new_id("node");
         // The token is never stored: the key derived from it is, sealed.
