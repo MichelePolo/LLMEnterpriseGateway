@@ -11,33 +11,47 @@ da una versione minore all'altra, e il [changelog](CHANGELOG.md) lo dice. Ogni v
 fra i [rilasci](https://github.com/MichelePolo/LLMEnterpriseGateway/releases), con le
 immagini container, il comando `lgw` e la guida d'installazione.
 
-La prossima fase, la 8, punta sulla verificabilità: un'applicazione dichiara dove possono
+La fase in corso, la 8, punta sulla verificabilità: un'applicazione dichiara dove possono
 andare i suoi dati e riceve la prova di dove sono andati
-([roadmap](docs/roadmap.md#fase-8-verificabilità)). È in corso: le prime due parti sono
-nella 0.7.0, la terza nella 0.8.0, la quarta nella 0.9.0. Il nodo applica i vincoli della richiesta, scrive la
-ricevuta di ogni risposta, che l'Admin API rilegge dal ledger, e mostra in anteprima il
-piano di una richiesta senza chiamare nessun provider. `lgw confine` esegue i test di
-un'applicazione in un container dove l'unica strada è il gateway, riporta ogni altro
-tentativo e legge le ricevute delle sue richieste ([applications.md](docs/applications.md)).
-Le prove di capacità verificano su un modello vero quello che il suo deployment dichiara:
-strumenti, output strutturato, immagini, ragionamento. Le esegue un nodo, solo su
-richiesta, e la console mostra le capacità smentite e le corregge con «Applica»
-([capability-tests.md](docs/spec/capability-tests.md)).
+([roadmap](docs/roadmap.md#fase-8-verificabilità)). Le sue cinque parti sono uscite dalla
+0.6.0 alla 0.10.0:
+
+- **Vincoli e ricevuta.** Il nodo applica i vincoli della richiesta, scrive la ricevuta di
+  ogni risposta, che l'Admin API rilegge dal ledger, e mostra in anteprima il piano di una
+  richiesta senza chiamare nessun provider.
+- **Prova di confinamento.** `lgw confine` esegue i test di un'applicazione in un
+  container dove l'unica strada è il gateway, riporta ogni altro tentativo e legge le
+  ricevute delle sue richieste ([applications.md](docs/applications.md)).
+- **Prove di capacità.** Verificano su un modello vero quello che il suo deployment
+  dichiara: strumenti, output strutturato, immagini, ragionamento. Le esegue un nodo, solo
+  su richiesta, e la console mostra le capacità smentite e le corregge con «Applica»
+  ([capability-tests.md](docs/spec/capability-tests.md)).
+- **Operazioni da agente.** `lgw diagnose` e `lgw verify`, descritti sotto.
+- **Campi inoltrati.** `logprobs` e `top_logprobs` di Chat Completions arrivano ai
+  deployment che li sanno restituire, da un elenco fisso nel codice; verso gli altri la
+  ricevuta dice che si sono persi
+  ([inference-api.md](docs/spec/inference-api.md#campi-inoltrati)).
+
+Per chiudere la fase manca un'applicazione reale che usi vincoli e ricevute e passi la
+prova di confinamento nella sua CI, più una dimostrazione ripetibile che parta da qui.
 
 ## Cosa fa
 
 - **Un'API, tanti provider.** Chat Completions, Anthropic Messages, OpenAI Responses ed
   embeddings verso Anthropic, OpenAI, Google, xAI e i modelli locali, con fallback fra
   deployment, un catalogo che dice cosa sa fare ogni modello e prove che lo verificano sul
-  modello vero.
+  modello vero. Ogni risposta porta una ricevuta: dove è andata la richiesta e cosa si è
+  perso per strada.
 - **CLI di coding di prima classe.** Claude Code e Codex passano in inoltro fedele.
   `lgw client` prepara un comando dedicato, per esempio `aider-lgw`, per Claude Code,
   Codex, Aider, OpenCode e Pi, senza toccare la loro configurazione
   ([clients.md](docs/clients.md)).
 - **Governo dei consumi.** Organizzazioni, progetti e chiavi; login OIDC, ruoli e audit;
   listini e costi; budget e rate limit a cascata, anche fra più nodi; policy Cedar.
-- **Osservabilità.** Tracce e metriche OpenTelemetry, consumi in un ledger, payload
-  registrati solo se lo si chiede: di default solo i metadati.
+- **Osservabilità.** Tracce e metriche OpenTelemetry con le convenzioni GenAI, consumi in
+  un ledger, payload registrati solo se lo si chiede: di default solo i metadati. Dalla
+  0.11.0 il nodo passa la traccia al sidecar Bifrost: con il suo plugin `otel` acceso, le
+  span di Bifrost entrano nella stessa traccia ([observability.md](docs/observability.md)).
 - **Console web** in italiano e in inglese, dalla procedura guidata del primo avvio alla
   chat con i modelli configurati.
 - **Installazione per persone e agenti.** Il comando `lgw` installa, aggiorna senza
