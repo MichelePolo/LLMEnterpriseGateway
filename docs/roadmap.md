@@ -1955,8 +1955,22 @@ e toglie Anthropic dal piano. Un campo fuori dall'elenco resta un avviso.
 **Chiusa** il 2026-12-25, con il test del nodo verso un server Ollama finto: la risposta e
 lo stream portano i logprobs senza avvisi, il piano in `strict` tiene Ollama e toglie
 Anthropic, e un deployment senza la capacità dà i due avvisi. `logit_bias` resta un campo
-sconosciuto con il suo avviso. Una prova con un modello in casa vero resta facoltativa:
-quella sera l'Ollama del PC di Michele non rispondeva.
+sconosciuto con il suo avviso.
+
+**Provata con un modello vero** il 2026-12-26: un nodo di prova del main, con lo snapshot
+d'esempio e l'Ollama 0.40.22 del PC di Michele (`gemma4-coding:12b`).
+- La risposta intera porta i logprobs di ogni token, con due alternative ciascuno e
+  `warnings=()` nella ricevuta. Ogni pezzo dello stream porta i logprobs del suo token.
+- In `strict` il piano tiene Ollama e toglie la destinazione remota con
+  `parameter_dropped:logprobs` e `parameter_dropped:top_logprobs`.
+- `top_logprobs: 21` dà `400 invalid_request` con `param`. `logit_bias` in `strict` dà
+  `constraints_unsatisfiable`.
+- Senza la capacità la risposta arriva senza logprobs, con i due avvisi.
+
+Due cose viste: Ollama restituisce anche i logprobs dei token del ragionamento, che il
+dialetto Chat altrimenti non mostra, e le versioni recenti di Ollama li supportano, a
+differenza di quanto diceva la [matrice](spec/inference-api.md#matrice-di-compatibilità)
+(corretta). Il valore di partenza della capacità per Ollama resta no.
 
 ### Criterio di uscita della fase
 

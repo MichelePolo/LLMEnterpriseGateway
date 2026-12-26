@@ -557,7 +557,7 @@ Legenda: **N** nativo · **T** tradotto o approssimato dal gateway · **✗** no
 | Documenti PDF | N | N | ? | N | ✗ | ✗ | ✗ |
 | Prompt caching esplicito (`cache_control`) | N | T (cache automatica, `prompt_cache_key`) | T (cache automatica, `prompt_cache_key`) | T (cache implicita) | T (cache dei prefissi automatica) | ✗ | ✗ |
 | Output strutturato con schema JSON | N | N | N | N | N (decodifica guidata) | N | N |
-| Logprobs | ✗ | N (modelli non di ragionamento) | ? | ? | N | ✗ | ? |
+| Logprobs | ✗ | N (modelli non di ragionamento) | ? | ? | N | ? (sì con la 0.40.22) | ? |
 | Più risposte (`n > 1`) | ✗ | N (solo Chat Completions) | ? | ✗ (rifiutato da Gemini 3.5; Bifrost ne restituirebbe una) | N | ✗ | ? |
 | Seed | ✗ | N (Chat Completions, senza garanzia) | N (senza garanzia) | ✗ (Bifrost lo perde) | N | N | ? |
 | Embedding (`/v1/embeddings`) | ✗ | N | ? | ? | N (modelli di pooling) | N | ? |
@@ -574,6 +574,11 @@ Note:
 - "Embedding": nella 6.5e il gateway li serve da OpenAI tramite Bifrost e dai server
   OpenAI-compatibili (Ollama verificato, vLLM e LM Studio da verificare); xAI e Google
   restano fuori.
+- "Logprobs" con Ollama: la 0.40.22 li restituisce sull'API OpenAI-compatibile, nella
+  forma di OpenAI, compresi quelli dei token del ragionamento (provato il 2026-12-26).
+  Le versioni vecchie ignorano il campo senza dirlo, e la risposta arriverebbe senza
+  logprobs e senza avviso: per questo il valore di partenza resta no, e la capacità si
+  accende sul deployment quando il server la ha.
 - Verso Google Bifrost parla l'API nativa di Gemini, non quella OpenAI-compatibile che
   ignora in silenzio i parametri che non conosce. Ciò che Bifrost stesso perde (`seed`,
   `parallel_tool_calls`) e ciò che xAI rifiuta (penalità, `stop` sui modelli di
