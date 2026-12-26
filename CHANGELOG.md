@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.11.0](https://github.com/MichelePolo/LLMEnterpriseGateway/compare/v0.10.0...v0.11.0) (2026-12-26)
+
+
+### Novità
+
+* il nodo propaga il contesto della traccia verso Bifrost (fase 7.6) ([#186](https://github.com/MichelePolo/LLMEnterpriseGateway/issues/186)) ([a13a3f7](https://github.com/MichelePolo/LLMEnterpriseGateway/commit/a13a3f754211241da2191e98a0e6401253ed520e))
+
 ## [0.10.0](https://github.com/MichelePolo/LLMEnterpriseGateway/compare/v0.9.0...v0.10.0) (2026-12-25)
 
 

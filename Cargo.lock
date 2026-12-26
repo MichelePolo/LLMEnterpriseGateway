@@ -2024,7 +2024,7 @@ dependencies = [
 
 [[package]]
 name = "lgw-adapter-bifrost"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "async-trait",
  "axum",
@@ -2047,7 +2047,7 @@ dependencies = [
 
 [[package]]
 name = "lgw-adapter-common"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "bytes",
  "futures",
@@ -2064,7 +2064,7 @@ dependencies = [
 
 [[package]]
 name = "lgw-adapter-openai-compatible"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "async-trait",
  "axum",
@@ -2082,7 +2082,7 @@ dependencies = [
 
 [[package]]
 name = "lgw-canonical"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "jsonschema",
  "serde",
@@ -2092,7 +2092,7 @@ dependencies = [
 
 [[package]]
 name = "lgw-capability-tests"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "jsonschema",
  "lgw-canonical",
@@ -2103,7 +2103,7 @@ dependencies = [
 
 [[package]]
 name = "lgw-cli"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "clap",
  "hex",
@@ -2119,7 +2119,7 @@ dependencies = [
 
 [[package]]
 name = "lgw-config"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "aes-gcm",
  "aes-kw",
@@ -2138,7 +2138,7 @@ dependencies = [
 
 [[package]]
 name = "lgw-control-plane"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "aes-gcm",
  "anyhow",
@@ -2178,7 +2178,7 @@ dependencies = [
 
 [[package]]
 name = "lgw-dev-oidc"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -2197,7 +2197,7 @@ dependencies = [
 
 [[package]]
 name = "lgw-dialect-chat"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "lgw-canonical",
  "pretty_assertions",
@@ -2206,7 +2206,7 @@ dependencies = [
 
 [[package]]
 name = "lgw-dialect-embeddings"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "base64 0.23.1",
  "lgw-canonical",
@@ -2217,7 +2217,7 @@ dependencies = [
 
 [[package]]
 name = "lgw-dialect-messages"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "lgw-canonical",
  "pretty_assertions",
@@ -2227,7 +2227,7 @@ dependencies = [
 
 [[package]]
 name = "lgw-dialect-responses"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "lgw-canonical",
  "pretty_assertions",
@@ -2237,7 +2237,7 @@ dependencies = [
 
 [[package]]
 name = "lgw-egress"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "axum",
  "reqwest",
@@ -2248,7 +2248,7 @@ dependencies = [
 
 [[package]]
 name = "lgw-gateway"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -2294,7 +2294,7 @@ dependencies = [
 
 [[package]]
 name = "lgw-policy"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "cedar-policy",
  "lgw-config",
@@ -2305,7 +2305,7 @@ dependencies = [
 
 [[package]]
 name = "lgw-provider-probe"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "axum",
  "jsonschema",
@@ -2322,7 +2322,7 @@ dependencies = [
 
 [[package]]
 name = "lgw-spi"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "async-trait",
  "bytes",
