@@ -14,7 +14,7 @@ lavoro esplorativo dichiarato.
 | 5. Proof of concept verticale | Una chiave, Chat Completions in streaming via Bifrost verso Ollama e Anthropic, evento di consumo, traccia OpenTelemetry | Demo ripetibile con docker compose; misure di overhead | Fatto (Anthropic via passthrough di Bifrost e Ollama con l'adattatore nativo, come da [ADR-0018](adr/0018-bifrost-rotte-passthrough.md); [prova](development.md#prova-del-poc)) |
 | 5b. CLI di coding | Claude Code via Messages con inoltro fedele, Codex CLI via Responses, una CLI Chat Completions | Sessioni reali registrate funzionanti ([clients.md](clients.md#criteri-di-accettazione)) | Fatto (Codex e Aider verificati in sessioni reali; la prova reale di Claude Code, rinviata per mancanza di credito API, è riuscita nella 6.5 il 2026-12-15) |
 | 6. MVP | Tutte le funzioni del perimetro del primo rilascio ([vision.md](vision.md#perimetro)), in sei sotto-fasi | Un criterio per sotto-fase (sotto) | Fatto il 2026-12-16 (6.3 provata con Google, 6.4 sul PC il 2026-12-14, 6.5 e 6.6 il 2026-12-16; xAI solo con un provider finto, la prova vera passa alla 7.6) |
-| 7. Primo rilascio | Aggiornamenti senza fermare il traffico, credenziali dall'Admin API, chat nella console, sicurezza, più nodi, pacchetto e guida d'installazione per agenti ([ADR-0030](adr/0030-installazione-eseguibile-da-un-agente.md)), misure finali, configurazione iniziale in locale con Ollama e le CLI di coding ([ADR-0052](adr/0052-configurazione-iniziale-in-locale.md)) | Un criterio per sotto-fase (sotto); il primo rilascio pubblico chiude la fase | Fatto il 2026-12-21 con la 0.5.0, il primo rilascio pubblico. Restano due prove di Michele: Codex nella prova con un agente (7.5), xAI con la chiave vera e le tracce verso Bifrost (7.6) |
+| 7. Primo rilascio | Aggiornamenti senza fermare il traffico, credenziali dall'Admin API, chat nella console, sicurezza, più nodi, pacchetto e guida d'installazione per agenti ([ADR-0030](adr/0030-installazione-eseguibile-da-un-agente.md)), misure finali, configurazione iniziale in locale con Ollama e le CLI di coding ([ADR-0052](adr/0052-configurazione-iniziale-in-locale.md)) | Un criterio per sotto-fase (sotto); il primo rilascio pubblico chiude la fase | Fatto il 2026-12-21 con la 0.5.0, il primo rilascio pubblico. Restano due prove di Michele: Codex nella prova con un agente (7.5), xAI con la chiave vera (7.6). Le tracce verso Bifrost sono fatte dal 2026-12-26 |
 | 8. Verificabilità | Vincoli dichiarati dall'applicazione e ricevuta di ogni richiesta ([ADR-0054](adr/0054-vincoli-della-richiesta-e-ricevuta.md)), prova di confinamento con `lgw confine` ([ADR-0055](adr/0055-prova-di-confinamento.md)), prove di capacità, operazioni da agente, inoltro dei campi sconosciuti | Un criterio per sotto-fase (sotto); un'applicazione reale usa vincoli e ricevute e passa la prova di confinamento nella sua CI | In corso: ADR 0054 e 0055 accettati il 2026-12-24; la 8.1 e la 8.2 fatte lo stesso giorno, chiuse con un'applicazione di Michele: una sessione reale per la 8.1, la prova di confinamento nella sua CI per la 8.2; la 8.3 è partita con l'ADR 0056, accettato il 2026-12-25, e si è chiusa lo stesso giorno con la 0.8.0 e una sessione sul PC di Michele con tre modelli Ollama; la 8.4 è partita con l'ADR 0057, accettato il 2026-12-25, e si è chiusa lo stesso giorno con `lgw diagnose` e `lgw verify`, verificati dalla prova della guida in CI e rilasciati con la 0.9.0; la 8.5 è partita con l'ADR 0058, accettato il 2026-12-25, e si è chiusa lo stesso giorno con il codice dei campi inoltrati, verificato in CI con un server finto |
 
 ## Prossimo passo consigliato
@@ -22,8 +22,8 @@ lavoro esplorativo dichiarato.
 **Le due prove che restano della fase 7**, che Michele fa nella settimana del
 2026-12-28: Codex nella prova con un
 agente ([7.5](#fase-75-pacchetto-rilascio-e-guida-per-agenti)), con il suo login di
-OpenAI, e xAI con una chiave vera, insieme alle tracce verso il sidecar Bifrost
-([7.6](#fase-76-misure-e-prove-finali)). Le correzioni che ne escono vanno in rilasci
+OpenAI, e xAI con una chiave vera ([7.6](#fase-76-misure-e-prove-finali)). Le tracce
+verso il sidecar Bifrost sono fatte e provate il 2026-12-26. Le correzioni che ne escono vanno in rilasci
 0.5.x.
 
 **In parallelo, la [fase 8](#fase-8-verificabilità)**, scelta di Michele del 2026-12-23,
@@ -577,8 +577,8 @@ Chiusa il 2026-12-21 con la 0.5.0, il primo rilascio pubblico, scelta di Michele
 stesso giorno. Prima ci sono stati rilasci di prova: la 0.2.0 privata, poi la 0.3.0, la
 0.3.1, la 0.4.0 e la 0.4.1, pubbliche con il repository. Tutte le sotto-fasi hanno
 soddisfatto il loro criterio di uscita, salvo due prove che Michele fa dopo il rilascio:
-Codex nella prova con un agente della 7.5, e xAI con la chiave vera e le tracce verso
-Bifrost della 7.6. Il piano, com'era:
+Codex nella prova con un agente della 7.5, e xAI con la chiave vera della 7.6. Le tracce
+verso Bifrost, la terza, sono state fatte il 2026-12-26. Il piano, com'era:
 
 Scelta di Michele del 2026-12-16: la fase 7 completa. Rende il gateway installabile e
 aggiornabile da altri, e chiude le domande aperte che bloccavano il primo rilascio. Chi
@@ -1365,6 +1365,15 @@ repository è pubblico, e la guida non chiede token
 - xAI con una chiave vera: Bifrost fedele, poi le capacità `supports_n` e
   `supports_freeform_tools`. La chiave la inserisce Michele.
 - La propagazione delle tracce verso il sidecar Bifrost ([observability.md](observability.md)).
+  Fatta il 2026-12-26: la prova ha trovato che il nodo non mandava il contesto. Ora le
+  richieste a Bifrost portano `traceparent` quando il nodo esporta le tracce. Provata con
+  un Bifrost v2.9.1 con il plugin `otel` e un Jaeger, usa e getta, davanti all'Ollama del
+  PC. Dieci richieste, sulle tre strade di Bifrost, intere, in streaming e rifiutate prima
+  del provider, sono finite ognuna in una traccia sola, con lo span del nodo come genitore
+  di quelli di Bifrost. La prova ha anche visto che le rotte passthrough passano il
+  `traceparent` al provider: un identificativo casuale per tentativo, scritto in
+  [security.md](security.md#minacce-principali-prima-lista) e controllato dallo script
+  delle chiavi dirette.
 - La visibilità di repository, release e immagini: pubblici da subito, scelta di Michele
   del 2026-12-20, quando le run del repository privato si sono fermate per i minuti finiti
   ([ADR-0050](adr/0050-repository-pubblico-da-subito.md)). L'email resta nella
@@ -1384,7 +1393,8 @@ con la chiave vera e le due domande aperte su xAI si chiudono. Dopo la 7.7 esce 
 rilascio pubblico.
 
 **Stato (2026-12-21):** fatti misure, visibilità e licenza. xAI con la chiave vera e le
-tracce verso Bifrost restano a Michele, dopo il primo rilascio pubblico, la 0.5.0.
+tracce verso Bifrost restano a Michele, dopo il primo rilascio pubblico, la 0.5.0. Le
+tracce si sono fatte il 2026-12-26 senza la chiave: la prova passa da Ollama. Resta xAI.
 
 ### Fase 7.7: configurazione iniziale in locale (fatta)
 

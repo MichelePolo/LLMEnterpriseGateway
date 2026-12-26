@@ -2035,10 +2035,14 @@ dependencies = [
  "lgw-dialect-messages",
  "lgw-dialect-responses",
  "lgw-spi",
+ "opentelemetry",
+ "opentelemetry_sdk",
  "reqwest",
  "serde_json",
  "tokio",
  "tracing",
+ "tracing-opentelemetry",
+ "tracing-subscriber",
 ]
 
 [[package]]
@@ -2050,10 +2054,12 @@ dependencies = [
  "lgw-canonical",
  "lgw-egress",
  "lgw-spi",
+ "opentelemetry",
  "reqwest",
  "serde_json",
  "tokio",
  "tracing",
+ "tracing-opentelemetry",
 ]
 
 [[package]]

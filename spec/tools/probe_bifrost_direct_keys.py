@@ -11,6 +11,10 @@ stops telling the truth (`header-provided` exactly when the direct key arrived):
 relies on it, streams included (the header comes before the first event). The model listing
 does not send that header (v2.9.1): the probe checks it stays that way, so a change shows up.
 
+Trace context (docs/observability.md): the node sends `traceparent` to Bifrost. The passthrough
+routes hand it on to the provider unchanged, the unified route does not (v2.9.1): the probe
+checks both, so a change shows up.
+
 Model listings (rule 10): with a direct key Bifrost's own `/v1/models?provider=` reaches the
 provider with that key but answers an empty list, while the passthroughs give the provider's
 native list, query string included, and do say `header-provided`. The probe checks both, so a
@@ -62,7 +66,8 @@ class Upstream(BaseHTTPRequestHandler):
         if int(h.get("content-length", 0) or 0):
             body = json.loads(self.rfile.read(int(h["content-length"])) or b"{}")
         cred = next((f"{n}: {h[n]}" for n in ("authorization", "x-api-key", "x-goog-api-key") if h.get(n)), "none")
-        SEEN.append({"path": self.path, "cred": cred, "x_bf": [k for k in h if k.startswith("x-bf")]})
+        SEEN.append({"path": self.path, "cred": cred, "x_bf": [k for k in h if k.startswith("x-bf")],
+                     "traceparent": h.get("traceparent")})
         p, now = self.path.split("?")[0], int(time.time())
         if body.get("stream") or ":streamGenerateContent" in p:
             return self._stream(stream_events(p, now))
@@ -134,6 +139,8 @@ def bifrost_image(compose="deploy/dev/compose.yaml"):
 
 
 DK = {"x-bf-direct-key": "true"}
+# The W3C trace context the node sends with every request to Bifrost.
+TRACEPARENT = "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01"
 MSG = [{"role": "user", "content": "hi"}]
 # name, method, path, body, headers, family of the expected direct key
 INFERENCE = [
@@ -283,9 +290,15 @@ def main():
                     expect(status == 404, f"nessun registro delle richieste: /api/logs HTTP {status}")
                 if allow:
                     for rname, method, path, body, headers, fam in ROUTES:
-                        status, rk, seen, raw = check(base, rname, method, path, body, {**DK, **headers})
+                        status, rk, seen, raw = check(base, rname, method, path, body,
+                                                      {**DK, **headers, "traceparent": TRACEPARENT})
                         expect(status == 200 and f"direct-{fam}" in seen["cred"] and not seen["x_bf"],
                                f"{rname}: HTTP {status}, upstream {seen['cred']!r}, x-bf {seen['x_bf']}")
+                        if method == "POST":
+                            handed_on = "_passthrough/" in path
+                            expect(seen.get("traceparent") == (TRACEPARENT if handed_on else None),
+                                   f"{rname}: traceparent al fornitore {seen.get('traceparent')!r}, atteso "
+                                   + ("lo stesso del nodo" if handed_on else "nessuno"))
                         if method == "GET":
                             names = listed(raw)
                             if "_passthrough/" in path:
