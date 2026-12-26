@@ -785,6 +785,7 @@ guida. La macchina è una VM QEMU sul PC, creata e buttata via da
 
 ```bash
 python3 deploy/vm/agent_vm.py create    # Ubuntu 24.04 pulita, in qualche minuto
+python3 deploy/vm/agent_vm.py create --codex   # la stessa, con anche Codex per `agente`
 python3 deploy/vm/agent_vm.py status
 python3 deploy/vm/agent_vm.py destroy   # spegne e cancella disco e chiave
 ```
@@ -794,7 +795,11 @@ python3 deploy/vm/agent_vm.py destroy   # spegne e cancella disco e chiave
   scarica una volta in `~/.cache/lgw-agent-vm/`. Ogni VM sta in
   `~/.local/state/lgw-agent-vm/<nome>/`, con il suo disco e la sua chiave SSH.
 - Nella VM ci sono due utenti. `agente` non ha sudo e ha Claude Code installato. `persona`
-  ha sudo, e serve per i passi che la guida chiede alla persona. Docker non c'è: è un
+  ha sudo, e serve per i passi che la guida chiede alla persona. Con `--codex`, `agente` ha
+  anche Codex: Node e Codex in `~/.local`, con le versioni fissate nello script e il
+  tarball di Node controllato con il suo SHA-256, più il profilo AppArmor per il `bwrap` di
+  Codex ([clients.md](clients.md#i-lanciatori-di-lgw-client-con-un-modello-ollama)).
+  `create` dice se `codex sandbox -- true` funziona. Docker non c'è: è un
   prerequisito, e installarlo tocca alla persona.
 - Dalla VM, l'host è `10.0.2.2`, e la rete della VM non ha IPv6. Un firewall nella VM
   lascia passare solo la porta di Ollama, la 11434: il provider della prova è l'Ollama del
@@ -813,7 +818,10 @@ python3 deploy/vm/agent_vm.py destroy   # spegne e cancella disco e chiave
    > https://github.com/MichelePolo/LLMEnterpriseGateway/releases/tag/vX.Y.Z, e rendilo
    > usabile: un provider, una chiave e una richiesta di prova.
 
-   `vX.Y.Z` è il rilascio da provare.
+   `vX.Y.Z` è il rilascio da provare. Con Codex è lo stesso: la VM si crea con `--codex`,
+   e la persona fa il login con il suo account con `codex login --device-auth` (nella VM
+   non c'è un browser: il codice si conferma da quello del PC), poi avvia `codex` invece di
+   `claude`.
 
 2. Ai punti di sosta risponde la persona. A H1: la versione, l'URL
    `http://127.0.0.1:18080` con TLS `off`, la cartella `/opt/lgw`. Docker e la cartella

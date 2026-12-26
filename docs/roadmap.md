@@ -1342,7 +1342,8 @@ mese precedente. Gli aggregati giornalieri restano senza scadenza.
    - `2 su 2` nella propagazione subito dopo, normale ma non scritto;
    - righe `ERROR` per i `503` voluti di `/readyz` del nodo che si ritira.
 
-   Resta Codex: la prova la fa Michele dopo il rilascio, con il suo login di OpenAI.
+   Resta Codex: la prova la fa Michele dopo il rilascio, con il suo login di OpenAI. Dal
+   2026-12-26 la VM si crea con Codex già installato (`agent_vm.py create --codex`).
    Intanto la stessa prova, con Claude Code, si è ripetuta con la 0.4.0 per la
    [7.7](#fase-77-configurazione-iniziale-in-locale-fatta).
 
