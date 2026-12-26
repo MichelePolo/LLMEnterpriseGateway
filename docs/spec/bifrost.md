@@ -311,6 +311,12 @@ compreso, è un tmpfs, e Bifrost non ha volumi.
       Con la configurazione dell'installazione non ce ne sono: risponde
       `provider_not_configured`.
 
+14. **Contesto della traccia** (dalla 7.6, [observability.md](../observability.md)). Con
+    l'export delle tracce acceso, ogni richiesta a Bifrost porta `traceparent` e
+    `tracestate` dello span del tentativo: con il plugin `otel` acceso, le span di Bifrost
+    entrano nella traccia del nodo. Le rotte passthrough li passano al fornitore così come
+    arrivano, la rotta unificata no (v2.9.1).
+
 **Stato dell'adattatore (2026-12-17).** Con traduzione dal modello canonico: Anthropic verso
 `/anthropic_passthrough/v1/messages` e OpenAI verso
 `/openai_passthrough/v1/chat/completions` (lo stesso codice di traduzione dell'adattatore
@@ -334,7 +340,9 @@ python3 spec/tools/probe_bifrost_direct_keys.py
 ```
 
 Lo script fallisce se una rotta, anche in streaming, non usa la chiave diretta, se un
-header `x-bf-*` arriva al fornitore, se Bifrost smette di segnalare la chiave usata sulle
+header `x-bf-*` arriva al fornitore, se il `traceparent` del nodo smette di arrivargli
+intatto dalle rotte passthrough o comincia ad arrivargli dalla rotta unificata
+(regola 14), se Bifrost smette di segnalare la chiave usata sulle
 rotte di inferenza o se comincia a segnalarla sull'elenco dei modelli (un cambio da
 recepire nell'adattatore). Il Bifrost senza chiavi memorizzate gira con il file
 dell'installazione, con la stessa disposizione del compose. Lo script fallisce anche se:

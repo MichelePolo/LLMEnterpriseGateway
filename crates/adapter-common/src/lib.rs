@@ -120,6 +120,7 @@ pub struct Upstream {
     family: ProviderFamily,
     headers: reqwest::header::HeaderMap,
     expect: Option<Expected>,
+    trace: bool,
 }
 
 #[derive(Clone)]
@@ -135,6 +136,7 @@ impl std::fmt::Debug for Upstream {
         f.debug_struct("Upstream")
             .field("headers", &self.headers.keys().collect::<Vec<_>>())
             .field("expect", &self.expect.as_ref().map(|e| e.header))
+            .field("trace", &self.trace)
             .finish()
     }
 }
@@ -146,7 +148,17 @@ impl Upstream {
             family,
             headers: reqwest::header::HeaderMap::new(),
             expect: None,
+            trace: false,
         }
+    }
+
+    /// Adds the W3C trace context of the current span (`traceparent`, `tracestate`) to every
+    /// request, so that a proxy which records traces, such as the Bifrost sidecar, joins the
+    /// gateway's trace (docs/observability.md). Nothing is added while the node exports no
+    /// traces: there is no propagator and no span context then.
+    pub fn propagate_trace(mut self) -> Self {
+        self.trace = true;
+        self
     }
 
     /// Adds a header to every request. A `secret` value is marked sensitive, so the HTTP
@@ -188,9 +200,16 @@ impl Upstream {
         self
     }
 
-    /// `rb` with the headers, which replace any of the same name.
+    /// `rb` with the headers, which replace any of the same name, and the trace context
+    /// when [`Upstream::propagate_trace`] asked for it.
     pub fn apply(&self, rb: reqwest::RequestBuilder) -> reqwest::RequestBuilder {
-        rb.headers(self.headers.clone())
+        let rb = rb.headers(self.headers.clone());
+        if !self.trace {
+            return rb;
+        }
+        trace_context()
+            .into_iter()
+            .fold(rb, |rb, (k, v)| rb.header(k, v))
     }
 
     /// [`send`] with the headers applied and the response headers checked.
@@ -216,6 +235,16 @@ impl Upstream {
         }
         Err(err)
     }
+}
+
+/// The headers that carry the current span's context, written by the global propagator: the
+/// node installs the W3C one only when it exports traces, so otherwise this is empty.
+fn trace_context() -> HashMap<String, String> {
+    use tracing_opentelemetry::OpenTelemetrySpanExt as _;
+    let cx = tracing::Span::current().context();
+    let mut headers = HashMap::new();
+    opentelemetry::global::get_text_map_propagator(|p| p.inject_context(&cx, &mut headers));
+    headers
 }
 
 fn error(

@@ -1,7 +1,8 @@
 //! Logs, traces and metrics. Traces and metrics are exported with OTLP over HTTP only when
 //! the standard `OTEL_EXPORTER_OTLP_ENDPOINT` (or the per-signal `..._TRACES_ENDPOINT`,
 //! `..._METRICS_ENDPOINT`) variable is set: the backend is the installer's choice
-//! (docs/observability.md).
+//! (docs/observability.md). With trace export, the requests to the Bifrost sidecar carry
+//! the W3C trace context.
 
 use opentelemetry::trace::TracerProvider as _;
 use opentelemetry_sdk::Resource;
@@ -83,6 +84,11 @@ pub fn init() -> anyhow::Result<Telemetry> {
     });
     tracing_subscriber::registry().with(fmt).with(otel).init();
     if tracer.is_some() {
+        // W3C trace context on the requests to the Bifrost sidecar, so that its spans join
+        // ours (lgw_adapter_common::Upstream::propagate_trace). Without export, no propagator.
+        opentelemetry::global::set_text_map_propagator(
+            opentelemetry_sdk::propagation::TraceContextPropagator::new(),
+        );
         tracing::info!("OpenTelemetry trace export enabled (OTLP/HTTP)");
     }
     if meter.is_some() {

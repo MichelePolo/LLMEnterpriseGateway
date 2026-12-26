@@ -31,8 +31,24 @@ a qualunque backend. Niente di tutto questo sta nel percorso sincrono della rich
   `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT`), con OTLP su HTTP. In sviluppo il profilo `observability` del compose avvia un collector
   OpenTelemetry, che manda le tracce a Jaeger e mostra le metriche in formato Prometheus.
 - Oggi c'è uno span per ogni tentativo verso un provider. Uno span per l'intera richiesta,
-  con figli per filtri, routing e tentativi, verrà dopo. La propagazione della traccia
-  verso il sidecar Bifrost è ancora da verificare (fase 7.6).
+  con figli per filtri, routing e tentativi, verrà dopo.
+- Dalla fase 7.6 le richieste al sidecar Bifrost portano il contesto W3C dello span del
+  tentativo (`traceparent`, `tracestate`), solo con l'export delle tracce acceso. Con il
+  suo plugin `otel` acceso, Bifrost aggancia le sue span a quella del nodo: lo span HTTP
+  della rotta, quello della chiamata al modello (`chat …`, `passthrough …`,
+  `passthrough_stream …`) e uno per ogni plugin, circa venti per richiesta. Verificato il
+  2026-12-26 con Bifrost v2.9.1, sulle tre strade (passthrough Chat Completions di
+  OpenAI, rotta unificata, passthrough Messages di Claude Code in inoltro fedele), con
+  richieste intere, in streaming e rifiutate da Bifrost prima del provider. La
+  configurazione dell'installazione non accende il plugin
+  ([domande aperte](open-questions.md#installazione)). Verso le altre destinazioni il
+  nodo non manda il contesto.
+- Le rotte passthrough di Bifrost passano `traceparent` e `tracestate` al provider così
+  come arrivano; la rotta unificata no. Il provider vede un identificativo casuale per
+  tentativo, perché ogni tentativo è la radice di una traccia nuova: nessun dato, nessun
+  legame tra richieste diverse ([sicurezza](security.md#minacce-principali-prima-lista)).
+  Lo script delle chiavi dirette controlla che Bifrost continui così
+  ([bifrost.md](spec/bifrost.md#ripetere-la-verifica)).
 - Export via OTLP verso un collector; il backend è scelta di chi installa.
 - Le metriche servono al monitoraggio di chi installa: la console e il piano di controllo
   non le leggono. Lo stato di salute dei provider in console si calcola dal ledger

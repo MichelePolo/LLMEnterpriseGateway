@@ -67,12 +67,13 @@ pub(crate) fn direct_key_headers(family: ProviderFamily, key: &str) -> [(&'stati
     [("x-bf-direct-key", "true".to_string()), header]
 }
 
-/// What every inference request to `d` carries: its credential as a direct key, and the
-/// requirement that Bifrost says it used that key; a response served with one of Bifrost's
-/// own keys is refused before its body is read. Without a credential nothing is added and
-/// Bifrost uses its own keys, if it has any.
+/// What every inference request to `d` carries: the trace context, so that Bifrost's spans
+/// join the gateway's trace when its OpenTelemetry plugin is on; its credential as a direct
+/// key, and the requirement that Bifrost says it used that key; a response served with one
+/// of Bifrost's own keys is refused before its body is read. Without a credential no key is
+/// added and Bifrost uses its own keys, if it has any.
 fn upstream(d: &Deployment) -> Result<Upstream, CanonicalError> {
-    let mut up = Upstream::new(d.family);
+    let mut up = Upstream::new(d.family).propagate_trace();
     let Some(c) = &d.credential else {
         return Ok(up);
     };
@@ -1326,5 +1327,55 @@ data: [DONE]\n\n";
         assert_eq!(code(err).as_deref(), Some(DIRECT_KEYS_DISABLED));
         // A provider without a credential uses Bifrost's keys by design.
         adapter.complete(&deployment(), request()).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn requests_carry_the_trace_context_only_while_traces_are_exported() {
+        use opentelemetry::trace::{TraceContextExt as _, TracerProvider as _};
+        use tracing::Instrument as _;
+        use tracing_opentelemetry::OpenTelemetrySpanExt as _;
+        use tracing_subscriber::layer::SubscriberExt as _;
+
+        let (base, seen) = keyed_bifrost("header-provided").await;
+        let adapter = BifrostAdapter::new(BifrostConfig { base_url: base });
+        let raw = || RawRequest {
+            dialect: Dialect::Messages,
+            path: "/v1/messages".into(),
+            body: r#"{"model":"claude-haiku-4-5","max_tokens":5,"messages":[]}"#.into(),
+            headers: Default::default(),
+        };
+        // A node without trace export: no OpenTelemetry layer, no context to send.
+        adapter.complete(&deployment(), request()).await.unwrap();
+
+        // A node with trace export: the span of the attempt is the parent Bifrost sees.
+        let provider = opentelemetry_sdk::trace::SdkTracerProvider::builder().build();
+        let subscriber = tracing_subscriber::registry()
+            .with(tracing_opentelemetry::layer().with_tracer(provider.tracer("test")));
+        let _guard = tracing::subscriber::set_default(subscriber);
+        opentelemetry::global::set_text_map_propagator(
+            opentelemetry_sdk::propagation::TraceContextPropagator::new(),
+        );
+        let span = tracing::info_span!("chat");
+        let parent = span.context().span().span_context().clone();
+        assert!(parent.is_valid());
+        adapter
+            .complete(&deployment(), request())
+            .instrument(span.clone())
+            .await
+            .unwrap();
+        adapter
+            .forward(&deployment(), raw())
+            .instrument(span.clone())
+            .await
+            .unwrap();
+        // Outside any span there is still nothing to send.
+        adapter.complete(&deployment(), request()).await.unwrap();
+
+        let seen = seen.lock().unwrap();
+        assert!(seen[0].get("traceparent").is_none());
+        let expected = format!("00-{}-{}-01", parent.trace_id(), parent.span_id());
+        assert_eq!(seen[1]["traceparent"], expected.as_str());
+        assert_eq!(seen[2]["traceparent"], expected.as_str());
+        assert!(seen[3].get("traceparent").is_none());
     }
 }

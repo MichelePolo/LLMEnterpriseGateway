@@ -63,13 +63,14 @@ esce dalla memoria; strumenti a testo libero evitati a monte con `supports_freef
 ## Installazione
 
 I quattro limiti trovati provando la guida sono risolti: la [roadmap](roadmap.md) dice
-come. Restano tre domande per dopo il primo rilascio:
+come. Restano quattro domande per dopo il primo rilascio:
 
 | Domanda | Blocca | Note |
 | --- | --- | --- |
 | Immagini e `lgw` per arm64 | Dopo il primo rilascio | Solo amd64 nella 7.5 ([ADR-0045](adr/0045-rilasci-release-please-e-immagini.md)). Con il repository pubblico i runner arm standard di GitHub sono gratuiti ([ADR-0050](adr/0050-repository-pubblico-da-subito.md)) |
 | Attestazioni di provenienza delle immagini e di `lgw` | Dopo il primo rilascio | Con il repository privato richiedevano GitHub Enterprise; da pubblico sono possibili ([ADR-0050](adr/0050-repository-pubblico-da-subito.md)). Oggi c'è `SHA256SUMS` nella release ([ADR-0045](adr/0045-rilasci-release-please-e-immagini.md)) |
 | Nodi su altri host: la pagina della guida, con l'URL pubblico in HTTPS e Valkey condiviso | Dopo il primo rilascio | L'installazione della 7.5 è su un host solo ([ADR-0043](adr/0043-installazione-di-produzione-con-caddy-e-slot.md)) |
+| Le span di Bifrost nell'installazione: accendere il suo plugin `otel` quando il nodo esporta le tracce, e con quale indirizzo del collector? | No | Il nodo manda già il contesto, e con il plugin acceso le span di Bifrost entrano nella sua traccia, verificato il 2026-12-26 ([observability.md](observability.md)). Ma `bifrost-config.json` non ha il plugin, e Bifrost si configura solo da quel file ([ADR-0034](adr/0034-bifrost-configurato-da-file-senza-chiavi-e-senza-registro.md)) |
 
 ## Rilascio pubblico
 
