@@ -2,7 +2,9 @@
 """A throwaway QEMU VM for the agent test of the installation guide (phase 7.5, step 8).
 
 The VM is a clean Ubuntu 24.04 with two users and nothing else installed:
-- `agente`, without sudo, where the coding agent works (Claude Code is preinstalled);
+- `agente`, without sudo, where the coding agent works (Claude Code is preinstalled, and
+  with `create --codex` also Codex: Node and Codex in ~/.local, pinned and checked, plus the
+  AppArmor profile its `bwrap` needs on Ubuntu, docs/clients.md);
 - `persona`, with sudo, for what the guide asks the person to do: install Docker, add
   `agente` to the `docker` group, create /opt/lgw.
 
@@ -14,7 +16,7 @@ in the guest. The only host-side closure of QEMU's user networking, `restrict=on
 also cut the Internet the agent needs. The SSH port and the public URL's port are forwarded from the host's
 127.0.0.1, so the console opens in the host's browser at the same URL as in the guest.
 
-    python3 deploy/vm/agent_vm.py create
+    python3 deploy/vm/agent_vm.py create             # --codex for Codex too
     python3 deploy/vm/agent_vm.py ssh agente
     python3 deploy/vm/agent_vm.py ssh persona -- sudo docker ps
     python3 deploy/vm/agent_vm.py status
@@ -54,6 +56,25 @@ STATE = (
     Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local" / "state")
     / "lgw-agent-vm"
 )
+
+# `create --codex`: Node (the LTS, checked against its pinned SHA-256) and Codex from npm,
+# both in agente's ~/.local, without sudo, as the 7.7 test did.
+NODE_VERSION = "v26.15.1"
+NODE_FILE = f"node-{NODE_VERSION}-linux-x64.tar.xz"
+NODE_URL = f"https://nodejs.org/dist/{NODE_VERSION}/{NODE_FILE}"
+NODE_SHA256 = "382e7f8a496c242fcfa2063d23d7904cb5b0629a6cb059e26548f047511e41ae"
+CODEX_VERSION = "0.180.0"
+
+# Ubuntu 24.04 restricts unprivileged user namespaces, and Codex's own `bwrap` has no
+# AppArmor profile: every command of the model would fail. The narrowest remedy gives user
+# namespaces to that `bwrap` only (docs/clients.md, "Codex su Ubuntu 23.10 e successive").
+CODEX_APPARMOR = """\
+set -e
+bwrap=$(find /home/agente/.local/lib/node_modules/@openai/codex -path '*/codex-resources/bwrap' -type f | head -n 1)
+test -n "$bwrap"
+printf 'abi <abi/4.0>,\\ninclude <tunables/global>\\n\\nprofile codex-bwrap %s flags=(unconfined) {\\n  userns,\\n}\\n' "$bwrap" > /etc/apparmor.d/codex-bwrap
+apparmor_parser -r /etc/apparmor.d/codex-bwrap
+"""
 
 USERS = ("agente", "persona")
 # What the guest sees of the host in QEMU's user networking (slirp).
@@ -162,7 +183,29 @@ def base_image() -> Path:
     return image
 
 
-def user_data(public_key: str) -> str:
+def codex_install() -> list[list[str]]:
+    """The cloud-init commands that install Codex for `agente`; any failure fails cloud-init."""
+    as_agente = lambda script: ["runuser", "-l", "agente", "-c", "set -e; " + script]
+    archive = f"/tmp/{NODE_FILE}"
+    top = NODE_FILE.removesuffix(".tar.xz")
+    return [
+        as_agente(
+            f"curl -fsSL {NODE_URL} -o {archive}; "
+            f"echo '{NODE_SHA256}  {archive}' | sha256sum -c --quiet -; "
+            f"mkdir -p ~/.local; "
+            f"tar -xJf {archive} -C ~/.local --strip-components=1 "
+            f"{top}/bin {top}/include {top}/lib {top}/share; "
+            f"rm {archive}"
+        ),
+        as_agente(
+            'export PATH="$HOME/.local/bin:$PATH"; '
+            f"npm install -g --prefix ~/.local --no-fund --no-audit @openai/codex@{CODEX_VERSION}"
+        ),
+        ["sh", "-c", CODEX_APPARMOR],
+    ]
+
+
+def user_data(public_key: str, codex: bool = False) -> str:
     """cloud-init's configuration. JSON is YAML, so no YAML library and no quoting rules."""
     users = [
         {
@@ -187,7 +230,8 @@ def user_data(public_key: str) -> str:
         "users": users,
         "ssh_pwauth": False,
         "package_update": True,
-        "packages": ["nftables"],
+        # Node needs libatomic, missing from the cloud image.
+        "packages": ["nftables", *(["libatomic1"] if codex else [])],
         "write_files": [
             {"path": "/etc/lgw-vm.nft", "content": FIREWALL, "permissions": "0644"},
             {
@@ -202,16 +246,17 @@ def user_data(public_key: str) -> str:
             ["systemctl", "daemon-reload"],
             ["systemctl", "enable", "--now", "lgw-vm-firewall.service"],
             ["runuser", "-l", "agente", "-c", "curl -fsSL https://claude.ai/install.sh | bash"],
+            *(codex_install() if codex else []),
         ],
     }
     return "#cloud-config\n" + json.dumps(config, indent=2) + "\n"
 
 
-def seed_iso(vm: Path, public_key: str) -> Path:
+def seed_iso(vm: Path, public_key: str, codex: bool = False) -> Path:
     """The NoCloud seed: a small ISO labelled `cidata` with user-data and meta-data."""
     seed = vm / "seed.iso"
     with tempfile.TemporaryDirectory() as tmp:
-        (Path(tmp) / "user-data").write_text(user_data(public_key))
+        (Path(tmp) / "user-data").write_text(user_data(public_key, codex))
         (Path(tmp) / "meta-data").write_text(
             f"instance-id: lgw-agent-{secrets.token_hex(4)}\nlocal-hostname: lgw-agent\n"
         )
@@ -333,7 +378,7 @@ def create(args: argparse.Namespace) -> None:
          str(vm / "disk.qcow2"), f"{args.disk}G"],
         check=True,
     )
-    seed = seed_iso(vm, (vm / "id_ed25519.pub").read_text().strip())
+    seed = seed_iso(vm, (vm / "id_ed25519.pub").read_text().strip(), args.codex)
     (vm / "vm.json").write_text(
         json.dumps({"ssh_port": args.ssh_port, "forward": args.forward}) + "\n"
     )
@@ -361,6 +406,14 @@ def create(args: argparse.Namespace) -> None:
     ollama = remote(vm, "agente", f"curl -s -m 5 http://{HOST}:{OLLAMA_PORT}/api/version")
     me = Path(sys.argv[0])
     say(f"Pronta. Claude Code per `agente`: {claude.stdout.strip() or 'non trovato'}.")
+    if args.codex:
+        codex = remote(vm, "agente", "bash -lc 'codex --version'")
+        sandbox = remote(vm, "agente", "bash -lc 'codex sandbox -- true'")
+        say(
+            f"  Codex per `agente`: {codex.stdout.strip() or 'non trovato'}, sandbox "
+            + ("funzionante" if sandbox.returncode == 0 else f"in errore: {sandbox.stderr.strip()}")
+            + ". Il login lo fa la persona, nella VM: `codex login --device-auth`."
+        )
     say(f"  agente:  python3 {me} ssh agente")
     say(f"  persona: python3 {me} ssh persona")
     for port in args.forward:
@@ -425,6 +478,11 @@ def main() -> int:
         "--forward", type=int, action="append",
         help="porta inoltrata da 127.0.0.1 dell'host alla stessa porta della VM "
         "(ripetibile; default: 18080, per l'URL pubblico http://127.0.0.1:18080)",
+    )
+    new.add_argument(
+        "--codex", action="store_true",
+        help=f"anche Codex {CODEX_VERSION} per `agente`, con Node {NODE_VERSION} e il "
+        "profilo AppArmor per il suo bwrap",
     )
     new.add_argument("--cpus", type=int, default=4)
     new.add_argument("--memory", type=int, default=8192, help="MiB")
