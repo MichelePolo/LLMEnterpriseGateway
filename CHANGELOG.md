@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.12.0](https://github.com/MichelePolo/LLMEnterpriseGateway/compare/v0.11.0...v0.12.0) (2026-12-28)
+
+
+### Novità
+
+* **lgw:** configura le tracce OTLP di gateway e Bifrost su richiesta ([#191](https://github.com/MichelePolo/LLMEnterpriseGateway/issues/191)) ([2e9b4c3](https://github.com/MichelePolo/LLMEnterpriseGateway/commit/2e9b4c39d65a3039c497c7762124176f7d4cb2da))
+
 ## [0.11.0](https://github.com/MichelePolo/LLMEnterpriseGateway/compare/v0.10.0...v0.11.0) (2026-12-26)
 
 
