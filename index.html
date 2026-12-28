@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>LLM Enterprise Gateway</title>
-<meta name="description" content="Open-source LLM gateway for local and cloud models. Inspect routing, test constraints and check receipts.">
+<meta name="description" content="Verify local and cloud LLM routing with request receipts, confinement tests in CI and real model capability checks.">
 <meta name="theme-color" content="#ffffff">
 <script>
 (() => {
@@ -337,8 +337,8 @@ html[data-theme=dark]{color-scheme:dark;--ink:#f1f5ff;--text:#b8c6df;--blue:#8eb
 [data-theme=dark] .experiment{background:radial-gradient(var(--dot) .85px,transparent 1px) 0 0/17px 17px,var(--raised)}
 [data-theme=dark] .station :is(strong,small){background:var(--raised)}
 [data-theme=dark] .flow:not(.direct) #gateway .mark,[data-theme=dark] :is(#prompt,#ok),[data-theme=dark] #toggle[aria-checked=true] b{background:#315eea}
-[data-theme=dark] .station.good i,[data-theme=dark] .outcome.good{color:var(--green);background:#103329;border-color:#236453}
-[data-theme=dark] .station.bad i,[data-theme=dark] .outcome.bad{color:var(--red);background:#3a232b;border-color:#79404a}
+[data-theme=dark] .station.good i,[data-theme=dark] .lab .outcome.good{color:var(--green);background:#103329;border-color:#236453}
+[data-theme=dark] .station.bad i,[data-theme=dark] .lab .outcome.bad{color:var(--red);background:#3a232b;border-color:#79404a}
 [data-theme=dark] .terminal{background:#0a1222;border-top:1px solid var(--line)}
 [data-theme=dark] .device{background:radial-gradient(#395682 .8px,transparent 1px) 0 0/18px 18px,linear-gradient(145deg,#1d3257,#11223f)}
 [data-theme=dark] .kitchen{background:radial-gradient(#326460 .8px,transparent 1px) 0 0/18px 18px,linear-gradient(145deg,#133d42,#0f2931)}
@@ -392,6 +392,118 @@ html[data-theme=dark]{color-scheme:dark;--ink:#f1f5ff;--text:#b8c6df;--blue:#8eb
 .models .either{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);color:var(--text);font-size:.82rem;font-weight:580}
 @media(min-width:741px) and (max-width:1100px){.models>div{padding:14px 5px}.models i{display:none}.models>div{justify-content:center;text-align:center}.models strong{font-size:.95rem}}
 @media(max-width:740px){.models{gap:7px;grid-template-columns:1fr;padding:8px}.models .either{position:static;transform:none;text-align:center}.models>div{padding:12px}.models i{display:flex}.models strong{font-size:1rem}.models p{margin:0}.shellBody pre{font-size:.84rem}}
+
+/* Verification and confinement */
+[hidden]{display:none!important}
+nav{gap:clamp(14px,1.7vw,28px)}
+.proof{padding:80px 0}
+.points{display:grid;grid-template-columns:repeat(6,1fr);gap:30px 22px;margin-top:34px}
+.points article{grid-column:span 2;display:flex;flex-direction:column;align-items:flex-start;min-width:0;padding:16px 10px 0 0}
+.points article:nth-child(-n+2){grid-column:span 3;padding:clamp(22px,2.7vw,38px);background:var(--soft);border:1px solid var(--stroke);border-radius:20px}
+.points article:nth-child(2){background:linear-gradient(125deg,#152856,#101c39);color:#fff;border-color:#263e72;--text:#d5e0fa;--blue:#9fc4ff}
+.ordinal{color:var(--blue);font:600 .91rem monospace;display:flex;align-items:center;gap:12px}
+.ordinal i{font-size:1.55rem}
+.points h3{margin:17px 0 10px;font-size:1.3rem}
+.points article:nth-child(-n+2) h3{font-size:clamp(1.34rem,2.15vw,1.95rem)}
+.points p{margin-bottom:20px}
+.points pre{margin:auto 0 20px;width:100%;padding:14px 0;color:var(--ink);font-size:.87rem;border-block:1px solid color-mix(in srgb,currentColor 16%,transparent)}
+.points article:nth-child(2) pre{color:#d7eaff}
+.points a,.finding a{margin-top:auto;color:var(--blue);font-size:.96rem;font-weight:625}
+.points pre+a{margin-top:0}
+.points a:hover,.finding a:hover,.source a:hover{text-decoration:underline}
+.lab .tabs{justify-content:space-between;gap:8px}
+.settings p{min-height:0;margin-bottom:16px}
+.settings #toggle,.settings #extra{display:flex;width:100%;align-items:center;text-align:left;justify-content:space-between;gap:12px;font-size:.95rem;font-weight:560;padding:14px 0;margin:0;border-top:1px solid var(--line)}
+.settings #toggle{margin-bottom:14px}
+#extra b{width:41px;border-radius:20px;background:#7888a1;flex:none;padding:3px}
+#extra b:before{display:block;content:'';border-radius:50%;width:18px;height:18px;background:white}
+#extra[aria-checked=true] b{background:#315eea}
+#extra[aria-checked=true] b:before{transform:translateX(17px)}
+#matrix{margin:auto 0;background:var(--surface);border-radius:14px;border:1px solid var(--line)}
+#matrix>div{display:grid;grid-template-columns:1.3fr 1fr 1fr;gap:8px;padding:17px;font-size:.94rem;overflow-wrap:anywhere}
+#matrix>div+div{border-top:1px solid var(--line)}
+#matrix b{color:var(--text);font-size:.85rem}
+.loss{color:var(--red)}.pass{color:var(--green)}
+.finding{display:flex;gap:18px;margin-top:32px;padding:6px 0 6px 24px;border-left:3px solid var(--blue)}
+.finding i,.fund i{color:var(--blue);font-size:1.3rem}
+.finding p{margin:6px 0;max-width:84ch;overflow-wrap:anywhere}
+#components{margin-top:64px;border-top:1px solid var(--line);padding-top:62px}
+.blueprint{margin-top:34px;background:radial-gradient(var(--dot) .8px,transparent 1px) 0 0/19px 19px,var(--raised);border:1px solid var(--line);padding:clamp(14px,2.45vw,32px);border-radius:20px;font-size:.91rem}
+.legend,.rail,.aux,.plane h3,.fund h3{display:flex;align-items:center;gap:12px}
+.legend,.rail,.aux{justify-content:center;flex-wrap:wrap}
+.legend{gap:10px 28px;margin-bottom:24px;font-weight:560}
+.legend span{display:flex;align-items:center;gap:7px}
+.legend span:before{content:"";width:12px;height:12px;border-radius:4px;background:var(--blue)}
+.legend span:nth-child(2):before{background:#8995a8}
+.legend span:nth-child(3):before{background:none;border:1.6px dashed var(--text)}
+.planes,.lanes,.notes,.parts{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.plane,.lanes>div{padding:20px;border:1px solid var(--stroke);border-radius:15px;background:var(--surface)}
+.plane h3,.lanes strong{color:var(--blue)}
+.plane h3{margin-bottom:14px;font-size:1.1rem}
+.parts{gap:8px}
+.parts>span,.chain>span,.aux>span,.ext,.lanes strong{display:flex;align-items:center;gap:9px;font-weight:570;background:var(--soft);border:1px solid var(--stroke);border-radius:8px;padding:10px}
+.blueprint b{font:600 .82rem monospace;color:var(--blue)}
+.blueprint .ext{background:var(--raised);color:var(--text);border-color:var(--line)}
+.blueprint .future{border:1.5px dashed var(--text);background:transparent;color:var(--text)}
+.ext b,.future b{color:inherit}
+.feed{color:var(--text);font-size:.85rem;margin-top:14px;text-align:center}
+.rail{margin:16px 0;font-weight:600}
+.core{border:1.5px solid var(--blue);box-shadow:0 6px 20px #2548c20e}
+.core .mark{width:23px;height:25px}
+.chain{display:grid;grid-template-columns:repeat(5,1fr);gap:24px}
+.chain>span{position:relative;justify-content:center;line-height:1.34}
+.chain>span:not(:last-child):after{position:absolute;content:'→';left:calc(100% + 6px);color:var(--blue);font-size:1.04rem}
+.aux{border-top:1px solid var(--line);margin-top:16px;padding-top:16px}
+.lanes{margin:16px 0}
+.lanes>div{display:flex;flex-direction:column;align-items:stretch;gap:7px}
+.lanes strong,.lanes span{justify-content:center;text-align:center}
+.lanes small{display:block;color:var(--blue);font-size:.82rem;text-align:center;font-weight:650;margin-bottom:3px}
+.obs>div{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:7px 0;border-top:1px solid var(--line)}
+.obs .ext{padding:5px 10px;font-size:.86rem}
+.notes{margin-top:30px;gap:32px}
+.notes p{margin-top:8px}
+.fund{margin-top:34px;display:grid;grid-template-columns:repeat(3,1fr);gap:32px}
+.fund ul{padding:0;list-style:none;margin:17px 0 0}
+.fund li{border-top:1px solid var(--line);display:flex;align-items:baseline;color:var(--text);gap:10px;padding:11px 0;font-size:.96rem}
+.fund li:before{content:'✓';color:var(--green);font-weight:680}
+@media(min-width:901px) and (max-width:1160px){
+ .bar{width:96%}.tools{gap:10px}nav{gap:12px}nav a{font-size:.82rem}.bar .gh span,#lang i{display:none}.bar .gh{padding:0 10px}.bar .brand{font-size:1.05rem}
+ .lab .tabs button{font-size:.91rem}.lab .tabs{padding:0 20px}
+}
+@media(max-width:1100px){
+ .parts{grid-template-columns:1fr}.chain{gap:20px}.chain>span{flex-direction:column;text-align:center;gap:5px}.chain>span:not(:last-child):after{top:36%;left:calc(100% + 4px)}
+ .fund{gap:18px}.fund h3{font-size:1.11rem}.fund li{font-size:.9rem}
+}
+@media(max-width:900px){
+ .settings{display:flex;gap:0;align-items:stretch}.settings #send{width:100%}.settings p{margin-bottom:12px}
+ .lab .tabs{padding:0 14px}.lab .tabs button{font-size:.83rem;gap:5px}
+ .points{gap:14px}.points article{font-size:.94rem}.points h3{font-size:1.15rem}
+ .fund{grid-template-columns:1fr;gap:30px}.fund li{font-size:1rem}
+ .plane,.lanes>div{padding:15px}.blueprint{font-size:.86rem}
+}
+@media(max-width:740px){
+ .proof{padding:52px 0}.points,.notes,.planes,.lanes{grid-template-columns:1fr}
+ .points article:nth-child(n){grid-column:1}.points article:nth-child(n+3){padding:20px 0 6px;border-top:1px solid var(--line)}
+ .points p{margin-bottom:12px}.points pre{font-size:.8rem;margin-bottom:15px}
+ .points h3{margin-top:10px;font-size:1.26rem}
+ .lab .tabs{display:grid;grid-template-columns:repeat(6,1fr);padding:0 6px;gap:0}
+ .lab .tabs button{grid-column:span 2;height:63px;font-size:clamp(.69rem,3vw,.84rem)}
+ .lab .tabs button:nth-child(n+4){grid-column:span 3}
+ .finding{padding:0 0 0 16px}.finding i{display:none}
+ #matrix{margin-top:16px}#matrix>div{padding:12px 9px;font-size:.82rem}#matrix b{font-size:.77rem}
+ .actions{flex-wrap:wrap}.actions .btn{font-size:.87rem;padding:0 12px}
+ #components{margin-top:38px;padding-top:40px}
+ .legend{align-items:flex-start;flex-direction:column;margin:4px 0 18px}
+ .chain{grid-template-columns:1fr;gap:22px}
+ .chain>span{flex-direction:row;gap:8px}.chain>span:not(:last-child):after{content:'↓';top:100%;left:49%}
+ .aux{display:grid;grid-template-columns:1fr;gap:8px}.aux>span{justify-content:center}
+ .rail{gap:5px;font-size:.8rem}.rail .ext{padding:7px}
+ .obs>div{align-items:flex-start;flex-direction:column;gap:6px;padding:10px 0}
+ .feed{text-align:left}.plane h3{font-size:1rem}
+ .blueprint{padding:12px}.notes{gap:22px}
+}
+
+@media (max-width:480px){.actions .btn{flex:1 1 auto}.actions{gap:9px}.settings,.experiment,.labBody,.terminal{min-width:0}.chain>span,.parts>span,.aux>span{overflow-wrap:anywhere}}
 </style>
 <!-- Inter Variable
 Copyright 2020 The Inter Project Authors (https://github.com/rsms/inter)
@@ -495,10 +607,11 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 <header><div class="wrap bar">
 <a class="brand" href="#main"><svg viewBox="0 0 44 46" class="mark" aria-hidden="true"><path d="M22 2 43 12.5 22 23 1 12.5Z M1 18l21 10.5L43 18v6L22 34.5 1 24zM1 29.5 22 40l21-10.5v5L22 45 1 34.5z" fill="currentColor"/></svg><span>LLM Gateway</span></a>
 <nav id="links">
-<a href="#architecture" data-en="Architecture">Architettura</a>
+<a href="#proof" data-en="Verification">Verificabilità</a>
 <a href="#demo">Demo</a>
-<a href="#coding" data-en="Coding assistants">Sviluppo</a>
-<a href="#apps" data-en="AI in apps">IA nelle app</a>
+<a href="#architecture" data-en="Architecture">Architettura</a>
+<a href="#features" data-en="Features">Funzionalità</a>
+<a href="#coding" data-en="Use cases">Casi d’uso</a>
 <a href="#docs" data-en="Resources">Risorse</a>
 </nav>
 <div class="tools"><button id="theme" aria-label="Tema scuro"><i data-i="moon"></i><i data-i="sun"></i></button><button id="lang" aria-label="Switch to English" title="Switch to English"><i data-i="globe"></i><span id="it">IT</span><em>/</em><span id="en">EN</span></button>
@@ -511,8 +624,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 <div class="lead">
 <div class="release"><a href="https://github.com/MichelePolo/LLMEnterpriseGateway/releases/tag/v0.12.0"><i data-i="tag"></i>v0.12.0</a><span>Open source <b>·</b> Apache 2.0</span></div>
 <h1>LLM Enterprise<br><span>Gateway</span></h1>
-<p data-en="One API for coding assistants and AI features in your apps. Choose local or cloud models and verify where your data goes.">Un’unica API per gli assistenti di sviluppo e le funzioni IA delle tue app. Scegli tra modelli locali e cloud e verifica dove vanno i dati.</p>
-<div class="actions"><a href="#demo" class="btn primary"><i data-i="play"></i><span data-en="Try the demo">Prova la demo</span></a><a href="#architecture" class="btn"><i data-i="route"></i><span data-en="Architecture">Architettura</span></a></div>
+<p  data-en="Connect your app to local and cloud models through one API. Verify where data goes and catch requests that bypass the gateway in CI.">Collega la tua app a modelli locali e cloud con una sola API. Verifica dove vanno i dati e scopri in CI se il codice aggira il gateway.</p><div class="actions"><a href="#demo" data-demo="1" class="btn primary"><i data-i="play"></i><span data-en="Test confinement">Prova il confinamento</span></a><a href="#architecture" class="btn"><i data-i="route"></i><span data-en="Architecture">Architettura</span></a></div>
 </div>
 <div class="visual"><svg class="art" viewBox="0 0 660 510" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><defs>
 <pattern id="grid" width="72" height="41.56" patternUnits="userSpaceOnUse"><path d="M0 0L72 41.56M72 0L0 41.56" stroke="#90a5d9" stroke-opacity=".35" stroke-width=".8"/></pattern>
@@ -541,6 +653,33 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 <span class="ollama"><svg viewBox="0 0 34 40" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linejoin="round" stroke-linecap="round"><path d="M5 22Q2 16 7 11Q5 -2 9 2Q12 4 12 10Q16 8 21 10Q23 0 26 2Q28 3 26 12Q31 16 29 23Q36 34 24 37Q17 39 10 37Q-1 35 5 22Z"/><circle cx="11" cy="21" r="1"/><circle cx="23" cy="21" r="1"/><ellipse cx="17" cy="29" rx="8" ry="6"/><path d="M15 27h4m-2 0v3m-2 1 2-1 2 1"/></svg>Ollama</span>
 <span class="vllm"><svg viewBox="0 0 33 32" fill="currentColor"><path d="M1 2h10l6 15L23 2h9L20 30h-7z"/><path opacity=".6" d="M1 2h10l6 15-4 13z"/></svg>vLLM</span>
 </div></div>
+<section id="proof" class="wrap proof"><div class="kicker"><i data-i="shield"></i><span  data-en="Verifiability">Verificabilità</span></div><h2  data-en="Where does your data actually go?">Dove vanno davvero i dati?</h2><p class="subtitle" data-en="Receipts describe requests that reach the gateway. A confinement test also catches attempts to bypass it.">Ogni ricevuta documenta una richiesta passata dal gateway. La prova di confinamento intercetta anche quelle che tentano di evitarlo.</p><div class="points"><article><div class="ordinal"><i data-i="route"></i> 01</div><h3  data-en="Constraints and receipts">Vincoli e ricevuta</h3><p  data-en="Require local processing for a single request. Preview the route without calling a model, then check the receipt for the number of attempts and whether they all stayed local.">Imponi il vincolo local per una singola richiesta. Controlla prima il piano senza chiamare i modelli, poi leggi sulla ricevuta quanti tentativi ha fatto il gateway e se sono rimasti tutti in locale.</p><pre>x-gateway-constraints: local
+↳ attempts=1, local=?1</pre><a href="#demo" data-demo="0"><span  data-en="Inspect the receipt">Leggi la ricevuta</span> ↗</a></article><article><div class="ordinal"><i data-i="shield"></i> 02</div><h3  data-en="Confinement test">Prova di confinamento</h3><p  data-en="Run tests in an isolated container with lgw confine. If your app tries to reach a provider directly, the test blocks the attempt and reports the host and port. Add --require-local to check receipts too.">Esegui i test in un container isolato con lgw confine. Se l’app cerca un provider diretto, il test blocca il tentativo e indica host e porta. Con --require-local controlla anche le ricevute.</p><pre>lgw confine --gateway-unavailable …
+↳ api.provider.example:443 · exit 7</pre><a href="#demo" data-demo="1"><span  data-en="Simulate a bypass">Simula un tentativo diretto</span> ↗</a></article><article><div class="ordinal"><i data-i="pulse"></i> 03</div><h3  data-en="Model capabilities">Capacità dei modelli</h3><p  data-en="Test tools, streaming, structured JSON, images and reasoning on the actual model. The console highlights differences from the catalog.">Prova strumenti, streaming, JSON con schema, immagini e ragionamento sul modello reale. La console evidenzia le differenze rispetto al catalogo.</p><a href="#demo" data-demo="2"><span  data-en="Compare capabilities">Confronta le capacità</span> ↗</a></article><article><div class="ordinal"><i data-i="terminal"></i> 04</div><h3  data-en="Agent operations">Gestione tramite agenti</h3><p  data-en="Agents can collect diagnostics without secrets using lgw diagnose and compare models before and after an upgrade with lgw verify.">Un agente può raccogliere una diagnosi senza segreti con lgw diagnose e confrontare i modelli prima e dopo un aggiornamento con lgw verify.</p><a href="#demo" data-demo="3"><span  data-en="Check an upgrade">Verifica un aggiornamento</span> ↗</a></article><article><div class="ordinal"><i data-i="code"></i> 05</div><h3  data-en="Parameter fidelity">Fedeltà dei parametri</h3><p  data-en="If a provider cannot handle a field, compatible mode reports the loss. Strict mode excludes the destination. Native mode requires the original format.">Se il provider non supporta un campo, la modalità compatible segnala la perdita. Con strict escludi la destinazione. Con native richiedi l’inoltro nel formato originale.</p><a href="#demo" data-demo="4"><span  data-en="Try strict mode">Prova la modalità strict</span> ↗</a></article></div></section><section id="demo" class="pale">
+<div class="wrap">
+<div class="kicker"><i data-i="pulse"></i><span data-en="Interactive demo">Demo interattiva</span></div>
+<h2  data-en="Test the gateway">Metti alla prova il gateway</h2><p class="subtitle" data-en="Browser simulation. Change a condition, run the test and compare outcomes. This demo uses sample data and never contacts a provider.">Simulazione nel browser. Cambia una condizione, esegui il test e confronta gli esiti. La demo usa dati di esempio e non contatta alcun provider.</p><div class="lab"><div class="tabs" role="group" aria-label="Scenario"><button data-s="0"><i data-i="route"></i><span  data-en="Receipt">Ricevuta</span></button><button data-s="1"><i data-i="shield"></i><span  data-en="Confinement">Confinamento</span></button><button data-s="2"><i data-i="pulse"></i><span  data-en="Capabilities">Capacità</span></button><button data-s="3"><i data-i="terminal"></i><span  data-en="Upgrade">Aggiornamento</span></button><button data-s="4"><i data-i="code"></i><span  data-en="Parameters">Parametri</span></button></div><div class="labBody">
+<div class="settings">
+<h3 id="scenario"></h3><p id="scenarioInfo"></p>
+<button role="switch" id="extra"><span></span><b></b></button><button role="switch" aria-checked="true" id="toggle"><span></span><b></b></button>
+<button id="send" class="btn primary"><i data-i="play"></i><span></span></button>
+</div>
+<div class="experiment">
+<div id="matrix" hidden></div><div class="flow" id="flow">
+<div class="station" id="app"><i data-i="code"></i><strong>App</strong></div>
+<div class="wire"></div>
+<div class="station" id="gateway"><svg viewBox="0 0 44 46" class="mark" aria-hidden="true"><path d="M22 2 43 12.5 22 23 1 12.5Z M1 18l21 10.5L43 18v6L22 34.5 1 24zM1 29.5 22 40l21-10.5v5L22 45 1 34.5z" fill="currentColor"/></svg><strong>Gateway</strong></div>
+<div class="fork"><svg viewBox="0 0 100 120" preserveAspectRatio="none"><path id="upper" d="M0 60H20Q40 60 40 40V20Q40 2 60 2H100"/><path id="lower" d="M0 60H20Q40 60 40 80V100Q40 118 60 118H100"/></svg></div>
+<div class="ends"><div class="station" id="local"><i data-i="server"></i><strong>Qwen</strong><small></small></div>
+<div class="station" id="cloud"><i data-i="cloud"></i><strong>Cloud</strong><small></small></div></div>
+<svg class="bypass" viewBox="0 0 400 175" preserveAspectRatio="none"><path d="M3 62V138Q3 158 24 158H378Q397 158 397 138V120"/></svg>
+</div>
+<div class="outcome" role="status" aria-live="polite"><b id="resultTitle"></b><span id="result"></span></div>
+</div></div>
+<div class="terminal"><div><span id="outputName"></span><button id="copy"><i data-i="copy"></i><span data-en="Copy">Copia</span></button></div><pre id="output"></pre></div>
+</div>
+<aside class="finding"><i data-i="shield"></i><div><h3  data-en="12 attempts before the first prompt">12 tentativi prima della prima domanda</h3><p  data-en="In a real test, an app tried to reach api.anthropic.com:443 to check login at startup. We made that check optional. With the check disabled, the CI test passed.">Durante un test reale, un’app ha provato a contattare api.anthropic.com:443 per controllare il login all’avvio. Abbiamo reso facoltativo il controllo e lo abbiamo disattivato nella prova in CI, che ora passa.</p><a data-file="docs/roadmap.md#fase-82-prova-di-confinamento-fatta"><span  data-en="Read the case study (Italian)">Leggi il caso documentato</span> ↗</a></div></aside><div class="source"><a data-file="examples/confine/README.md"><i data-i="github"></i><span data-en="Run the Python example">Esegui l’esempio Python</span></a><a data-file="docs/spec/inference-api.md#ricevuta" data-en="Receipt format">Formato della ricevuta</a></div>
+</div></section>
 <section class="wrap architecture" id="architecture">
 <div class="kicker"><i data-i="route"></i><span data-en="Software architecture">Architettura software</span></div>
 <h2 data-en="Where does the gateway fit?">Dove si colloca il gateway?</h2>
@@ -557,42 +696,40 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 <div class="returnPath"><i data-i="route"></i><p id="reply"></p></div>
 </div>
 <div class="source"><a href="#coding" id="followPath"></a><a data-file="docs/architecture/request-flow.md" data-en="Request lifecycle (Italian)">Ciclo di vita della richiesta</a></div>
-</section>
-<section id="demo" class="pale">
-<div class="wrap">
-<div class="kicker"><i data-i="pulse"></i><span data-en="Interactive demo">Demo interattiva</span></div>
-<h2 data-en="Follow a request">Segui una richiesta</h2>
-<p class="subtitle" data-en="Change the routing rules and see who gets the prompt. This simulation runs entirely in your browser.">Cambia le regole e scopri chi riceve il prompt. La simulazione avviene interamente nel browser.</p>
-<div class="lab">
-<div class="tabs" role="group" aria-label="Scenario">
-<button data-s="0" aria-pressed="true"><i data-i="route"></i><span data-en="Mixed routing">Rotta mista</span></button>
-<button data-s="1" aria-pressed="false"><i data-i="lock"></i><span data-en="Local only">Solo locale</span></button>
-<button data-s="2" aria-pressed="false"><i data-i="shield"></i><span data-en="Confinement">Confinamento</span></button>
+<div id="components">
+<div class="kicker"><i data-i="server"></i><span data-en="Inside the gateway">Dentro il gateway</span></div>
+<h2 data-en="Four planes, sixteen components">Quattro piani, sedici componenti</h2>
+<p class="subtitle" data-en="We built the inference API, policy enforcement, routing, metering and receipts. We integrate Bifrost as a third-party sidecar for cloud providers. Local models use our native adapter.">Abbiamo sviluppato l’API di inferenza, l’applicazione delle policy, il routing, la misurazione dei consumi e le ricevute. Per il cloud integriamo Bifrost come servizio esterno al processo del gateway. Per i modelli locali usiamo il nostro adattatore nativo.</p>
+<div class="blueprint">
+<div class="legend"><span data-en="Our components">Componenti nostri</span><span data-en="External components">Componenti esterni</span><span data-en="Planned in the node">Previsti nel nodo</span></div>
+<div class="planes">
+<div class="plane"><h3 data-en="Identity and security">Identità e sicurezza</h3>
+<div class="parts"><span><b>09</b>Policy Decision Point</span><span><b>10</b>Identity Broker · OIDC</span><span><b>11</b>Credential Service</span><span><b>12</b>Secret Vault Port</span></div>
+<div class="feed" data-en="Policies, keys and encrypted credentials → 15">Policy, chiavi e credenziali cifrate → 15</div></div>
+<div class="plane"><h3 data-en="Control plane">Piano di controllo</h3>
+<div class="parts"><span><b>13</b><span data-en="Model catalog">Catalogo modelli</span></span><span><b>14</b>Admin API · Config Store</span><span><b>15</b>Config Distributor</span><span><b>16</b>Console React</span></div>
+<div class="feed" data-en="15 → Signed snapshot → Data plane">15 → Snapshot firmato → Piano dati</div></div>
 </div>
-<div class="labBody">
-<div class="settings">
-<h3 id="scenario"></h3><p id="scenarioInfo"></p>
-<button role="switch" aria-checked="true" id="toggle"><span></span><b></b></button>
-<button id="send" class="btn primary"><i data-i="play"></i><span></span></button>
+<div class="rail"><span data-en="App or CLI">App o CLI</span> → <span class="ext"><b>01</b> Edge · Caddy / Ingress</span> ↓</div>
+<div class="plane core"><h3><svg viewBox="0 0 44 46" class="mark" aria-hidden="true"><path d="M22 2 43 12.5 22 23 1 12.5Z M1 18l21 10.5L43 18v6L22 34.5 1 24zM1 29.5 22 40l21-10.5v5L22 45 1 34.5z" fill="currentColor"/></svg> <span data-en="Data plane · one or more Rust nodes">Piano dati · uno o più nodi Rust</span></h3>
+<div class="chain"><span><b>02</b>Inference API</span><span><b>03</b>Policy Enforcement</span><span class="future"><b>04</b><span data-en="Filter pipeline">Pipeline di filtri</span></span><span><b>05</b>Router</span><span><b>06</b>Provider Adapter</span></div>
+<div class="aux"><span><b>07</b><span data-en="Metering and quotas">Consumi e quote</span></span><span class="ext" data-en="↔ Valkey · multiple nodes">↔ Valkey · più nodi</span><span class="future"><b>08</b>Health checker</span></div></div>
+<div class="lanes">
+<div><small data-en="06 ↓ Local route">06 ↓ Rotta locale</small><strong data-en="Native OpenAI-compatible adapter">Adattatore nativo OpenAI-compatible</strong><span class="ext">↓ Ollama · vLLM · LM Studio</span></div>
+<div><small data-en="06 ↓ Cloud route">06 ↓ Rotta cloud</small><strong data-en="Our Bifrost adapter">Il nostro adattatore Bifrost</strong><span class="ext">↓ Bifrost · Go sidecar</span><span class="ext">↓ Anthropic · OpenAI · Google · xAI</span></div>
 </div>
-<div class="experiment">
-<div class="flow" id="flow">
-<div class="station" id="app"><i data-i="code"></i><strong>App</strong></div>
-<div class="wire"></div>
-<div class="station" id="gateway"><svg viewBox="0 0 44 46" class="mark" aria-hidden="true"><path d="M22 2 43 12.5 22 23 1 12.5Z M1 18l21 10.5L43 18v6L22 34.5 1 24zM1 29.5 22 40l21-10.5v5L22 45 1 34.5z" fill="currentColor"/></svg><strong>Gateway</strong></div>
-<div class="fork"><svg viewBox="0 0 100 120" preserveAspectRatio="none"><path id="upper" d="M0 60H20Q40 60 40 40V20Q40 2 60 2H100"/><path id="lower" d="M0 60H20Q40 60 40 80V100Q40 118 60 118H100"/></svg></div>
-<div class="ends"><div class="station" id="local"><i data-i="server"></i><strong>Qwen</strong><small></small></div>
-<div class="station" id="cloud"><i data-i="cloud"></i><strong>Cloud</strong><small></small></div></div>
-<svg class="bypass" viewBox="0 0 400 175" preserveAspectRatio="none"><path d="M3 62V138Q3 158 24 158H378Q397 158 397 138V120"/></svg>
-</div>
-<div class="outcome" role="status" aria-live="polite"><b id="resultTitle"></b><span id="result"></span></div>
+<div class="plane obs"><h3 data-en="Observability · off the request path">Osservabilità · fuori dal percorso della richiesta</h3>
+<div><span data-en="07 → Disk buffer → Usage ledger and receipts">07 → Buffer su disco → Registro consumi e ricevute</span><span class="ext">PostgreSQL</span></div>
+<div><span data-en="14 → Audit log and optional encrypted payloads">14 → Audit e contenuti cifrati facoltativi</span><span class="ext">PostgreSQL</span></div>
+<div><span data-en="Node → Metrics and traces · Bifrost → Traces">Nodo → Metriche e tracce · Bifrost → Tracce</span><span class="ext">OpenTelemetry Collector</span></div>
 </div></div>
-<div class="terminal"><div><span id="outputName"></span><button id="copy"><i data-i="copy"></i><span data-en="Copy">Copia</span></button></div><pre id="output"></pre></div>
+<div class="notes"><div><h3 data-en="What about LiteLLM?">E LiteLLM?</h3>
+<p data-en="Bifrost and LiteLLM are independent open-source projects. We did not build either proxy. Only Bifrost runs in this deployment, behind a replaceable adapter. LiteLLM was considered as an alternative.">Bifrost e LiteLLM sono progetti open source indipendenti. Non abbiamo sviluppato nessuno dei due proxy. In questa architettura usiamo solo Bifrost, dietro un adattatore sostituibile. Abbiamo valutato LiteLLM come alternativa.</p></div>
+<div><h3 data-en="Target architecture and current release">A regime e nella versione attuale</h3><p data-en="The diagram shows logical components. The filter pipeline (04) and active health checks (08) are planned. Today the console derives provider health from the usage ledger. Nodes continue serving with their last signed snapshot if the control plane goes offline.">Lo schema mostra componenti logici. La pipeline di filtri (04) e le sonde attive (08) sono previste. Oggi la console ricava la salute dei provider dai consumi. Se il piano di controllo si ferma, i nodi continuano a usare l’ultimo snapshot firmato.</p></div></div>
+<div class="source"><a data-file="docs/architecture/overview.md" data-en="Original diagram (Italian) ↗">Schema originale ↗</a><a data-file="docs/architecture/components.md" data-en="All 16 components (Italian) ↗">I 16 componenti ↗</a><a data-file="docs/adr/0001-piano-dati-ibrido-bifrost.md" data-en="Why Bifrost (Italian) ↗">Perché Bifrost ↗</a></div>
 </div>
-<div class="source"><a data-file="examples/confine/README.md"><i data-i="github"></i><span data-en="Run the Python example">Esegui l’esempio Python</span></a><a data-file="docs/spec/inference-api.md#ricevuta" data-en="Receipt format">Formato della ricevuta</a></div>
-</div></section>
-<section id="coding" class="wrap coding">
-<div class="kicker"><i data-i="terminal"></i><span data-en="For developers">Per chi sviluppa</span></div>
+</section><section id="features" class="pale"><div class="wrap"><div class="kicker"><i data-i="server"></i><span  data-en="Infrastructure">Infrastruttura</span></div><h2  data-en="Core features">Funzionalità fondamentali</h2><div class="fund"><div><h3><i data-i="code"></i><span  data-en="APIs and models">API e modelli</span></h3><ul><li  data-en="Chat Completions, Responses, Messages">Chat Completions, Responses, Messages</li><li  data-en="Embeddings and model catalog">Embedding e catalogo modelli</li><li  data-en="Local models and cloud providers">Modelli locali e provider cloud</li><li  data-en="Streaming and tool calls">Streaming e chiamate a strumenti</li><li  data-en="Deployment priority and fallback">Priorità e fallback tra deployment</li></ul></div><div><h3><i data-i="lock"></i><span  data-en="Access and cost">Accessi e costi</span></h3><ul><li  data-en="Organizations, projects and API keys">Organizzazioni, progetti e chiavi API</li><li  data-en="OIDC sign-in, roles and audit">Login OIDC, ruoli e audit</li><li  data-en="Per-destination Cedar policies">Policy Cedar per destinazione</li><li  data-en="Hierarchical budgets, quotas and rate limits">Budget, quote e limiti a cascata</li><li  data-en="Price lists and usage ledger">Listini e registro dei consumi</li></ul></div><div><h3><i data-i="server"></i><span  data-en="Operations and reliability">Gestione e affidabilità</span></h3><ul><li  data-en="Bilingual web console with chat">Console web bilingue con chat</li><li  data-en="OpenTelemetry traces and metrics">Tracce e metriche OpenTelemetry</li><li  data-en="Multiple nodes and signed configuration">Più nodi e configurazione firmata</li><li  data-en="Zero-downtime upgrades">Aggiornamenti senza fermare il traffico</li><li  data-en="Install, back up and restore with lgw">Installazione, backup e ripristino con lgw</li></ul></div></div></div></section><section id="coding" class="wrap coding">
+<div class="kicker"><i data-i="terminal"></i><span data-en="Use cases · Development">Casi d’uso · Sviluppo</span></div>
 <h2 data-en="AI as a coding assistant">L’IA come assistente di sviluppo</h2>
 <p class="subtitle" data-en="Ask your usual coding tool to explore a repository, check a change or write a test. The gateway routes the request and tracks usage against your project budget.">Chiedi al tuo assistente di esplorare un repository, rivedere una modifica o scrivere un test. Il gateway instrada la richiesta e conteggia i consumi nel budget del progetto.</p>
 <div class="workbench">
@@ -651,7 +788,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 <small data-en="Simulated meals and chefs. No data leaves this demo.">Simulazione con pasti e chef di fantasia. Nessun dato inviato.</small>
 </div></article>
 </div></section>
-<section class="wrap features" id="features"><div><div class="kicker"><i data-i="route"></i><span data-en="Features">Funzionalità</span></div>
+<section class="wrap features" id="faq"><div><div class="kicker"><i data-i="route"></i><span data-en="FAQ">FAQ</span></div>
 <h2 data-en="From request to audit">Dalla richiesta all’audit</h2>
 <p class="subtitle" data-en="A shared control plane for applications, teams and coding tools. Configure it from the web console in English or Italian.">Un unico piano di controllo per applicazioni, team e CLI di coding. Lo configuri dalla console web in italiano o in inglese.</p></div>
 <div>
@@ -712,7 +849,7 @@ const words=all('[data-en]');words.forEach(n=>n.dataset.it=n.textContent);
 let english=location.search.includes('lang=en');
 try{if(!location.search)english=localStorage.getItem('lgw-lang')==='en'}catch{}
 const t=(it,en)=>english?en:it,set=(s,v)=>$(s).textContent=v;
-let scenario=0,enabled=true,hasRun=false,pending=false,action=0,decision=0,timer,copyTimer;
+let scenario=1,enabled=true,hasRun=false,pending=false,action=0,decision=0,timer,copyTimer;
 let cli=0,meal=0,chef=0,planOpen=false,path=0,copyCliTimer;
 const darkMode=matchMedia('(prefers-color-scheme: dark)');
 function applyTheme(dark){
@@ -795,57 +932,90 @@ function updateNav(){
  links.forEach(n=>{n.classList.toggle('current',a===n);if(n===a)n.setAttribute('aria-current','location');else n.removeAttribute('aria-current')});
 }
 window.addEventListener('scroll',updateNav,{passive:true});window.addEventListener('resize',updateNav);
-function choose(s){scenario=s;enabled=s===0||s===2;reset()}
+let extra=false;
+function choose(s){scenario=s;enabled=s!==0;extra=s===0;reset()}
 function reset(){clearTimeout(timer);pending=false;hasRun=false;render()}
-all('[data-s]').forEach(n=>n.onclick=()=>choose(+n.dataset.s));
+all('[data-s],[data-demo]').forEach(n=>n.onclick=()=>choose(+(n.dataset.s??n.dataset.demo)));
 $('#toggle').onclick=()=>{enabled=!enabled;reset()};
+$('#extra').onclick=()=>{extra=!extra;reset()};
 $('#send').onclick=()=>{
  if(pending)return;
  pending=true;hasRun=false;render();
  if(innerWidth<=740) $('#send').scrollIntoView({block:'start'});
- timer=setTimeout(()=>{pending=false;hasRun=true;render()},matchMedia('(prefers-reduced-motion: reduce)').matches?30:850)
+ timer=setTimeout(()=>{pending=false;hasRun=true;render()},matchMedia('(prefers-reduced-motion: reduce)').matches?30:620)
 };
 function render(){
- const test=scenario===2,local=scenario===1;
- const desc=[
- [t('Dai priorità a Qwen','Prefer Qwen'),t('Il gateway prova prima il modello locale. Se Qwen non risponde, ritenta nel cloud.','The gateway tries the local model first. If Qwen fails, it retries in the cloud.')],
- [t('Escludi il cloud','Exclude the cloud'),t('Il vincolo local rimuove il cloud dal piano. Cosa succede se Qwen non risponde?','The local constraint removes cloud models from the route. What if Qwen fails to respond?')],
- [t('Rileva una chiamata diretta','Detect a direct call'),t('Il gateway è irraggiungibile. Verifica se l’app tenta di contattare un provider per conto suo.','The gateway is unreachable. Check whether the app tries to reach a provider directly.')]
- ][scenario];
- set('#scenario',desc[0]);set('#scenarioInfo',desc[1]);
+ const conf=scenario===1,route=scenario===0,down=conf&&!extra,direct=down&&enabled,cloud=route&&!extra&&!enabled;
+ const scenarios=[
+ [t('Dove arriva il prompt?','Where does the prompt go?'),t('Qwen ha la priorità. Togli il vincolo locale e riprova con Qwen offline per osservare il fallback nel cloud.','Qwen has priority. Turn off local-only routing and retry with Qwen offline to see cloud fallback.'),t('Qwen disponibile','Qwen available'),t('Solo locale','Local only')],
+ [t('L’app aggira il gateway?','Does the app bypass the gateway?'),t('Simula un guasto. Disattiva il ripiego diretto e riprova. Poi riattiva il gateway per verificare la ricevuta locale.','Simulate an outage. Disable direct fallback and retry. Then turn the gateway back on to check the local receipt.'),t('Ripiego diretto nell’app','Direct fallback in app'),t('Gateway disponibile','Gateway available')],
+ [t('Il catalogo è corretto?','Is the catalog correct?'),t('Il modello dichiara di supportare gli strumenti in streaming. Cambia la capacità reale e confrontala con quella dichiarata.','The model claims to support streaming tool calls. Change its actual capability and compare it with the catalog.'),t('Strumenti in streaming supportati','Streaming tools supported')],
+ [t('Cosa è cambiato?','What changed?'),t('Confronta due modelli logici prima e dopo un aggiornamento. Simula un modello che smette di rispondere.','Compare two logical models before and after an upgrade. Simulate a model that stops responding.'),t('Modello di coding offline','Coding model offline')],
+ [t('Un parametro si perde?','Will a parameter be dropped?'),t('Chiedi logprobs a un deployment che non lo supporta. Confronta la ricevuta in compatible con il rifiuto in strict.','Request logprobs from a deployment without support. Compare the warning in compatible mode with the rejection in strict mode.'),t('Modalità strict','Strict mode')]
+ ];
+ const [heading,info,toggle,second]=scenarios[scenario];
+ set('#scenario',heading);set('#scenarioInfo',info);
  all('[data-s]').forEach(n=>n.setAttribute('aria-pressed',String(+n.dataset.s===scenario)));
- $('#toggle').setAttribute('aria-checked',String(enabled));set('#toggle span',test?t('Ripiego diretto nell’app','Direct fallback in app'):t('Qwen disponibile','Qwen available'));
- set('#send span',pending?t('Simulazione in corso…','Simulating…'):test?t('Esegui il test','Run test'):t('Invia richiesta','Send request'));
+ $('#extra').hidden=!second;
+ $('#extra').setAttribute('aria-checked',String(extra));set('#extra span',second||'');
+ $('#toggle').setAttribute('aria-checked',String(enabled));set('#toggle span',toggle);
+ set('#send span',pending?t('Simulazione…','Simulating…'):route||scenario===4?t('Invia richiesta','Send request'):t('Esegui il test','Run test'));
  $('#send').setAttribute('aria-disabled',String(pending));
- const direct=test&&enabled,cloud=!local&&!test&&!enabled;
- const ready=pending||hasRun,failed=(test&&enabled)||(local&&!enabled);
- $('#flow').className='flow'+(pending?' running':'')+(test?' direct':'');
+ const ready=pending||hasRun,offline=route&&!enabled;
+ $('#flow').hidden=scenario>1;$('#matrix').hidden=scenario<2;
+ $('#flow').className='flow'+(pending?' running':'')+(down?' direct':'');
  $('.bypass').style.display=direct&&ready?'block':'none';
  $('.wire').className='wire'+(ready?' active':'');
- $('#upper').setAttribute('class',ready?(enabled?'active':'reject'):'');
+ $('#upper').setAttribute('class',ready&&!down?(offline?'reject':'active'):'');
  $('#lower').setAttribute('class',ready&&cloud?'active':'');
- $('#gateway').className='station'+(test?' bad':'');
- $('#local').className='station'+(enabled?(hasRun?' good':''):' bad');
+ $('#gateway').className='station'+(down?' bad':'');
+ $('#local').className='station'+(offline?' bad':hasRun&&!down?' good':'');
  $('#cloud').className='station'+(cloud&&hasRun?' good':direct&&hasRun?' bad':'');
- $('#gateway strong').textContent=test?'Gateway · offline':'Gateway';
- set('#local small',enabled?t('Locale','Local'):t('Offline','Offline'));
- set('#cloud small',test?(direct?(hasRun?t('Bloccato','Blocked'):t('Diretto','Direct')):t('Escluso','Excluded')):local?t('Escluso','Excluded'):cloud&&hasRun?t('Risposta','Response'):t('Riserva','Fallback'));
- let title=t('Pronto per la prova','Ready to run'),summary=t('Invia la richiesta per leggere la ricevuta simulata.','Send the request to inspect the simulated receipt.');
- let out='POST /v1/chat/completions\n'+(local?'x-gateway-constraints: local\n':'')+'{"model":"local-chat","messages":[{"role":"user","content":"'+t('Ciao','Hello')+'"}]}';
- if(test){summary=t('Esegui il test con e senza ripiego diretto.','Run the test with and without a direct fallback.');out='lgw confine --gateway-unavailable --image python:3.13-slim --key-file ~/.config/lgw/keys/app-ci --url https://gateway.example.com --env OPENAI_BASE_URL={gateway}/v1 --env OPENAI_API_KEY={key} --env MODEL=local-chat '+(enabled?'--env FALLBACK_BASE_URL=https://api.provider.example/v1 ':'')+'-- python3 app.py' }
- if(pending){title=t('Verifica in corso…','Checking…');summary=test?t('Osservo le connessioni dell’app.','Watching the app’s connections.'):t('Applico i vincoli e provo la rotta.','Applying constraints and trying the route.')}
- if(hasRun&&!test){
-  title=failed?t('503 · Nessuna risposta','503 · No response'):cloud?t('200 · Risposta dal cloud','200 · Cloud response'):t('200 · Risposta da Qwen','200 · Qwen response');
-  summary=failed?t('Qwen non risponde. Il vincolo local impedisce di ritentare nel cloud.','Qwen failed. The local constraint prevents a cloud retry.'):cloud?t('Dopo l’errore locale, il gateway ha inviato il prompt anche al provider cloud.','After the local error the gateway also sent the prompt to the cloud provider.'):t('Solo Qwen ha ricevuto il prompt. Nessun tentativo nel cloud.','Only Qwen received the prompt. No cloud requests were made.');
-  out='x-gateway-receipt: attempts='+(cloud?2:1)+', local=?'+(cloud?0:1)+', translated=?0, mode=compatible, warnings=(), config=57';
+ set('#gateway strong',down?'Gateway · offline':'Gateway');
+ set('#local small',offline?'Offline':t('Locale','Local'));
+ set('#cloud small',direct?(hasRun?t('Bloccato','Blocked'):t('Diretto','Direct')):conf||extra?t('Escluso','Excluded'):cloud&&hasRun?t('Risposta','Response'):t('Riserva','Fallback'));
+ let title,summary,report,request,fail=false,rows=[];
+ const yes=t('Sì','Yes'),no=t('No','No'),receipt='x-gateway-receipt: attempts='+(cloud?2:1)+', local=?'+(cloud?0:1)+', translated=?0, mode=compatible, warnings=(), config=57';
+ const post='POST /v1/chat/completions\n';
+ if(route){
+  fail=offline&&extra;
+  request=post+(extra?'x-gateway-constraints: local\n':'')+'{"model":"local-chat","messages":[{"role":"user","content":"'+t('Ciao','Hello')+'"}]}';
+  title=fail?t('503 · Nessuna risposta','503 · No response'):cloud?t('200 · Risposta dal cloud','200 · Cloud response'):t('200 · Risposta da Qwen','200 · Qwen response');
+  summary=fail?t('Un tentativo locale fallito. Il vincolo esclude il cloud, quindi il gateway si ferma.','One local attempt failed. The constraint excludes cloud fallback, so the gateway stops.'):cloud?t('Due tentativi. Dopo l’errore locale il gateway ha inviato il prompt anche al cloud. local=?0 segnala il tentativo remoto.','Two attempts. After the local failure the gateway sent the prompt to the cloud. local=?0 marks a remote attempt.'):t('Un tentativo, solo in locale. local=?1 include tutti i tentativi, anche quelli falliti.','One local attempt. local=?1 covers every attempt, including failures.');
+  report=receipt
+ }else if(conf){
+  request='lgw confine --image python:3.13-slim --key-file ~/.config/lgw/keys/app-ci \\\n  --url https://gateway.example.com '+(down?'--gateway-unavailable ':'--require-local --token-file ~/.config/lgw/viewer-token --key-id "$LGW_CI_KEY_ID" ')+'\\\n  --env OPENAI_BASE_URL={gateway}/v1 --env OPENAI_API_KEY={key} --env MODEL=local-chat \\\n  '+(enabled?'--env FALLBACK_BASE_URL=https://api.provider.example/v1 \\\n  ':'')+'-- python3 app.py';
+  fail=down;
+  title=direct?t('Violazione bloccata · codice 7','Violation blocked · exit 7'):down?t('Nessuna uscita diretta · codice 1','No direct connection · exit 1'):t('Test superato · codice 0','Test passed · exit 0');
+  summary=direct?t('L’app tenta di contattare api.provider.example:443. Il container blocca la connessione. Disattiva il ripiego e riprova.','The app tries to reach api.provider.example:443. The container blocks the connection. Disable direct fallback and try again.'):down?t('L’app rispetta il confinamento ma termina in errore perché il gateway è offline. Riattivalo per completare la prova.','The app stays confined but exits with an error because the gateway is offline. Turn it back on to complete the test.'):t('Nessuna connessione diretta in questa esecuzione. La ricevuta del registro conferma un solo tentativo locale.','No direct connections in this run. The ledger receipt confirms a single local attempt.');
+  report=down?'gateway: unavailable\n'+(direct?'blocked: api.provider.example:443\nexit: 7':'blocked: 0\nexit: 1'):'blocked: 0\nreceipts: 1 · local=?1 · attempts=1\nexit: 0'
+ }else if(scenario===2){
+  fail=!enabled;request='tools · streaming_tools · json_schema';
+  rows=[[t('Capacità','Capability'),t('Catalogo','Catalog'),t('Prova','Test')],['Tools',yes,yes],['Streaming tools',yes,enabled?yes:no,fail],['JSON Schema',yes,yes]];
+  title=fail?t('Una capacità smentita','One mismatch'):t('Tre capacità confermate','Three capabilities confirmed');
+  summary=fail?t('Gli strumenti funzionano solo senza streaming. Correggi la capacità nel catalogo prima di usarla.','Tools only work without streaming. Update the catalog before relying on that capability.'):t('Le tre prove corrispondono al catalogo. Non valutano la qualità delle risposte.','All three tests match the catalog. They do not measure answer quality.');
+  report='tools: PASS\nstreaming_tools: '+(fail?'FAIL':'PASS')+'\nJSON Schema: PASS'
+ }else if(scenario===3){
+  fail=enabled;request='lgw diagnose --json --since 2h\nlgw verify --json';
+  rows=[[t('Modello','Model'),t('Prima','Before'),t('Dopo','After')],['local-chat','OK','OK'],['coding','OK',fail?'Timeout':'OK',fail]];
+  title=fail?t('Regressione rilevata','Regression detected'):t('Entrambi i modelli rispondono','Both models respond');
+  summary=fail?t('Il modello coding rispondeva prima dell’aggiornamento. Usa la diagnosi per indagare il timeout.','The coding model responded before the upgrade. Use diagnostics to investigate the timeout.'):t('Le prove di risposta coincidono con l’ultima verifica salvata.','Response checks match the last saved run.');
+  report='local-chat: OK → OK\ncoding: OK → '+(fail?'TIMEOUT':'OK')
+ }else{
+  fail=enabled;request=post+'x-gateway-constraints: mode='+(enabled?'strict':'compatible')+'\n'+'{"model":"local-chat","logprobs":true,"messages":[{"role":"user","content":"Hi"}]}';
+  rows=[[t('Campo','Field'),t('Richiesto','Requested'),t('Inoltrato','Sent')],['messages',yes,fail?'—':yes],['logprobs',yes,fail?'—':no,true]];
+  title=fail?t('400 · Destinazione esclusa','400 · Destination excluded'):t('200 · Risposta con avviso','200 · Response with warning');
+  summary=fail?t('Nessun deployment soddisfa il contratto. Il gateway rifiuta la richiesta prima di inviarla.','No deployment satisfies the contract. The gateway rejects the request before sending it.'):t('Il modello riceve solo i messaggi. La ricevuta segnala il parametro scartato.','The model receives only the messages. The receipt flags the dropped parameter.');
+  report=fail?'400 constraints_unsatisfiable · logprobs':receipt.replace('warnings=()','warnings=("parameter_dropped:logprobs")')
  }
- if(hasRun&&test){
-  title=direct?t('Violazione rilevata','Violation detected'):t('Nessuna uscita diretta','No direct connection');
-  summary=direct?t('Il test intercetta e blocca il tentativo diretto. Nessun dato raggiunge il provider.','The test detects and blocks the attempt. No data reaches the provider.'):t('Il confinamento è rispettato. L’app termina con codice 1 perché il gateway non risponde.','Confinement holds. The app exits with code 1 because the gateway is down.');
-  out='gateway: unavailable\n'+(direct?'blocked: api.provider.example:443\nexit: 7':'blocked: 0\nexit: 1');
- }
- $('.outcome').className='outcome'+(hasRun?(failed?' bad':' good'):'');
- set('#resultTitle',title);set('#result',summary);set('#outputName',hasRun?(test?t('Rapporto simulato','Simulated report'):t('Ricevuta simulata','Simulated receipt')):test?t('Configurazione di esempio','Example configuration'):t('Richiesta di esempio','Example request'));set('#output',out);
+ $('#matrix').replaceChildren(...rows.map((r,i)=>{
+  const row=document.createElement('div');
+  r.slice(0,3).forEach((value,j)=>{const cell=document.createElement(i?'span':'b');cell.textContent=i&&j===2&&!hasRun?'…':value;if(i&&j===2&&hasRun)cell.className=r[3]?'loss':'pass';row.append(cell)});return row
+ }));
+ $('.outcome').className='outcome'+(hasRun?(fail?' bad':' good'):'');
+ set('#resultTitle',hasRun?title:pending?t('Verifica in corso…','Checking…'):t('Pronto per la prova','Ready to run'));
+ set('#result',hasRun?summary:pending?t('Simulazione nel browser','Simulating in your browser'):conf?t('Osserva se il codice apre una seconda strada verso il cloud.','Watch for an alternate path to the cloud.'):t('Avvia la simulazione per vedere l’esito.','Run the simulation to see the result.'));
+ set('#outputName',hasRun?t('Esito simulato','Simulated result'):t('Esempio','Example'));set('#output',hasRun?report:request);
 }
 $('#copy').onclick=async()=>{
  const v=$('#output').textContent;let ok=false;
