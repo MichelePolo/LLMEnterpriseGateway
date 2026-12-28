@@ -1374,7 +1374,9 @@ repository è pubblico, e la guida non chiede token
   di quelli di Bifrost. La prova ha anche visto che le rotte passthrough passano il
   `traceparent` al provider: un identificativo casuale per tentativo, scritto in
   [security.md](security.md#minacce-principali-prima-lista) e controllato dallo script
-  delle chiavi dirette.
+  delle chiavi dirette. Dal 2026-12-28 `lgw install` e `lgw upgrade` accendono su richiesta
+  le tracce del nodo e di Bifrost, con il suo plugin `otel` senza contenuti, verso un solo
+  collector HTTPS (`--otel-traces-endpoint`, [ADR-0059](adr/0059-tracce-del-nodo-e-di-bifrost.md)).
 - La visibilità di repository, release e immagini: pubblici da subito, scelta di Michele
   del 2026-12-20, quando le run del repository privato si sono fermate per i minuti finiti
   ([ADR-0050](adr/0050-repository-pubblico-da-subito.md)). L'email resta nella

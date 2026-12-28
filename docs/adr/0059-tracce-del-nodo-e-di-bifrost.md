@@ -1,8 +1,9 @@
 # ADR-0059: Tracce del nodo e di Bifrost verso lo stesso collector
 
-- **Stato:** Proposto
-- **Data:** 2026-12-28
-- **Decisori:** manutentori del progetto, in attesa di approvazione
+- **Stato:** Accettato
+- **Data:** 2026-12-28 (accettato lo stesso giorno)
+- **Decisori:** Michele Polo (scelta del 2026-12-28: un solo endpoint HTTPS con nome DNS,
+  scelto esplicitamente da chi installa, per le tracce del nodo e di Bifrost)
 
 ## Contesto
 
@@ -19,8 +20,8 @@ ha un proprio controllo dei contenuti. La sola impostazione del client non basta
 
 ## Decisione
 
-Proponiamo che chi installa scelga esplicitamente un endpoint OTLP/HTTP per le tracce
-di entrambi i servizi. Senza questa scelta nessuno dei due esporta tracce. La scelta
+Chi installa sceglie esplicitamente un endpoint OTLP/HTTP per le tracce di entrambi i
+servizi. Senza questa scelta nessuno dei due esporta tracce. La scelta
 vale per l'installazione, senza modifiche al piano di controllo o allo SPI.
 
 - `lgw` accetta un URL HTTPS con nome DNS, porta facoltativa e percorso `/v1/traces`.
