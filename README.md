@@ -49,9 +49,11 @@ prova di confinamento nella sua CI, più una dimostrazione ripetibile che parta 
 - **Governo dei consumi.** Organizzazioni, progetti e chiavi; login OIDC, ruoli e audit;
   listini e costi; budget e rate limit a cascata, anche fra più nodi; policy Cedar.
 - **Osservabilità.** Tracce e metriche OpenTelemetry con le convenzioni GenAI, consumi in
-  un ledger, payload registrati solo se lo si chiede: di default solo i metadati. Dalla
-  0.11.0 il nodo passa la traccia al sidecar Bifrost: con il suo plugin `otel` acceso, le
-  span di Bifrost entrano nella stessa traccia ([observability.md](docs/observability.md)).
+  un ledger, payload registrati solo se lo si chiede: di default solo i metadati. Il nodo
+  passa la traccia al sidecar Bifrost, e dalla 0.12.0 `lgw install` e `lgw upgrade`
+  accendono su richiesta le tracce di entrambi verso un collector HTTPS
+  (`--otel-traces-endpoint`): le span di Bifrost, senza contenuti, entrano nella stessa
+  traccia del nodo ([observability.md](docs/observability.md)).
 - **Console web** in italiano e in inglese, dalla procedura guidata del primo avvio alla
   chat con i modelli configurati.
 - **Installazione per persone e agenti.** Il comando `lgw` installa, aggiorna senza
