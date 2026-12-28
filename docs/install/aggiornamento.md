@@ -25,6 +25,28 @@ modelli rispondano come prima, e tornare indietro se serve.
    nodo della versione nuova nello slot libero. Quando è pronto, il traffico passa a
    quello, e lo slot vecchio si ferma. Nessuna richiesta va persa.
 
+## Tracce opzionali
+
+Un aggiornamento senza opzioni per le tracce conserva il collector registrato.
+Nelle vecchie installazioni rimangono spente. Se il vecchio `lgw` non conosce le
+opzioni, completa prima l'aggiornamento ordinario. Poi, solo su richiesta della
+persona, usa il nuovo `bin/lgw` con la versione installata in `LGW_VERSION`.
+
+Dopo `. ~/lgw-guida/lgw.sh` scegli il comando secondo la richiesta della persona.
+
+- Per attivare le tracce o cambiare collector usa
+  `lgw upgrade --to "$LGW_VERSION" --otel-traces-endpoint https://collector.example.org:4318/v1/traces --json`
+  con l'URL [scelto all'installazione](installazione.md#le-scelte).
+- Per spegnerle usa `lgw upgrade --to "$LGW_VERSION" --no-otel-traces --json`.
+
+Aggiorna anche `LGW_EXTRA` nelle scelte per le successive esecuzioni di `install`.
+Il cambio passa all'altro slot senza un nuovo backup alla stessa versione. Se si
+interrompe, ripeti il comando. Fino al ritiro dello slot precedente possono ancora
+arrivare span al vecchio collector. Controlla in `lgw status` lo slot attivo e nel
+collector i due servizi `lgw-gateway` e `lgw-bifrost`. Se il piano di `rollback`
+indica un collector precedente, verifica con la persona che sia ancora autorizzato
+prima di confermare. Uno stato precedente senza collector spegne le tracce.
+
 ## Aggiornare
 
 Prima scrivi la versione nuova fra le scelte, al posto di quella installata:

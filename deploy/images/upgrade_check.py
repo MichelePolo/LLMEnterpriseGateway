@@ -200,7 +200,9 @@ class Upgrade(Check):
                   "wrong": "lgw-upgrade-check-wrong-0123456789"}
         for name, value in tokens.items():
             (self.tmp / f"{name}-token").write_text(value + "\n")
-        options = ["--public-url", f"http://127.0.0.1:{port}", "--tls", "off",
+        endpoint = "https://collector.invalid:4318/v1/traces"
+        options = ["--otel-traces-endpoint", endpoint,
+                   "--public-url", f"http://127.0.0.1:{port}", "--tls", "off",
                    "--admin-email", ADMIN,
                    "--registry-token-file", str(self.tmp / "registry-token")]
 
@@ -215,6 +217,7 @@ class Upgrade(Check):
         self.check(code == 0 and out["result"]["version"] == OLD, f"install della {OLD}")
         if code != 0:
             return False
+        self.check_traces(endpoint)
         bin_lgw = self.dir / "bin/lgw"
         self.check(os.readlink(bin_lgw) == f"lgw-{OLD}", f"bin/lgw punta al lgw della {OLD}")
         for name, label, value in (("registry", "del registro", REGISTRY_TOKEN),
@@ -304,6 +307,8 @@ class Upgrade(Check):
         code, out = self.run_lgw("upgrade", "--to", NEW)
         self.check(code == 0 and not out["changed"], "upgrade ripetuto: nulla cambia")
 
+        self.check_traces(endpoint)
+
         print("Ritorno indietro")
         self.psql(FAKE_MIGRATION)
         code, out = self.run_lgw("rollback")
@@ -333,10 +338,21 @@ class Upgrade(Check):
         self.check(code == 6 and out["error"]["code"] == "rollback.no_previous",
                    "un secondo rollback: rollback.no_previous")
 
+        self.check_traces(endpoint)
+
         print("Di nuovo avanti")
-        code, out = self.run_lgw("--timeout", "180", "upgrade", "--to", NEW)
+        replacement = "https://second.invalid/v1/traces"
+        code, out = self.run_lgw("--timeout", "180", "upgrade", "--to", NEW,
+                                 "--otel-traces-endpoint", replacement)
         self.check(code == 0 and out["result"]["active_slot"] == "b",
                    f"upgrade alla {NEW} di nuovo, con il lgw già scaricato")
+        self.check_traces(replacement)
+        code, out = self.run_lgw("upgrade", "--to", NEW, "--no-otel-traces")
+        self.check(code == 0 and out["changed"] and self.state()["active_slot"] == "a",
+                   "spegnere le tracce alla stessa versione cambia slot")
+        self.check_traces()
+        code, out = self.run_lgw("upgrade", "--to", NEW, "--no-otel-traces")
+        self.check(code == 0 and not out["changed"], "tracce già spente, nessun cambio")
         self.no_secret_outside("dopo aggiornamenti e ritorno")
         code, out = self.run_lgw("--confirm", "uninstall", "--purge-data")
         self.check(code == 0 and not any(self.dir.iterdir()), "uninstall --purge-data")

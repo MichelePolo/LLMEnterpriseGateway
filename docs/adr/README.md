@@ -75,3 +75,4 @@ discussione.
 | [0056](0056-prove-di-capacita.md) | Prove di capacità eseguite da un nodo, applicate dall'admin | Accettato |
 | [0057](0057-diagnosi-e-verifica-con-lgw.md) | Diagnosi e verifica dopo un aggiornamento con `lgw` | Accettato |
 | [0058](0058-elenco-dei-campi-inoltrati-su-chat-completions.md) | Elenco dei campi inoltrati su Chat Completions | Accettato |
+| [0059](0059-tracce-del-nodo-e-di-bifrost.md) | Tracce del nodo e di Bifrost verso lo stesso collector | Accettato |

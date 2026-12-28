@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 use crate::cli::Tls;
+use crate::plan::TraceEndpoint;
 use crate::report::{Code, Failure};
 
 /// A secret value. `Debug` hides it, and there is no `Display`: it reaches a request or a
@@ -53,8 +54,8 @@ pub struct State {
     /// Where `rollback` goes back to: the version before the last upgrade.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub previous: Option<Previous>,
-    /// The node in service holds a snapshot newer than the ones of the control plane,
-    /// after a restore of the database: the next switch is due even with the same version.
+    /// A restored database or changed trace destination requires a new node,
+    /// even if the installed version is unchanged.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub node_stale: bool,
     /// Whether the first-run setup is done and `secrets/admin-token` holds its token.
@@ -83,6 +84,8 @@ impl State {
 /// with the ones it gets again.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Options {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub otel_traces_endpoint: Option<TraceEndpoint>,
     pub public_url: String,
     pub admin_email: String,
     pub tls: Tls,
@@ -190,6 +193,8 @@ impl Slots {
 /// The version before the last upgrade, and what `rollback` needs to go back to it.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Previous {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub otel_traces_endpoint: Option<TraceEndpoint>,
     pub version: String,
     pub images: Images,
     /// The backup taken before the upgrade.
@@ -405,6 +410,7 @@ pub fn sample_state(control_plane: u16) -> State {
         version: "0.1.0".into(),
         project: "lgw".into(),
         options: Options {
+            otel_traces_endpoint: None,
             public_url: "http://127.0.0.1:47080".into(),
             admin_email: "admin@example.test".into(),
             tls: Tls::Off,

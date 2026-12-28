@@ -197,6 +197,11 @@ Bifrost v2.9.1 in contenitori usa e getta. Il file è `deploy/local/bifrost-conf
 montato in sola lettura come `/app/data/config.json`. Tutta `/app/data`, config store SQLite
 compreso, è un tmpfs, e Bifrost non ha volumi.
 
+Nell'installazione gestita da `lgw` quel file è la base. Solo con un
+[collector esplicito](../observability.md#tracce-nellinstallazione) il rendering
+aggiunge il plugin `otel` in modalità HTTP con TLS verificato, senza metriche,
+contenuti, corpi grezzi o intestazioni. Non cambia la regola 14.
+
 | Impostazione | Effetto verificato |
 | --- | --- |
 | Config store spento (solo file) | Bifrost non carica l'autenticazione: l'API di gestione (`/api/config`, `/api/providers/{p}/keys`) risponde a chiunque |

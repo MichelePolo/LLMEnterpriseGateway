@@ -175,7 +175,9 @@ fn recorded(dir: &InstallDir, options: &Options) -> Result<Option<State>, Failur
 
 /// `install.options_differ`. When only URL and TLS differ, the remedy is `reconfigure`.
 fn options_differ(dir: &InstallDir, differ: &[&str]) -> Failure {
-    let remedy = if differ.iter().all(|o| reconfigure::OPTIONS.contains(o)) {
+    let remedy = if differ == ["--otel-traces-endpoint"] {
+        "Ripeti install con le opzioni registrate. Per cambiare le tracce usa lgw upgrade --to con la versione installata e --otel-traces-endpoint o --no-otel-traces.".to_string()
+    } else if differ.iter().all(|o| reconfigure::OPTIONS.contains(o)) {
         format!(
             "Per cambiare URL pubblico o TLS usa lgw reconfigure, con un piano da far approvare alla persona; per tenerli, ripeti install con le opzioni registrate in {}.",
             dir.state_file().display()
@@ -217,6 +219,10 @@ pub fn differing(old: &Options, new: &Options) -> Vec<&'static str> {
         "--database-url-file",
     );
     compare(old.valkey == new.valkey, "--valkey");
+    compare(
+        old.otel_traces_endpoint == new.otel_traces_endpoint,
+        "--otel-traces-endpoint",
+    );
     names
 }
 
@@ -462,7 +468,7 @@ impl<'a> Run<'a> {
         self.changed |= caddy;
         self.write(
             &dir.root().join("bifrost-config.json"),
-            render::BIFROST_CONFIG,
+            &render::bifrost_config(state),
             0o644,
         )?;
         self.write(
@@ -1076,6 +1082,107 @@ mod tests {
         let lgw_taken = |name: &str| Ok(name == "lgw");
         let name = project_name(Path::new("/opt/lgw"), &lgw_taken).unwrap();
         assert!(name.starts_with("lgw-") && name.len() == 10, "{name}");
+    }
+
+    #[test]
+    fn install_renders_trace_metadata_only_in_both_slots_and_preserves_the_base() {
+        use crate::testing::{Listening, Reply, serve};
+        let root = std::env::temp_dir().join(format!("lgw-traces-{}", std::process::id()));
+        fs::create_dir(&root).unwrap();
+        let dir = InstallDir::new(&root);
+        let host = Listening(BTreeSet::new());
+        let (port, _requests) = serve(vec![
+            Reply::json(200, r#"{"public_key":"key"}"#),
+            Reply::json(201, r#"{"token":"node-a"}"#),
+            Reply::json(201, r#"{"token":"node-b"}"#),
+            Reply::json(200, r#"{"public_key":"key"}"#),
+            Reply::json(200, r#"{"public_key":"key"}"#),
+            Reply::json(200, r#"{"public_key":"key"}"#),
+        ]);
+        let mut state = sample_state(port);
+        let base = include_str!("../../../deploy/local/bifrost-config.json");
+        let endpoint = "https://collector.example.test:4318/v1/traces";
+        let config = root.join("bifrost-config.json");
+        let write = |state: &State| {
+            let mut run = Run::new(&dir, &host, Duration::ZERO, None, None);
+            let keys = run.keys(state).unwrap();
+            run.write_files(state, &keys).unwrap();
+            run.node_files(state, &keys, &Secret::new("admin".into()))
+                .unwrap();
+            run.changed
+        };
+        assert!(write(&state));
+        assert_eq!(fs::read_to_string(&config).unwrap(), base);
+        let old = state.options.clone();
+        state.options.otel_traces_endpoint = Some(endpoint.to_owned().try_into().unwrap());
+        dir.save_state(&state).unwrap();
+        assert_eq!(differing(&old, &state.options), ["--otel-traces-endpoint"]);
+        assert_eq!(
+            recorded(&dir, &old).unwrap_err().code,
+            Code::InstallOptionsDiffer
+        );
+        let recorded = recorded(&dir, &state.options).unwrap().unwrap();
+        assert!(write(&recorded));
+        assert!(!write(&recorded), "identical state rewrites nothing");
+        let mut cfg: Value = serde_json::from_slice(&fs::read(&config).unwrap()).unwrap();
+        let plugins = cfg.as_object_mut().unwrap().remove("plugins").unwrap();
+        assert_eq!(cfg, serde_json::from_str::<Value>(base).unwrap());
+        assert_eq!(cfg["client"]["allow_direct_keys"], true);
+        assert_eq!(cfg["client"]["enable_logging"], false);
+        assert_eq!(cfg["client"]["disable_content_logging"], true);
+        assert_eq!(cfg["auth_config"]["is_enabled"], true);
+        assert_eq!(cfg["logs_store"]["enabled"], false);
+        for provider in cfg["providers"].as_object().unwrap().values() {
+            assert_eq!(provider["keys"], json!([]));
+        }
+        assert_eq!(plugins.as_array().unwrap().len(), 1);
+        assert_eq!(plugins[0]["name"], "otel");
+        assert_eq!(plugins[0]["enabled"], true);
+        let profile = &plugins[0]["config"];
+        assert_eq!(profile["collector_url"], endpoint);
+        assert_eq!(profile["protocol"], "http");
+        assert_eq!(profile["insecure"], false);
+        assert_eq!(profile["traces_enabled"], true);
+        assert_eq!(profile["metrics_enabled"], false);
+        assert_eq!(profile["disable_content_logging"], true);
+        assert_eq!(profile["export_raw_payloads"], false);
+        assert_eq!(profile["request_headers"], json!([]));
+        assert!(
+            profile["excluded_attributes"]
+                .as_array()
+                .unwrap()
+                .contains(&json!("gen_ai.error"))
+        );
+        for name in ["headers", "trace_headers", "metrics_headers"] {
+            assert!(profile.get(name).is_none());
+        }
+        for slot in ["a", "b"] {
+            let file = dir.secret(&format!("gateway-{slot}.env"));
+            let env = fs::read_to_string(&file).unwrap();
+            assert_eq!(env.matches("OTEL_").count(), 1);
+            assert!(env.contains(&format!(
+                "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT='{endpoint}'\n"
+            )));
+            assert_eq!(
+                fs::metadata(file).unwrap().permissions().mode() & 0o777,
+                0o600
+            );
+        }
+        for file in [
+            dir.compose_file(),
+            dir.secret("control-plane.env"),
+            dir.secret("bifrost.env"),
+        ] {
+            assert!(!fs::read_to_string(file).unwrap().contains(endpoint));
+        }
+        state.options = old;
+        assert!(write(&state));
+        assert_eq!(fs::read_to_string(config).unwrap(), base);
+        for slot in ["a", "b"] {
+            let env = fs::read_to_string(dir.secret(&format!("gateway-{slot}.env"))).unwrap();
+            assert!(!env.contains("OTEL_"));
+        }
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

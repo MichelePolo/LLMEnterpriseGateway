@@ -48,6 +48,14 @@ doppie, con percorsi senza spazi: per esempio `LGW_EXTRA="--valkey"`.
 | TLS `acme`, con un'email per gli avvisi di Let's Encrypt | `--acme-email persona@example.com` |
 | Un PostgreSQL esterno invece di quello della compose | `--database-url-file $HOME/lgw-input/database-url`, con l'URL scritto dalla persona in quel file |
 | Più nodi, o limiti esatti durante gli aggiornamenti | `--valkey` |
+| Tracce di gateway e Bifrost, solo su richiesta della persona | `--otel-traces-endpoint https://collector.example.org:4318/v1/traces` |
+
+Per le tracce usa il nome DNS di un collector HTTPS fidato, raggiungibile sia
+dall'host sia dalla rete Compose. Il percorso deve essere `/v1/traces`, la porta
+è facoltativa. Sono esclusi IP letterali, localhost, credenziali, query e frammenti.
+`check` controlla la forma senza contattarlo. In assenza dell'opzione le tracce
+restano spente. Non inserire token in `LGW_EXTRA` e non editare il JSON generato.
+Per cambiare la scelta vedi [aggiornamento](aggiornamento.md#tracce-opzionali).
 
 Poi crea `~/lgw-guida/lgw.sh`, uguale per tutti. Ogni blocco di comandi della guida
 comincia leggendolo: rilegge le scelte e definisce `lgw`, che prima dell'installazione è

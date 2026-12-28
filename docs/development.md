@@ -97,8 +97,9 @@ l'ambiente di tutti i giorni né lo snapshot di sviluppo.
 
 ### Bifrost in locale
 
-Il Bifrost di sviluppo è quello dell'installazione: lo configura solo
-`deploy/local/bifrost-config.json`, senza chiavi e senza registro delle richieste, e non
+Il Bifrost di sviluppo usa `deploy/local/bifrost-config.json`, la base che `lgw`
+incorpora e a cui aggiunge solo l'eventuale [plugin delle tracce](observability.md#tracce-nellinstallazione).
+Resta senza chiavi e senza registro delle richieste e non
 tiene nulla fra un avvio e l'altro
 ([ADR-0034](adr/0034-bifrost-configurato-da-file-senza-chiavi-e-senza-registro.md)). Le
 chiavi dei provider arrivano con ogni richiesta, come chiavi dirette

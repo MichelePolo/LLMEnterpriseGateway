@@ -175,6 +175,123 @@ fn managing_commands_without_an_installation_are_a_conflict() {
 }
 
 #[test]
+fn invalid_trace_endpoints_never_reach_files_or_diagnostics() {
+    let dir = temp("invalid-otel");
+    let path = dir.to_str().unwrap();
+    let secret = "canary-do-not-print";
+    let raw = format!("https://user:{secret}@collector.example.org/v1/traces");
+    for args in [
+        vec!["check", "--public-url", "http://host", "--tls", "off"],
+        vec![
+            "install",
+            "--public-url",
+            "http://host",
+            "--tls",
+            "off",
+            "--admin-email",
+            "a@example.org",
+        ],
+        vec!["upgrade", "--to", "0.1.0"],
+    ] {
+        let out = lgw(&[
+            &["--json", "--dir", path][..],
+            &args,
+            &["--otel-traces-endpoint", &raw],
+        ]
+        .concat());
+        assert_eq!(object(&out)["error"]["code"], "usage.invalid");
+        for stream in [&out.stdout, &out.stderr] {
+            assert!(!String::from_utf8_lossy(stream).contains(secret));
+        }
+    }
+    assert!(dir.read_dir().unwrap().next().is_none());
+    std::fs::remove_dir(dir).unwrap();
+}
+
+#[test]
+fn a_trace_change_survives_an_interrupted_upgrade_before_docker_starts() {
+    let dir = temp("otel-resume");
+    installation(&dir, 1);
+    let version = object(&lgw(&["version", "--json"]))["lgw_version"].clone();
+    let file = dir.join("state.json");
+    let mut state: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    for ptr in ["/version", "/slots/a/version", "/slots/b/version"] {
+        *state.pointer_mut(ptr).unwrap() = version.clone();
+    }
+    std::fs::write(&file, state.to_string()).unwrap();
+    let endpoint = "https://collector.example.org:4318/v1/traces";
+    let upgrade = |extra: &[&str]| {
+        // Empty search path: stop at the first Docker invocation, after rendering.
+        object(
+            &Command::new(env!("CARGO_BIN_EXE_lgw"))
+                .env("PATH", &dir)
+                .args([
+                    "--json",
+                    "--dir",
+                    dir.to_str().unwrap(),
+                    "upgrade",
+                    "--to",
+                    version.as_str().unwrap(),
+                ])
+                .args(extra)
+                .output()
+                .unwrap(),
+        )
+    };
+    let args = ["--otel-traces-endpoint", endpoint];
+    assert_eq!(upgrade(&args)["error"]["code"], "docker.missing");
+    let saved = std::fs::read(&file).unwrap();
+    let pending: Value = serde_json::from_slice(&saved).unwrap();
+    assert_eq!(pending["options"]["otel_traces_endpoint"], endpoint);
+    assert_eq!(pending["node_stale"], true);
+    assert_eq!(pending["active_slot"], "a");
+    assert!(pending.get("previous").is_none());
+    let config = dir.join("bifrost-config.json");
+    let original = std::fs::read(&config).unwrap();
+    assert_eq!(
+        serde_json::from_slice::<Value>(&original).unwrap()["plugins"][0]["config"]["collector_url"],
+        endpoint
+    );
+    assert_eq!(
+        upgrade(&["--no-otel-traces"])["error"]["code"],
+        "usage.invalid"
+    );
+    std::fs::remove_file(&config).unwrap();
+    assert_eq!(upgrade(&[])["error"]["code"], "docker.missing");
+    assert_eq!(std::fs::read(config).unwrap(), original);
+    assert_eq!(std::fs::read(file).unwrap(), saved);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn upgrading_legacy_state_does_not_inherit_the_shell_collector() {
+    let dir = temp("legacy-otel");
+    installation(&dir, 1);
+    let before = std::fs::read(dir.join("state.json")).unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_lgw"))
+        .env("OTEL_EXPORTER_OTLP_ENDPOINT", "https://ignored.example.org")
+        .env(
+            "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT",
+            "https://ignored.example.org/v1/traces",
+        )
+        .args([
+            "--json",
+            "--dir",
+            dir.to_str().unwrap(),
+            "upgrade",
+            "--to",
+            "0.1.0",
+        ])
+        .output()
+        .unwrap();
+    let v = object(&out);
+    assert_eq!(v["ok"], true);
+    assert_eq!(v["changed"], false);
+    assert_eq!(std::fs::read(dir.join("state.json")).unwrap(), before);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn install_from_a_development_build_touches_nothing() {
     let root = temp("devinstall");
     let dir = root.join("lgw");
