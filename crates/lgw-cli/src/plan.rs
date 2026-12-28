@@ -3,6 +3,7 @@
 
 use std::path::PathBuf;
 
+use serde::{Deserialize, Serialize};
 use serde_json::json;
 use url::{Host, Url};
 
@@ -12,6 +13,7 @@ use crate::report::{Code, Failure};
 
 #[derive(Debug)]
 pub struct Plan {
+    otel_traces_endpoint: Option<TraceEndpoint>,
     pub public_url: Url,
     /// The administrator created at the first start: required by `install`.
     pub admin_email: Option<String>,
@@ -38,6 +40,60 @@ fn missing(option: &str, why: &str) -> Failure {
 
 fn invalid(message: impl Into<String>, remedy: impl Into<String>) -> Failure {
     Failure::new(Code::UsageInvalid, message, remedy)
+}
+
+/// A public, complete OTLP/HTTP traces URL shared by the host and the compose
+/// network. Validate again on deserialization, before writing JSON or env files.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "String")]
+pub struct TraceEndpoint(String);
+
+impl TraceEndpoint {
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+
+    pub fn option(raw: Option<&str>) -> Result<Option<Self>, Failure> {
+        raw.map(|s| Self::try_from(s.to_owned())).transpose().map_err(|why| {
+            invalid(why, "Usa https://collector.example.org:4318/v1/traces senza credenziali, query o frammenti.")
+        })
+    }
+}
+
+impl TryFrom<String> for TraceEndpoint {
+    type Error = &'static str;
+
+    fn try_from(raw: String) -> Result<Self, Self::Error> {
+        const INVALID: &str = "URL di --otel-traces-endpoint non valido.";
+        // Do not let URL normalization hide userinfo, control characters, an
+        // arbitrary path, or a value that could break compose's single quotes.
+        let authority = raw
+            .strip_prefix("https://")
+            .and_then(|s| s.strip_suffix("/v1/traces"))
+            .ok_or(INVALID)?;
+        if !authority
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b".-:".contains(&b))
+            || authority.ends_with(':')
+        {
+            return Err(INVALID);
+        }
+        let url = Url::parse(&raw).map_err(|_| INVALID)?;
+        let Some(Host::Domain(host)) = url.host() else {
+            return Err(INVALID);
+        };
+        if host.len() > 253
+            || host == "localhost"
+            || host.ends_with(".localhost")
+            || host
+                .split('.')
+                .any(|l| l.is_empty() || l.len() > 63 || l.starts_with('-') || l.ends_with('-'))
+            || url.port() == Some(0)
+        {
+            return Err(INVALID);
+        }
+        Ok(Self(url.into()))
+    }
 }
 
 impl Plan {
@@ -126,6 +182,7 @@ impl Plan {
         };
 
         Ok(Plan {
+            otel_traces_endpoint: TraceEndpoint::option(args.otel_traces_endpoint.as_deref())?,
             public_url,
             admin_email: args.admin_email.clone(),
             tls,
@@ -149,6 +206,7 @@ impl Plan {
         })?;
         let absolute = |p: &PathBuf| std::path::absolute(p).unwrap_or_else(|_| p.clone());
         Ok(Options {
+            otel_traces_endpoint: self.otel_traces_endpoint.clone(),
             public_url: self.public_url_text(),
             admin_email,
             tls: self.tls,
@@ -252,6 +310,52 @@ mod tests {
 
     fn code(args: &InstallArgs) -> Code {
         Plan::from_args(args).unwrap_err().code
+    }
+
+    #[test]
+    fn traces_need_one_credential_free_https_endpoint_even_in_saved_state() {
+        let mut a = args("https://gw.example.org", Tls::Acme);
+        a.admin_email = Some("admin@example.org".into());
+        for raw in [
+            "",
+            "http://host/v1/traces",
+            "grpc://host:4317",
+            "https://host",
+            "https://localhost/v1/traces",
+            "https://127.1/v1/traces",
+            "https://[::1]:4318/v1/traces",
+            "https://169.254.169.254/v1/traces",
+            "https://bad..name/v1/traces",
+            "https://host:0/v1/traces",
+            "https://host:65536/v1/traces",
+            "https://host:/v1/traces",
+            "https://user:pass@host/v1/traces",
+            "https://@host/v1/traces",
+            "https://host/v1/traces?token=x",
+            "https://host/v1/traces#x",
+            "https://host/key/../v1/traces",
+            "https://host/v1/metrics",
+            "https://host'\nINJECT=x/v1/traces",
+            "https://host\r/v1/traces",
+            "https://%61/v1/traces",
+            "https://${TOKEN}/v1/traces",
+        ] {
+            a.otel_traces_endpoint = Some(raw.into());
+            assert_eq!(code(&a), Code::UsageInvalid);
+            assert!(serde_json::from_value::<TraceEndpoint>(json!(raw)).is_err());
+        }
+        let mut legacy = serde_json::to_value(crate::dir::sample_state(47081)).unwrap();
+        assert!(legacy["options"].get("otel_traces_endpoint").is_none());
+        let old: crate::dir::State = serde_json::from_value(legacy.clone()).unwrap();
+        assert!(old.options.otel_traces_endpoint.is_none());
+        a.otel_traces_endpoint = Some("https://OTEL.example.org:443/v1/traces".into());
+        let opts = Plan::from_args(&a).unwrap().options().unwrap();
+        assert_eq!(
+            opts.otel_traces_endpoint.unwrap().as_str(),
+            "https://otel.example.org/v1/traces"
+        );
+        legacy["options"]["otel_traces_endpoint"] = json!("https://bad'\nINJECT=x/v1/traces");
+        assert!(serde_json::from_value::<crate::dir::State>(legacy).is_err());
     }
 
     #[test]

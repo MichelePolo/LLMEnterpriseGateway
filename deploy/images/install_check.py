@@ -207,6 +207,30 @@ class Check:
                    f"{label}: {len(values)} segreti, nessuno fuori da secrets/ o nelle uscite"
                    + (f" (trovati in {sorted(set(leaks))})" if leaks else ""))
 
+    def check_traces(self, endpoint=None):
+        """Check the rendered files without printing an env file or sending a trace."""
+        base = (ROOT / "deploy/local/bifrost-config.json").read_bytes()
+        raw = (self.dir / "bifrost-config.json").read_bytes()
+        config = json.loads(raw)
+        plugins = config.pop("plugins", [])
+        state = json.loads((self.dir / "state.json").read_text())
+        self.check(state["options"].get("otel_traces_endpoint") == endpoint
+                   and config == json.loads(base), "collector registrato, base di Bifrost intatta")
+        if endpoint:
+            profile = plugins[0]["config"]
+            self.check(len(plugins) == 1 and plugins[0]["name"] == "otel"
+                       and plugins[0]["enabled"] and profile["collector_url"] == endpoint
+                       and profile["disable_content_logging"] and not profile["export_raw_payloads"]
+                       and not profile["metrics_enabled"] and not profile["insecure"],
+                       "Bifrost con un solo plugin otel, senza contenuti")
+        else:
+            self.check(raw == base, "Bifrost senza plugin, file originale")
+        for slot in ("a", "b"):
+            env = (self.dir / f"secrets/gateway-{slot}.env").read_text()
+            lines = [line for line in env.splitlines() if line.startswith("OTEL_")]
+            wanted = [f"OTEL_EXPORTER_OTLP_TRACES_ENDPOINT='{endpoint}'"] if endpoint else []
+            self.check(lines == wanted, f"tracce del nodo nello slot {slot}")
+
     def run(self) -> bool:
         self.prepare()
         port = free_port()
@@ -225,6 +249,7 @@ class Check:
             return False
         self.check([w["code"] for w in out.get("warnings", [])] == ["tls.off"], "avviso tls.off")
         self.check(out["result"]["setup_completed"], "primo avvio completato")
+        self.check_traces()
 
         mode = lambda p: stat.S_IMODE(p.stat().st_mode)
         sec = self.dir / "secrets"

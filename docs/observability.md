@@ -40,9 +40,8 @@ a qualunque backend. Niente di tutto questo sta nel percorso sincrono della rich
   2026-12-26 con Bifrost v2.9.1, sulle tre strade (passthrough Chat Completions di
   OpenAI, rotta unificata, passthrough Messages di Claude Code in inoltro fedele), con
   richieste intere, in streaming e rifiutate da Bifrost prima del provider. La
-  configurazione dell'installazione non accende il plugin
-  ([domande aperte](open-questions.md#installazione)). Verso le altre destinazioni il
-  nodo non manda il contesto.
+  [PR 186](https://github.com/MichelePolo/LLMEnterpriseGateway/pull/186) documenta la
+  prova. Verso le altre destinazioni il nodo non manda il contesto.
 - Le rotte passthrough di Bifrost passano `traceparent` e `tracestate` al provider così
   come arrivano; la rotta unificata no. Il provider vede un identificativo casuale per
   tentativo, perché ogni tentativo è la radice di una traccia nuova: nessun dato, nessun
@@ -53,6 +52,37 @@ a qualunque backend. Niente di tutto questo sta nel percorso sincrono della rich
 - Le metriche servono al monitoraggio di chi installa: la console e il piano di controllo
   non le leggono. Lo stato di salute dei provider in console si calcola dal ledger
   ([ADR-0028](adr/0028-salute-dei-provider-dal-ledger.md)).
+
+### Tracce nell'installazione
+
+Con `lgw check` e `lgw install` l'opzione facoltativa
+`--otel-traces-endpoint https://collector.example.org:4318/v1/traces` indica l'URL
+completo per OTLP/HTTP protobuf. Il nodo e il plugin usano lo stesso percorso una sola
+volta. Il primo riceve `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`, il secondo `collector_url`.
+I servizi si chiamano `lgw-gateway` e `lgw-bifrost`. Le metriche restano spente.
+La sola presenza di variabili OTEL nella shell di chi esegue `lgw` non abilita nulla.
+
+Scegli un collector controllato dall'organizzazione. Il nome DNS deve risolversi
+sull'host e nella rete Compose e il certificato deve essere attendibile in entrambe
+le immagini. Il collector deve accettare direttamente POST su quel percorso, senza
+redirect o token. Limita la ricezione alle reti autorizzate. Nessuna porta aggiunta
+sull'host e nessun collector installato da `lgw`. Il controllo dell'URL è sintattico.
+Un servizio pronto non prova la consegna degli span.
+
+**Verifica in un ambiente temporaneo.** Usa provider finti e un ricevitore OTLP
+in memoria. Invia richieste intere, in streaming e rifiutate, con marcatori distinti
+nel prompt, nella risposta, nella chiave finta e nell'errore. Verifica nel ricevitore
+il medesimo trace ID e lo span HTTP di Bifrost figlio del tentativo. Cerca i marcatori
+anche negli eventi e nello stato degli span, oltre che nei log. Se ne trovi uno,
+disattiva l'export e blocca l'adozione di quell'immagine. Non stampare i corpi.
+Una richiesta di servizio senza contesto può produrre una traccia separata.
+
+Il 28 dicembre 2026 la prova del solo sidecar con il binario dell'immagine fissata
+v2.9.1, contesto W3C sintetico, provider locali e ricevitore HTTPS temporaneo ha dato
+otto esportazioni con l'ID atteso per sei risposte riuscite sulle tre rotte della PR 186,
+intere e in streaming, e due errori HTTP 400. Nessun marcatore nelle esportazioni.
+La gestione anonima ha risposto 401 e `/api/logs` con autenticazione 404.
+Per il cambio di destinazione vedi [aggiornamento](install/aggiornamento.md#tracce-opzionali).
 
 ### Metriche del nodo
 

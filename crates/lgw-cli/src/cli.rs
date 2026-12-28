@@ -130,6 +130,13 @@ pub struct InstallArgs {
     #[arg(
         long,
         value_name = "URL",
+        help = "Tracce del nodo e di Bifrost a https://collector.example.org:4318/v1/traces, senza credenziali"
+    )]
+    pub otel_traces_endpoint: Option<String>,
+
+    #[arg(
+        long,
+        value_name = "URL",
         help = "L'URL pubblico del gateway; decide anche la porta di Caddy"
     )]
     pub public_url: Option<String>,
@@ -348,6 +355,20 @@ pub struct LogsArgs {
 
 #[derive(Clone, Debug, Args)]
 pub struct UpgradeArgs {
+    #[arg(
+        long,
+        value_name = "URL",
+        help = "Tracce del nodo e di Bifrost a https://collector.example.org:4318/v1/traces, senza credenziali"
+    )]
+    pub otel_traces_endpoint: Option<String>,
+
+    #[arg(
+        long,
+        conflicts_with = "otel_traces_endpoint",
+        help = "Spegne le tracce del nodo e di Bifrost"
+    )]
+    pub no_otel_traces: bool,
+
     #[arg(
         long,
         value_name = "VERSIONE",

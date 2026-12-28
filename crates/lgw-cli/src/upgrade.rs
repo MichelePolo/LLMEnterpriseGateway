@@ -23,6 +23,7 @@ use crate::dir::{InstallDir, Previous, Secret, Slot, State, read_secret_file};
 use crate::docker::Compose;
 use crate::host::Probe;
 use crate::install::{self, Run};
+use crate::plan::TraceEndpoint;
 use crate::release::{self, Version};
 use crate::render;
 use crate::report::{Code, Command, Failure, LGW_VERSION, Report, Warning, WarningCode};
@@ -87,6 +88,7 @@ fn upgrade_to(
             "Indica la versione di un rilascio, per esempio --to 0.3.0.",
         )
     })?;
+    let endpoint = TraceEndpoint::option(args.otel_traces_endpoint.as_deref())?;
     let given_registry = args
         .registry_token_file
         .as_ref()
@@ -143,6 +145,27 @@ fn upgrade_to(
 
     let _lock = dir.lock()?;
     let mut state = dir.load_state()?;
+    if Version::parse(&state.version) != Some(installed) {
+        return Err(Failure::new(
+            Code::UsageInvalid,
+            "La versione è cambiata durante il comando.",
+            "Controlla l'installazione con lgw status e ripeti upgrade con la versione voluta.",
+        ));
+    }
+    let resuming = target == installed;
+    let desired = if args.no_otel_traces {
+        None
+    } else {
+        endpoint.or_else(|| state.options.otel_traces_endpoint.clone())
+    };
+    let change_traces = desired != state.options.otel_traces_endpoint;
+    if resuming && change_traces && (state.version != LGW_VERSION || !converged(&state)) {
+        return Err(Failure::new(
+            Code::UsageInvalid,
+            "Cambio delle tracce alla stessa versione non disponibile.",
+            "Completa il passaggio in corso e usa il binario bin/lgw della versione installata.",
+        ));
+    }
     let token = keep(
         &dir.registry_token(),
         given_registry,
@@ -154,8 +177,15 @@ fn upgrade_to(
         "--releases-token-file",
     )?;
     let mut run = Run::new(dir, probe, timeout, None, token);
-    let resuming = target == installed;
-    let from = match (&state.previous, resuming) {
+    // A trace-only change needs a fresh pair even at the same version:
+    // neither the running gateway nor a bind-mounted JSON file follows a rename.
+    if resuming && change_traces {
+        state.options.otel_traces_endpoint = desired.clone();
+        state.node_stale = true;
+        dir.save_state(&state)?;
+        outcome.changed = true;
+    }
+    let from = match (&state.previous, resuming && !state.node_stale) {
         (Some(previous), true) => previous.version.clone(),
         _ => state.version.clone(),
     };
@@ -190,11 +220,13 @@ fn upgrade_to(
         db.dump(&backup)?;
         let migrations = db.migrations()?;
         state.previous = Some(Previous {
+            otel_traces_endpoint: state.options.otel_traces_endpoint.clone(),
             version: state.version.clone(),
             images: state.images.clone(),
             backup,
             migrations,
         });
+        state.options.otel_traces_endpoint = desired;
         state.version = LGW_VERSION.to_string();
         state.images = images;
         dir.save_state(&state)?;
@@ -225,6 +257,14 @@ fn upgrade_to(
     outcome.changed |= run.changed;
     converged?;
 
+    if from == to {
+        let text = format!(
+            "Nodo e Bifrost aggiornati nello slot {}.\n",
+            state.active_slot.as_str()
+        );
+        let result = json!({"from": from, "to": to, "active_slot": state.active_slot.as_str()});
+        return Ok(Report::success(Command::Upgrade, true, result, text));
+    }
     let backup = state
         .previous
         .as_ref()
@@ -280,6 +320,15 @@ fn roll_back(
     };
     let switch = restore || state.node_stale || state.slots.get(active).version != previous.version;
     let mut plan = Vec::new();
+    if state.options.otel_traces_endpoint != previous.otel_traces_endpoint {
+        plan.push(match &previous.otel_traces_endpoint {
+            Some(url) => format!(
+                "ripristina le tracce del nodo e di Bifrost verso {}",
+                url.as_str()
+            ),
+            None => "spegne le tracce del nodo e di Bifrost".into(),
+        });
+    }
     if restore {
         plan.push(format!("ferma il piano di controllo {}", state.version));
         plan.push(format!(
@@ -348,6 +397,7 @@ fn roll_back(
             return Err(failure);
         }
     }
+    state.options.otel_traces_endpoint = previous.otel_traces_endpoint.clone();
     state.version = previous.version.clone();
     state.images = previous.images.clone();
     dir.save_state(&state)?;
@@ -547,6 +597,7 @@ mod tests {
         state.node_stale = false;
 
         state.previous = Some(Previous {
+            otel_traces_endpoint: None,
             version: "0.2.0".into(),
             images: sample_images(),
             backup: "/opt/lgw/backups/x.dump".into(),

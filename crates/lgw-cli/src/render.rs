@@ -30,7 +30,40 @@ pub const CADDY_ADMIN_SOCKET: &str = "/run/caddy-admin.sock";
 pub const TLS_COPIES: &str = "tls";
 const CADDY_TLS: &str = "/etc/caddy-tls";
 /// The Bifrost configuration: direct keys only, nothing stored, no request log.
-pub const BIFROST_CONFIG: &str = include_str!("../../../deploy/local/bifrost-config.json");
+const BIFROST_CONFIG: &str = include_str!("../../../deploy/local/bifrost-config.json");
+
+/// ADR-0059. Keep the unmodified file byte-for-byte without explicit opt-in.
+/// Bifrost v2.9.1 has a separate content switch on the OTEL profile.
+pub fn bifrost_config(state: &State) -> String {
+    let Some(endpoint) = &state.options.otel_traces_endpoint else {
+        return BIFROST_CONFIG.to_owned();
+    };
+    let mut config: Value = serde_json::from_str(BIFROST_CONFIG).expect("embedded Bifrost JSON");
+    config["plugins"] = json!([{
+        "name": "otel",
+        "enabled": true,
+        "config": {
+            "service_name": "lgw-bifrost",
+            "collector_url": endpoint.as_str(),
+            "protocol": "http",
+            "trace_type": "genai_extension",
+            "traces_enabled": true,
+            "metrics_enabled": false,
+            "insecure": false,
+            "disable_content_logging": true,
+            "export_raw_payloads": false,
+            "request_headers": [],
+            "excluded_attributes": [
+                "gen_ai.error", "gen_ai.error.code", "error.type", "error.message",
+                "exception.message", "exception.stacktrace", "url.full", "url.query"
+            ]
+        }
+    }]);
+    format!(
+        "{}\n",
+        serde_json::to_string_pretty(&config).expect("JSON value")
+    )
+}
 
 /// The secrets the files carry.
 pub struct Secrets<'a> {
@@ -423,6 +456,9 @@ pub fn gateway_env(
         ("GATEWAY_SNAPSHOT_PUBLIC_KEY", signing_key),
         ("GATEWAY_BIFROST_URL", bifrost.as_str()),
     ];
+    if let Some(endpoint) = &state.options.otel_traces_endpoint {
+        pairs.push(("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", endpoint.as_str()));
+    }
     if let Some(url) = &counters {
         pairs.push(("GATEWAY_COUNTER_STORE_URL", url));
     }

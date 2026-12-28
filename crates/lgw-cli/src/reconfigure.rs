@@ -194,7 +194,8 @@ fn wanted(old: &Options, args: &ReconfigureArgs) -> InstallArgs {
 fn target(state: &State, args: &ReconfigureArgs) -> Result<State, Failure> {
     let plan = Plan::from_args(&wanted(&state.options, args))?;
     let mut options = plan.options()?;
-    // Options of install only, which `Plan` reads from files reconfigure does not have.
+    // A public URL or TLS change never changes storage or tracing.
+    options.otel_traces_endpoint = state.options.otel_traces_endpoint.clone();
     options.external_database = state.options.external_database;
     options.valkey = state.options.valkey;
     let mut target = state.clone();
@@ -465,7 +466,13 @@ mod tests {
 
     #[test]
     fn options_not_given_stay_as_recorded() {
-        let state = files_state();
+        let mut state = files_state();
+        state.options.otel_traces_endpoint = Some(
+            "https://otel.example.org/v1/traces"
+                .to_string()
+                .try_into()
+                .unwrap(),
+        );
         let args = ReconfigureArgs {
             public_url: Some("https://gw.example.com:8443".into()),
             ..ReconfigureArgs::default()

@@ -29,11 +29,11 @@ contratto.
 | Comando | H5 | Opzioni proprie |
 | --- | --- | --- |
 | `check` | | Le stesse di `install`: controlla i prerequisiti di quell'installazione |
-| `install` | | `--public-url`, `--admin-email`, `--tls acme\|files\|off`, `--tls-cert` e `--tls-key` (con `files`), `--acme-email` (facoltativa, con `acme`), `--database-url-file` (database esterno), `--valkey`, `--registry-token-file`, `--releases-token-file` |
+| `install` | | `--public-url`, `--admin-email`, `--tls acme\|files\|off`, `--tls-cert` e `--tls-key` (con `files`), `--acme-email` (facoltativa, con `acme`), `--database-url-file` (database esterno), `--valkey`, `--otel-traces-endpoint <URL>`, `--registry-token-file`, `--releases-token-file` |
 | `status` | | |
 | `reload` | | |
 | `reconfigure` | sì | `--public-url`, `--tls acme\|files\|off`, `--tls-cert` e `--tls-key`, `--acme-email`, con le regole di `install`; quelle non date restano come sono |
-| `upgrade` | | `--to <versione>`, obbligatoria; `--registry-token-file`, `--releases-token-file` |
+| `upgrade` | | `--to <versione>`, obbligatoria, `--otel-traces-endpoint <URL>` oppure `--no-otel-traces`, `--registry-token-file`, `--releases-token-file` |
 | `rollback` | sì | |
 | `backup` | | `--out <file>`, predefinito `backups/<data e ora>.dump` nella cartella |
 | `restore` | sì | `<file>` |
@@ -52,6 +52,14 @@ contratto.
   controllo fallito, il cui codice decide l'uscita. Non crea e non cambia nulla. Con
   `--releases-token-file` prova anche il token dei rilasci: legge la release della
   propria versione.
+- `check` e `install` accettano `--otel-traces-endpoint https://collector.example.org:4318/v1/traces`.
+  L'URL è visibile nella configurazione. Richiede HTTPS, nome DNS, porta
+  facoltativa e percorso esatto `/v1/traces`. Niente credenziali, query o frammenti.
+  URL non valido → `usage.invalid`, senza ripeterlo. Nessuna prova di connessione.
+  L'opzione imposta `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` sui due nodi e il plugin
+  `otel` dei loro Bifrost. Senza opzione le tracce restano spente anche con variabili
+  OTEL nella shell. `install` confronta l'opzione con quella salvata come le altre
+  (`install.options_differ`). `reconfigure` la conserva.
 - `install`:
   - L'URL pubblico decide anche le porte di Caddy. Con `acme` e `files` sono la 80 e
     quella dell'URL, la 443 se l'URL non la indica. Con `--tls off` l'URL può essere
@@ -186,7 +194,14 @@ contratto.
   per gli aggiornamenti.
 - `upgrade --to <versione>`:
   - la versione ha la forma `X.Y.Z`. Una più vecchia di quella installata è
-    `upgrade.older_version`; la stessa, con il nodo già aggiornato, non fa nulla;
+    `upgrade.older_version`. La stessa, con il nodo già aggiornato e le tracce
+    invariate, non fa nulla.
+  - Senza opzioni per le tracce conserva il collector registrato (assente negli stati
+    precedenti). `--otel-traces-endpoint` lo imposta o lo cambia, `--no-otel-traces`
+    lo rimuove. Anche alla stessa versione, se cambia la destinazione, il suo `lgw`
+    passa all'altro slot senza creare un backup o cambiare versione. Ripetendo il
+    comando riprende il passaggio interrotto. Prima di scegliere un altro collector
+    occorre completare il passaggio in corso.
   - se il `lgw` che lo esegue è di un'altra versione, scarica dalla release
     `v<versione>` il suo `lgw` e `SHA256SUMS`, controlla il checksum
     (`release.not_found`, `release.checksum_mismatch`), lo mette in `bin/` e gli passa il
@@ -208,6 +223,8 @@ contratto.
     stesso comando, senza un altro backup;
   - alla fine `bin/lgw` punta al `lgw` della versione nuova.
 - `rollback` torna alla versione di prima dell'ultimo `upgrade`:
+  - nel piano indica anche se ripristinerà il collector precedente o spegnerà le
+    tracce. Il ritorno a uno stato senza opzione le spegne.
   - senza una versione di prima è `rollback.no_previous`;
   - decide da solo se serve il ripristino del database: lo serve se il piano di controllo
     nuovo ha migrato, cioè se il database ha più migrazioni di quando è stato fatto il
