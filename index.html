@@ -504,6 +504,46 @@ nav{gap:clamp(14px,1.7vw,28px)}
 }
 
 @media (max-width:480px){.actions .btn{flex:1 1 auto}.actions{gap:9px}.settings,.experiment,.labBody,.terminal{min-width:0}.chain>span,.parts>span,.aux>span{overflow-wrap:anywhere}}
+.usage-gallery{padding:74px 0;border-bottom:1px solid var(--line)}
+.usage-tabs{margin-top:24px;flex-wrap:wrap}
+.usage-gallery figure{margin:20px 0 0;background:var(--raised);border:1px solid var(--stroke);border-radius:18px;overflow:hidden;box-shadow:var(--shadow)}
+#usage-open{display:grid;place-items:center;padding:clamp(7px,2vw,24px);cursor:zoom-in}
+#usage-open:focus-visible{outline-offset:-4px}
+#usage-photo{max-width:100%;height:auto;max-height:73vh;object-fit:contain;display:block;border-radius:6px}
+.usage-toolbar{padding:8px 10px;gap:6px;border-bottom:1px solid var(--line)}
+.usage-toolbar strong{flex:1;text-align:center;font-size:.95rem}
+.usage-toolbar button{width:44px;height:44px;font-size:1.55rem;flex:none}
+.usage-scroll{overflow:auto;max-height:calc(95dvh - 90px);overscroll-behavior:contain}
+#usage-scale{display:block;width:100%;cursor:zoom-in}
+#usage-scale img{display:block;margin:auto;max-width:100%;max-height:calc(95dvh - 90px);object-fit:contain}
+#usage-scale[aria-pressed=true]{width:max-content;min-width:100%;cursor:zoom-out}
+#usage-scale[aria-pressed=true] img{max-width:none;max-height:none;width:max(var(--full),min(145vw,2750px))}
+body:has(#usage-lightbox[open]){overflow:hidden}
+.usage-bar,.usage-toolbar{display:flex;align-items:center;gap:8px;color:var(--ink);background:var(--surface);border-bottom:1px solid var(--line);padding:10px 18px}
+.usage-number{margin-right:auto;font-size:.88rem;font-weight:600;color:var(--text);font-variant-numeric:tabular-nums}
+.usage-bar button,.usage-toolbar button{width:42px;height:40px;border:1px solid var(--stroke);border-radius:10px;background:var(--raised);font-size:1.26rem;line-height:1}
+.usage-body{display:grid;grid-template-columns:1fr;align-items:center}
+.usage-body.is-usage{grid-template-columns:55% 45%}
+.usage-details{display:flex;gap:24px;padding:24px;align-items:center;justify-content:space-between;background:var(--surface);border-top:1px solid var(--line)}
+.usage-details p{margin-top:8px;max-width:76ch;font-size:.99rem}
+.is-usage .usage-details{flex-direction:column;justify-content:center;align-items:flex-start;padding:clamp(20px,2.4vw,36px);gap:18px;border-left:1px solid var(--line);border-top:0;align-self:stretch}
+.is-usage h3{font-size:1.55rem}
+#usage-values{width:100%;color:var(--text)}
+#usage-values small{font-weight:550}
+#usage-values dl{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin:12px 0 0}
+#usage-values dl div{border-top:1px solid var(--line);padding-top:8px}
+#usage-values dt{font-size:.875rem}
+#usage-values dd{font-size:clamp(1.05rem,1.65vw,1.32rem);margin:2px 0 0;color:var(--ink);font-weight:655;letter-spacing:-.04em}
+#usage-zoom{flex:none;color:var(--blue);background:var(--soft);min-height:44px}
+#usage-photo{max-height:460px;width:100%;height:auto}
+.is-usage #usage-photo{box-shadow:0 6px 24px #11193812;border:1px solid #dfe5f0}
+.usage-toolbar button{font-size:1.45rem}
+#usage-lightbox{padding:0;border:none;color:var(--ink);background:var(--surface);width:min(96vw,1920px);max-width:98vw;max-height:95dvh;border-radius:14px;overflow:hidden}
+#usage-lightbox::backdrop{background:#020a1cde}
+#usage-scale[aria-pressed=false] img{width:100%}
+@media(min-width:901px) and (max-width:1290px){nav{gap:12px}nav a{font-size:.82rem}.bar{width:95%}.bar .gh span,#lang i{display:none}.bar .gh{padding:0 10px}.bar .tools{gap:9px}.bar .brand{font-size:1rem}}
+@media(max-width:900px){.usage-body.is-usage{grid-template-columns:1fr}.is-usage .usage-details{border:0;border-top:1px solid var(--line)}.usage-body,.usage-details,.usage-body>a{min-width:0}.usage-tabs{display:flex;width:fit-content}}
+@media(max-width:740px){.usage-gallery{padding:46px 0}.usage-tabs button{font-size:.85rem;padding:9px;flex:auto}.usage-details,.is-usage .usage-details{padding:18px;flex-direction:column;align-items:flex-start}.usage-toolbar strong{font-size:.8rem}.usage-toolbar{padding:8px}.usage-bar{padding:9px 14px}.usage-bar button,.usage-toolbar button{width:40px}.usage-tabs{gap:3px}#usage-values dl{gap:10px}}
 </style>
 <!-- Inter Variable
 Copyright 2020 The Inter Project Authors (https://github.com/rsms/inter)
@@ -611,6 +651,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 <a href="#demo">Demo</a>
 <a href="#architecture" data-en="Architecture">Architettura</a>
 <a href="#features" data-en="Features">Funzionalità</a>
+<a href="#consumi">Console</a>
 <a href="#coding" data-en="Use cases">Casi d’uso</a>
 <a href="#docs" data-en="Resources">Risorse</a>
 </nav>
@@ -728,7 +769,46 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 <div><h3 data-en="Target architecture and current release">A regime e nella versione attuale</h3><p data-en="The diagram shows logical components. The filter pipeline (04) and active health checks (08) are planned. Today the console derives provider health from the usage ledger. Nodes continue serving with their last signed snapshot if the control plane goes offline.">Lo schema mostra componenti logici. La pipeline di filtri (04) e le sonde attive (08) sono previste. Oggi la console ricava la salute dei provider dai consumi. Se il piano di controllo si ferma, i nodi continuano a usare l’ultimo snapshot firmato.</p></div></div>
 <div class="source"><a data-file="docs/architecture/overview.md" data-en="Original diagram (Italian) ↗">Schema originale ↗</a><a data-file="docs/architecture/components.md" data-en="All 16 components (Italian) ↗">I 16 componenti ↗</a><a data-file="docs/adr/0001-piano-dati-ibrido-bifrost.md" data-en="Why Bifrost (Italian) ↗">Perché Bifrost ↗</a></div>
 </div>
-</section><section id="features" class="pale"><div class="wrap"><div class="kicker"><i data-i="server"></i><span  data-en="Infrastructure">Infrastruttura</span></div><h2  data-en="Core features">Funzionalità fondamentali</h2><div class="fund"><div><h3><i data-i="code"></i><span  data-en="APIs and models">API e modelli</span></h3><ul><li  data-en="Chat Completions, Responses, Messages">Chat Completions, Responses, Messages</li><li  data-en="Embeddings and model catalog">Embedding e catalogo modelli</li><li  data-en="Local models and cloud providers">Modelli locali e provider cloud</li><li  data-en="Streaming and tool calls">Streaming e chiamate a strumenti</li><li  data-en="Deployment priority and fallback">Priorità e fallback tra deployment</li></ul></div><div><h3><i data-i="lock"></i><span  data-en="Access and cost">Accessi e costi</span></h3><ul><li  data-en="Organizations, projects and API keys">Organizzazioni, progetti e chiavi API</li><li  data-en="OIDC sign-in, roles and audit">Login OIDC, ruoli e audit</li><li  data-en="Per-destination Cedar policies">Policy Cedar per destinazione</li><li  data-en="Hierarchical budgets, quotas and rate limits">Budget, quote e limiti a cascata</li><li  data-en="Price lists and usage ledger">Listini e registro dei consumi</li></ul></div><div><h3><i data-i="server"></i><span  data-en="Operations and reliability">Gestione e affidabilità</span></h3><ul><li  data-en="Bilingual web console with chat">Console web bilingue con chat</li><li  data-en="OpenTelemetry traces and metrics">Tracce e metriche OpenTelemetry</li><li  data-en="Multiple nodes and signed configuration">Più nodi e configurazione firmata</li><li  data-en="Zero-downtime upgrades">Aggiornamenti senza fermare il traffico</li><li  data-en="Install, back up and restore with lgw">Installazione, backup e ripristino con lgw</li></ul></div></div></div></section><section id="coding" class="wrap coding">
+</section><section id="features" class="pale"><div class="wrap"><div class="kicker"><i data-i="server"></i><span  data-en="Infrastructure">Infrastruttura</span></div><h2  data-en="Core features">Funzionalità fondamentali</h2><a class="guideLink" href="#consumi" data-en="Explore the usage dashboard ↓">Esplora il pannello Consumi ↓</a><div class="fund"><div><h3><i data-i="code"></i><span  data-en="APIs and models">API e modelli</span></h3><ul><li  data-en="Chat Completions, Responses, Messages">Chat Completions, Responses, Messages</li><li  data-en="Embeddings and model catalog">Embedding e catalogo modelli</li><li  data-en="Local models and cloud providers">Modelli locali e provider cloud</li><li  data-en="Streaming and tool calls">Streaming e chiamate a strumenti</li><li  data-en="Deployment priority and fallback">Priorità e fallback tra deployment</li></ul></div><div><h3><i data-i="lock"></i><span  data-en="Access and cost">Accessi e costi</span></h3><ul><li  data-en="Organizations, projects and API keys">Organizzazioni, progetti e chiavi API</li><li  data-en="OIDC sign-in, roles and audit">Login OIDC, ruoli e audit</li><li  data-en="Per-destination Cedar policies">Policy Cedar per destinazione</li><li  data-en="Hierarchical budgets, quotas and rate limits">Budget, quote e limiti a cascata</li><li  data-en="Price lists and usage ledger">Listini e registro dei consumi</li></ul></div><div><h3><i data-i="server"></i><span  data-en="Operations and reliability">Gestione e affidabilità</span></h3><ul><li  data-en="Bilingual web console with chat">Console web bilingue con chat</li><li  data-en="OpenTelemetry traces and metrics">Tracce e metriche OpenTelemetry</li><li  data-en="Multiple nodes and signed configuration">Più nodi e configurazione firmata</li><li  data-en="Zero-downtime upgrades">Aggiornamenti senza fermare il traffico</li><li  data-en="Install, back up and restore with lgw">Installazione, backup e ripristino con lgw</li></ul></div></div></div></section><section id="consumi" class="wrap usage-gallery">
+  <div class="kicker"><i data-i="pulse"></i><span data-en="Web console">Console web</span></div>
+
+  <h2 id="console-title" data-en="Inside the console">Dentro la console</h2>
+  <p class="subtitle" data-en="Explore the usage dashboard, then follow a request back to its model and provider. These screenshots show the Italian interface and sample configurations.">Parti dai consumi, poi risali ai modelli e ai provider configurati. Le schermate mostrano la console in italiano e alcune configurazioni di esempio.</p>
+  <div class="usage-tabs switcher" role="group" aria-labelledby="console-title"></div>
+  <figure>
+    <div class="usage-bar">
+      <span class="usage-number"></span>
+      <button id="panel-prev"><span aria-hidden="true">←</span><span class="sr" data-en="Previous screenshot">Schermata precedente</span></button>
+      <button id="panel-next"><span aria-hidden="true">→</span><span class="sr" data-en="Next screenshot">Schermata successiva</span></button>
+    </div>
+    <div class="usage-body">
+      <a id="usage-open" href="#consumi"><img id="usage-photo" loading="lazy" decoding="async" alt=""></a>
+      <div class="usage-details">
+        <div aria-live="polite" aria-atomic="true"><h3 id="usage-heading"></h3><p id="usage-caption"></p></div>
+        <div id="usage-values">
+          <small data-en="Last 30 days in this screenshot">Ultimi 30 giorni nella schermata</small>
+          <dl>
+            <div><dt data-en="Requests">Richieste</dt><dd>189</dd></div>
+            <div><dt>Token</dt><dd data-en="212.9K">212,9K</dd></div>
+            <div><dt data-en="Cost">Costo</dt><dd data-en="0.2895 USD">0,2895 USD</dd></div>
+            <div><dt data-en="Errors">Errori</dt><dd>68</dd></div>
+          </dl>
+        </div>
+        <button id="usage-zoom" class="btn"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6"/></svg><span data-en="Enlarge">Ingrandisci</span></button>
+      </div>
+    </div>
+  </figure>
+  <dialog id="usage-lightbox" aria-labelledby="usage-title">
+    <div class="usage-toolbar">
+      <button id="usage-prev"><span aria-hidden="true">←</span><span class="sr" data-en="Previous image">Precedente</span></button>
+      <strong id="usage-title" aria-live="polite"></strong>
+      <button id="usage-next"><span aria-hidden="true">→</span><span class="sr" data-en="Next image">Successiva</span></button>
+      <button id="usage-close" autofocus><span aria-hidden="true">×</span><span class="sr" data-en="Close">Chiudi</span></button>
+    </div>
+    <div class="usage-scroll"><button id="usage-scale" aria-pressed="false"><img alt=""></button></div>
+  </dialog>
+</section>
+<section id="coding" class="wrap coding">
 <div class="kicker"><i data-i="terminal"></i><span data-en="Use cases · Development">Casi d’uso · Sviluppo</span></div>
 <h2 data-en="AI as a coding assistant">L’IA come assistente di sviluppo</h2>
 <p class="subtitle" data-en="Ask your usual coding tool to explore a repository, check a change or write a test. The gateway routes the request and tracks usage against your project budget.">Chiedi al tuo assistente di esplorare un repository, rivedere una modifica o scrivere un test. Il gateway instrada la richiesta e conteggia i consumi nel budget del progetto.</p>
@@ -808,7 +888,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 <a data-file="INSTALL.md"><i data-i="terminal"></i><h3 data-en="Install with lgw">Installa con lgw</h3><p data-en="Follow the deployment guide from prerequisites to your first request.">Segui la guida dai prerequisiti fino alla prima richiesta.</p></a>
 <a data-file="docs/applications.md"><i data-i="code"></i><h3 data-en="Test your app">Verifica la tua app</h3><p data-en="Check receipts and run confinement tests in your CI.">Leggi le ricevute e prova il confinamento nella tua CI.</p></a>
 </div>
-<div class="resources"><a href="#features" data-en="Gateway features">Funzionalità del gateway</a>
+<div class="resources"><a href="#consumi" data-en="Usage dashboard">Pannello Consumi</a><a href="#features" data-en="Gateway features">Funzionalità del gateway</a>
 <a data-file="docs/README.md" data-en="Documentation">Documentazione</a>
 <a data-file="docs/architecture/overview.md" data-en="Architecture">Architettura</a>
 <a data-file="docs/clients.md" data-en="Coding tools">CLI di coding</a>
@@ -914,7 +994,66 @@ all('[data-meal]').forEach(b=>b.onclick=()=>{meal=+b.dataset.meal;showMeal()});
 all('[data-chef]').forEach(b=>b.onclick=()=>{chef=+b.dataset.chef;showMeal()});
 $('#readPlan').onclick=()=>{planOpen=!planOpen;showMeal()};
 
+function usageGallery(slides){
+ const tabs=$('.usage-tabs'),modal=$('#usage-lightbox'),zoom=$('#usage-scale');
+ let current=0;
+ const groups=[['Consumi','Usage'],['Panoramica','Overview'],['Provider','Providers'],['Modelli e rotte','Models and routes'],['Accessi e audit','Access and audit']];
+ const controls=groups.map((label,index)=>{
+   const button=document.createElement('button');
+   button.onclick=()=>show(slides.findIndex(s=>s.group===index));
+   tabs.append(button);
+   return button;
+ });
+ $('#panel-prev').onclick=()=>show(current-1);
+ $('#panel-next').onclick=()=>show(current+1);
+ tabs.hidden=$('#usage-prev').hidden=$('#usage-next').hidden=slides.length<2;
+ function show(index){
+   current=(index+slides.length)%slides.length;
+   const slide=slides[current];
+   const photo=$('#usage-photo'),name=t(...slide.title);
+   controls.forEach((button,i)=>{
+     button.textContent=t(...groups[i]);
+     button.setAttribute('aria-pressed',String(i===slide.group));
+   });
+   set('.usage-number',t('Schermata ','Screenshot ')+(current+1)+' / '+slides.length);
+   $('#usage-values').hidden=current!==0;
+   $('.usage-body').classList.toggle('is-usage',current===0);
+   photo.width=slide.width;photo.height=slide.height;
+   photo.src=slide.src;photo.alt=t(...slide.alt);
+   $('#usage-open').href=slide.src;
+   $('#usage-open').setAttribute('aria-label',t('Ingrandisci','Enlarge')+' · '+name);
+   set('#usage-heading',name);
+   set('#usage-caption',t(...slide.caption));
+   set('#usage-title',(current+1)+' / '+slides.length+' · '+name);
+   if(modal.open){
+     const large=zoom.querySelector('img');
+     large.src=photo.src;large.alt=photo.alt;
+     zoom.setAttribute('aria-label',t('Zoom sulla schermata','Zoom screenshot'));
+     large.style.setProperty('--full',Math.max(1050,slide.width)+'px');
+     zoom.setAttribute('aria-pressed','false');
+     $('.usage-scroll').scrollTo(0,0);
+   }
+ }
+ $('#usage-zoom').onclick=$('#usage-open').onclick=e=>{
+   e.preventDefault();modal.showModal();show(current);
+ };
+ $('#usage-close').onclick=()=>modal.close();
+ $('#usage-prev').onclick=()=>show(current-1);
+ $('#usage-next').onclick=()=>show(current+1);
+ zoom.onclick=()=>zoom.setAttribute('aria-pressed',String(zoom.getAttribute('aria-pressed')!=='true'));
+ modal.addEventListener('keydown',e=>{
+   if(e.key==='ArrowRight'||e.key==='ArrowLeft'){
+     e.preventDefault();show(current+(e.key==='ArrowRight'?1:-1));
+   }
+   if(e.key==='Escape')e.stopPropagation();
+ });
+ modal.addEventListener('click',e=>{if(e.target===modal)modal.close()});
+ return ()=>show(current);
+}
+
+const renderUsage=usageGallery([{"src": "console/usage.webp", "width": 530, "height": 375, "group": 0, "title": ["Consumi per modello", "Usage by model"], "caption": ["Ogni barra mostra le richieste di un giorno. Seleziona un progetto o un modello nella console per isolare il traffico e confrontare token in ingresso, token in uscita e costo.", "Each bar shows one day of requests. In the console, filter by project or model to compare input tokens, output tokens and cost."], "alt": ["Consumi degli ultimi 30 giorni con richieste giornaliere per modello e dettaglio dei costi.", "Last 30 days of usage, with daily requests by model and a cost breakdown."]}, {"src": "console/overview.webp", "width": 1620, "height": 990, "group": 1, "title": ["Stato del gateway", "Gateway status"], "caption": ["Controlla se il piano di controllo risponde e se i nodi hanno ricevuto la configurazione. La cronologia mostra cosa è cambiato a ogni salvataggio.", "Check whether the control plane responds and the nodes have received the configuration. The history shows what changed with each save."], "alt": ["Piano di controllo operativo, due modelli attivi e un nodo aggiornato alla versione 9.", "Control plane operational, two active models and one node on configuration version 9."]}, {"src": "console/providers.webp", "width": 530, "height": 175, "group": 2, "title": ["Provider e stato delle connessioni", "Providers and connection status"], "caption": ["Le etichette mostrano quali connessioni passano da Bifrost. Qui Anthropic, OpenAI e Google usano il sidecar, mentre il gateway contatta Ollama direttamente.", "Labels identify connections that use Bifrost. Here Anthropic, OpenAI and Google use the sidecar, while the gateway connects directly to Ollama."], "alt": ["Quattro provider con numero di deployment, indicazione via Bifrost e storico dello stato.", "Four providers with deployment counts, Bifrost labels and status history."]}, {"src": "console/connections.webp", "width": 1620, "height": 334, "group": 2, "title": ["Locale e cloud", "Local and cloud"], "caption": ["La stessa installazione può collegarsi a un servizio cloud e a un server sulla macchina locale. Ogni provider ha il proprio endpoint.", "A single installation can connect to a cloud service and a server on the same machine. Each provider has its own endpoint."], "alt": ["Esempio di configurazione con OpenAI e Ollama locale.", "Example configuration with OpenAI and local Ollama."]}, {"src": "console/credential.webp", "width": 854, "height": 694, "group": 2, "title": ["Credenziali del provider", "Provider credentials"], "caption": ["Configura la connessione dalla console. Dopo il salvataggio, il gateway conserva la credenziale cifrata e il modulo non ne mostra più il valore.", "Configure the connection in the console. After saving, the gateway stores the encrypted credential and the form no longer displays its value."], "alt": ["Modifica del provider OpenAI con campo credenziale vuoto e opzioni per timeout e header.", "OpenAI provider form with an empty credential field and timeout and header options."]}, {"src": "console/cloud.webp", "width": 1620, "height": 560, "group": 2, "title": ["Deployment cloud", "Cloud deployment"], "caption": ["La scheda del provider collega il nome del deployment al modello remoto e ne mostra capacità e stato. I nomi sono esempi di configurazione.", "The provider page maps the deployment name to a remote model and lists its capabilities and status. Names illustrate a sample configuration."], "alt": ["Esempio di deployment di chat nel pannello OpenAI.", "Example chat deployment in the OpenAI panel."]}, {"src": "console/ollama.webp", "width": 1620, "height": 560, "group": 2, "title": ["Deployment locale", "Local deployment"], "caption": ["Il deployment associa il modello installato su Ollama a un nome che puoi usare nelle rotte del gateway.", "A deployment gives the model installed on Ollama a name you can use in gateway routes."], "alt": ["Scheda Ollama con un deployment Qwen abilitato per la chat.", "Ollama page with a Qwen deployment enabled for chat."]}, {"src": "console/routes.webp", "width": 530, "height": 338, "group": 3, "title": ["Destinazioni in ordine di priorità", "Destination priority"], "caption": ["Osserva la riga local-chat. La prima scelta è Ollama e la seconda è Anthropic. Per impedire il ripiego nel cloud, la singola richiesta può imporre il vincolo local.", "Look at local-chat. Ollama comes first and Anthropic second. A request can set the local constraint to rule out cloud fallback."], "alt": ["Catalogo dei modelli logici con una rotta mista e destinazioni numerate.", "Logical model catalog with a mixed route and numbered destinations."]}, {"src": "console/aliases.webp", "width": 1620, "height": 354, "group": 3, "title": ["Nomi logici", "Logical names"], "caption": ["Il client usa un nome stabile nel campo model. Puoi cambiare il deployment associato dalla console senza modificare il codice dell’applicazione.", "The client sends a stable name in the model field. You can change the deployment in the console without editing application code."], "alt": ["Due nomi logici di esempio con rotte verso OpenAI e Ollama.", "Two example logical names routed to OpenAI and Ollama."]}, {"src": "console/local.webp", "width": 990, "height": 1056, "group": 3, "title": ["Rotta verso Qwen", "Routing to Qwen"], "caption": ["Per qwen-locale è configurato un solo deployment Ollama. In questa rotta non c’è una seconda destinazione cloud.", "The qwen-locale route has one Ollama deployment. No cloud fallback is configured for this route."], "alt": ["Editor di qwen-locale con un solo deployment e opzioni di gestione degli errori.", "Editor for qwen-locale with one deployment and error handling options."]}, {"src": "console/priority.webp", "width": 930, "height": 464, "group": 3, "title": ["Quando riprovare", "When to retry"], "caption": ["Se la rotta ha più destinazioni, scegli quali errori consentono il passaggio alla successiva. Qui il limite è di tre tentativi.", "For routes with several destinations, choose which errors allow a switch to the next one. This example allows up to three attempts."], "alt": ["Dettaglio con timeout, sovraccarico, errori e limite massimo di tentativi.", "Detail showing timeouts, overloads, errors and the attempt limit."]}, {"src": "console/egress.webp", "width": 1620, "height": 456, "group": 4, "title": ["Destinazioni interne", "Internal destinations"], "caption": ["Indica le reti e le porte interne raggiungibili dal gateway. In questo esempio è consentita la porta di Ollama sulla macchina locale.", "Specify which internal networks and ports the gateway can reach. This example allows the Ollama port on the local machine."], "alt": ["Regola di uscita per la porta 11434 di Ollama su loopback.", "Outbound rule allowing Ollama on loopback port 11434."]}, {"src": "console/keys.webp", "width": 1620, "height": 274, "group": 4, "title": ["Accesso delle applicazioni", "Application access"], "caption": ["Controlla stato, scadenza, ultimo utilizzo e modelli consentiti per ogni chiave. Il valore della chiave è oscurato nella schermata.", "Review status, expiry, last use and allowed models for each key. The key value is hidden in this screenshot."], "alt": ["Elenco delle chiavi API con una chiave dimostrativa attiva e valore oscurato.", "API keys list with one active demo key and a hidden value."]}, {"src": "console/audit.webp", "width": 1620, "height": 992, "group": 4, "title": ["Registro di audit", "Audit log"], "caption": ["Filtra gli eventi per risorsa, azione o intervallo di tempo. Ogni riga collega una modifica al suo autore, al risultato e alla versione della configurazione.", "Filter events by resource, action or date range. Each row links a change to its author, result and configuration version."], "alt": ["Registro con filtri ed eventi di creazione di modelli, provider e chiavi. Identificativi oscurati.", "Audit log with filters and creation events for models, providers and keys. Resource IDs are hidden."]}]);
 function lang(){
+ renderUsage();
  document.documentElement.lang=english?'en':'it';
  words.forEach(n=>n.textContent=t(n.dataset.it,n.dataset.en));
  $('#lang').title=t('Switch to English','Passa all’italiano');
