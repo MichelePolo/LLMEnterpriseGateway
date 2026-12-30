@@ -48,7 +48,10 @@ pub struct ReceiptKeys {
     /// What the requests read; everything else is behind `state`.
     signing: RwLock<Option<Arc<Signing>>>,
     state: Mutex<State>,
+    /// There is a key to register.
     wake: Notify,
+    /// The key to name in the snapshot requests is another one.
+    renamed: Notify,
 }
 
 #[derive(Default)]
@@ -153,6 +156,12 @@ impl ReceiptKeys {
         state.current.as_ref().map(|k| thumbprint(&k.public()))
     }
 
+    /// Waits until the key to name changes. A snapshot request sent before says nothing of the
+    /// new one, and could stay open for 30 seconds.
+    pub async fn renamed(&self) {
+        self.renamed.notified().await;
+    }
+
     /// What the control plane says of the key `named` in a request; `None` when its answer
     /// has no state, because it is older than the keys and would refuse the events too.
     pub fn heard(&self, named: &str, status: Option<&str>) {
@@ -239,6 +248,7 @@ impl ReceiptKeys {
         self.sign_with(&key);
         state.current = Some(StoredKey::Pair(key));
         state.pending = None;
+        self.renamed.notify_one();
     }
 
     /// The control plane refused `key` for good.
@@ -250,6 +260,7 @@ impl ReceiptKeys {
             "the control plane refused the receipt key of this node: receipts are not signed until an administrator asks for a new key"
         );
         self.destroy(&mut state, key);
+        self.renamed.notify_one();
     }
 
     /// Stops signing and leaves on disk only the public part of `key`.

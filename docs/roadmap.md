@@ -2037,8 +2037,10 @@ Il lavoro, in ordine:
    ha verificato le ricevute con l'implementazione di riferimento in Python: dopo una rotazione
    valgono la vecchia e la nuova, dopo una revoca nessuna di quella chiave, e un nodo riavviato
    con il piano di controllo spento firma ancora. Una rotazione o una revoca arrivano al nodo in
-   circa 30 secondi, la durata del long poll. Deciso qui: un file della chiave che non si legge
-   resta com'è, e il nodo serve senza firmare.
+   circa 30 secondi, la durata del long poll. La stessa prova ha trovato un difetto: subito dopo
+   una registrazione potevano servirne 60, perché la richiesta già aperta non nomina la chiave
+   nuova; ora il nodo la chiude e ne manda un'altra. Deciso qui: un file della chiave che non si
+   legge resta com'è, e il nodo serve senza firmare.
 4. `lgw receipt verify`.
 5. La console, con le chiavi dei nodi e i comandi per ruotarle e revocarle, e la guida d'uso
    con un esempio per SDK.

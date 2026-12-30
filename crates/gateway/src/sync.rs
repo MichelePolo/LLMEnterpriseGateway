@@ -203,7 +203,12 @@ pub async fn run(state: Arc<AppState>, src: Source) {
         .expect("static client configuration");
     let mut backoff = Duration::from_secs(1);
     loop {
-        match poll(&state, &src, &client).await {
+        // Nothing is lost by dropping a poll: a snapshot is applied after its last await.
+        let polled = tokio::select! {
+            polled = poll(&state, &src, &client) => polled,
+            () = state.receipt_keys.renamed() => continue,
+        };
+        match polled {
             Ok(_) => {
                 contacted(src.path.as_deref());
                 backoff = Duration::from_secs(1);
@@ -514,6 +519,67 @@ mod tests {
         let kid = lgw_config::signed_receipt::thumbprint(&key.verifying_key());
         let named = script.lock().unwrap().2.clone();
         assert_eq!(named, vec![Some(kid); 7]);
+        std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
+    }
+
+    /// The first key is registered while a request that names none is open: the node asks
+    /// again at once, or it would hear of a rotation or a revocation 30 seconds later.
+    #[tokio::test]
+    async fn a_new_receipt_key_does_not_wait_for_the_open_request() {
+        type Named = Arc<Mutex<Vec<Option<String>>>>;
+        async fn hold(State(named): State<Named>, h: HeaderMap) -> Response {
+            let kid = h.get(receipt_key::KEY_HEADER);
+            let kid = kid.map(|v| v.to_str().unwrap().to_string());
+            named.lock().unwrap().push(kid);
+            std::future::pending().await
+        }
+        let named = Named::default();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}/distribution/v1", listener.local_addr().unwrap());
+        let app = Router::new()
+            .route("/distribution/v1/snapshot", get(hold))
+            .route(
+                "/distribution/v1/receipt-key",
+                axum::routing::put(|| async { StatusCode::NO_CONTENT }),
+            )
+            .with_state(named.clone());
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+
+        let path = scratch();
+        let state = AppState::new(None, Metering::start("/gateway/test".into(), vec![]))
+            .with_receipt_keys(receipt_key::ReceiptKeys::open(&path));
+        let state = Arc::new(state);
+        let src = Source {
+            url: format!("{base}/snapshot?wait=30"),
+            token: Secret::new(NODE_TOKEN),
+            key: SigningKey::from_bytes(&[7; 32]).verifying_key(),
+            path: None,
+            node_key: NodeKey::from_token(NODE_TOKEN),
+            bifrost_url: None,
+        };
+        let asked = async |n: usize| {
+            for _ in 0..500 {
+                if named.lock().unwrap().len() >= n {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+            named.lock().unwrap().clone()
+        };
+        let polling = tokio::spawn(run(state.clone(), src));
+        assert_eq!(asked(1).await, [None]);
+        let registering = tokio::spawn(receipt_key::run(
+            state.receipt_keys.clone(),
+            receipt_key::Target {
+                url: format!("{base}/receipt-key"),
+                token: Secret::new(NODE_TOKEN),
+            },
+        ));
+        let seen = asked(2).await;
+        let kid = state.receipt_keys.signing().unwrap().kid.clone();
+        assert_eq!(seen, [None, Some(kid)]);
+        polling.abort();
+        registering.abort();
         std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
     }
 

@@ -388,7 +388,8 @@ della ricevuta firmata. Il piano di controllo controlla nell'ordine forma (`malf
 | `retired` | È ritirata o revocata, o è di un altro nodo | Smette di firmare, cancella la parte privata e scrive un errore nel log |
 
 - Lo stato è quello del momento della risposta: un nodo collegato sa di una rotazione o di una
-  revoca entro 30 secondi, la durata del long poll.
+  revoca entro 30 secondi, la durata del long poll. Quando registra una chiave nuova, il nodo
+  chiude la richiesta aperta e ne manda subito un'altra: quella aperta non la nomina.
 - Un nodo che ha solo la parte pubblica non firma, qualunque sia lo stato, finché non riceve
   `rotate`.
 - Due nodi avviati per sbaglio con lo stesso token si riconoscono così: il secondo registra la
