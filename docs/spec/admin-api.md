@@ -36,7 +36,7 @@ riga prima dell'update e avvisa se qualcun altro l'ha cambiata nel frattempo.
 | Impostazioni di installazione | `/installation/settings` (lista delle destinazioni interne consentite, limite senza contatto dei nodi, URL del gateway per i client, mesi di conservazione del ledger, proxy fidati e intestazione con l'indirizzo del client) | Admin di installazione |
 | Accesso dei client | `/installation/client-access`: l'URL a cui i client chiamano il gateway, per configurare CLI e applicazioni ([ADR-0033](../adr/0033-endpoint-e-documentazione-nella-console.md)) | Ogni utente collegato |
 | Nodi del piano dati e chiave di firma degli snapshot | `/installation/nodes`, `/installation/snapshot-signing-key` ([ADR-0020](../adr/0020-firma-snapshot-e-credenziale-dei-nodi.md)) | Admin di installazione |
-| Chiavi delle ricevute | `/receipt-keys` (pubblico), `/installation/receipt-keys`, con `/{kid}/revoke`, e `/installation/nodes/{id}/receipt-key/rotate` ([sotto](#chiavi-delle-ricevute)) | Admin di installazione; niente versione della configurazione, una voce d'audit. Contratto della fase 9.1, non ancora implementato |
+| Chiavi delle ricevute | `/receipt-keys` (pubblico), `/installation/receipt-keys`, con `/{kid}/revoke`, e `/installation/nodes/{id}/receipt-key/rotate` ([sotto](#chiavi-delle-ricevute)) | Admin di installazione; niente versione della configurazione, una voce d'audit per ogni modifica. Fase 9.1 |
 | Domini email dell'organizzazione | `/organizations/{org}/email-domains`; un dominio appartiene a una sola organizzazione | Admin di installazione |
 | Organizzazioni | `/organizations` | Admin di installazione per creare ([ADR-0009](../adr/0009-admin-di-installazione.md)); admin di organizzazione per modificare |
 | Progetti | `/organizations/{org}/projects` | Admin di organizzazione |
@@ -76,9 +76,7 @@ Il piano di controllo implementa tutto il contratto tranne queste operazioni, ch
 
 - diff e rollback delle versioni (`config/versions/{version}/diff`, `.../rollback`), della
   [fase 10.1](../roadmap.md#fase-101-versioni-e-rollback-della-configurazione);
-- export e import (`config/export`, `config/import`), senza ancora una fase;
-- le quattro delle [chiavi delle ricevute](#chiavi-delle-ricevute), in corso nella
-  [fase 9.1](../roadmap.md#fase-91-ricevute-firmate).
+- export e import (`config/export`, `config/import`), senza ancora una fase.
 
 Note sull'implementazione:
 
@@ -164,9 +162,10 @@ nodo (`node_id`) e vede quale nodo ha eseguito la prova.
 
 ### Chiavi delle ricevute
 
-Fase 9.1 ([ADR-0061](../adr/0061-ricevute-firmate.md)); contratto, non ancora codice. Ogni nodo
-firma le ricevute con una chiave sua, che registra da solo
-([configuration.md](configuration.md#chiavi-delle-ricevute-firmate)).
+Fase 9.1 ([ADR-0061](../adr/0061-ricevute-firmate.md)). Ogni nodo firma le ricevute con una
+chiave sua, che registra da solo
+([configuration.md](configuration.md#chiavi-delle-ricevute-firmate)). Il piano di controllo fa
+tutto quello che segue; il nodo non registra ancora la sua chiave, quindi gli elenchi sono vuoti.
 
 - **Elenco pubblico.** `GET /receipt-keys`, senza login, dà il JWK Set di tutte le chiavi, per
   chi verifica una ricevuta. Una chiave ritirata ha `exp`; una revocata anche
@@ -185,10 +184,13 @@ firma le ricevute con una chiave sua, che registra da solo
   `unspecified`) è pubblico; il testo libero di `x-gateway-change-reason` va solo nell'audit.
 - **Dopo il ripristino di un backup** più vecchio di una revoca, la revoca non c'è più: va
   ripetuta, altrimenti le ricevute false firmate con quella chiave tornano valide.
-- **Dopo una revoca** il nodo smette di firmare e non crea da solo una chiave nuova: se l'host è
-  compromesso, avrebbe lo stesso problema. Quando il nodo è di nuovo affidabile, l'admin chiede
-  una rotazione.
+- **Dopo una revoca** il nodo smette di firmare, e il piano di controllo rifiuta ogni sua chiave
+  nuova: chi ha copiato quella revocata può avere anche il token del nodo. Quando il nodo è di
+  nuovo affidabile, l'admin chiede una rotazione; una chiesta prima della revoca non conta.
 - **Revocare un nodo** ritira la sua chiave nello stesso momento.
+- **Nell'audit** ci sono `receipt_key.registered`, con il nodo come attore e la chiave che
+  sostituisce nel motivo, `receipt_key.rotation_requested` e `receipt_key.revoked`. Ripetere una
+  registrazione, una richiesta di rotazione o una revoca non cambia niente e non scrive niente.
 
 ### Chat della console
 

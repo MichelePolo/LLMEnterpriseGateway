@@ -24,6 +24,7 @@ pub mod orgs;
 pub mod payloads;
 pub mod pricing;
 pub mod providers;
+pub mod receipt_keys;
 pub mod receipts;
 pub mod setup;
 pub mod usage;
@@ -65,6 +66,16 @@ pub fn router() -> Router<Arc<AppState>> {
             "/installation/nodes/{node_id}",
             axum::routing::delete(installation::revoke_node),
         )
+        .route(
+            "/installation/nodes/{node_id}/receipt-key/rotate",
+            post(receipt_keys::rotate),
+        )
+        .route("/installation/receipt-keys", get(receipt_keys::list))
+        .route(
+            "/installation/receipt-keys/{kid}/revoke",
+            post(receipt_keys::revoke),
+        )
+        .route("/receipt-keys", get(receipt_keys::key_set))
         .route(
             "/installation/snapshot-signing-key",
             get(installation::signing_key),

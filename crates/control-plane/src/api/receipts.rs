@@ -37,7 +37,8 @@ pub struct ReceiptQuery {
 }
 
 /// The receipt of one ledger row. The fields of usage event 0.1.4 (`local`, `constraints`,
-/// `warnings`, `local` of each attempt) are absent on the requests recorded before it.
+/// `warnings`, `local` of each attempt) are absent on the requests recorded before it, and
+/// `signed_receipt` (0.1.7) when the node did not sign.
 fn receipt(r: &PgRow) -> ApiResult<Value> {
     let mut out = Map::new();
     let mut put = |k: &str, v: Value| {
@@ -86,6 +87,10 @@ fn receipt(r: &PgRow) -> ApiResult<Value> {
     put(
         "config_version",
         json!(r.try_get::<i64, _>("config_version")?),
+    );
+    put(
+        "signed_receipt",
+        json!(r.try_get::<Option<String>, _>("signed_receipt")?),
     );
     Ok(Value::Object(out))
 }
@@ -176,7 +181,8 @@ pub async fn list(
     let rows = sqlx::query(
         "SELECT event_id, request_id, occurred_at, organization_id, project_id, api_key_id,
             user_id, model, dialect, stream, status, http_status, error_category,
-            attempt_details, local, translated, constraints, warnings, config_version
+            attempt_details, local, translated, constraints, warnings, config_version,
+            signed_receipt
          FROM usage_events
          WHERE (organization_id = ANY($1) OR project_id = ANY($2))
            AND occurred_at >= $3 AND occurred_at < $4

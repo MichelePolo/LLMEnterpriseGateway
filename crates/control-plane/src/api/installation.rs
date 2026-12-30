@@ -104,7 +104,18 @@ pub async fn load_settings(state: &AppState) -> ApiResult<InstallationSettings> 
     serde_json::from_value(v).map_err(|_| ApiError::internal())
 }
 
-fn node_json(r: &PgRow) -> ApiResult<Value> {
+/// The nodes with their active receipt key, as [`node_json`] reads them.
+pub const NODES: &str = "SELECT n.*, k.kid AS receipt_kid, k.registered_at AS receipt_registered_at
+     FROM nodes n LEFT JOIN receipt_keys k ON k.node_id = n.id AND k.retired_at IS NULL";
+
+pub fn node_json(r: &PgRow) -> ApiResult<Value> {
+    let receipt_key = match r.try_get::<Option<String>, _>("receipt_kid")? {
+        Some(kid) => json!({
+            "kid": kid,
+            "registered_at": ts(r.try_get("receipt_registered_at")?),
+        }),
+        None => Value::Null,
+    };
     Ok(json!({
         "id": r.try_get::<String, _>("id")?,
         "created_at": ts(r.try_get("created_at")?),
@@ -115,6 +126,8 @@ fn node_json(r: &PgRow) -> ApiResult<Value> {
         "last_seen_at": ts_opt(r.try_get("last_seen_at")?),
         "applied_snapshot_version": r.try_get::<Option<i64>, _>("applied_snapshot_version")?,
         "reads_credentials": r.try_get::<Option<Vec<u8>>, _>("secrets_key_enc")?.is_some(),
+        "receipt_key": receipt_key,
+        "receipt_key_rotation_requested": r.try_get::<bool, _>("receipt_key_rotation_requested")?,
     }))
 }
 
@@ -125,12 +138,13 @@ pub async fn list_nodes(
 ) -> ApiResult<Json<Value>> {
     who.require_installation_admin()?;
     let limit = p.limit()?;
-    let rows =
-        sqlx::query("SELECT * FROM nodes WHERE ($1::text IS NULL OR id > $1) ORDER BY id LIMIT $2")
-            .bind(p.after()?)
-            .bind(limit + 1)
-            .fetch_all(&state.pool)
-            .await?;
+    let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
+        "{NODES} WHERE ($1::text IS NULL OR n.id > $1) ORDER BY n.id LIMIT $2"
+    )))
+    .bind(p.after()?)
+    .bind(limit + 1)
+    .fetch_all(&state.pool)
+    .await?;
     let ids = rows.iter().map(|r| r.get::<String, _>("id")).collect();
     let items = rows.iter().map(node_json).collect::<ApiResult<_>>()?;
     Ok(Json(page(items, ids, limit)))
@@ -164,7 +178,8 @@ pub async fn create_node(
         let mut tx = state.pool.begin().await?;
         let row = sqlx::query(
             "INSERT INTO nodes (id, name, token_hash, prefix, secrets_key_enc)
-             VALUES ($1, $2, $3, $4, $5) RETURNING *",
+             VALUES ($1, $2, $3, $4, $5)
+             RETURNING *, NULL::text AS receipt_kid, NULL::timestamptz AS receipt_registered_at",
         )
         .bind(&id)
         .bind(input.name.trim())
@@ -202,14 +217,20 @@ pub async fn revoke_node(
 ) -> ApiResult<Response> {
     who.require_installation_admin()?;
     let mut tx = state.pool.begin().await?;
-    let n = sqlx::query("UPDATE nodes SET revoked_at = now(), updated_at = now() WHERE id = $1 AND revoked_at IS NULL")
-        .bind(&node_id)
-        .execute(&mut *tx)
-        .await?
-        .rows_affected();
+    let n = sqlx::query(
+        "UPDATE nodes SET revoked_at = now(), updated_at = now(),
+            receipt_key_rotation_requested = false
+         WHERE id = $1 AND revoked_at IS NULL",
+    )
+    .bind(&node_id)
+    .execute(&mut *tx)
+    .await?
+    .rows_affected();
     if n == 0 {
         return Err(ApiError::not_found());
     }
+    // Whoever holds the token of a revoked node signs no more receipts dated from now on.
+    crate::receipt_keys::retire_active(&mut tx, &node_id).await?;
     audit::write(
         &mut tx,
         &who,

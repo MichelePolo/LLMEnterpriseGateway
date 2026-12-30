@@ -117,7 +117,7 @@ tags:
   - name: Chat
     description: The console chat, which calls the nodes with a short token (ADR-0036).
   - name: Receipt keys
-    description: Public keys the nodes sign receipts with (ADR-0061), not implemented yet.
+    description: Public keys the nodes sign receipts with (ADR-0061).
 
 paths:
   # ------------------------------------------------------------------ session
@@ -635,7 +635,9 @@ paths:
         Phase 9.1 (ADR-0061). Not a rotation: from now on **no** receipt signed with this key
         verifies, not even the old ones, because whoever holds the key can write any date.
         It cannot be undone. An active key is also retired, and its node stops signing within
-        about 30 seconds; ask for a rotation once the node can be trusted again. A key already
+        about 30 seconds. The control plane then refuses any new key of that node until you
+        ask for a rotation: do it once the node can be trusted again (one asked before the
+        revocation does not count). A key already
         retired can be revoked too. Revoking a revoked key changes nothing.
 
         `reason` is public, in `GET /receipt-keys`; the free text of
@@ -5568,7 +5570,8 @@ components:
       properties:
         type:
           type: string
-          enum: [user, api_key, system, setup]
+          enum: [user, api_key, system, setup, node]
+          description: "`node` since phase 9.1: a data plane node registering its receipt key."
         id:
           type: [string, 'null']
         email:

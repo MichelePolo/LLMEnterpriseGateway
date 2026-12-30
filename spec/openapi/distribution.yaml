@@ -206,7 +206,8 @@ paths:
         '409':
           description: |
             `receipt_key_refused`: the key was retired or revoked, or belongs to another node
-            (for example, a copied data directory). The node deletes the private part and does
+            (for example, a copied data directory); or it is new, but the last key of this
+            node was revoked and no administrator has asked for a rotation since. The node deletes the private part and does
             not sign until it receives `rotate`.
           content:
             application/problem+json:

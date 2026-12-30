@@ -89,6 +89,8 @@ struct Row {
     local: Option<bool>,
     constraints: Option<Value>,
     warnings: Option<Value>,
+    /// The signed receipt as the client got it (ADR-0061).
+    signed_receipt: Option<String>,
     input_tokens: i64,
     cached_input_tokens: i64,
     cache_write_tokens: i64,
@@ -172,6 +174,7 @@ fn parse_event(e: &Value, now: OffsetDateTime, months: u16) -> Result<Row, Strin
             .is_object()
             .then(|| d["constraints"].clone()),
         warnings: d["warnings"].is_array().then(|| d["warnings"].clone()),
+        signed_receipt: s(&d["signed_receipt"]),
         input_tokens: n(&u["input_tokens"]),
         cached_input_tokens: n(&u["cache_read_tokens"]),
         cache_write_tokens: n(&u["cache_write_tokens"]),
@@ -353,10 +356,10 @@ async fn store(pool: &PgPool, rows: &[Row]) -> ApiResult<(usize, usize)> {
                 error_category, http_status, attempts, input_tokens, cached_input_tokens,
                 cache_write_tokens, output_tokens, reasoning_tokens, usage_source, cost, currency,
                 price_list_id, duration_ms, time_to_first_token_ms, translated, attempt_details,
-                local, constraints, warnings)
+                local, constraints, warnings, signed_receipt)
              VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17,
                 $18, $19, $20, $21, $22, $23, $24, $25, $26, $27::numeric, $28, $29, $30, $31,
-                $32, $33, $34, $35, $36)",
+                $32, $33, $34, $35, $36, $37)",
         )
         .bind(&r.event_id)
         .bind(&r.request_id)
@@ -394,6 +397,7 @@ async fn store(pool: &PgPool, rows: &[Row]) -> ApiResult<(usize, usize)> {
         .bind(r.local)
         .bind(&r.constraints)
         .bind(&r.warnings)
+        .bind(&r.signed_receipt)
         .execute(&mut *tx)
         .await?;
         // A refusal by an access policy is an audit fact (ADR-0026), written once: only
