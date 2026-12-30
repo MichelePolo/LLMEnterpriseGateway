@@ -15,7 +15,7 @@ esce dalla memoria; strumenti a testo libero evitati a monte con `supports_freef
 
 | Domanda | Proposta | Blocca |
 | --- | --- | --- |
-| Valore iniziale delle capacità `supports_n` e `supports_freeform_tools` per LM Studio e xAI | Per ora «no», come ogni cella «?» della matrice ([valori di partenza](spec/inference-api.md#valori-di-partenza-delle-capacità)). Ollama verificato: nessuno dei due ([bifrost.md](spec/bifrost.md#ollama)); Google nemmeno, perché Bifrost restituisce una sola scelta. xAI documenta `n` e Bifrost lo passa ([bifrost.md](spec/bifrost.md#xai-e-google)) | No: prova di Michele con una chiave xAI, dopo la 0.5.0 |
+| Valore iniziale delle capacità `supports_n` e `supports_freeform_tools` per LM Studio e xAI | Per ora «no», come ogni cella «?» della matrice ([valori di partenza](spec/inference-api.md#valori-di-partenza-delle-capacità)). Ollama verificato: nessuno dei due ([bifrost.md](spec/bifrost.md#ollama)); Google nemmeno, perché Bifrost restituisce una sola scelta. xAI documenta `n` e Bifrost lo passa ([bifrost.md](spec/bifrost.md#xai-e-google)) | No: prova di Michele con una chiave xAI, [rinviata](roadmap.md#prove-rinviate) |
 | Scala unificata di `effort` e corrispondenza con budget di token Anthropic | Da tarare per modello nel catalogo | Dopo il primo rilascio |
 
 ## Inference API
@@ -32,7 +32,7 @@ esce dalla memoria; strumenti a testo libero evitati a monte con `supports_freef
 
 | Domanda | Blocca | Note |
 | --- | --- | --- |
-| Bifrost è fedele anche con una chiave vera di xAI? | No: prova di Michele dopo la 0.5.0 | Verificato con un provider finto; Google è verificato anche con la chiave vera ([bifrost.md](spec/bifrost.md#xai-e-google)). La prova usa `probe_bifrost.py --xai-model --xai-key-file` |
+| Bifrost è fedele anche con una chiave vera di xAI? | No: prova di Michele, [rinviata](roadmap.md#prove-rinviate) | Verificato con un provider finto; Google è verificato anche con la chiave vera ([bifrost.md](spec/bifrost.md#xai-e-google)). La prova usa `probe_bifrost.py --xai-model --xai-key-file` |
 | Supporto a Antigravity e Gemini CLI: quale dialetto usano verso un gateway? | Dopo il primo rilascio |  |
 | Stato lato provider (risposte salvate, file, vector store, container) in inoltro fedele: credenziali o progetto del provider per tenant, oppure archivio del gateway? | Dopo il primo rilascio | Oggi rifiutato ([clients.md](clients.md#claude-code)) perché l'account del provider è condiviso tra i tenant |
 | `service_tier` in inoltro fedele: Messages verso Anthropic e Responses verso OpenAI lo inoltrano nel corpo, e il livello prioritario costa di più di quello che il listino conosce. Va rifiutato come i campi con stato, aggiunto al listino, o lasciato al budget? | No | Tradotto non parte mai, con un avviso ([mappature](spec/canonical-mappings.md#richiesta)); visto il 2026-12-25 durante l'analisi dell'[ADR-0058](adr/0058-elenco-dei-campi-inoltrati-su-chat-completions.md) |
@@ -43,8 +43,8 @@ esce dalla memoria; strumenti a testo libero evitati a monte con `supports_freef
 | --- | --- | --- |
 | Collegamento esplicito di due identità della stessa persona (es. Google ed Entra): da chi viene approvato e come si audita? | Dopo il primo rilascio | Oggi la stessa email da un altro provider è rifiutata con `identity_conflict` |
 | Gruppi Google: l'ID token di Google non porta i gruppi. Servono la Directory API (account di servizio) o basta il claim `hd` del dominio Workspace? | Dopo il primo rilascio | Le mappature funzionano già con `hd` e con il claim `groups` degli altri provider |
-| Proxy d'uscita per le reti aziendali che obbligano a uscire da un proxy: i client in uscita ignorano le variabili d'ambiente del proxy ([ADR-0038](adr/0038-controlli-di-rete-a-ogni-connessione.md)) | No | Servirà un'impostazione esplicita dell'installazione, con il proxy controllato a sua volta dalle regole di uscita |
-| Elenco e revoca delle sessioni aperte (proprie e, per gli admin, dei membri) | Dopo il primo rilascio | Oggi una sessione finisce con il logout, la scadenza, la rimozione del membro o la disattivazione del provider |
+| Proxy d'uscita per le reti aziendali che obbligano a uscire da un proxy: i client in uscita ignorano le variabili d'ambiente del proxy ([ADR-0038](adr/0038-controlli-di-rete-a-ogni-connessione.md)) | [10.2](roadmap.md#fase-102-proxy-aziendali-in-uscita) | Servirà un'impostazione esplicita dell'installazione, con il proxy controllato a sua volta dalle regole di uscita |
+| Elenco e revoca delle sessioni aperte (proprie e, per gli admin, dei membri) | [10.3](roadmap.md#fase-103-provisioning-con-scim) | Oggi una sessione finisce con il logout, la scadenza, la rimozione del membro o la disattivazione del provider |
 | Interruttore di organizzazione per vietare i token personali ai membri | Dopo il primo rilascio | |
 | Soglie di avviso dei budget (`alert_thresholds`): che evento producono e chi lo riceve (email, webhook, console)? | Dopo il primo rilascio | Le soglie si salvano e arrivano nello snapshot; oggi il nodo registra nei log solo il budget esaurito con `alert_only` ([ADR-0024](adr/0024-limiti-e-budget-sui-nodi.md)) |
 | Tempo del primo byte dei server in casa: 60 secondi di default, come per i fornitori. Un modello caricato a freddo può metterci di più, e la prima richiesta scade con `504`: un default più lungo per i provider `on_premises`, o un avviso quando la prova di connessione vede un modello non caricato? | No | Visto il 2026-12-20 nella prova con un agente: `agility:latest` di Ollama, con un prompt incorporato di circa 80.000 token, a freddo risponde in 115 s. Oggi la guida spiega come alzare il tempo ([diagnosi.md](install/diagnosi.md#richieste-lente)) |
@@ -78,15 +78,13 @@ scelta di Michele del 2026-12-20 ([ADR-0050](adr/0050-repository-pubblico-da-sub
 
 ## Verificabilità
 
-Domande della [fase 8](roadmap.md#fase-8-verificabilità). Le scelte di fondo stanno negli
-ADR 0054 e 0055; queste si decidono nei contratti delle sotto-fasi:
+Domande rimaste dalla [fase 8](roadmap.md#fase-8-verificabilità-fatta), chiusa il
+2026-12-30. Le scelte di fondo stanno negli ADR 0054 e 0055:
 
 | Domanda | Blocca | Note |
 | --- | --- | --- |
-| Ricevuta firmata dal nodo, verificabile fuori dal gateway e dopo | No | Rinviata nell'[ADR-0054](adr/0054-vincoli-della-richiesta-e-ricevuta.md): servono una chiave per nodo e la sua rotazione. La firma degli snapshot ([ADR-0020](adr/0020-firma-snapshot-e-credenziale-dei-nodi.md)) è un modello da cui partire |
+| Ricevuta firmata dal nodo, verificabile fuori dal gateway e dopo | [9.1](roadmap.md#fase-91-ricevute-firmate) | Rinviata nell'[ADR-0054](adr/0054-vincoli-della-richiesta-e-ricevuta.md): servono una chiave per nodo e la sua rotazione. La firma degli snapshot ([ADR-0020](adr/0020-firma-snapshot-e-credenziale-dei-nodi.md)) è un modello da cui partire |
 | I vincoli della richiesta vanno anche nel contesto di Cedar, così che una policy possa *esigerli* (per esempio: le chiavi di un progetto devono mandare `local`)? | No: dopo la 8.1 | Cambia lo schema Cedar, che è un contratto ([ADR-0026](adr/0026-policy-cedar-sulle-destinazioni.md)) |
 | `families` basta, o servono anche i provider dell'organizzazione (due provider della stessa famiglia con contratti diversi)? | No | Gli id dei provider sono configurazione dell'organizzazione, le famiglie un elenco del contratto |
-| L'immagine che ospita la sentinella di `lgw confine` | 8.2 | Le immagini rilasciate sono quelle dei servizi; un'immagine in più va legata per digest ([ADR-0045](adr/0045-rilasci-release-please-e-immagini.md)) |
-| Come la sentinella diventa il DNS del container dell'applicazione | 8.2 | Da verificare con Docker: sulle reti interne il suo DNS potrebbe non inoltrare a un server indicato con `--dns`; un `resolv.conf` montato nel container lo scavalca |
 | `lgw confine` con un compose dell'applicazione, oltre a `--image` | No | Molte applicazioni hanno già un compose con database e servizi; il primo passo è un'immagine sola con `--allow` |
 | I tentativi verso indirizzi IP scritti nel codice: la prova li blocca ma non li nomina | No | Per nominarli la sentinella dovrebbe fare da instradatore della rete interna |

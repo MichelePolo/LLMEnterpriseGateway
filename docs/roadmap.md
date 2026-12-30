@@ -14,50 +14,28 @@ lavoro esplorativo dichiarato.
 | 5. Proof of concept verticale | Una chiave, Chat Completions in streaming via Bifrost verso Ollama e Anthropic, evento di consumo, traccia OpenTelemetry | Demo ripetibile con docker compose; misure di overhead | Fatto (Anthropic via passthrough di Bifrost e Ollama con l'adattatore nativo, come da [ADR-0018](adr/0018-bifrost-rotte-passthrough.md); [prova](development.md#prova-del-poc)) |
 | 5b. CLI di coding | Claude Code via Messages con inoltro fedele, Codex CLI via Responses, una CLI Chat Completions | Sessioni reali registrate funzionanti ([clients.md](clients.md#criteri-di-accettazione)) | Fatto (Codex e Aider verificati in sessioni reali; la prova reale di Claude Code, rinviata per mancanza di credito API, è riuscita nella 6.5 il 2026-12-15) |
 | 6. MVP | Tutte le funzioni del perimetro del primo rilascio ([vision.md](vision.md#perimetro)), in sei sotto-fasi | Un criterio per sotto-fase (sotto) | Fatto il 2026-12-16 (6.3 provata con Google, 6.4 sul PC il 2026-12-14, 6.5 e 6.6 il 2026-12-16; xAI solo con un provider finto, la prova vera passa alla 7.6) |
-| 7. Primo rilascio | Aggiornamenti senza fermare il traffico, credenziali dall'Admin API, chat nella console, sicurezza, più nodi, pacchetto e guida d'installazione per agenti ([ADR-0030](adr/0030-installazione-eseguibile-da-un-agente.md)), misure finali, configurazione iniziale in locale con Ollama e le CLI di coding ([ADR-0052](adr/0052-configurazione-iniziale-in-locale.md)) | Un criterio per sotto-fase (sotto); il primo rilascio pubblico chiude la fase | Fatto il 2026-12-21 con la 0.5.0, il primo rilascio pubblico. Restano due prove di Michele: Codex nella prova con un agente (7.5), xAI con la chiave vera (7.6). Le tracce verso Bifrost sono fatte dal 2026-12-26 |
-| 8. Verificabilità | Vincoli dichiarati dall'applicazione e ricevuta di ogni richiesta ([ADR-0054](adr/0054-vincoli-della-richiesta-e-ricevuta.md)), prova di confinamento con `lgw confine` ([ADR-0055](adr/0055-prova-di-confinamento.md)), prove di capacità, operazioni da agente, inoltro dei campi sconosciuti | Un criterio per sotto-fase (sotto); un'applicazione reale usa vincoli e ricevute e passa la prova di confinamento nella sua CI | In corso: ADR 0054 e 0055 accettati il 2026-12-24; la 8.1 e la 8.2 fatte lo stesso giorno, chiuse con un'applicazione di Michele: una sessione reale per la 8.1, la prova di confinamento nella sua CI per la 8.2; la 8.3 è partita con l'ADR 0056, accettato il 2026-12-25, e si è chiusa lo stesso giorno con la 0.8.0 e una sessione sul PC di Michele con tre modelli Ollama; la 8.4 è partita con l'ADR 0057, accettato il 2026-12-25, e si è chiusa lo stesso giorno con `lgw diagnose` e `lgw verify`, verificati dalla prova della guida in CI e rilasciati con la 0.9.0; la 8.5 è partita con l'ADR 0058, accettato il 2026-12-25, e si è chiusa lo stesso giorno con il codice dei campi inoltrati, verificato in CI con un server finto |
+| 7. Primo rilascio | Aggiornamenti senza fermare il traffico, credenziali dall'Admin API, chat nella console, sicurezza, più nodi, pacchetto e guida d'installazione per agenti ([ADR-0030](adr/0030-installazione-eseguibile-da-un-agente.md)), misure finali, configurazione iniziale in locale con Ollama e le CLI di coding ([ADR-0052](adr/0052-configurazione-iniziale-in-locale.md)) | Un criterio per sotto-fase (sotto); il primo rilascio pubblico chiude la fase | Fatto il 2026-12-21 con la 0.5.0, il primo rilascio pubblico. Due prove di Michele, Codex nella prova con un agente (7.5) e xAI con la chiave vera (7.6), sono [rinviate](#prove-rinviate) dal 2026-12-30. Le tracce verso Bifrost sono fatte dal 2026-12-26 |
+| 8. Verificabilità | Vincoli dichiarati dall'applicazione e ricevuta di ogni richiesta ([ADR-0054](adr/0054-vincoli-della-richiesta-e-ricevuta.md)), prova di confinamento con `lgw confine` ([ADR-0055](adr/0055-prova-di-confinamento.md)), prove di capacità, operazioni da agente, inoltro dei campi sconosciuti | Un criterio per sotto-fase (sotto); un'applicazione reale usa vincoli e ricevute e passa la prova di confinamento nella sua CI | Fatto il 2026-12-30, scelta di Michele, che usa il gateway ogni giorno sul suo PC. Le cinque sotto-fasi sono uscite dalla 0.6.0 alla 0.10.0. La dimostrazione che parte dal README e il resto della prova sull'applicazione reale sono [rinviati](#prove-rinviate) |
+| 9. Fiducia e strumenti | Ricevute firmate, guardrail, gateway MCP | Un criterio per sotto-fase ([sotto](#fase-9-fiducia-e-strumenti)) | Prossima: parte dall'ADR della 9.1 |
+| 10. Azienda | Versioni e rollback della configurazione, proxy aziendali in uscita, SCIM | Un criterio per sotto-fase ([sotto](#fase-10-azienda)) | Da fare |
+| 11. Qualità ed efficienza | Cache semantica, routing per qualità misurata | Un criterio per sotto-fase ([sotto](#fase-11-qualità-ed-efficienza)) | Da fare |
 
 ## Prossimo passo consigliato
 
-**Le due prove che restano della fase 7**, che Michele fa nella settimana del
-2026-12-28: Codex nella prova con un
-agente ([7.5](#fase-75-pacchetto-rilascio-e-guida-per-agenti)), con il suo login di
-OpenAI, e xAI con una chiave vera ([7.6](#fase-76-misure-e-prove-finali)). Le tracce
-verso il sidecar Bifrost sono fatte e provate il 2026-12-26. Le correzioni che ne escono vanno in rilasci
-0.5.x.
+**La [9.1](#fase-91-ricevute-firmate), le ricevute firmate.** Parte dal suo ADR, che risponde
+alle domande elencate nella sotto-fase; poi i contratti, poi il codice.
 
-**In parallelo, la [fase 8](#fase-8-verificabilità)**, scelta di Michele del 2026-12-23,
-con gli ADR [0054](adr/0054-vincoli-della-richiesta-e-ricevuta.md) e
-[0055](adr/0055-prova-di-confinamento.md) accettati il 2026-12-24. I contratti della
-[8.1](#fase-81-contratto-verificabile-della-richiesta-fatta) sono scritti, il nodo applica vincoli
-e modalità, scrive la ricevuta e risponde all'anteprima (`x-gateway-dry-run`), e il ledger
-conserva le ricevute, che l'Admin API legge con `GET /usage/receipts`. Anche la guida d'uso
-è fatta, con un esempio per SDK nella console. La 8.1 si è chiusa lo stesso giorno con una
-sessione reale da un'applicazione di Michele. Della [8.2](#fase-82-prova-di-confinamento-fatta)
-sono fatti i contratti, la sentinella e il comando `lgw confine` con la parte di rete; la
-0.6.0, uscita il 2026-12-24 per scelta di Michele, porta la 8.1 e questa parte della 8.2.
-Dopo, lo stesso giorno, le ricevute lette dal ledger, con `--require-local`,
-l'applicazione d'esempio in CI e la 0.7.0, che porta le ricevute in `lgw confine`. La 8.2
-si è chiusa con la prova nella CI di un'applicazione di Michele, con il `lgw` della 0.7.0.
-La [8.3](#fase-83-prove-di-capacità-fatta) è partita dal suo ADR, scritto il 2026-12-24 con
-le scelte di Michele e accettato il 2026-12-25; lo stesso giorno sono arrivati i contratti
-([specifica](spec/capability-tests.md)), il nodo che esegue le prove, il piano di controllo
-che le affida e ne salva gli esiti, la console con la matrice per provider e la prova in CI
-del criterio di uscita. La 0.8.0, uscita lo stesso giorno per scelta di Michele, porta la
-8.3, che si è chiusa con una sessione sul PC di Michele: tre modelli Ollama provati, e una
-capacità dichiarata che la prova smentisce, visibile nella console. La
-[8.4](#fase-84-operazioni-da-agente) è partita dal suo ADR, scritto e accettato il
-2026-12-25 con le scelte di Michele: `lgw diagnose` e `lgw verify`. Si è chiusa lo stesso
-giorno: i contratti sono in [lgw.md](spec/lgw.md#lgw-diagnose), e la prova della guida in
-CI esegue la diagnosi e la verifica prima e dopo `lgw upgrade`. Resta la
-[8.5](#fase-85-inoltro-dei-campi-sconosciuti).
+Scelte di Michele del 2026-12-30:
 
-La fase 7 si è chiusa il 2026-12-21 con la 0.5.0, il primo rilascio pubblico, scelta di
-Michele dello stesso giorno. Versione 0.x: API e formati possono ancora cambiare da una
-versione minore all'altra, e il changelog lo dice. Il gateway si installa e si aggiorna
-senza fermare il traffico, da una persona o da un agente, con il comando `lgw` e la guida
-pubblicata con ogni rilascio. In locale configura anche Ollama e le CLI di coding. Il
-piano della fase 7 e le prove di ogni sotto-fase sono [sotto](#fase-7-primo-rilascio-fatta).
+- la [fase 8](#fase-8-verificabilità-fatta) è chiusa, con le prove che mancano
+  [rinviate](#prove-rinviate);
+- le funzioni che seguono stanno in tre fasi a tema, la [9](#fase-9-fiducia-e-strumenti), la
+  [10](#fase-10-azienda) e la [11](#fase-11-qualità-ed-efficienza), e la 9 comincia dalle
+  ricevute firmate;
+- tutto il resto aspetta [senza una fase](#dopo-le-fasi-pianificate).
+
+Restiamo su versioni 0.x: API e formati possono ancora cambiare da una versione minore
+all'altra, e il changelog lo dice.
 
 ## Fase 6: MVP (fatta)
 
@@ -1502,18 +1480,15 @@ lo stesso giorno con la 0.4.1.
 
 ### Dopo il primo rilascio
 
-Domande aperte che bloccavano la fase 6 ma non servono al primo rilascio (dettagli in
-[open-questions.md](open-questions.md)):
-- fallback dopo il primo token: resta vietato, come oggi;
-- Antigravity e Gemini CLI;
-- lo stato lato provider in inoltro fedele;
-- la scala unificata di `effort`.
+Le domande aperte che non servivano al primo rilascio, e le voci del «Dopo» di
+[vision.md](vision.md#perimetro), sono nelle fasi 9, 10 e 11 o fra le funzioni
+[senza una fase](#dopo-le-fasi-pianificate).
 
-Si aggiungono le voci del «Dopo» di [vision.md](vision.md#perimetro).
+## Fase 8: verificabilità (fatta)
 
-La fase 8 non prende nessuna di queste voci: restano qui.
-
-## Fase 8: verificabilità
+Chiusa il 2026-12-30, scelta di Michele: le cinque sotto-fasi sono fatte e rilasciate, e
+Michele usa il gateway ogni giorno sul suo PC. Che cosa manca al criterio di uscita è
+scritto [in fondo alla fase](#criterio-di-uscita-della-fase). Il piano, com'era:
 
 Scelta di Michele del 2026-12-23, dopo un'analisi della strategia open source del
 progetto. Prima di promuovere il gateway serve una differenza tecnica che si possa
@@ -1590,7 +1565,7 @@ Il lavoro, in ordine:
    ([regole](spec/inference-api.md#campi-sconosciuti)). In `strict` toglie le destinazioni
    tradotte; su Chat Completions, che non ha inoltro fedele, le toglie tutte. Il passo
    successivo, l'inoltro con un elenco ammesso, è la
-   [8.5](#fase-85-inoltro-dei-campi-sconosciuti).
+   [8.5](#fase-85-inoltro-dei-campi-sconosciuti-fatta).
 
    Ricevuta fatta lo stesso giorno:
    - `x-gateway-receipt` su ogni risposta dopo il piano, anche in streaming, perché gli
@@ -1871,7 +1846,7 @@ finestra; è uscita con la 0.8.1. Prima, la prova in CI aveva fatto
 trovare un difetto simile nel nodo, che dopo una prova restava fino a 30 secondi senza
 chiederne altre: corretto prima della 0.8.0.
 
-### Fase 8.4: operazioni da agente
+### Fase 8.4: operazioni da agente (fatta)
 
 L'installazione da agente c'è già
 ([ADR-0030](adr/0030-installazione-eseguibile-da-un-agente.md)). La 8.4 la estende, un
@@ -1914,7 +1889,7 @@ La prima fa una richiesta vera con la ricevuta in casa e salva l'esito; la secon
 0.9.0, lo stesso giorno. Dopo il rilascio l'Admin API ha cominciato a rifiutare nei nomi i
 caratteri di controllo e di direzione del testo che `lgw` già mostrava come `\u{…}`.
 
-### Fase 8.5: inoltro dei campi sconosciuti
+### Fase 8.5: inoltro dei campi sconosciuti (fatta)
 
 Scelta di Michele del 2026-12-24, insieme alla regola della 8.1: oggi un campo che il
 gateway non conosce si perde verso ogni destinazione che non riceve il corpo originale, e
@@ -1994,5 +1969,243 @@ differenza di quanto diceva la [matrice](spec/inference-api.md#matrice-di-compat
 
 - Un'applicazione reale di Michele usa vincoli e ricevute, e passa la prova di
   confinamento nella sua CI.
+
+  Fatto il 2026-12-24 con la [8.1](#fase-81-contratto-verificabile-della-richiesta-fatta) e
+  la [8.2](#fase-82-prova-di-confinamento-fatta): il vincolo `local` nella richiesta, le
+  ricevute lette dal ledger con `--require-local`. Due limiti: il job non blocca il merge,
+  e l'applicazione non legge da sola la ricevuta nella risposta.
 - Una dimostrazione ripetibile parte dal README e mostra una rotta mista, il vincolo
   `local`, la ricevuta e la prova di confinamento che scopre un ripiego.
+
+  Fatta in parte: [examples/confine/](../examples/confine/README.md) mostra in CI il vincolo,
+  le ricevute e il ripiego scoperto. Mancano la rotta mista e un percorso che parta dal
+  README.
+
+Quello che manca è fra le [prove rinviate](#prove-rinviate).
+
+## Fase 9: fiducia e strumenti
+
+Scelta di Michele del 2026-12-30. La fase 8 mostra che cosa ha fatto il gateway. La 9 fa
+tre passi in più:
+
+- la prova regge anche fuori dal gateway;
+- il gateway controlla che cosa passa, non solo dove va;
+- gli strumenti degli agenti hanno le stesse regole dei modelli.
+
+Le sotto-fasi vanno in quest'ordine: la prima è la più piccola e completa la 8, la seconda
+accende la catena dei filtri, la terza è la più grande. Ognuna parte da un ADR, poi i
+contratti, poi il codice. Le domande scritte qui sono quelle a cui l'ADR deve rispondere,
+non scelte già fatte.
+
+### Fase 9.1: ricevute firmate
+
+Oggi chi legge una ricevuta si fida del gateway, o di chi gliela passa. Con una firma, chi
+ha la chiave pubblica verifica una ricevuta anche dopo, e senza chiedere niente al gateway.
+Era rinviata nell'[ADR-0054](adr/0054-vincoli-della-richiesta-e-ricevuta.md#alternative-considerate).
+
+**Si parte da:** `x-gateway-receipt` su ogni risposta, le ricevute nel ledger e la firma
+Ed25519 degli snapshot ([ADR-0020](adr/0020-firma-snapshot-e-credenziale-dei-nodi.md)).
+
+**Domande per l'ADR:**
+
+- **Che cosa si firma.** L'header di oggi non dice di quale richiesta parla, né quando è
+  stata servita. Senza, una ricevuta vera si può presentare per un'altra richiesta. Va
+  deciso anche se legarla al corpo della richiesta con un hash.
+- **Lo streaming.** L'header parte prima della risposta: la firma non può coprire il testo
+  generato né gli avvisi tardivi, che stanno solo nell'evento di consumo.
+- **La chiave del nodo.** Oggi il nodo ricava la sua chiave dal token, che il piano di
+  controllo ha visto ([ADR-0032](adr/0032-credenziali-dei-provider-iniettate-dal-nodo.md)).
+  Va deciso dove nasce quella che firma le ricevute: se il piano di controllo la conosce,
+  può scriverne di false.
+- **La rotazione.** Una ricevuta di ieri deve restare valida dopo il cambio di chiave o la
+  revoca del nodo. La rotazione con due chiavi manca anche agli snapshot.
+- **Il formato,** da uno standard aperto (invariante 8), e il comando che verifica.
+- **Che cosa la firma non prova.** Dice che il nodo ha dichiarato quei fatti, non che cosa
+  il provider ha fatto dei dati. Va scritto in [security.md](security.md).
+
+**Criterio di uscita:** in CI, la ricevuta di una risposta vera si verifica con la sola
+chiave pubblica e senza rete. Un campo cambiato la rende non valida. Una ricevuta firmata
+prima di una rotazione resta valida.
+
+### Fase 9.2: guardrail
+
+Regole sul contenuto: che cosa può entrare in una richiesta e che cosa può uscire in una
+risposta. Oggi le policy Cedar decidono chi va dove, ma nessuno guarda il testo.
+
+**Si parte da:** l'interfaccia `Filter`, definita in [spi.md](spec/spi.md#filter) ma non
+ancora chiamata dal nucleo. Accenderla serve anche alla cache semantica della 11.1.
+
+**Domande per l'ADR:**
+
+- **Quali filtri per primi,** per esempio la redazione dei dati personali e le regole su
+  testo e strumenti, e se un filtro può chiamare un modello, con che costo e che attesa.
+- **L'inoltro fedele.** Claude Code e Codex mandano al provider il corpo originale: un
+  filtro che modifica la richiesta canonica non cambia quello che parte davvero. O blocca
+  soltanto, o quella richiesta perde l'inoltro fedele.
+- **Lo streaming.** Il modello canonico non trattiene gli eventi. Un filtro che deve vedere
+  una frase intera li trattiene, e una risposta già partita si può solo interrompere.
+- **Gli embedding,** che `Filter` oggi non vede.
+- **Dove si configurano,** con quale ereditarietà, e che cosa ne dicono la ricevuta e
+  l'evento di consumo senza riportare il testo (invariante 7).
+
+**Criterio di uscita:** in CI, con un provider finto, una richiesta bloccata non arriva a
+nessun provider, né tradotta né in inoltro fedele, e la ricevuta lo dice. Uno stream che
+viola una regola si interrompe con un errore leggibile nei tre dialetti.
+
+### Fase 9.3: gateway MCP
+
+Gli agenti usano strumenti attraverso MCP (Model Context Protocol), ognuno con la sua
+configurazione e le sue credenziali: è il problema che i modelli avevano prima del gateway.
+La 9.3 mette i server MCP dietro lo stesso punto d'accesso.
+
+**Si parte da:** identità, chiavi, policy Cedar, audit, ledger e credenziali cifrate per
+nodo. Sono tutti pensati per i modelli e vanno estesi agli strumenti.
+
+**Domande per l'ADR:**
+
+- **Il perimetro.** Quale versione del protocollo e quali trasporti; solo strumenti, o anche
+  risorse e prompt. L'esecuzione dell'agente resta fuori ([vision.md](vision.md#perimetro)).
+- **I permessi.** Quali strumenti vede una chiave e quali può chiamare: nuove azioni nello
+  schema Cedar.
+- **Le credenziali** verso i server MCP: una dell'organizzazione, o quella della persona.
+- **La sicurezza.** Le descrizioni e i risultati degli strumenti sono testo non fidato che
+  arriva al modello. Le regole di uscita dell'[ADR-0038](adr/0038-controlli-di-rete-a-ogni-connessione.md)
+  valgono anche qui.
+- **Il consumo.** Che cosa si conta e si limita per una chiamata senza token, e che cosa ne
+  resta nell'audit.
+- **Lo stato.** Se il protocollo tiene sessioni, come restano i nodi senza stato
+  (invariante 4).
+
+**Criterio di uscita:** Claude Code e Codex usano lo strumento di un server MCP attraverso
+il gateway, con la loro chiave e senza vedere la credenziale del server. Uno strumento
+vietato non compare nell'elenco e non si può chiamare. Ogni chiamata è nel ledger.
+
+## Fase 10: azienda
+
+Quello che serve per usare il gateway in un'azienda strutturata. Le sotto-fasi vanno in
+quest'ordine; il dettaglio si scrive quando la fase comincia.
+
+### Fase 10.1: versioni e rollback della configurazione
+
+Confronto fra due versioni e ritorno a una precedente, dall'Admin API e dalla console. I
+contratti ci sono già ([admin-api.md](spec/admin-api.md)), il codice no.
+
+- **Il contenuto delle versioni.** Oggi `config_versions` conserva solo il riassunto delle
+  modifiche, non la configurazione. Si potrà tornare solo a versioni salvate dopo questa
+  sotto-fase.
+- **L'esportazione** arriva insieme, perché il contratto definisce il confronto sul
+  documento esportato. L'importazione usa lo stesso documento: si decide all'inizio se
+  entra qui.
+
+**Criterio di uscita:** dopo una modifica che rompe una rotta, un admin vede la differenza,
+torna alla versione di prima e i nodi la applicano. Nessun segreto compare nel confronto o
+nell'esportazione, e un provider con la destinazione cambiata resta spento finché non riceve
+una credenziale nuova.
+
+### Fase 10.2: proxy aziendali in uscita
+
+Per le reti da cui si esce solo attraverso un proxy. Oggi tutti i client in uscita ignorano
+di proposito le variabili d'ambiente del proxy.
+
+- **Tre punti da coprire:** il nodo e il piano di controllo, il sidecar Bifrost, che chiama
+  lui i provider remoti, e `lgw` con i suoi scaricamenti.
+- **La tensione da risolvere:** le regole dell'[ADR-0038](adr/0038-controlli-di-rete-a-ogni-connessione.md)
+  controllano l'indirizzo dopo il DNS, ma con un proxy il nome lo risolve lui. Serve un ADR.
+
+**Criterio di uscita:** in CI, su una rete senza uscita diretta, un'installazione raggiunge
+un provider finto e l'identity provider solo attraverso il proxy, e le destinazioni vietate
+restano vietate.
+
+### Fase 10.3: provisioning con SCIM
+
+Utenti e gruppi arrivano dalla directory aziendale con SCIM 2.0. La parte che conta è
+l'uscita: chi lascia l'azienda perde l'accesso subito.
+
+- **Da decidere:** il rapporto con gli inviti e con le mappature di gruppo del login OIDC, e
+  la sorte di sessioni, token personali e chiavi di una persona disattivata. L'elenco e la
+  revoca delle sessioni servono qui.
+
+**Criterio di uscita:** con un client SCIM di prova, creare una persona e metterla in un
+gruppo le dà il ruolo atteso; disattivarla chiude le sue sessioni e i suoi token.
+
+## Fase 11: qualità ed efficienza
+
+Spendere meno e scegliere meglio il modello. Il dettaglio si scrive quando la fase comincia.
+
+### Fase 11.1: cache semantica
+
+Una domanda simile a una già fatta riceve la risposta salvata. Usa i filtri della 9.2 e gli
+embedding del gateway. Tre invarianti da rispettare, con un ADR:
+
+- **Il percorso caldo non interroga database** (invariante 4): una ricerca per somiglianza a
+  ogni richiesta va resa compatibile, o serve un'eccezione approvata.
+- **Default solo metadati** (invariante 7): una cache conserva i contenuti, quindi è spenta
+  finché l'organizzazione non la accende.
+- **Multi-tenant** (invariante 6): una risposta non passa mai da un progetto a un altro.
+
+Anche la ricevuta deve dirlo: con zero tentativi verso i provider, da dove viene la risposta?
+
+**Criterio di uscita:** in CI, una domanda riformulata riceve la risposta dalla cache, con
+la ricevuta che lo dice e il costo evitato nei consumi. La stessa domanda da un altro
+progetto chiama il provider.
+
+### Fase 11.2: routing per qualità misurata
+
+La rotta sceglie il modello in base a quanto ha risposto bene, non solo per priorità. Si
+parte dalla `RoutingStrategy`, che oggi conosce solo la priorità, e dalle prove di capacità
+della [8.3](#fase-83-prove-di-capacità-fatta), che dicono che cosa un modello sa fare ma non
+quanto bene. La domanda vera è da dove viene il voto: casi di prova dell'organizzazione, un
+modello che giudica, o il riscontro dell'applicazione.
+
+**Criterio di uscita:** su un insieme di casi ripetibile, la rotta sposta il traffico verso
+il modello con il voto migliore, e la console mostra il voto e perché la scelta è cambiata.
+
+## Dopo le fasi pianificate
+
+Quello che resta fuori dalle fasi 9, 10 e 11, senza un ordine approvato. Le domande di
+ognuna sono in [open-questions.md](open-questions.md).
+
+### Prove rinviate
+
+Rinviate da Michele il 2026-12-30. Nessuna blocca le fasi nuove.
+
+- Codex nella prova con un agente ([7.5](#fase-75-pacchetto-rilascio-e-guida-per-agenti)),
+  con il login di OpenAI di Michele.
+- xAI con una chiave vera ([7.6](#fase-76-misure-e-prove-finali)), che chiude anche le due
+  domande aperte su xAI.
+- L'applicazione reale della fase 8: il job della prova di confinamento che blocca il merge,
+  e la ricevuta letta dall'applicazione.
+- La dimostrazione ripetibile dal README, con una rotta mista e un tentativo di aggirare il
+  gateway scoperto dalla prova.
+
+### Funzioni senza una fase
+
+**Modelli e routing**
+
+- Audio, immagini e reranking (priorità media).
+- La scala unificata dei livelli di ragionamento (`effort`).
+- Lo stato delle conversazioni presso i provider, oggi rifiutato in inoltro fedele.
+- Gemini CLI e Antigravity.
+- Il fallback dopo il primo token: resta vietato, come oggi.
+
+**Sicurezza e verificabilità**
+
+- Vincoli dell'applicazione resi obbligatori da una policy Cedar.
+- Policy Cedar sulle operazioni di amministrazione.
+- `lgw confine` per applicazioni con più container.
+- Attestazioni di provenienza delle immagini e di `lgw`.
+
+**Amministrazione**
+
+- Identità della stessa persona da più identity provider.
+- Elenco e revoca delle sessioni, se non arrivano con la 10.3.
+- Consumi per singolo utente.
+- Notifiche alle soglie dei budget.
+- Esportazione dell'audit.
+- Importazione della configurazione, se non arriva con la 10.1.
+
+**Infrastruttura**
+
+- Immagini e `lgw` per ARM64 (priorità media).
+- Store dei contatori in modalità cluster (Valkey o Redis).
+- La guida d'installazione su più host.
