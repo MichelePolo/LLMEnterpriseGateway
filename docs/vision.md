@@ -84,14 +84,16 @@ arriva al repository:
 - Una chat nella console per usare i modelli configurati, con le regole di qualunque client
   ([ADR-0036](adr/0036-chat-nella-console.md)).
 
-**Dopo:**
+**Dopo** (le fasi sono nella [roadmap](roadmap.md)):
 
-- Funzioni con stato della Responses API (risposte salvate lato server).
-- Endpoint audio, immagini, rerank.
-- Cache semantica, guardrail avanzati, routing per qualità misurata.
-- Gateway di tool tramite MCP.
-- SCIM per il provisioning automatico.
-- Esportazione dell'audit; diff, rollback, export e import della configurazione.
+- Ricevute firmate, guardrail avanzati e gateway di tool tramite MCP: fase 9.
+- Confronto, rollback ed esportazione della configurazione, proxy aziendali in uscita, SCIM
+  per il provisioning automatico: fase 10.
+- Cache semantica e routing per qualità misurata: fase 11.
+- Senza una fase:
+  - funzioni con stato della Responses API (risposte salvate lato server);
+  - endpoint audio, immagini, rerank;
+  - esportazione dell'audit; importazione della configurazione.
 
 **Fuori:**
 

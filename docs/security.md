@@ -30,7 +30,7 @@ funzione aggiunta.
 - La **console** accetta anche un token personale incollato, tenuto per default solo nella
   scheda del browser ([ADR-0021](adr/0021-accesso-console-con-token-personale.md)): serve
   prima di configurare un identity provider e come accesso di emergenza.
-- Provisioning automatico via SCIM 2.0: dopo il primo rilascio.
+- Provisioning automatico via SCIM 2.0: nella [fase 10](roadmap.md#fase-103-provisioning-con-scim).
 
 ## Ruoli (RBAC)
 

@@ -8,14 +8,14 @@ pubblico, chi lo implementa è sostituibile.
 | Client → gateway | API OpenAI (de facto: Chat Completions, Responses, embeddings) e Anthropic Messages, descritte in OpenAPI | I client usano gli SDK esistenti; si può sostituire l'intero gateway |
 | Gateway → provider | SPI `ProviderAdapter` e modello canonico nostro | Un nuovo vendor costa un adattatore, non una modifica al nucleo |
 | Login umani | OpenID Connect, OAuth 2.1 | Google o qualunque altro IdP OIDC, già oggi |
-| Provisioning utenti | SCIM 2.0 (futuro) | Utenti e gruppi sincronizzati da qualunque directory |
+| Provisioning utenti | SCIM 2.0 (futuro, [fase 10](../roadmap.md#fase-103-provisioning-con-scim)) | Utenti e gruppi sincronizzati da qualunque directory |
 | Autorizzazione | Policy as code in Cedar, linguaggio dichiarativo aperto ([ADR-0015](../adr/0015-cedar-motore-di-policy.md)) | Le regole sopravvivono al cambio di motore |
 | Telemetria | OpenTelemetry, convenzioni semantiche GenAI | Qualunque backend di osservabilità |
 | Eventi | CloudEvents in HTTP, dietro la SPI `EventSink` | Oggi senza broker ([ADR-0013](../adr/0013-eventi-senza-broker.md)); un broker si aggiunge come nuova implementazione, senza toccare il gateway |
 | Configurazione | JSON Schema; export/import YAML/JSON previsti nell'Admin API, non ancora nel codice | Diff, rollback, copia tra ambienti |
 | Storage | SQL standard (PostgreSQL) dietro le interfacce del ledger e dei payload | Database intercambiabile; l'object storage S3-compatibile verrà se servirà |
 | Segreti | Interfaccia astratta verso secret manager | Oggi cifrati nel database con una chiave derivata dalla chiave master; Vault, KMS cloud o secret Kubernetes dopo |
-| Strumenti per agent | MCP (futuro) | Il gateway può diventare anche gateway di tool |
+| Strumenti per agent | MCP (futuro, [fase 9](../roadmap.md#fase-93-gateway-mcp)) | Il gateway può diventare anche gateway di tool |
 | Deploy | Immagini OCI, manifest dichiarativi | Compose oggi, scritto da `lgw`; le stesse immagini girano su Kubernetes o in cloud |
 
 ## I quattro punti di estensione

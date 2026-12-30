@@ -11,10 +11,10 @@ da una versione minore all'altra, e il [changelog](CHANGELOG.md) lo dice. Ogni v
 fra i [rilasci](https://github.com/MichelePolo/LLMEnterpriseGateway/releases), con le
 immagini container, il comando `lgw` e la guida d'installazione.
 
-La fase in corso, la 8, punta sulla verificabilità: un'applicazione dichiara dove possono
-andare i suoi dati e riceve la prova di dove sono andati
-([roadmap](docs/roadmap.md#fase-8-verificabilità)). Le sue cinque parti sono uscite dalla
-0.6.0 alla 0.10.0:
+La fase 8, chiusa il 2026-12-30, ha aggiunto la verificabilità: un'applicazione dichiara
+dove possono andare i suoi dati e riceve la prova di dove sono andati
+([roadmap](docs/roadmap.md#fase-8-verificabilità-fatta)). Le sue cinque parti sono uscite
+dalla 0.6.0 alla 0.10.0:
 
 - **Vincoli e ricevuta.** Il nodo applica i vincoli della richiesta, scrive la ricevuta di
   ogni risposta, che l'Admin API rilegge dal ledger, e mostra in anteprima il piano di una
@@ -32,8 +32,9 @@ andare i suoi dati e riceve la prova di dove sono andati
   ricevuta dice che si sono persi
   ([inference-api.md](docs/spec/inference-api.md#campi-inoltrati)).
 
-Per chiudere la fase manca un'applicazione reale che usi vincoli e ricevute e passi la
-prova di confinamento nella sua CI, più una dimostrazione ripetibile che parta da qui.
+La prossima è la [fase 9](docs/roadmap.md#fase-9-fiducia-e-strumenti): ricevute firmate,
+verificabili anche fuori dal gateway, poi guardrail sul contenuto e un gateway per gli
+strumenti MCP.
 
 ## Cosa fa
 

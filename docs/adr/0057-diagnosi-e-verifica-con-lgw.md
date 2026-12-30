@@ -34,7 +34,7 @@ I dati per rispondere esistono già:
   - l'anteprima del piano con `x-gateway-dry-run`, che non chiama il provider;
   - la ricevuta di ogni richiesta, con le destinazioni tentate e `local`.
 
-La [roadmap](../roadmap.md#fase-84-operazioni-da-agente) chiede una diagnosi e una
+La [roadmap](../roadmap.md#fase-84-operazioni-da-agente-fatta) chiede una diagnosi e una
 verifica dopo un aggiornamento. Il criterio d'uscita: dopo `lgw upgrade`, un agente
 segue la guida e verifica l'installazione con questi comandi, nella prova della guida in
 CI.
@@ -233,4 +233,4 @@ quella di prima, e `changed` è `false`.
     [aggiornamento.md](../install/aggiornamento.md);
   - [security.md](../security.md): la chiave temporanea e la diagnosi senza segreti;
   - il [glossario](../glossary.md);
-  - la [roadmap](../roadmap.md#fase-84-operazioni-da-agente).
+  - la [roadmap](../roadmap.md#fase-84-operazioni-da-agente-fatta).

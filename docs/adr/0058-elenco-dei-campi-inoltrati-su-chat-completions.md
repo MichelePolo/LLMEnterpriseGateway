@@ -53,7 +53,7 @@ gateway non vede:
 - una ricerca web a pagamento sfugge al metering (invariante 2);
 - `service_tier` cambia il prezzo che il listino non conosce.
 
-Il criterio d'uscita della [roadmap](../roadmap.md#fase-85-inoltro-dei-campi-sconosciuti):
+Il criterio d'uscita della [roadmap](../roadmap.md#fase-85-inoltro-dei-campi-sconosciuti-fatta):
 `logprobs` arriva a un deployment OpenAI-compatibile e torna nella risposta, senza avviso.
 Con `mode=strict` la stessa richiesta passa verso quel deployment e toglie Anthropic dal
 piano. Un campo fuori dall'elenco resta un avviso.
@@ -195,7 +195,7 @@ when { context.extra_fields.contains("logprobs") && !resource.local };
   - `spec/cedar/gateway.cedarschema` e `admin.yaml`: `extra_fields`;
   - [security.md](../security.md): la minaccia dei campi che accendono funzioni del
     provider;
-  - la [roadmap](../roadmap.md#fase-85-inoltro-dei-campi-sconosciuti).
+  - la [roadmap](../roadmap.md#fase-85-inoltro-dei-campi-sconosciuti-fatta).
 - **Lavoro, in pull request separate:**
   1. i contratti;
   2. la correzione dei campi noti;

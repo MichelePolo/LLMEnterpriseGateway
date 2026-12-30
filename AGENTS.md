@@ -13,10 +13,9 @@ osservabilità centralizzati. Tutto si configura da una dashboard web. Tra i cli
 classe ci sono le CLI di coding: Claude Code, Codex CLI e le CLI OpenAI-compatibili
 ([docs/clients.md](docs/clients.md)).
 
-**Fase attuale: la fase 8 (verificabilità): la 8.1 (vincoli, ricevuta, anteprima), la
-8.2 (`lgw confine`), la 8.3 (prove di capacità, nella 0.8.0), la 8.4 (`lgw diagnose`,
-`lgw verify`, nella 0.9.0) e la 8.5 (campi inoltrati) sono fatte. Della fase 7, chiusa con la 0.5.0, restano due prove di Michele, Codex con un
-agente e xAI con la chiave vera ([roadmap](docs/roadmap.md)).** Chi installa è con ogni probabilità un agente:
+**Fase attuale: la fase 9 (fiducia e strumenti), che parte dall'ADR della 9.1, le ricevute
+firmate; seguono i guardrail (9.2) e il gateway MCP (9.3). La fase 8 (verificabilità) è
+chiusa dal 2026-12-30, con alcune prove rinviate ([roadmap](docs/roadmap.md)).** Chi installa è con ogni probabilità un agente:
 installazione e gestione seguono una guida in Markdown a strati, di prima classe,
 pubblicata con ogni rilascio ([ADR-0030](docs/adr/0030-installazione-eseguibile-da-un-agente.md)).
 Il nodo `gateway` serve Chat Completions, Messages, Responses (inoltro fedele per Claude
