@@ -676,7 +676,8 @@
       "openai-compatible": "OpenAI-compatible CLIs and SDKs",
       "anthropic-sdk": "Anthropic SDK",
       "keys-and-limits": "Models, keys and limits",
-      "constraints": "Constraints, receipt and dry run"
+      "constraints": "Constraints, receipt and dry run",
+      "signed-receipts": "Signed receipts"
     },
     "alert": {
       "note": "Note",
@@ -757,9 +758,61 @@
       "revoked": "Node revoked",
       "revokeFor": "Revoke {{name}}",
       "revokeTitle": "Revoke {{name}}?",
-      "revokeDescription": "The node gets no more snapshots; it keeps serving with the last one it has.",
+      "revokeDescription": "The node gets no more snapshots; it keeps serving with the last one it has. It stops signing receipts: those already signed stay valid.",
       "noCredentials": "Register again",
-      "noCredentialsHint": "Registered before the release that carries credentials in the snapshot: it does not read them. Register it again, with a new token, then revoke this one."
+      "noCredentialsHint": "Registered before the release that carries credentials in the snapshot: it does not read them. Register it again, with a new token, then revoke this one.",
+      "receipts": "Receipts",
+      "receiptState": {
+        "signed": "Signed",
+        "unsigned": "Not signed",
+        "rotating": "New key requested"
+      },
+      "receiptHint": {
+        "signed": "The node signs receipts with a registered key.",
+        "unsigned": "The node has no registered key: it has not connected yet, it runs a version before 0.14.0, or its key was revoked. In the last case, ask for a new key.",
+        "rotating": "The node registers the new key at its next contact, within about 30 seconds when connected."
+      },
+      "rotate": "Request a new key",
+      "rotateFor": "Ask {{name}} for a new receipt key",
+      "rotateTitle": "Ask {{name}} for a new key?",
+      "rotateDescription": "The node creates it, registers it and deletes the old one, within about 30 seconds when connected. Receipts already signed stay valid.",
+      "rotationAsked": "New key requested from the node"
+    },
+    "receiptKeys": {
+      "title": "Signed receipt keys",
+      "description": "Each node signs receipts with its own key. Whoever gets one verifies it with the public keys, without access to the gateway: retired keys stay here forever too.",
+      "address": "Public list, without login",
+      "copyAddress": "Copy the address of the public list",
+      "empty": "No keys: the first connected node from version 0.14.0 on registers its own.",
+      "node": "Node",
+      "key": "Key",
+      "copyKey": "Copy key {{key}}",
+      "state": "State",
+      "registered": "Registered",
+      "ended": "Retired or revoked",
+      "status": {
+        "active": "Active",
+        "retired": "Retired",
+        "revoked": "Revoked"
+      },
+      "statusHint": {
+        "active": "The node signs with this key.",
+        "retired": "The node no longer uses it. Receipts signed before it was retired stay valid.",
+        "revoked": "No receipt signed with this key is valid."
+      },
+      "revoke": "Revoke",
+      "revokeFor": "Revoke key {{key}} of {{node}}",
+      "revokeTitle": "Revoke a key of {{node}}?",
+      "revokeDescription": "From now on no receipt signed with this key is valid, not even the old ones: whoever copied the key can write any date. This cannot be undone.",
+      "revokeActive": "The node stops signing within about 30 seconds, and registers no new key until you request one from the list of nodes. To simply change the key, request a new one without revoking.",
+      "revokeRetired": "The node already uses another key, or was revoked: nothing changes for it.",
+      "reason": "Reason",
+      "reasonHint": "It is public: it appears in the list of keys.",
+      "reasons": {
+        "compromised": "The key may have been copied",
+        "unspecified": "Other"
+      },
+      "revoked": "Key revoked"
     },
     "nodeLimit": {
       "title": "Limit without contact",
@@ -953,6 +1006,7 @@
     "membership": "membership",
     "access_token": "access token",
     "node": "node",
+    "receipt_key": "receipt key",
     "installation": "installation",
     "user": "user",
     "identity_provider": "identity provider",
@@ -1129,7 +1183,8 @@
     "external": "External",
     "open": "Open trace {{number}} in Jaeger",
     "metrics": "Metrics",
-    "fallback": "Fallback"
+    "fallback": "Fallback",
+    "signedReceipt": "Copy the signed receipt"
   },
   "usage": {
     "description": "Requests, tokens and costs recorded by the node metering, by organization, project, key and model.",

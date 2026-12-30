@@ -12,6 +12,7 @@ export const RESOURCE_TYPES = [
   'membership',
   'access_token',
   'node',
+  'receipt_key',
   'installation',
   'user',
 ] as const

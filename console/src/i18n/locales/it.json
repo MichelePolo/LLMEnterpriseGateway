@@ -676,7 +676,8 @@
       "openai-compatible": "CLI e SDK OpenAI-compatibili",
       "anthropic-sdk": "SDK Anthropic",
       "keys-and-limits": "Modelli, chiavi e limiti",
-      "constraints": "Vincoli, ricevuta e anteprima"
+      "constraints": "Vincoli, ricevuta e anteprima",
+      "signed-receipts": "Ricevute firmate"
     },
     "alert": {
       "note": "Nota",
@@ -757,9 +758,61 @@
       "revoked": "Nodo revocato",
       "revokeFor": "Revoca {{name}}",
       "revokeTitle": "Revocare {{name}}?",
-      "revokeDescription": "Il nodo non riceve più snapshot; continua a servire con l'ultimo che ha.",
+      "revokeDescription": "Il nodo non riceve più snapshot; continua a servire con l'ultimo che ha. Non firma più le ricevute: quelle già firmate restano valide.",
       "noCredentials": "Da registrare di nuovo",
-      "noCredentialsHint": "Registrato prima della versione che porta le credenziali nello snapshot: non le legge. Registralo di nuovo, con un token nuovo, poi revoca questo."
+      "noCredentialsHint": "Registrato prima della versione che porta le credenziali nello snapshot: non le legge. Registralo di nuovo, con un token nuovo, poi revoca questo.",
+      "receipts": "Ricevute",
+      "receiptState": {
+        "signed": "Firmate",
+        "unsigned": "Non firmate",
+        "rotating": "Chiave nuova chiesta"
+      },
+      "receiptHint": {
+        "signed": "Il nodo firma le ricevute con una chiave registrata.",
+        "unsigned": "Il nodo non ha una chiave registrata: non si è ancora collegato, ha una versione precedente alla 0.14.0, o la sua chiave è stata revocata. Nell'ultimo caso serve chiedere una chiave nuova.",
+        "rotating": "Il nodo registra la chiave nuova al prossimo contatto, entro circa 30 secondi se è collegato."
+      },
+      "rotate": "Chiedi una chiave nuova",
+      "rotateFor": "Chiedi a {{name}} una chiave nuova per le ricevute",
+      "rotateTitle": "Chiedere a {{name}} una chiave nuova?",
+      "rotateDescription": "Il nodo la crea, la registra e cancella la vecchia, entro circa 30 secondi se è collegato. Le ricevute già firmate restano valide.",
+      "rotationAsked": "Chiave nuova chiesta al nodo"
+    },
+    "receiptKeys": {
+      "title": "Chiavi delle ricevute firmate",
+      "description": "Ogni nodo firma le ricevute con una chiave sua. Chi ne riceve una la verifica con le chiavi pubbliche, senza accesso al gateway: anche quelle ritirate restano qui per sempre.",
+      "address": "Elenco pubblico, senza login",
+      "copyAddress": "Copia l'indirizzo dell'elenco pubblico",
+      "empty": "Nessuna chiave: il primo nodo collegato dalla versione 0.14.0 in poi registra la sua.",
+      "node": "Nodo",
+      "key": "Chiave",
+      "copyKey": "Copia la chiave {{key}}",
+      "state": "Stato",
+      "registered": "Registrata",
+      "ended": "Ritirata o revocata",
+      "status": {
+        "active": "Attiva",
+        "retired": "Ritirata",
+        "revoked": "Revocata"
+      },
+      "statusHint": {
+        "active": "Il nodo firma con questa chiave.",
+        "retired": "Il nodo non la usa più. Le ricevute firmate prima del ritiro restano valide.",
+        "revoked": "Nessuna ricevuta firmata con questa chiave è valida."
+      },
+      "revoke": "Revoca",
+      "revokeFor": "Revoca la chiave {{key}} di {{node}}",
+      "revokeTitle": "Revocare una chiave di {{node}}?",
+      "revokeDescription": "Da adesso nessuna ricevuta firmata con questa chiave è valida, nemmeno quelle vecchie: chi ha copiato la chiave può scrivere la data che vuole. Non si annulla.",
+      "revokeActive": "Il nodo smette di firmare entro circa 30 secondi, e non registra una chiave nuova finché non la chiedi dall'elenco dei nodi. Se vuoi solo cambiare la chiave, chiedi quella nuova senza revocare.",
+      "revokeRetired": "Il nodo usa già un'altra chiave, o è stato revocato: per lui non cambia niente.",
+      "reason": "Motivo",
+      "reasonHint": "È pubblico: compare nell'elenco delle chiavi.",
+      "reasons": {
+        "compromised": "La chiave può essere stata copiata",
+        "unspecified": "Altro"
+      },
+      "revoked": "Chiave revocata"
     },
     "nodeLimit": {
       "title": "Limite senza contatto",
@@ -953,6 +1006,7 @@
     "membership": "appartenenza",
     "access_token": "token di accesso",
     "node": "nodo",
+    "receipt_key": "chiave delle ricevute",
     "installation": "installazione",
     "user": "utente",
     "identity_provider": "identity provider",
@@ -1129,7 +1183,8 @@
     "external": "Esterno",
     "open": "Apri traccia {{number}} in Jaeger",
     "metrics": "Metriche",
-    "fallback": "Fallback"
+    "fallback": "Fallback",
+    "signedReceipt": "Copia la ricevuta firmata"
   },
   "usage": {
     "description": "Richieste, token e costi registrati dal metering dei nodi, per organizzazione, progetto, chiave e modello.",

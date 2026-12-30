@@ -69,7 +69,8 @@ x-gateway-receipt: attempts=1, local=?1, translated=?0, mode=strict, warnings=()
 
 I valori di oggi non contengono virgole: per leggerli basta dividere su `, ` e sul primo
 `=`, come negli esempi sotto. Per una lettura generale serve una libreria RFC 9651. Gli
-amministratori ritrovano le stesse ricevute nel registro dei consumi.
+amministratori ritrovano le stesse ricevute nel registro dei consumi. Per mostrarne una a chi non
+si fida del gateway c'è la versione firmata: [Ricevute firmate](/docs/signed-receipts).
 
 ## Anteprima
 

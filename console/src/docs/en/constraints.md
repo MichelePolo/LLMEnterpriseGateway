@@ -70,7 +70,8 @@ x-gateway-receipt: attempts=1, local=?1, translated=?0, mode=strict, warnings=()
 
 Today's values contain no commas: splitting on `, ` and on the first `=` is enough to read
 them, as in the examples below. A general reader needs an RFC 9651 library. Administrators
-find the same receipts in the usage ledger.
+find the same receipts in the usage ledger. To show one to someone who does not trust the
+gateway there is a signed version: [Signed receipts](/docs/signed-receipts).
 
 ## Dry run
 

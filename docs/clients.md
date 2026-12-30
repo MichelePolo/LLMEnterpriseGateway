@@ -364,6 +364,26 @@ l'applicazione non legge gli header di risposta, le ricevute si leggono dal ledg
 locale, e con il vincolo `local` deve restare vuoto. Un header salvato senza valore dà
 `constraints_invalid`: il nodo non lo tratta come «nessun vincolo».
 
+### Conservare e verificare una ricevuta firmata
+
+Fase 9.1 ([ADR-0061](adr/0061-ricevute-firmate.md),
+[regole](spec/inference-api.md#ricevuta-firmata)). Per provare che una ricevuta parla di un
+documento servono la ricevuta, il sale e i byte esatti del corpo, che scrive l'SDK. Si prendono
+tutti in un punto solo, che vede ogni risposta:
+
+| SDK | Dove |
+| --- | --- |
+| OpenAI e Anthropic per Python | `http_client=DefaultHttpxClient(event_hooks={"response": [f]})`; il corpo è `response.request.content` |
+| OpenAI e Anthropic per JavaScript e TypeScript | L'opzione `fetch` del client; il corpo è `init.body` |
+| curl | `--data-binary @file`, non `-d @file`, che toglie gli a capo |
+
+La guida è nella console (`console/src/docs/*/signed-receipts.md`, slug `signed-receipts`), con
+la verifica di `lgw receipt verify` e quella con PyJWT. I suoi esempi, nelle due lingue, sono
+stati eseguiti il 2026-12-31 contro un piano di controllo e un nodo veri con un provider finto, e
+ogni ricevuta conservata si verifica con il suo corpo: `openai` 3.77.0, `anthropic` 2.25.0 e
+PyJWT 2.15.1 per Python, `openai` 7.83.0 e `@anthropic-ai/sdk` 1.25.0 per JavaScript, controllati
+con `tsc --strict`.
+
 ## Criteri di accettazione
 
 Per ogni client del primo rilascio, una sessione reale registrata deve funzionare

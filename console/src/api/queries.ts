@@ -17,6 +17,7 @@ export type LogicalModel = Schemas['LogicalModel']
 export type ApiKey = Schemas['ApiKey']
 export type AccessToken = Schemas['AccessToken']
 export type Node = Schemas['Node']
+export type ReceiptKey = Schemas['ReceiptKey']
 export type ConfigVersion = Schemas['ConfigVersion']
 export type AuditEvent = Schemas['AuditEvent']
 export type Membership = Schemas['Membership']
@@ -48,6 +49,7 @@ export const keys = {
   installationSettings: ['installation', 'settings'] as const,
   clientAccess: ['installation', 'client-access'] as const,
   nodes: ['installation', 'nodes'] as const,
+  receiptKeys: ['installation', 'receipt-keys'] as const,
   signingKey: ['installation', 'signing-key'] as const,
 }
 
