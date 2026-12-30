@@ -34,7 +34,7 @@ async fn main() -> anyhow::Result<()> {
             // Installed by `lgw`: the token goes to a private file, never to the log, which
             // an agent may open for a diagnosis (ADR-0044).
             Some(path) => {
-                lgw_control_plane::secret_file::write(path, &token).map_err(|e| {
+                lgw_config::secret_file::write(path, &token).map_err(|e| {
                     anyhow::anyhow!(
                         "cannot write the setup token to GATEWAY_SETUP_TOKEN_FILE {}: {e}",
                         path.display()

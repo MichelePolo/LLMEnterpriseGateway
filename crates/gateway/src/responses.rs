@@ -56,6 +56,7 @@ pub async fn responses(
         started: Instant::now(),
         dialect: Dialect::Responses,
         render: error_response,
+        body: body.clone(),
     };
     let rid = ctx.request_id.as_str();
     let runtime = match state.serving() {

@@ -3,7 +3,7 @@
 
 use std::time::Instant;
 
-use axum::http::HeaderValue;
+use axum::http::{HeaderMap, HeaderValue};
 use axum::response::Response;
 use bytes::Bytes;
 use lgw_canonical::{
@@ -92,9 +92,45 @@ pub struct Ctx<'a> {
     pub started: Instant,
     pub dialect: Dialect,
     pub render: Render,
+    /// The body as it arrived: the signed receipt carries its salted hash.
+    pub body: Bytes,
 }
 
 impl Ctx<'_> {
+    /// The receipt headers of the answer about to leave: the receipt and, when this node has
+    /// a registered key, the signed one, which stays in the record for the usage event. None
+    /// before the plan. Call it once per answer, after noting the last attempt.
+    pub fn receipts(&self, record: &mut UsageRecord, count_tokens: bool) -> HeaderMap {
+        let mut h = HeaderMap::new();
+        if let Some(v) = receipt::header(record) {
+            h.insert(receipt::HEADER, v);
+        }
+        if let Some(key) = self.state.receipt_keys.signing()
+            && let Some((jws, salt)) = receipt::signed(record, &self.body, count_tokens, &key)
+            && let (Ok(j), Ok(s)) = (HeaderValue::from_str(&jws), HeaderValue::from_str(&salt))
+        {
+            h.insert(receipt::SIGNED_HEADER, j);
+            h.insert(receipt::SALT_HEADER, s);
+            if let Some(r) = record.receipt.as_mut() {
+                r.signed = Some(jws);
+            }
+        }
+        h
+    }
+
+    /// Notes that `t` answered. Returns the gateway's headers of the response: the receipts,
+    /// and the deployment when the organization discloses it.
+    pub fn answered(&self, record: &mut UsageRecord, t: &Target, span: &Span) -> HeaderMap {
+        record_success(record, t, span);
+        let mut h = self.receipts(record, false);
+        if record.receipt.as_ref().is_some_and(|r| r.disclose)
+            && let Ok(v) = HeaderValue::from_str(&t.deployment.id)
+        {
+            h.insert(DEPLOYMENT_HEADER, v);
+        }
+        h
+    }
+
     /// Refuses a request that has no usage record yet (no snapshot, key, body): it is
     /// counted in the metrics but not in the ledger, which needs a tenant.
     pub fn reject(&self, err: &CanonicalError) -> Response {
@@ -106,9 +142,7 @@ impl Ctx<'_> {
     pub fn fail(&self, mut record: UsageRecord, err: &CanonicalError) -> Response {
         tracing::info!(request_id = %self.request_id, category = %category_name(err.category), message = %err.message, "request failed");
         let mut resp = (self.render)(&self.request_id, err);
-        if let Some(v) = receipt::header(&record, None) {
-            resp.headers_mut().insert(receipt::HEADER, v);
-        }
+        resp.headers_mut().extend(self.receipts(&mut record, false));
         record.error_category = Some(category_name(err.category));
         record.http_status = Some(resp.status().as_u16());
         record.duration_ms = self.started.elapsed().as_millis() as u64;
@@ -323,6 +357,7 @@ fn resolve<'r, 'k>(
     record.receipt = Some(Receipt {
         mode: constraints.map(|c| c.mode).unwrap_or_default(),
         disclose: runtime.snapshot.discloses_deployment(&key.organization_id),
+        issuer: runtime.snapshot.chat().map(|c| c.issuer.clone()),
         ..Receipt::default()
     });
     Ok((model, gate))
@@ -348,53 +383,25 @@ pub async fn limit(
     Ok(())
 }
 
-/// Adds `x-gateway-deployment` to a successful response when the key's organization
-/// discloses it. The value is the deployment that answered, after any fallback.
-fn disclose_deployment(runtime: &Runtime, key: &ApiKey, t: &Target, resp: &mut Response) {
-    if runtime.snapshot.discloses_deployment(&key.organization_id)
-        && let Ok(v) = HeaderValue::from_str(&t.deployment.id)
-    {
-        resp.headers_mut().insert(DEPLOYMENT_HEADER, v);
-    }
-}
-
-/// Starts the clock of an attempt on `t`; call it right before the call. Returns the
-/// receipt of the response if this attempt answers.
+/// Starts the clock of an attempt on `t`, and notes for the receipt whether it translates
+/// and what it loses; call it right before the call.
 ///
 /// The warnings born on the request come from the adapter's translation, computed once
 /// more without the call: the response brings them only at the end of a stream, after the
 /// headers. In `strict` and `native` the plan already checked that there are none.
-pub fn begin_attempt(
-    record: &mut UsageRecord,
-    t: &Target,
-    request: RouteRequest<'_>,
-) -> Option<HeaderValue> {
+pub fn begin_attempt(record: &mut UsageRecord, t: &Target, request: RouteRequest<'_>) {
     record.attempt_started = Some(Instant::now());
     record.first_chunk = None;
     let dialect = record.dialect;
-    let r = record.receipt.as_mut()?;
+    let Some(r) = record.receipt.as_mut() else {
+        return;
+    };
     r.translated = !t.speaks(dialect);
     r.warnings = if r.mode.lossless() {
         Default::default()
     } else {
         t.request_warnings(request).iter().flatten().collect()
     };
-    receipt::header(record, Some(t))
-}
-
-/// Adds the gateway's headers to a successful response: the receipt, and the deployment
-/// that answered when the organization discloses it.
-pub fn gateway_headers(
-    runtime: &Runtime,
-    key: &ApiKey,
-    t: &Target,
-    receipt: Option<HeaderValue>,
-    resp: &mut Response,
-) {
-    disclose_deployment(runtime, key, t, resp);
-    if let Some(v) = receipt {
-        resp.headers_mut().insert(receipt::HEADER, v);
-    }
 }
 
 // Read the actual attempt span, not the current task (a stream can outlive it).

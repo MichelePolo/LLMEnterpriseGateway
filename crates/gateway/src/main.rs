@@ -19,6 +19,7 @@ mod pipeline;
 mod provider_tests;
 mod reassemble;
 mod receipt;
+mod receipt_key;
 mod redact;
 mod responses;
 mod retire;
@@ -64,6 +65,8 @@ pub struct AppState {
     runtime: RwLock<Option<Arc<Runtime>>>,
     metering: Metering,
     limiter: Arc<limits::Limiter>,
+    /// The key that signs the receipts (ADR-0061).
+    receipt_keys: Arc<receipt_key::ReceiptKeys>,
     /// Set at the first shutdown signal: `/readyz` answers 503 from then on.
     retiring: Arc<AtomicBool>,
 }
@@ -74,8 +77,15 @@ impl AppState {
             runtime: RwLock::new(runtime.map(Arc::new)),
             metering,
             limiter: Arc::new(limits::Limiter::new()),
+            receipt_keys: Arc::default(),
             retiring: Arc::new(AtomicBool::new(false)),
         }
+    }
+
+    /// Signs the receipts with the key of these, when it is registered.
+    fn with_receipt_keys(mut self, keys: receipt_key::ReceiptKeys) -> Self {
+        self.receipt_keys = Arc::new(keys);
+        self
     }
 
     /// Swaps the snapshot in use; requests in flight keep the one they started with.
@@ -424,12 +434,18 @@ async fn main() -> anyhow::Result<()> {
         .node_token
         .as_ref()
         .map(|t| lgw_config::secrets::NodeKey::from_token(t.expose()));
-    let state = Arc::new(AppState::new(initial.and_then(|s| {
+    let mut state = AppState::new(initial.and_then(|s| {
         Runtime::new(s, node_key.as_ref())
             .map(|rt| rt.with_bifrost_url(boot.bifrost_url.as_deref()))
             .inspect_err(|e| tracing::error!(error = %e, "local snapshot refused: its access policies do not compile"))
             .ok()
-    }), metering));
+    }), metering);
+    // Without a control plane nobody could verify the receipts, and without a data directory
+    // every start would register a new key.
+    if let Some(path) = pull.as_ref().and_then(|src| src.path.as_deref()) {
+        state = state.with_receipt_keys(receipt_key::ReceiptKeys::open(path));
+    }
+    let state = Arc::new(state);
     if let Some(url) = &boot.counter_store_url {
         // One try before serving, so that the first requests are already counted on the
         // sum of the nodes (ADR-0042). A node never waits longer for the store: it counts
@@ -476,6 +492,15 @@ async fn main() -> anyhow::Result<()> {
                         base: base.clone(),
                         token: src.token.clone(),
                         key: src.node_key.clone(),
+                    },
+                ));
+            }
+            if let (Some(base), Some(_)) = (&boot.control_plane_url, &src.path) {
+                tokio::spawn(receipt_key::run(
+                    state.receipt_keys.clone(),
+                    receipt_key::Target {
+                        url: format!("{}/distribution/v1/receipt-key", base.trim_end_matches('/')),
+                        token: src.token.clone(),
                     },
                 ));
             }

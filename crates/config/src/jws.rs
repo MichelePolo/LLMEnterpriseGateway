@@ -18,7 +18,7 @@ const B64: GeneralPurpose = GeneralPurpose::new(
         .with_decode_allow_trailing_bits(true),
 );
 
-fn unb64u(text: &str) -> Option<Vec<u8>> {
+pub(crate) fn unb64u(text: &str) -> Option<Vec<u8>> {
     if text.is_empty() {
         return None;
     }

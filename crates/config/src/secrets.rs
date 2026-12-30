@@ -179,7 +179,8 @@ fn unb64(field: &str, text: &str) -> Result<Vec<u8>, SecretsError> {
         .map_err(|e| SecretsError::Malformed(format!("{field}: {e}")))
 }
 
-fn random<const N: usize>() -> [u8; N] {
+/// Random bytes from a cryptographic generator seeded by the operating system.
+pub(crate) fn random<const N: usize>() -> [u8; N] {
     let mut b = [0u8; N];
     rand::rng().fill(&mut b);
     b

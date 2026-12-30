@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 pub mod chat_token;
 mod jws;
 pub mod money;
+pub mod secret_file;
 pub mod secrets;
 pub mod signed_receipt;
 pub mod signing;

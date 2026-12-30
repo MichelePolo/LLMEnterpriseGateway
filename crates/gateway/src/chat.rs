@@ -19,8 +19,8 @@ use tracing::Instrument;
 use crate::constraints;
 use crate::metering::Status;
 use crate::pipeline::{
-    Ctx, StreamMeter, admit, begin_attempt, gateway_headers, invalid, limit, new_record,
-    provider_span, record_failure, record_success, simple, span_error, span_success,
+    Ctx, StreamMeter, admit, begin_attempt, invalid, limit, new_record, provider_span,
+    record_failure, simple, span_error, span_success,
 };
 use crate::runtime::should_fall_back;
 use crate::{AppState, REQUEST_ID_HEADER, authenticate, unix_now};
@@ -54,6 +54,7 @@ pub async fn chat_completions(
         started: Instant::now(),
         dialect: Dialect::ChatCompletions,
         render: error_response,
+        body: body.clone(),
     };
     let request_id = ctx.request_id.clone();
     let runtime = match state.serving() {
@@ -115,7 +116,7 @@ pub async fn chat_completions(
 
     for (i, t) in targets.iter().enumerate() {
         let span = provider_span(t, &request);
-        let receipt = begin_attempt(&mut record, t, RouteRequest::Chat(&request));
+        begin_attempt(&mut record, t, RouteRequest::Chat(&request));
         let last = i + 1 == targets.len();
         let e: CanonicalError = if request.stream {
             match t
@@ -125,7 +126,7 @@ pub async fn chat_completions(
                 .await
             {
                 Ok(events) => {
-                    record_success(&mut record, t, &span);
+                    let issued = ctx.answered(&mut record, t, &span);
                     let meter = StreamMeter::new(
                         record,
                         state.metering.clone(),
@@ -141,7 +142,7 @@ pub async fn chat_completions(
                         &request.model,
                         options.include_usage,
                     );
-                    gateway_headers(&runtime, &key, t, receipt, &mut out);
+                    out.headers_mut().extend(issued);
                     return out;
                 }
                 Err(e) => e,
@@ -163,7 +164,7 @@ pub async fn chat_completions(
                         tracing::info!(request_id, warnings = ?w, "translation warnings");
                         record.warnings.extend(w);
                     }
-                    record_success(&mut record, t, &span);
+                    let issued = ctx.answered(&mut record, t, &span);
                     record.usage = Some(resp.usage.clone());
                     record.status = Status::Success;
                     record.stop_reason = stop;
@@ -178,7 +179,7 @@ pub async fn chat_completions(
                     if let Ok(v) = HeaderValue::from_str(&request_id) {
                         out.headers_mut().insert(REQUEST_ID_HEADER, v);
                     }
-                    gateway_headers(&runtime, &key, t, receipt, &mut out);
+                    out.headers_mut().extend(issued);
                     return out;
                 }
                 Err(e) => e,

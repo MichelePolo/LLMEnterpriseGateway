@@ -157,11 +157,10 @@ Il nodo lo dà solo alla console, e solo dove serve alla chat:
   `Access-Control-Allow-Headers: authorization, content-type, anthropic-version,
   anthropic-beta, x-gateway-constraints` e `Access-Control-Max-Age: 600`;
 - le risposte portano `Access-Control-Allow-Origin` e `Access-Control-Expose-Headers:
-  x-gateway-request-id, request-id, retry-after, x-gateway-receipt`, e tutte quelle di
-  questi percorsi `Vary: Origin`;
+  x-gateway-request-id, request-id, retry-after, x-gateway-receipt, x-gateway-receipt-jws,
+  x-gateway-receipt-salt`, e tutte quelle di questi percorsi `Vary: Origin`;
 - `x-gateway-constraints` e `x-gateway-receipt` sono nelle liste dalla 0.6.0;
-  `x-gateway-receipt-jws` e `x-gateway-receipt-salt` ci entrano quando il nodo firma le
-  ricevute (fase 9.1);
+  `x-gateway-receipt-jws` e `x-gateway-receipt-salt` dalla fase 9.1;
 - mai `Access-Control-Allow-Credentials`: il token viaggia in un header, mai in un cookie.
 
 Le altre origini e gli altri percorsi non ricevono intestazioni CORS: il browser blocca la
@@ -258,7 +257,7 @@ un numero intero di secondi, mai una data, come richiesto da Claude Code.
 | `retry-after` | Errori con un tempo d'attesa noto | Secondi interi |
 | `x-should-retry` | Ogni errore del dialetto Anthropic | `true` o `false`, deciso dal gateway dalla ritentabilità dell'errore |
 | `x-gateway-receipt` | Fase 8.1: ogni risposta per cui il gateway ha calcolato un piano, errori compresi | La [ricevuta](#ricevuta) |
-| `x-gateway-receipt-jws` | Fase 9.1, non ancora nel nodo: ogni risposta con la ricevuta, salvo l'anteprima, da un nodo con una chiave registrata | La [ricevuta firmata](#ricevuta-firmata) |
+| `x-gateway-receipt-jws` | Fase 9.1: ogni risposta con la ricevuta, salvo l'anteprima, da un nodo con una chiave registrata | La [ricevuta firmata](#ricevuta-firmata) |
 | `x-gateway-receipt-salt` | Insieme a `x-gateway-receipt-jws` | Il [sale](#ricevuta-firmata) dell'impronta del corpo |
 
 Gli header del provider non arrivano mai al client, nemmeno in inoltro fedele: niente
@@ -486,10 +485,9 @@ con `GET /usage/receipts` dell'[Admin API](admin-api.md). Lo span di ogni tentat
 
 ### Ricevuta firmata
 
-**Fase 9.1** ([ADR-0061](../adr/0061-ricevute-firmate.md)). Questo è il contratto; il nodo
-non la scrive ancora. La ricevuta dice che cosa ha fatto il gateway a chi si fida di chi
-gliela mostra. Quella firmata lo dice anche a chi non si fida: chi ha le chiavi pubbliche la
-verifica dopo, senza rete e senza accesso al gateway.
+**Fase 9.1** ([ADR-0061](../adr/0061-ricevute-firmate.md)). La ricevuta dice che cosa ha
+fatto il gateway a chi si fida di chi gliela mostra. Quella firmata lo dice anche a chi non si
+fida: chi ha le chiavi pubbliche la verifica dopo, senza rete e senza accesso al gateway.
 
 L'header `x-gateway-receipt-jws` contiene un JWT (RFC 7519) in serializzazione compatta,
 firmato EdDSA su Ed25519 (RFC 8037) dal nodo. Contratto:
@@ -525,7 +523,9 @@ tutti i dialetti. Manca:
   richiesta mai servita;
 - finché il nodo non ha una chiave registrata, o dopo che è stata ritirata
   ([configuration.md](configuration.md#chiavi-delle-ricevute-firmate));
-- da un nodo senza piano di controllo o senza cartella dati, come in sviluppo.
+- da un nodo senza piano di controllo o senza cartella dati, come in sviluppo;
+- se lo snapshot non ha `installation.chat`, cioè quando `GATEWAY_PUBLIC_URL` non ha
+  un'origine valida: manca il valore di `iss`, e il nodo lo scrive nel log.
 
 **Quanto è lunga.** Al massimo 2048 caratteri: alcuni proxy rifiutano le risposte con troppi
 header. Se non ci sta, il nodo toglie gli avvisi a partire dall'ultimo e li conta in
