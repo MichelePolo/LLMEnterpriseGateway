@@ -24,7 +24,7 @@ Le scelte di fondo sono negli ADR [0002](adr/0002-rust-e-react.md),
 | `crates/policy` | Policy Cedar: schema del gateway (`spec/cedar/`), validazione e valutazione, usate da nodo e piano di controllo ([ADR-0026](adr/0026-policy-cedar-sulle-destinazioni.md)) |
 | `crates/gateway` | Binario `gateway`: nodo del piano dati (componenti 2-8): autenticazione, routing con fallback, metering, tracce, pull dello snapshot firmato |
 | `crates/control-plane` | Binario `control-plane`: Admin API su PostgreSQL (migrazioni in `migrations/`), compilazione e distribuzione dello snapshot (componenti 9-15) |
-| `crates/lgw-cli` | Binario `lgw`: installa e gestisce un'installazione su un host, per persone e agenti, e prepara le CLI di coding con `lgw client` ([sotto](#il-comando-lgw), [contratto](spec/lgw.md)) |
+| `crates/lgw-cli` | Binario `lgw`: installa e gestisce un'installazione su un host, per persone e agenti, prepara le CLI di coding con `lgw client` e controlla le ricevute firmate con `lgw receipt verify` ([sotto](#il-comando-lgw), [contratto](spec/lgw.md)) |
 | `crates/dev-oidc` | Binario `dev-oidc`: identity provider OIDC finto per sviluppo e test, solo su loopback ([uso](#login-oidc-in-locale)) |
 | `console/` | Console React (componente 16) |
 | `deploy/dev/` | Docker compose delle dipendenze di sviluppo e parametri di esempio |

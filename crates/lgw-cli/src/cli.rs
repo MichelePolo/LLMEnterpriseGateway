@@ -107,6 +107,12 @@ pub enum Cmd {
         about = "Controlla che ogni modello logico risponda, con un'anteprima e una richiesta piccola, e confronta l'esito con la volta prima"
     )]
     Verify(VerifyArgs),
+    #[command(
+        subcommand,
+        disable_help_subcommand = true,
+        about = "Le ricevute firmate dal gateway"
+    )]
+    Receipt(ReceiptCmd),
     #[command(about = "Versione di lgw e delle immagini che installa")]
     Version,
     /// The sentinel of `lgw confine`, inside its container: not for people.
@@ -485,6 +491,58 @@ pub struct FieldArgs {
         help = "Il puntatore JSON del valore, per esempio /catalog/0/id"
     )]
     pub pointer: String,
+}
+
+#[derive(Debug, Subcommand)]
+pub enum ReceiptCmd {
+    #[command(
+        about = "Controlla una ricevuta firmata con le chiavi pubbliche del gateway, senza rete e senza installazione"
+    )]
+    Verify(ReceiptVerifyArgs),
+}
+
+#[derive(Clone, Debug, Args)]
+pub struct ReceiptVerifyArgs {
+    #[arg(
+        value_name = "RICEVUTA",
+        help = "Il file con il valore dell'header x-gateway-receipt-jws"
+    )]
+    pub file: PathBuf,
+
+    #[arg(
+        long,
+        value_name = "FILE",
+        help = "L'elenco delle chiavi, scaricato prima da /admin/v1/receipt-keys del gateway"
+    )]
+    pub keys: PathBuf,
+
+    #[arg(
+        long,
+        value_name = "URL",
+        help = "La ricevuta deve venire da questa installazione, carattere per carattere"
+    )]
+    pub issuer: Option<String>,
+
+    #[arg(
+        long,
+        value_name = "FILE",
+        help = "La ricevuta deve parlare di questo corpo, i byte esatti mandati al gateway; con --salt"
+    )]
+    pub body: Option<PathBuf>,
+
+    #[arg(
+        long,
+        value_name = "VALORE",
+        allow_hyphen_values = true,
+        help = "Il valore dell'header x-gateway-receipt-salt; con --body"
+    )]
+    pub salt: Option<String>,
+
+    #[arg(
+        long,
+        help = "La richiesta deve essere andata solo a destinazioni locali, almeno una"
+    )]
+    pub require_local: bool,
 }
 
 /// `lgw confine` (ADR-0055). The options about receipts come with step 4 of phase 8.2.

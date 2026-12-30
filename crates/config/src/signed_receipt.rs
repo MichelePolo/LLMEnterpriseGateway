@@ -132,11 +132,12 @@ pub fn sign(mut claims: Claims, kid: &str, key: &SigningKey) -> Option<String> {
 }
 
 /// Why a receipt proves nothing, in the order of the checks.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Rejection {
     Malformed,
     Header,
-    UnknownKey,
+    /// The `kid` the set does not have.
+    UnknownKey(String),
     RevokedKey,
     Signature,
     Claims,
@@ -145,11 +146,11 @@ pub enum Rejection {
 
 impl Rejection {
     /// Name used in the output of `lgw` and in the test vectors.
-    pub fn as_str(self) -> &'static str {
+    pub fn as_str(&self) -> &'static str {
         match self {
             Self::Malformed => "malformed",
             Self::Header => "header",
-            Self::UnknownKey => "unknown_key",
+            Self::UnknownKey(_) => "unknown_key",
             Self::RevokedKey => "revoked_key",
             Self::Signature => "signature",
             Self::Claims => "claims",
@@ -200,7 +201,9 @@ impl KeySet {
             }
             let entry = SetKey {
                 key: jws::public_key(&k["x"]),
-                exp: k["exp"].as_i64(),
+                // Through a float: `1798534800.0` is an integer for the schema, and a
+                // retirement that does not read would leave the key active.
+                exp: k["exp"].as_f64().map(|exp| exp as i64),
                 revoked: k.get("revoked").is_some(),
             };
             if out.insert(kid.to_string(), entry).is_some() {
@@ -259,7 +262,10 @@ pub fn verify(receipt: &str, keys: &KeySet) -> Result<Verified, Rejection> {
         return Err(Rejection::Header);
     }
     let kid = parts.header["kid"].as_str().unwrap_or_default();
-    let key = keys.0.get(kid).ok_or(Rejection::UnknownKey)?;
+    let key = keys
+        .0
+        .get(kid)
+        .ok_or_else(|| Rejection::UnknownKey(kid.into()))?;
     if key.revoked {
         return Err(Rejection::RevokedKey);
     }
@@ -485,7 +491,7 @@ mod tests {
 
     /// The reason a verifier gives with the conditions of a test vector.
     fn check(receipt: &str, keys: &KeySet, c: &Value) -> Result<(), &'static str> {
-        let v = verify(receipt, keys).map_err(Rejection::as_str)?;
+        let v = verify(receipt, keys).map_err(|r| r.as_str())?;
         if c["issuer"].as_str().is_some_and(|i| !v.issuer_is(i)) {
             return Err("issuer");
         }
@@ -533,6 +539,13 @@ mod tests {
             d["keys"][2].as_object_mut().unwrap().remove("exp");
         });
         assert!(without_exp.is_some());
+        // However the number is written, a retired key is not an active one.
+        for (exp, at) in [(json!(1.0), 1), (json!(1e30), i64::MAX)] {
+            let mut d = doc.clone();
+            d["keys"][1]["exp"] = exp;
+            let kid = d["keys"][1]["kid"].as_str().unwrap();
+            assert_eq!(KeySet::from_json(&d).unwrap().0[kid].exp, Some(at));
+        }
         for not_a_set in [json!([]), json!({}), json!({"keys": [1]})] {
             assert!(KeySet::from_json(&not_a_set).is_err(), "{not_a_set}");
         }

@@ -18,6 +18,7 @@ mod host;
 mod images;
 mod install;
 mod plan;
+mod receipt;
 mod reconfigure;
 mod registry;
 mod release;
@@ -40,7 +41,7 @@ use clap::Parser;
 use clap::error::ErrorKind;
 use serde_json::json;
 
-use crate::cli::{Cli, Cmd};
+use crate::cli::{Cli, Cmd, ReceiptCmd};
 use crate::dir::InstallDir;
 use crate::report::{Code, Command, Failure, Report};
 
@@ -119,6 +120,7 @@ fn run(cli: Cli) -> Report {
         }
         Cmd::Verify(args) => verify::run(&dir, &args, Duration::from_secs(cli.timeout))
             .unwrap_or_else(|f| Report::failure(Command::Verify, f)),
+        Cmd::Receipt(ReceiptCmd::Verify(args)) => receipt::run(&args),
         Cmd::Sentinel(_) => Report::failure(
             Command::Confine,
             Failure::internal("the sentinel runs before the commands"),
@@ -176,7 +178,7 @@ fn command_in(args: &[OsString]) -> Option<Command> {
         if word == "--dir" || word == "--timeout" {
             words.next();
         } else if !word.starts_with('-') {
-            return Command::from_name(&word);
+            return Command::from_word(&word);
         }
     }
     None
@@ -204,6 +206,10 @@ mod tests {
             command_in(&words("lgw --dir check")),
             None,
             "check is the value of --dir"
+        );
+        assert_eq!(
+            command_in(&words("lgw --json receipt verify x")),
+            Some(Command::ReceiptVerify)
         );
         assert_eq!(command_in(&words("lgw frobnicate")), None);
     }
