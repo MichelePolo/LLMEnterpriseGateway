@@ -77,3 +77,4 @@ discussione.
 | [0058](0058-elenco-dei-campi-inoltrati-su-chat-completions.md) | Elenco dei campi inoltrati su Chat Completions | Accettato |
 | [0059](0059-tracce-del-nodo-e-di-bifrost.md) | Tracce del nodo e di Bifrost verso lo stesso collector | Accettato |
 | [0060](0060-otel-locale.md) | Tracce per tentativo sul PC dello sviluppatore | Accettato |
+| [0061](0061-ricevute-firmate.md) | Ricevute firmate dal nodo, verificabili fuori dal gateway | Accettato |

@@ -83,7 +83,6 @@ Domande rimaste dalla [fase 8](roadmap.md#fase-8-verificabilità-fatta), chiusa 
 
 | Domanda | Blocca | Note |
 | --- | --- | --- |
-| Ricevuta firmata dal nodo, verificabile fuori dal gateway e dopo | [9.1](roadmap.md#fase-91-ricevute-firmate) | Rinviata nell'[ADR-0054](adr/0054-vincoli-della-richiesta-e-ricevuta.md): servono una chiave per nodo e la sua rotazione. La firma degli snapshot ([ADR-0020](adr/0020-firma-snapshot-e-credenziale-dei-nodi.md)) è un modello da cui partire |
 | I vincoli della richiesta vanno anche nel contesto di Cedar, così che una policy possa *esigerli* (per esempio: le chiavi di un progetto devono mandare `local`)? | No: dopo la 8.1 | Cambia lo schema Cedar, che è un contratto ([ADR-0026](adr/0026-policy-cedar-sulle-destinazioni.md)) |
 | `families` basta, o servono anche i provider dell'organizzazione (due provider della stessa famiglia con contratti diversi)? | No | Gli id dei provider sono configurazione dell'organizzazione, le famiglie un elenco del contratto |
 | `lgw confine` con un compose dell'applicazione, oltre a `--image` | No | Molte applicazioni hanno già un compose con database e servizi; il primo passo è un'immagine sola con `--allow` |
