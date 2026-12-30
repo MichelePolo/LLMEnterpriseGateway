@@ -338,8 +338,8 @@ scritto in [inference-api.md](inference-api.md#token-della-chat).
 
 ### Chiavi delle ricevute firmate
 
-Regole di [ADR-0061](../adr/0061-ricevute-firmate.md), fase 9.1: il contratto c'è, il codice
-non ancora. Come è fatta una ricevuta firmata è in
+Regole di [ADR-0061](../adr/0061-ricevute-firmate.md), fase 9.1: il piano di controllo le
+applica, il nodo non ancora. Come è fatta una ricevuta firmata è in
 [inference-api.md](inference-api.md#ricevuta-firmata).
 
 - **La chiave nasce sul nodo.** Una coppia Ed25519 per nodo, in `<percorso>.receipt-key`
@@ -368,7 +368,7 @@ della ricevuta firmata. Il piano di controllo controlla nell'ordine forma (`malf
 | Risposta | Che cosa vuol dire | Che cosa fa il nodo |
 | --- | --- | --- |
 | `204` | La chiave è attiva. Se il nodo ne aveva un'altra, è ritirata da questo momento | Firma con questa |
-| `409 receipt_key_refused` | La chiave è ritirata, revocata o di un altro nodo, per esempio con una cartella dati copiata | Cancella la parte privata, non firma e scrive un errore nel log. Si riparte con una rotazione |
+| `409 receipt_key_refused` | La chiave è ritirata, revocata o di un altro nodo, per esempio con una cartella dati copiata. Oppure è nuova, ma l'ultima chiave del nodo è stata revocata e nessun admin ha chiesto una rotazione | Cancella la parte privata, non firma e scrive un errore nel log. Si riparte con una rotazione |
 | `404` | Il piano di controllo è più vecchio | Serve senza firmare e riprova ogni 5 minuti |
 | Nessuna risposta | Non si sa se è registrata | Dopo 10 secondi riprova, con attesa crescente. Intanto non firma, nemmeno con la chiave che sta sostituendo: potrebbe essere già ritirata, e quelle ricevute risulterebbero non valide. I 10 secondi stanno nei 60 di tolleranza della verifica |
 
@@ -416,8 +416,8 @@ Contratto: [spec/openapi/distribution.yaml](../../spec/openapi/distribution.yaml
 4. Se il piano di controllo non risponde o rifiuta il token, il nodo continua con lo
    snapshot che ha e riprova con attesa crescente (fino a 30 secondi).
 
-Dalla distribuzione 0.8 (fase 9.1, non ancora nel codice) la stessa richiesta porta lo stato
-della [chiave delle ricevute](#chiavi-delle-ricevute-firmate).
+Dalla distribuzione 0.8 (fase 9.1) la stessa richiesta porta lo stato della
+[chiave delle ricevute](#chiavi-delle-ricevute-firmate), se il nodo ne nomina una.
 
 Un contatto riuscito è uno snapshot applicato o un `304`: uno snapshot rifiutato non
 conta. Il nodo scrive l'istante dell'ultimo contatto in `<percorso>.contact`, accanto alla

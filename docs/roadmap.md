@@ -22,8 +22,8 @@ lavoro esplorativo dichiarato.
 
 ## Prossimo passo consigliato
 
-**La [9.1](#fase-91-ricevute-firmate), le ricevute firmate.** ADR e contratti ci sono: ora il
-piano di controllo, poi il nodo.
+**La [9.1](#fase-91-ricevute-firmate), le ricevute firmate.** ADR, contratti e piano di
+controllo ci sono: ora il nodo.
 
 Scelte di Michele del 2026-12-30:
 
@@ -2026,9 +2026,12 @@ Il lavoro, in ordine:
      solo se un admin chiede la rotazione;
    - il nodo firma solo con un piano di controllo che conosce le chiavi, perché uno vecchio
      rifiuterebbe i suoi eventi.
-2. Il piano di controllo: registrazione, stato, rotazione e revoca delle chiavi, elenco
-   pubblico, `signed_receipt` nel ledger e nelle ricevute. Prima dei nodi, perché un piano di
-   controllo vecchio rifiuterebbe l'evento nuovo.
+2. **Fatto il 2026-12-30.** Il piano di controllo: registrazione, stato, rotazione e revoca
+   delle chiavi, elenco pubblico, `signed_receipt` nel ledger e nelle ricevute. Prima dei nodi,
+   perché un piano di controllo vecchio rifiuterebbe l'evento nuovo. L'audit ha un attore
+   nuovo, `node`: una chiave la registra il nodo, non una persona. Dopo una revoca è il piano
+   di controllo a rifiutare una chiave nuova finché un admin non chiede la rotazione: nel
+   contratto se ne asteneva solo il nodo, e chi ne aveva il token poteva registrarne una.
 3. Il nodo: la chiave su disco, la registrazione, la firma in tutti i dialetti.
 4. `lgw receipt verify`.
 5. La console, con le chiavi dei nodi e i comandi per ruotarle e revocarle, e la guida d'uso

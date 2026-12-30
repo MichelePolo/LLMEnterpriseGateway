@@ -188,7 +188,8 @@
     "user": "Utente",
     "api_key": "Chiave API",
     "system": "Sistema",
-    "setup": "Setup iniziale"
+    "setup": "Setup iniziale",
+    "node": "Nodo"
   },
   "change": {
     "created": "Creazione",

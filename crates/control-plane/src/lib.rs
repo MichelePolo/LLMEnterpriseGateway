@@ -7,7 +7,7 @@ use std::sync::Arc;
 use axum::Router;
 use axum::extract::{DefaultBodyLimit, State};
 use axum::http::{Method, Uri};
-use axum::routing::{get, post};
+use axum::routing::{get, post, put};
 use tower_http::trace::TraceLayer;
 
 pub mod access;
@@ -28,6 +28,7 @@ pub mod ledger;
 pub mod oidc;
 pub mod payload_store;
 pub mod provider_tests;
+pub mod receipt_keys;
 pub mod secret_file;
 pub mod spend;
 pub mod state;
@@ -49,6 +50,10 @@ pub fn app_with_console(state: Arc<AppState>, files: Option<console::Assets>) ->
         .nest("/admin/v1", api::router())
         .route("/distribution/v1/snapshot", get(distribution::snapshot))
         .route("/distribution/v1/spend", get(spend::baseline))
+        .route(
+            "/distribution/v1/receipt-key",
+            put(receipt_keys::register).layer(DefaultBodyLimit::max(receipt_keys::MAX_BODY)),
+        )
         .route(
             "/distribution/v1/events",
             post(ledger::ingest).layer(DefaultBodyLimit::max(ledger::MAX_BODY)),

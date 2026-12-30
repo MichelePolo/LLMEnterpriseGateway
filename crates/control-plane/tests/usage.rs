@@ -470,6 +470,8 @@ async fn receipts_come_from_the_ledger() {
     in_house["data"]["constraints"] = json!({"local": true, "fallback": true, "mode": "strict"});
     in_house["data"]["warnings"] =
         json!([{"code": "parameter_dropped", "field": "generation.seed"}]);
+    // Signed by the node (usage event 0.1.7): the ledger keeps it as it is.
+    in_house["data"]["signed_receipt"] = json!("aGVhZGVy.Y2xhaW1z.c2lnbmF0dXJl");
     // A failed attempt in house, then a remote one that answered, translated.
     let mut fell_back = event("evt_r2", &s, &key[0], &t(10), None);
     fell_back["data"]["attempts"] = json!([
@@ -530,9 +532,11 @@ async fn receipts_come_from_the_ledger() {
             "constraints": {"local": true, "fallback": true, "mode": "strict"},
             "mode": "strict",
             "warnings": [{"code": "parameter_dropped", "field": "generation.seed"}],
-            "config_version": 1
+            "config_version": 1,
+            "signed_receipt": "aGVhZGVy.Y2xhaW1z.c2lnbmF0dXJl"
         })
     );
+    assert!(data[2].get("signed_receipt").is_none(), "{}", data[2]);
     assert_eq!(
         data[2]["local"], false,
         "the failed attempt in house does not save it"

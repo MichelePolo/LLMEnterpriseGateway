@@ -188,7 +188,8 @@
     "user": "User",
     "api_key": "API key",
     "system": "System",
-    "setup": "First-run setup"
+    "setup": "First-run setup",
+    "node": "Node"
   },
   "change": {
     "created": "created",

@@ -7,8 +7,10 @@ use std::net::SocketAddr;
 use serde::{Deserialize, Serialize};
 
 pub mod chat_token;
+mod jws;
 pub mod money;
 pub mod secrets;
+pub mod signed_receipt;
 pub mod signing;
 mod snapshot;
 pub use snapshot::*;

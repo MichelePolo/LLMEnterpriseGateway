@@ -11,12 +11,11 @@ use std::sync::OnceLock;
 
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-use base64::engine::{DecodePaddingMode, GeneralPurpose, GeneralPurposeConfig};
 use ed25519_dalek::{Signature, Signer, SigningKey, VerifyingKey};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use crate::{ChatTokenKey, Snapshot};
+use crate::{ChatTokenKey, Snapshot, jws};
 
 /// JSON Schema of header and claims.
 pub const TOKEN_SCHEMA: &str = include_str!("../../../spec/schemas/chat/0.1/token.schema.json");
@@ -81,22 +80,6 @@ impl Rejection {
     }
 }
 
-/// Base64url as the reference reads it: no padding, any trailing bits.
-const B64: GeneralPurpose = GeneralPurpose::new(
-    &base64::alphabet::URL_SAFE,
-    GeneralPurposeConfig::new()
-        .with_encode_padding(false)
-        .with_decode_padding_mode(DecodePaddingMode::RequireNone)
-        .with_decode_allow_trailing_bits(true),
-);
-
-fn unb64u(text: &str) -> Option<Vec<u8>> {
-    if text.is_empty() {
-        return None;
-    }
-    B64.decode(text).ok()
-}
-
 struct Validators {
     header: jsonschema::Validator,
     claims: jsonschema::Validator,
@@ -104,16 +87,9 @@ struct Validators {
 
 fn validators() -> &'static Validators {
     static V: OnceLock<Validators> = OnceLock::new();
-    V.get_or_init(|| {
-        let schema: Value = serde_json::from_str(TOKEN_SCHEMA).expect("embedded schema is JSON");
-        let part = |def: &str| {
-            let s = json!({"$defs": schema["$defs"], "$ref": format!("#/$defs/{def}")});
-            jsonschema::validator_for(&s).expect("embedded schema compiles")
-        };
-        Validators {
-            header: part("Header"),
-            claims: part("Claims"),
-        }
+    V.get_or_init(|| Validators {
+        header: jws::definition(TOKEN_SCHEMA, "Header"),
+        claims: jws::definition(TOKEN_SCHEMA, "Claims"),
     })
 }
 
@@ -121,13 +97,7 @@ fn validators() -> &'static Validators {
 /// `Authorization: Bearer`.
 pub fn sign(claims: &Claims, kid: &str, key: &SigningKey) -> String {
     let header = json!({"alg": "EdDSA", "typ": TOKEN_TYPE, "kid": kid});
-    let input = format!(
-        "{}.{}",
-        URL_SAFE_NO_PAD.encode(header.to_string()),
-        URL_SAFE_NO_PAD.encode(serde_json::to_vec(claims).expect("claims serialize"))
-    );
-    let signature = key.sign(input.as_bytes());
-    format!("{input}.{}", URL_SAFE_NO_PAD.encode(signature.to_bytes()))
+    jws::compact(&header, claims, |input| key.sign(input))
 }
 
 /// The public key as the snapshot carries it.
@@ -142,41 +112,25 @@ pub fn public_jwk(kid: &str, key: &VerifyingKey) -> ChatTokenKey {
 
 /// The claims of `token` if a node accepts it at `now` (Unix seconds) with `snapshot`.
 pub fn verify(token: &str, snapshot: &Snapshot, now: i64) -> Result<Claims, Rejection> {
-    let parts: Vec<&str> = token.split('.').collect();
-    let [header, claims, signature] = parts[..] else {
-        return Err(Rejection::Malformed);
-    };
-    let json = |part: &str| -> Option<Value> {
-        serde_json::from_slice::<Value>(&unb64u(part)?)
-            .ok()
-            .filter(Value::is_object)
-    };
-    let (Some(header_v), Some(claims_v), Some(signature_raw)) =
-        (json(header), json(claims), unb64u(signature))
-    else {
-        return Err(Rejection::Malformed);
-    };
+    let parts = jws::split(token).ok_or(Rejection::Malformed)?;
     let v = validators();
-    if !v.header.is_valid(&header_v) {
+    if !v.header.is_valid(&parts.header) {
         return Err(Rejection::Header);
     }
     let chat = snapshot.chat();
-    let kid = header_v["kid"].as_str().unwrap_or_default();
+    let kid = parts.header["kid"].as_str().unwrap_or_default();
     let jwk = chat
         .and_then(|c| c.token_keys.iter().find(|k| k.kid == kid))
         .ok_or(Rejection::UnknownKey)?;
-    let public = unb64u(&jwk.x)
-        .and_then(|b| <[u8; 32]>::try_from(b).ok())
-        .and_then(|b| VerifyingKey::from_bytes(&b).ok())
-        .ok_or(Rejection::Signature)?;
-    let signature = Signature::from_slice(&signature_raw).map_err(|_| Rejection::Signature)?;
+    let public = jws::public_key(&Value::String(jwk.x.clone())).ok_or(Rejection::Signature)?;
+    let signature = Signature::from_slice(&parts.signature).map_err(|_| Rejection::Signature)?;
     public
-        .verify_strict(format!("{header}.{claims}").as_bytes(), &signature)
+        .verify_strict(parts.signing_input.as_bytes(), &signature)
         .map_err(|_| Rejection::Signature)?;
-    if !v.claims.is_valid(&claims_v) {
+    if !v.claims.is_valid(&parts.claims) {
         return Err(Rejection::Claims);
     }
-    let c: Claims = serde_json::from_value(claims_v).map_err(|_| Rejection::Claims)?;
+    let c: Claims = serde_json::from_value(parts.claims).map_err(|_| Rejection::Claims)?;
     let chat = chat.ok_or(Rejection::UnknownKey)?;
     if c.iss != chat.issuer {
         return Err(Rejection::Issuer);

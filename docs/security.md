@@ -257,10 +257,12 @@ provare che parla solo con il gateway ([ADR-0055](adr/0055-prova-di-confinamento
 
 ## Ricevute firmate
 
-**Fase 9.1** ([ADR-0061](adr/0061-ricevute-firmate.md)): regole del contratto, il codice non c'è
-ancora. Ogni nodo firma la [ricevuta](spec/inference-api.md#ricevuta-firmata) delle richieste, e
-chi ha le chiavi pubbliche la verifica senza fidarsi di chi gliela mostra. Le righe nella
-tabella delle minacce arrivano con il codice, ognuna con il suo test.
+**Fase 9.1** ([ADR-0061](adr/0061-ricevute-firmate.md)): il piano di controllo registra, ruota
+e revoca le chiavi; il nodo non firma ancora. Ogni nodo firma la
+[ricevuta](spec/inference-api.md#ricevuta-firmata) delle richieste, e chi ha le chiavi pubbliche
+la verifica senza fidarsi di chi gliela mostra. Le difese del piano di controllo sono in fondo
+alla [tabella delle minacce](#minacce-principali-prima-lista); quelle del nodo e di `lgw`
+arrivano con il loro codice.
 
 - **La chiave privata resta sul nodo.** Nasce lì, sta in un file `600` nella sua cartella dati, e
   non è nei log, nel backup o in una risposta. Non si ricava dal token del nodo: il piano di
@@ -273,8 +275,9 @@ tabella delle minacce arrivano con il codice, ognuna con il suo test.
   ritirata e lo scrive nel log. Il rimedio è revocare la chiave e il nodo.
 - **Rotazione e revoca sono diverse.** Dopo una rotazione le ricevute vecchie valgono ancora.
   Dopo una revoca non vale più nessuna: chi ha copiato la chiave può scrivere la data che vuole.
-  Il nodo cancella la parte privata di una chiave ritirata o revocata. Dopo il ripristino di un
-  backup più vecchio di una revoca, la revoca va ripetuta.
+  Il nodo cancella la parte privata di una chiave ritirata o revocata, e dopo una revoca il
+  piano di controllo non accetta una sua chiave nuova finché un admin non chiede la rotazione.
+  Dopo il ripristino di un backup più vecchio di una revoca, la revoca va ripetuta.
 - **Chi verifica sceglie le chiavi.** Un verificatore non prende mai una chiave, o un indirizzo,
   dalla ricevuta: l'header ha solo `alg`, `typ` e `kid`, e ogni altro campo (`jwk`, `jku`,
   `x5u`) la fa rifiutare. `alg: none` e gli algoritmi a chiave condivisa non passano.
@@ -404,3 +407,7 @@ tabella non torna vera.
 | Un admin lancia prove verso un provider a pagamento senza sapere quanto costano, o una prova va a un nodo che non le sa eseguire | La stima viene dal listino in vigore; un deployment non locale parte solo con un importo non minore della stima, nella valuta del listino, o col costo sconosciuto accettato (`422 cost_confirmation_required`), e l'importo arriva al nodo come tetto. Una prova di capacità va solo a una richiesta di un nodo che legge le credenziali e dichiara la suite, una alla volta per nodo | `crates/control-plane/tests/capability_tests.rs::a_node_runs_a_capability_test_and_its_outcomes_can_be_applied`<br>`crates/control-plane/src/provider_tests.rs::capability_tests_go_only_to_polls_that_declare_the_suite` |
 | Un esito osservato cambia le capacità di un deployment senza che nessuno lo veda, o dopo che il modello è cambiato | Le capacità cambiano solo con «Applica»: `If-Match`, una versione della configurazione e la voce d'audit `deployment.capabilities_applied`. Si applicano solo esiti `passed` e `failed` non `stale`; un esito per una condizione del nodo non sostituisce quello di prima | `crates/control-plane/tests/capability_tests.rs::a_node_runs_a_capability_test_and_its_outcomes_can_be_applied`<br>`crates/control-plane/tests/capability_tests.rs::tests_wait_their_turn_and_expire_when_no_node_takes_or_answers_them` |
 | Il risultato di una prova porta al piano di controllo il testo delle risposte di un provider | Il nodo restituisce esiti, codici e numeri nello schema del risultato, che non ammette altri campi; gli eventi delle prove non salvano payload | `crates/gateway/src/tests.rs::a_capable_deployment_passes_every_probe`<br>`crates/gateway/src/tests.rs::capability_tests_come_and_go_on_the_test_channel` |
+| Un nodo, o chi ne ha rubato il token, registra per le ricevute una chiave che non possiede, quella di un altro nodo o una già ritirata | La registrazione è firmata con la chiave stessa e legata al token del nodo (`ath`): una prova fatta per un altro nodo o una chiave degenere danno `422 receipt_key_proof_invalid`, e il motivo va solo nel log. Una chiave ritirata, revocata o di un altro nodo dà `409 receipt_key_refused`. Un nodo ha una sola chiave attiva, anche con richieste nello stesso momento: lo garantisce un indice unico del database | `crates/control-plane/tests/receipt_keys.rs::a_node_registers_its_key_only_with_proof_of_possession`<br>`crates/control-plane/tests/receipt_keys.rs::a_rotation_retires_the_old_key_when_the_new_one_is_registered`<br>`crates/control-plane/tests/receipt_keys.rs::concurrent_registrations_leave_one_active_key`<br>`crates/config/src/signed_receipt.rs::the_registration_vectors_get_the_reasons_of_the_reference`<br>`crates/config/src/signed_receipt.rs::a_small_order_key_cannot_be_registered` |
+| Chi ha rubato il token di un nodo registra una chiave sua, e firma ricevute false senza che nessuno se ne accorga | La chiave nuova è nell'audit con il nome di quella che sostituisce, e nell'elenco pubblico; il nodo vero trova la sua `retired`. Revocare il nodo ritira la chiave nello stesso momento | `crates/control-plane/tests/receipt_keys.rs::a_rotation_retires_the_old_key_when_the_new_one_is_registered`<br>`crates/control-plane/tests/receipt_keys.rs::revoking_a_node_retires_its_key` |
+| La chiave privata di un nodo è stata copiata, e chi la possiede firma ricevute con la data che vuole | La revoca toglie valore a ogni ricevuta di quella chiave, anche vecchia, e non si annulla: l'elenco pubblico lo dice, la chiave non si registra più, e un nodo collegato lo sa con la risposta in corso, entro 30 secondi. Chi ha anche il token del nodo non può registrarne un'altra: il piano di controllo la rifiuta finché un admin non chiede una rotazione | `crates/control-plane/tests/receipt_keys.rs::a_revoked_key_never_comes_back`<br>`crates/control-plane/tests/receipt_keys.rs::a_change_during_the_long_poll_is_in_its_answer` |
+| L'elenco pubblico delle chiavi, senza login, rivela i nodi o perché una chiave è stata revocata; chi non è admin di installazione ruota o revoca | L'elenco pubblico ha solo le chiavi, le date e un motivo fra due valori fissi: nomi e id dei nodi e il testo libero del motivo restano nell'elenco per gli admin e nell'audit. Elenco per gli admin, rotazione e revoca chiedono il ruolo `installation_admin` | `crates/control-plane/tests/receipt_keys.rs::a_node_registers_its_key_only_with_proof_of_possession`<br>`crates/control-plane/tests/receipt_keys.rs::a_revoked_key_never_comes_back`<br>`crates/control-plane/tests/receipt_keys.rs::only_an_installation_administrator_sees_and_changes_the_keys` |

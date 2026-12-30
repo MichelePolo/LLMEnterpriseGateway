@@ -12,6 +12,7 @@ use serde::Deserialize;
 
 use crate::crypto::hash_token;
 use crate::error::{ApiError, ApiResult};
+use crate::receipt_keys;
 use crate::state::{AppState, Published};
 
 #[derive(Deserialize)]
@@ -28,11 +29,14 @@ fn bearer(headers: &HeaderMap) -> Option<&str> {
         .map(str::trim)
 }
 
+/// The `lgw_node_...` token in `Authorization`, not checked yet.
+pub fn node_token(headers: &HeaderMap) -> Option<&str> {
+    bearer(headers).filter(|t| t.starts_with(crate::api::installation::NODE_TOKEN_PREFIX))
+}
+
 /// The id of the node whose `lgw_node_...` token is in `Authorization`.
 pub async fn authenticate_node(state: &AppState, headers: &HeaderMap) -> ApiResult<String> {
-    let token = bearer(headers)
-        .filter(|t| t.starts_with(crate::api::installation::NODE_TOKEN_PREFIX))
-        .ok_or_else(ApiError::unauthorized)?;
+    let token = node_token(headers).ok_or_else(ApiError::unauthorized)?;
     sqlx::query_scalar("SELECT id FROM nodes WHERE token_hash = $1 AND revoked_at IS NULL")
         .bind(hash_token(token))
         .fetch_optional(&state.pool)
@@ -111,7 +115,7 @@ pub async fn snapshot(
         ));
     };
     if known.as_deref() != Some(current.etag.as_str()) {
-        return Ok(snapshot_response(&current));
+        return with_key_status(&state, &node_id, &headers, snapshot_response(&current)).await;
     }
     // Long poll: answer as soon as a new snapshot is published, or 304 at the deadline or
     // when the control plane stops (the node polls again on its own).
@@ -120,8 +124,24 @@ pub async fn snapshot(
         () = state.stopping() => false,
     };
     let latest = rx.borrow().clone();
-    match latest {
-        Some(p) if changed && p.etag != current.etag => Ok(snapshot_response(&p)),
-        _ => Ok(not_modified(&current)),
+    let res = match latest {
+        Some(p) if changed && p.etag != current.etag => snapshot_response(&p),
+        _ => not_modified(&current),
+    };
+    with_key_status(&state, &node_id, &headers, res).await
+}
+
+/// The state of the node's receipt key (ADR-0061), read when the answer leaves: a rotation
+/// or a revocation during the wait reaches the node with this answer.
+async fn with_key_status(
+    state: &AppState,
+    node_id: &str,
+    headers: &HeaderMap,
+    mut res: Response,
+) -> ApiResult<Response> {
+    if let Some(status) = receipt_keys::status(state, node_id, headers).await? {
+        res.headers_mut()
+            .insert(receipt_keys::STATUS_HEADER, status);
     }
+    Ok(res)
 }

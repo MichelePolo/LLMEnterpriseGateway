@@ -153,7 +153,7 @@ stesso dell'intestazione `x-gateway-request-id` e dell'attributo `lgw.request.id
 | Costo | costo calcolato dal listino della versione di configurazione attiva |
 | Esito | successo o categoria di errore, fallback eseguiti, traduzione (`translated`, dalla 0.1.2) |
 | Ricevuta | dalla 0.1.4, fase 8.1: `local` in ogni tentativo, i vincoli della richiesta (`constraints`) e gli avvisi (`warnings`, con codice e campo) |
-| Ricevuta firmata | dalla 0.1.7, fase 9.1: `signed_receipt`, il valore di `x-gateway-receipt-jws` così com'è uscito. Il nodo non la scrive ancora |
+| Ricevuta firmata | dalla 0.1.7, fase 9.1: `signed_receipt`, il valore di `x-gateway-receipt-jws` così com'è uscito. Il piano di controllo la conserva, il nodo non la scrive ancora |
 | Prova di capacità | dalla 0.1.5, fase 8.3: `capability_test`, con l'id della prova e il nome della prova, solo sulle richieste di una prova di capacità |
 | Tempi | latenza al primo token, durata totale |
 
