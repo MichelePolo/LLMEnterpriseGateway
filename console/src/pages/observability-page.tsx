@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next'
 
 import { adminApi, call, type Schemas } from '@/api/client'
 import { useOrganization } from '@/auth/organization'
+import { CopyButton } from '@/components/app/copy-button'
 import { EmptyState } from '@/components/app/empty-state'
 import { PageHeader } from '@/components/app/page-header'
 import { QueryState } from '@/components/app/query-state'
@@ -123,7 +124,8 @@ function RequestRow({ row, enabled }: { row: Schemas['Receipt']; enabled: boolea
           {row.attempts.length > 1 && <StatusBadge tone="warning">{t('observability.fallback')}</StatusBadge>}
         </div>
         <p className="text-muted-foreground">{fmt.dateTime(row.recorded_at)} · {t(`payloads.dialect.${row.dialect}`)}</p>
-        <code className="select-all text-xs break-all">{row.request_id}</code>
+        <code className="block select-all text-xs break-all">{row.request_id}</code>
+        {row.signed_receipt && <CopyButton value={row.signed_receipt} label={t('observability.signedReceipt')} />}
       </div>
       <ol aria-label={t('observability.attempts')} className="grid gap-2">
         {!row.attempts.length && <li className="text-muted-foreground">{t('observability.none')}</li>}

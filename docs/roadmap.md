@@ -23,7 +23,8 @@ lavoro esplorativo dichiarato.
 ## Prossimo passo consigliato
 
 **La [9.1](#fase-91-ricevute-firmate), le ricevute firmate.** ADR, contratti, piano di
-controllo, nodo e `lgw receipt verify` ci sono: ora la console e la guida d'uso.
+controllo, nodo, `lgw receipt verify`, console e guida d'uso ci sono: ora la prova del criterio
+di uscita in CI e la misura del costo nel nodo.
 
 Scelte di Michele del 2026-12-30:
 
@@ -2047,8 +2048,12 @@ Il lavoro, in ordine:
    parola. Deciso qui: un sale che non ha la forma giusta è un errore d'uso, non «un altro
    documento». Corretta una lettura dell'elenco: una data di ritiro scritta `1798534800.0`, che
    per lo schema è un intero, lasciava la chiave attiva.
-5. La console, con le chiavi dei nodi e i comandi per ruotarle e revocarle, e la guida d'uso
-   con un esempio per SDK.
+5. **Fatto il 2026-12-31.** La console: in «Installazione» quali nodi firmano, la richiesta di
+   una chiave nuova, l'elenco delle chiavi con la revoca e l'indirizzo pubblico; in
+   «Osservabilità» la ricevuta firmata da copiare. La rotazione si chiede sul nodo e la revoca
+   si fa sulla chiave, come nell'API: così un nodo rimasto senza chiave dopo una revoca ha il
+   suo comando per ripartire. La guida «Ricevute firmate», con un esempio per SDK eseguito
+   contro un nodo vero ([clients.md](clients.md#conservare-e-verificare-una-ricevuta-firmata)).
 6. La prova del criterio di uscita e la misura del costo nel nodo.
 
 **Criterio di uscita:** in CI, la ricevuta di una risposta vera si verifica con la sola

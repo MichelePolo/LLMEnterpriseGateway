@@ -1,12 +1,13 @@
 # Per chi sviluppa applicazioni
 
 Un'applicazione che usa il gateway può fare due cose in più rispetto a un client qualunque:
-dichiarare dove possono andare i suoi dati, e provare che non usa altre strade. Questa
-pagina è per chi la sviluppa.
+dichiarare dove possono andare i suoi dati, e provare che non usa altre strade. Può anche
+conservare la prova di dove sono andati. Questa pagina è per chi la sviluppa.
 
 | Cosa | Dove |
 | --- | --- |
 | Vincoli, ricevuta e anteprima di una richiesta | La guida «Vincoli, ricevuta e anteprima» nella console, e [clients.md](clients.md#applicazioni-vincoli-ricevuta-e-anteprima) ([ADR-0054](adr/0054-vincoli-della-richiesta-e-ricevuta.md)) |
+| La ricevuta firmata, da mostrare a chi non si fida del gateway | La guida «Ricevute firmate» nella console, e [clients.md](clients.md#conservare-e-verificare-una-ricevuta-firmata) ([ADR-0061](adr/0061-ricevute-firmate.md)) |
 | La prova che l'applicazione parla solo con il gateway | Questa pagina, con il comando [`lgw confine`](spec/lgw.md#lgw-confine) ([ADR-0055](adr/0055-prova-di-confinamento.md)) |
 
 ## Perché una prova dal lato dell'applicazione

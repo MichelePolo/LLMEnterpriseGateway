@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Ban, Plus, RadioTower, Trash2 } from 'lucide-react'
+import { Ban, Plus, RadioTower, RotateCw, Trash2 } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -27,6 +27,7 @@ import { useAction } from '@/lib/use-action'
 import { toast } from 'sonner'
 
 import { NotFoundPage } from './not-found-page'
+import { ReceiptKeysCard } from './receipt-keys'
 
 type Settings = Schemas['InstallationSettings']
 type EgressEntry = NonNullable<Settings['egress_allowlist']>[number]
@@ -43,6 +44,7 @@ export function SettingsPage() {
       <ProxiesCard />
       <EgressCard />
       <NodesCard />
+      <ReceiptKeysCard />
       <NodeLimitCard />
       <RetentionCard />
       <SigningKeyCard />
@@ -487,8 +489,14 @@ function NodesCard() {
   })
   const [creating, setCreating] = useState(false)
   const [revoking, setRevoking] = useState<Node | null>(null)
-  const revoke = useAction({
+  const [rotating, setRotating] = useState<Node | null>(null)
+  const rotate = useAction({
     invalidate: [keys.nodes],
+    success: t('settings.nodes.rotationAsked'),
+    run: (n: Node) => call(adminApi.POST('/installation/nodes/{node_id}/receipt-key/rotate', { params: { path: { node_id: n.id } } })),
+  })
+  const revoke = useAction({
+    invalidate: [keys.nodes, keys.receiptKeys],
     success: t('settings.nodes.revoked'),
     run: (n: Node) => call(adminApi.DELETE('/installation/nodes/{node_id}', { params: { path: { node_id: n.id } } })),
   })
@@ -517,7 +525,8 @@ function NodesCard() {
                     <TableHead>{t('settings.nodes.token')}</TableHead>
                     <TableHead>{t('settings.nodes.lastSeen')}</TableHead>
                     <TableHead>{t('settings.nodes.snapshot')}</TableHead>
-                    <TableHead className="w-10">
+                    <TableHead>{t('settings.nodes.receipts')}</TableHead>
+                    <TableHead className="w-20">
                       <span className="sr-only">{t('common.actions')}</span>
                     </TableHead>
                   </TableRow>
@@ -539,6 +548,14 @@ function NodesCard() {
                       </TableCell>
                       <TableCell className="font-mono text-xs">{n.applied_snapshot_version ?? '—'}</TableCell>
                       <TableCell>
+                        <NodeReceipts node={n} />
+                      </TableCell>
+                      <TableCell className="text-right whitespace-nowrap">
+                        {!n.revoked && n.receipt_key !== undefined && !n.receipt_key_rotation_requested && (
+                          <Button variant="ghost" size="icon-sm" aria-label={t('settings.nodes.rotateFor', { name: n.name })} onClick={() => setRotating(n)}>
+                            <RotateCw aria-hidden />
+                          </Button>
+                        )}
                         {!n.revoked && (
                           <Button variant="ghost" size="icon-sm" aria-label={t('settings.nodes.revokeFor', { name: n.name })} onClick={() => setRevoking(n)}>
                             <Ban aria-hidden />
@@ -562,7 +579,29 @@ function NodesCard() {
         confirmLabel={t('keys.revoke')}
         onConfirm={() => revoking && revoke.mutate(revoking)}
       />
+      <ConfirmDialog
+        open={rotating !== null}
+        onOpenChange={(o) => !o && setRotating(null)}
+        title={t('settings.nodes.rotateTitle', { name: rotating?.name ?? '' })}
+        description={t('settings.nodes.rotateDescription')}
+        confirmLabel={t('settings.nodes.rotate')}
+        destructive={false}
+        onConfirm={() => rotating && rotate.mutate(rotating)}
+      />
     </Card>
+  )
+}
+
+/** Whether the node signs its receipts (ADR-0061); a revoked node has no key. */
+function NodeReceipts({ node }: { node: Node }) {
+  const { t } = useTranslation()
+  if (node.revoked || node.receipt_key === undefined) return '—'
+  const state = node.receipt_key_rotation_requested ? 'rotating' : node.receipt_key ? 'signed' : 'unsigned'
+  const tone = { rotating: 'info', signed: 'success', unsigned: 'warning' } as const
+  return (
+    <StatusBadge tone={tone[state]} title={t(`settings.nodes.receiptHint.${state}`)}>
+      {t(`settings.nodes.receiptState.${state}`)}
+    </StatusBadge>
   )
 }
 
