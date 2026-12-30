@@ -5,6 +5,7 @@ After=network-online.target
 
 [Service]
 EnvironmentFile=%h/.config/lgw/control-plane.env
+EnvironmentFile=-%h/.config/lgw/otel.env
 ExecStart=%h/.local/share/lgw/bin/control-plane
 # Both binaries shut down gracefully on SIGINT only.
 Environment=NO_COLOR=1

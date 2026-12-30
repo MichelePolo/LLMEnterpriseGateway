@@ -1,0 +1,25 @@
+{
+  "name": "otel",
+  "enabled": true,
+  "config": {
+    "service_name": "lgw-bifrost",
+    "protocol": "http",
+    "trace_type": "genai_extension",
+    "traces_enabled": true,
+    "metrics_enabled": false,
+    "insecure": false,
+    "disable_content_logging": true,
+    "export_raw_payloads": false,
+    "request_headers": [],
+    "excluded_attributes": [
+      "gen_ai.error",
+      "gen_ai.error.code",
+      "error.type",
+      "error.message",
+      "exception.message",
+      "exception.stacktrace",
+      "url.full",
+      "url.query"
+    ]
+  }
+}

@@ -9,6 +9,7 @@
 #   lgw-local promote [--ref REF]                build REF and switch to it (backup first)
 #   lgw-local rollback                           back to the previous build
 #   lgw-local backup | restore FILE              database dumps
+#   lgw-local otel enable | disable | status
 #   lgw-local status | logs [gateway|control-plane] | start | stop | restart
 #
 # Every build also puts `lgw` of the same ref in ~/.local/bin, for `lgw confine` and the
@@ -31,7 +32,124 @@ SERVICES=(lgw-control-plane lgw-gateway)
 say() { printf '\033[1m==> %s\033[0m\n' "$*"; }
 die() { printf 'errore: %s\n' "$*" >&2; exit 1; }
 
+# The optional environment file is the single switch for Compose and both user units.
+# Its absence is the original installation, including the original Bifrost bind mount.
+otel_compose() {
+    docker compose -p lgw-local --env-file "$CONF/compose.env" \
+        -f "$DATA/deploy/compose.yaml" -f "$DATA/deploy/compose.otel.yaml" "$@"
+}
+
+render_otel() {
+    python3 - "$DATA/deploy" <<'PY'
+import json
+import sys
+from pathlib import Path
+
+directory = Path(sys.argv[1])
+config = json.loads((directory / "bifrost-config.json").read_text())
+plugin = json.loads((directory / "bifrost-otel-plugin.json").read_text())
+plugin["config"].update(collector_url="http://otel-collector:4318/v1/traces", insecure=True)
+config["plugins"] = [plugin]
+(directory / "bifrost-otel.json").write_text(json.dumps(config, indent=2) + "\n")
+PY
+}
+
+otel_status() {
+    local running services name failed=0
+    if [[ ! -f $CONF/otel.env ]]; then
+        echo "OpenTelemetry locale disattivato"
+        if grep -q '^OTEL_EXPORTER_OTLP.*ENDPOINT=' "$CONF/gateway.env"; then
+            echo "Il nodo ha una configurazione OTLP manuale in gateway.env."
+        fi
+        return 0
+    fi
+    echo "OpenTelemetry locale configurato"
+    running=$(otel_compose ps --status running --services) || return 1
+    for name in bifrost otel-collector jaeger; do
+        if grep -qx "$name" <<<"$running"; then echo "$name: attivo"
+        else echo "$name: fermo"; failed=1; fi
+    done
+    for name in "${SERVICES[@]}"; do
+        if systemctl --user is-active --quiet "$name"; then echo "$name: attivo"
+        else echo "$name: fermo"; failed=1; fi
+    done
+    echo "Jaeger http://127.0.0.1:26686/  ·  Metriche http://127.0.0.1:18889/metrics"
+    services=$(curl --noproxy '*' -fsS --max-time 3 http://127.0.0.1:26686/api/v3/services) || failed=1
+    curl --noproxy '*' -fsS --max-time 3 -o /dev/null http://127.0.0.1:18889/metrics || failed=1
+    for name in lgw-gateway lgw-bifrost; do
+        if grep -q "\"$name\"" <<<"$services"; then echo "$name: tracce presenti in Jaeger"
+        else echo "$name: nessuna traccia rilevata in Jaeger"; fi
+    done
+    return "$failed"
+}
+
+# Recreate the sidecar: changing a mounted file alone does not reload the plugin.
+otel_apply() {
+    compose up -d --wait --no-deps --force-recreate bifrost &&
+        wait_http "http://127.0.0.1:$BIFROST_PORT/health" 30 &&
+        systemctl --user restart "${SERVICES[@]}" &&
+        wait_http "http://127.0.0.1:$CONSOLE_PORT/healthz" 60 &&
+        wait_http "http://127.0.0.1:$GATEWAY_PORT/readyz" 60
+}
+
+otel_remove() {
+    otel_compose rm -sf otel-collector jaeger
+}
+
+cmd_otel() {
+    [[ $# == 1 ]] || die "uso: lgw-local otel enable|disable|status"
+    [[ -f $CONF/gateway.env && -f $DATA/deploy/compose.otel.yaml ]] ||
+        die "esegui prima lgw-local install o lgw-local promote"
+    local switch=$CONF/otel.env
+    case $1 in
+        status) otel_status ;;
+        enable)
+            if [[ -f $switch ]] && otel_status >/dev/null 2>&1; then
+                otel_status
+                return
+            fi
+            if grep -Eq '^OTEL_EXPORTER_OTLP_(TRACES_|METRICS_)?(ENDPOINT|HEADERS)=' "$CONF/gateway.env"; then
+                die "configurazione OTLP manuale in gateway.env: rimuovila prima di abilitare lo stack locale"
+            fi
+            render_otel
+            # Verify both listeners before switching a working gateway.
+            if ! otel_compose up -d --wait jaeger otel-collector ||
+               ! wait_http http://127.0.0.1:26686/api/v3/services 30 ||
+               ! wait_http http://127.0.0.1:18889/metrics 30; then
+                if [[ ! -f $switch ]]; then otel_remove; fi
+                die "Jaeger o Collector non pronto: controlla le porte 14318, 18889 e 26686"
+            fi
+            printf '%s\n' 'OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:14318' 'OTEL_TRACES_SAMPLER=always_on' 'LGW_LOCAL_JAEGER=1' |
+                secret_write "$switch.new"
+            mv "$switch.new" "$switch"
+            if ! otel_apply; then
+                rm -f "$switch"
+                otel_apply || die "ripristino incompleto: controlla lgw-local status e riprova con lgw-local restart"
+                otel_remove
+                die "attivazione fallita, configurazione di base ripristinata"
+            fi
+            otel_status ;;
+        disable)
+            if [[ -f $switch ]]; then
+                mv "$switch" "$switch.prev"
+                if ! otel_apply; then
+                    mv "$switch.prev" "$switch"
+                    otel_apply || die "ripristino incompleto: controlla lgw-local status"
+                    die "disattivazione fallita, configurazione precedente ripristinata"
+                fi
+                rm -f "$switch.prev"
+            fi
+            otel_remove
+            otel_status ;;
+        *) die "uso: lgw-local otel enable|disable|status" ;;
+    esac
+}
+
 compose() {
+    if [[ -f $CONF/otel.env ]]; then
+        otel_compose "$@"
+        return
+    fi
     docker compose -p lgw-local --env-file "$CONF/compose.env" -f "$DATA/deploy/compose.yaml" "$@"
 }
 
@@ -183,7 +301,9 @@ stage() {
     [[ -f $DATA/VERSION ]] && cp "$DATA/VERSION" "$DATA/bin/prev/VERSION"
     # cp, not mv: Compose bind-mounts bifrost-config.json and must keep seeing the same file.
     cp "$src/deploy/local/compose.yaml" "$src/deploy/local/bifrost-config.json" \
-        "$src/deploy/local/configure.py" "$DATA/deploy/"
+        "$src/deploy/local/compose.otel.yaml" "$src/deploy/dev/otel-collector.yaml" \
+        "$src/crates/lgw-cli/src/bifrost-otel-plugin.json" "$src/deploy/local/configure.py" "$DATA/deploy/"
+    if [[ -f $CONF/otel.env ]]; then render_otel; fi
     cp "$src/deploy/local/lgw-local" "$DATA/lgw-local.new" && mv "$DATA/lgw-local.new" "$DATA/lgw-local"
     cp "$src"/deploy/local/bin/* "$DATA/clients/"
     chmod +x "$DATA/lgw-local" "$DATA"/clients/*
@@ -384,6 +504,11 @@ cmd_reset() {
     [[ $ok == [sS] ]] || exit 1
     systemctl --user disable --now "${SERVICES[@]}" lgw-backup.timer 2>/dev/null || true
     psql_db -d postgres -c 'DROP DATABASE IF EXISTS gateway WITH (FORCE)' -c 'CREATE DATABASE gateway'
+    if [[ -f $CONF/otel.env ]]; then
+        rm -f "$CONF/otel.env"
+        compose up -d --no-deps --force-recreate bifrost
+        otel_remove
+    fi
     rm -rf "$CONF/gateway.env" "$CONF/admin-token" "$CONF/node-token" "$CONF/snapshot-public-key" \
         "$CONF/keys" "$DATA/node"
     say "database svuotato: ora lgw-local install --email ..."
@@ -415,6 +540,7 @@ case ${1:-} in
     restore) shift; cmd_restore "$@" ;;
     reset) cmd_reset ;;
     status) cmd_status ;;
+    otel) shift; cmd_otel "$@" ;;
     logs) shift; cmd_logs "$@" ;;
     start) compose up -d --wait && systemctl --user start "${SERVICES[@]}" ;;
     stop) systemctl --user stop "${SERVICES[@]}" && compose stop ;;

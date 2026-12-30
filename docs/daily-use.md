@@ -201,6 +201,48 @@ Per Claude Code, Codex e Aider restano `claude-gw`, `codex-gw` e `aider-gw`. I c
 un server (`lgw status`, `lgw api`, `lgw upgrade`...) cercano l'installazione in `/opt/lgw`
 e sul PC rispondono `install.not_found`: l'ambiente quotidiano lo gestisce `lgw-local`.
 
+## Osservabilità locale
+
+Dopo aver aggiornato l'installazione con `lgw-local promote`, scegli un momento
+senza richieste in corso. Il cambio di configurazione ricrea Bifrost e riavvia
+i servizi utente del nodo e del piano di controllo.
+
+```bash
+lgw-local otel enable
+lgw-local otel status
+```
+
+Dalla chat invia una richiesta a un modello locale, poi una a un modello che
+passa da Bifrost se hai già un provider configurato e intendi usarlo. Apri
+[Osservabilità](http://localhost:9173/observability), premi **Aggiorna** e apri
+la traccia del tentativo. Per cercare una chiamata di una CLI puoi incollare
+il valore di `x-gateway-request-id`. Un fallback ha due o più righe numerate.
+Una richiesta diretta a Ollama non produce span di Bifrost.
+
+| Servizio | Indirizzo sul PC |
+| --- | --- |
+| Jaeger | http://127.0.0.1:26686 |
+| Collector OTLP/HTTP | http://127.0.0.1:14318 |
+| Metriche del nodo in formato Prometheus | http://127.0.0.1:18889/metrics |
+
+Le porte sono diverse da quelle di sviluppo. Bifrost usa il DNS di Compose
+`otel-collector:4318`. Solo per un PC personale fidato, i servizi di osservazione
+ascoltano su loopback senza autenticazione. Chi accede al PC può leggere anche
+le tracce degli altri progetti. Non esporre queste porte. Il plugin esclude
+contenuti, payload grezzi e intestazioni. Tratta gli identificativi come dati interni.
+
+`status` distingue i servizi in esecuzione dalle tracce viste da Jaeger.
+Aspetta qualche secondo dopo la prima richiesta e fino a un minuto per le metriche.
+Una traccia registrata nel ledger può mancare in Jaeger se l'esportazione è fallita
+o se Jaeger è stato riavviato. Se hai configurato a mano gli endpoint OTLP o gli
+header in `~/.config/lgw/gateway.env`, rimuovi quelle righe prima di attivare il
+profilo gestito. Il comando preserva i file originali.
+
+`lgw-local otel disable` ripristina il file di base di Bifrost e rimuove i due
+container aggiuntivi, perdendo le tracce in memoria. Le ricevute restano nel
+ledger. La scelta persiste tra arresti, riavvii e aggiornamenti. Prima di
+passare a uno script precedente a questi comandi, disattiva il profilo.
+
 ## Aggiornare, tornare indietro, ripristinare
 
 ```bash

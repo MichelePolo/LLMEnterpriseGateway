@@ -30,6 +30,8 @@ pub enum Status {
 /// One deployment tried for a request.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Attempt {
+    /// Sampled trace of this attempt only, never taken from the client.
+    pub trace_id: Option<String>,
     pub deployment_id: String,
     pub error_category: Option<String>,
     /// `gen_ai.provider.name` and the provider's model, for the metrics.
@@ -141,6 +143,7 @@ impl UsageRecord {
             "outcome": {"status": match self.status { Status::Success => "success", Status::Error => "error", Status::ClientAborted => "client_aborted" }},
             "attempts": self.attempts.iter().map(|a| {
                 let mut v = json!({"deployment_id": a.deployment_id, "status": if a.error_category.is_some() { "error" } else { "success" }, "local": a.local});
+                if let Some(id) = &a.trace_id { v["trace_id"] = json!(id); }
                 if let Some(c) = &a.error_category { v["error_category"] = json!(c); }
                 v
             }).collect::<Vec<_>>(),
@@ -408,6 +411,7 @@ pub(crate) mod tests {
             error_category: None,
             http_status: Some(200),
             attempts: vec![Attempt {
+                trace_id: None,
                 deployment_id: "dep_ollamanimble".into(),
                 error_category: None,
                 provider: "ollama",
@@ -441,7 +445,10 @@ pub(crate) mod tests {
             json!({"input_tokens": 10, "output_tokens": 3, "source": "estimated"})
         );
         assert!(e["data"].get("cost").is_none());
+        assert!(e["data"]["attempts"][0].get("trace_id").is_none());
         let mut priced = record();
+        let id = "1234567890abcdef1234567890abcdef";
+        priced.attempts[0].trace_id = Some(id.into());
         priced.price = Some(lgw_config::Price {
             deployment_id: "dep_ollamanimble".into(),
             organization_id: "org_default01".into(),
@@ -455,6 +462,7 @@ pub(crate) mod tests {
             per_request: None,
         });
         let p = serde_json::to_value(priced.to_event("/gateway/test")).unwrap();
+        assert_eq!(p["data"]["attempts"][0]["trace_id"], id);
         let mut test = record();
         test.api_key_id = lgw_capability_tests::api_key_id("ctest_0123456789abcdef");
         test.capability_test = Some(("ctest_0123456789abcdef".into(), "vision"));

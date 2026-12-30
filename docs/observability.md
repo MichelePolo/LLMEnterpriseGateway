@@ -53,6 +53,21 @@ a qualunque backend. Niente di tutto questo sta nel percorso sincrono della rich
   non le leggono. Lo stato di salute dei provider in console si calcola dal ledger
   ([ADR-0028](adr/0028-salute-dei-provider-dal-ledger.md)).
 
+### Dalla ricevuta alla traccia
+
+Con [lgw-local](daily-use.md#osservabilità-locale), la pagina **Osservabilità**
+legge le ricevute da `GET /usage/receipts`. Dallo schema degli eventi 0.1.6 il
+campo facoltativo `attempts[].trace_id` contiene l'ID della traccia del
+tentativo campionato, anche quando fallisce. Le sue 32 cifre esadecimali
+identificano la traccia, distinta dallo span e dalla richiesta. Il campo
+manca per i tentativi precedenti e senza esportazione. Il ledger conserva già
+il JSON dei tentativi. I link puntano al solo Jaeger locale quando il piano
+di controllo segnala `local_jaeger` e la console è aperta su loopback.
+
+Per la prova isolata, esegui `deploy/local/test-otel.sh`. Con `--docker`
+il test avvia il sidecar, Jaeger e il Collector in un progetto temporaneo,
+simula systemd e verifica una richiesta rifiutata senza chiamare provider.
+
 ### Tracce nell'installazione
 
 Con `lgw check` e `lgw install` l'opzione facoltativa

@@ -39,26 +39,11 @@ pub fn bifrost_config(state: &State) -> String {
         return BIFROST_CONFIG.to_owned();
     };
     let mut config: Value = serde_json::from_str(BIFROST_CONFIG).expect("embedded Bifrost JSON");
-    config["plugins"] = json!([{
-        "name": "otel",
-        "enabled": true,
-        "config": {
-            "service_name": "lgw-bifrost",
-            "collector_url": endpoint.as_str(),
-            "protocol": "http",
-            "trace_type": "genai_extension",
-            "traces_enabled": true,
-            "metrics_enabled": false,
-            "insecure": false,
-            "disable_content_logging": true,
-            "export_raw_payloads": false,
-            "request_headers": [],
-            "excluded_attributes": [
-                "gen_ai.error", "gen_ai.error.code", "error.type", "error.message",
-                "exception.message", "exception.stacktrace", "url.full", "url.query"
-            ]
-        }
-    }]);
+    // The local stack uses the same content exclusions, with a different transport.
+    let mut plugin: Value = serde_json::from_str(include_str!("bifrost-otel-plugin.json"))
+        .expect("embedded Bifrost plugin");
+    plugin["config"]["collector_url"] = json!(endpoint.as_str());
+    config["plugins"] = json!([plugin]);
     format!(
         "{}\n",
         serde_json::to_string_pretty(&config).expect("JSON value")

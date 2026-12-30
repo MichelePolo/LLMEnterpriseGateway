@@ -309,6 +309,7 @@ mod tests {
 
     fn failed(provider: &'static str, model: &str, category: &str, ms: u64) -> Attempt {
         Attempt {
+            trace_id: None,
             deployment_id: "dep_failed".into(),
             error_category: Some(category.into()),
             provider,

@@ -17,6 +17,7 @@
     "providers": "Provider",
     "models": "Modelli",
     "policies": "Policy",
+    "observability": "Osservabilità",
     "usage": "Consumi",
     "audit": "Audit",
     "settings": "Installazione"
@@ -1109,6 +1110,25 @@
       "hint": "Prezzi per milione di token, «Per richiesta» per chiamata. Senza prezzo della cache vale quello dell'input; l'output comprende il ragionamento.",
       "submit": "Crea listino"
     }
+  },
+  "observability": {
+    "description": "Cerca una richiesta e segui i tentativi nell’ordine in cui il gateway ha contattato i modelli.",
+    "enabled": "Jaeger locale configurato",
+    "note": "Ogni tentativo ha una traccia distinta. L’invio può richiedere alcuni secondi. Il riavvio di Jaeger cancella le tracce in memoria.",
+    "disabled": "Jaeger locale non configurato. Sul PC con lgw-local puoi attivarlo con il comando",
+    "remote": "Le tracce locali si aprono dal PC del gateway. Qui puoi consultare gli ID registrati.",
+    "request": "ID richiesta",
+    "attempts": "Tentativi e tracce",
+    "refresh": "Aggiorna",
+    "apply": "Cerca",
+    "empty": "Nessuna richiesta per questi filtri",
+    "missing": "Traccia non registrata",
+    "none": "Nessun tentativo registrato",
+    "local": "Locale",
+    "external": "Esterno",
+    "open": "Apri traccia {{number}} in Jaeger",
+    "metrics": "Metriche",
+    "fallback": "Fallback"
   },
   "usage": {
     "description": "Richieste, token e costi registrati dal metering dei nodi, per organizzazione, progetto, chiave e modello.",

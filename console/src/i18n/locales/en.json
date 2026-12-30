@@ -17,6 +17,7 @@
     "providers": "Providers",
     "models": "Models",
     "policies": "Policies",
+    "observability": "Observability",
     "usage": "Usage",
     "audit": "Audit",
     "settings": "Installation"
@@ -1109,6 +1110,25 @@
       "hint": "Prices per million tokens, «Per request» per call. Without a cache price the input price applies; output includes reasoning.",
       "submit": "Create price list"
     }
+  },
+  "observability": {
+    "description": "Find a request and follow each attempt in the order the gateway contacted the models.",
+    "enabled": "Local Jaeger configured",
+    "note": "Each attempt has its own trace. Delivery may take a few seconds. Restarting Jaeger clears in-memory traces.",
+    "disabled": "Local Jaeger is not configured. On a PC running lgw-local, enable it with",
+    "remote": "Open local traces on the gateway PC. You can view the recorded IDs here.",
+    "request": "Request ID",
+    "attempts": "Attempts and traces",
+    "refresh": "Refresh",
+    "apply": "Search",
+    "empty": "No requests match these filters",
+    "missing": "Trace not recorded",
+    "none": "No recorded attempts",
+    "local": "Local",
+    "external": "External",
+    "open": "Open trace {{number}} in Jaeger",
+    "metrics": "Metrics",
+    "fallback": "Fallback"
   },
   "usage": {
     "description": "Requests, tokens and costs recorded by the node metering, by organization, project, key and model.",

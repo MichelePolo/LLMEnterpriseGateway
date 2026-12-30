@@ -76,3 +76,4 @@ discussione.
 | [0057](0057-diagnosi-e-verifica-con-lgw.md) | Diagnosi e verifica dopo un aggiornamento con `lgw` | Accettato |
 | [0058](0058-elenco-dei-campi-inoltrati-su-chat-completions.md) | Elenco dei campi inoltrati su Chat Completions | Accettato |
 | [0059](0059-tracce-del-nodo-e-di-bifrost.md) | Tracce del nodo e di Bifrost verso lo stesso collector | Accettato |
+| [0060](0060-otel-locale.md) | Tracce per tentativo sul PC dello sviluppatore | Proposto |

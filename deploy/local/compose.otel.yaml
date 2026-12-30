@@ -1,0 +1,22 @@
+# Optional overlay of the daily project. Ports are distinct from lgw-dev.
+services:
+  bifrost:
+    volumes:
+      - ./bifrost-otel.json:/app/data/config.json:ro
+
+  otel-collector:
+    restart: unless-stopped
+    image: otel/opentelemetry-collector-contrib:0.167.0
+    volumes:
+      - ./otel-collector.yaml:/etc/otelcol-contrib/config.yaml:ro
+    ports:
+      - "127.0.0.1:14318:4318"
+      - "127.0.0.1:18889:8889"
+    depends_on:
+      - jaeger
+
+  jaeger:
+    restart: unless-stopped
+    image: jaegertracing/jaeger:2.23.0
+    ports:
+      - "127.0.0.1:26686:16686"

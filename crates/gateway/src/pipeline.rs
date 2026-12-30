@@ -397,8 +397,25 @@ pub fn gateway_headers(
     }
 }
 
-fn attempt(record: &UsageRecord, t: &Target, error_category: Option<String>) -> Attempt {
+// Read the actual attempt span, not the current task (a stream can outlive it).
+fn sampled_trace_id(span: &Span) -> Option<String> {
+    use opentelemetry::trace::TraceContextExt;
+    use tracing_opentelemetry::OpenTelemetrySpanExt;
+
+    let context = span.context();
+    let active = context.span();
+    let sc = active.span_context();
+    (sc.is_valid() && sc.is_sampled()).then(|| sc.trace_id().to_string())
+}
+
+fn attempt(
+    record: &UsageRecord,
+    t: &Target,
+    span: &Span,
+    error_category: Option<String>,
+) -> Attempt {
     Attempt {
+        trace_id: sampled_trace_id(span),
         deployment_id: t.deployment.id.clone(),
         provider: crate::metrics::provider_name(t.provider_family),
         upstream_model: t.deployment.upstream_model.clone(),
@@ -414,8 +431,8 @@ fn attempt(record: &UsageRecord, t: &Target, error_category: Option<String>) -> 
 }
 
 /// Notes a successful attempt and the deployment that answered.
-pub fn record_success(record: &mut UsageRecord, t: &Target) {
-    record.attempts.push(attempt(record, t, None));
+pub fn record_success(record: &mut UsageRecord, t: &Target, span: &Span) {
+    record.attempts.push(attempt(record, t, span, None));
     record.deployment = Some((
         t.deployment.id.clone(),
         t.provider_family.as_str().into(),
@@ -425,8 +442,8 @@ pub fn record_success(record: &mut UsageRecord, t: &Target) {
 }
 
 /// Notes a failed attempt.
-pub fn record_failure(record: &mut UsageRecord, t: &Target, err: &CanonicalError) {
-    let a = attempt(record, t, Some(category_name(err.category)));
+pub fn record_failure(record: &mut UsageRecord, t: &Target, span: &Span, err: &CanonicalError) {
+    let a = attempt(record, t, span, Some(category_name(err.category)));
     record.attempts.push(a);
 }
 
@@ -614,6 +631,38 @@ impl Drop for StreamMeter {
         if self.record.is_some() {
             let usage = estimated_usage(self.input_chars, self.output_chars);
             self.finish(Status::ClientAborted, usage, None);
+        }
+    }
+}
+
+#[cfg(test)]
+mod trace_tests {
+    use opentelemetry::trace::TracerProvider as _;
+    use opentelemetry_sdk::trace::{InMemorySpanExporter, Sampler, SdkTracerProvider};
+    use tracing_subscriber::layer::SubscriberExt;
+
+    #[test]
+    fn attempt_ids_match_exported_spans() {
+        assert_eq!(super::sampled_trace_id(&tracing::Span::none()), None);
+        let exporter = InMemorySpanExporter::default();
+        let provider = SdkTracerProvider::builder()
+            .with_sampler(Sampler::AlwaysOn)
+            .with_simple_exporter(exporter.clone())
+            .build();
+        let layer = tracing_opentelemetry::layer().with_tracer(provider.tracer("test"));
+        let ids =
+            tracing::subscriber::with_default(tracing_subscriber::registry().with(layer), || {
+                [
+                    super::sampled_trace_id(&tracing::info_span!("first")),
+                    super::sampled_trace_id(&tracing::info_span!("fallback")),
+                ]
+            });
+        let spans = exporter.get_finished_spans().unwrap();
+        assert_eq!(spans.len(), 2);
+        assert_ne!(ids[0], ids[1]);
+        for span in spans {
+            let index = usize::from(span.name == "fallback");
+            assert_eq!(ids[index], Some(span.span_context.trace_id().to_string()));
         }
     }
 }
