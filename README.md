@@ -53,7 +53,10 @@ prova di confinamento nella sua CI, più una dimostrazione ripetibile che parta 
   passa la traccia al sidecar Bifrost, e dalla 0.12.0 `lgw install` e `lgw upgrade`
   accendono su richiesta le tracce di entrambi verso un collector HTTPS
   (`--otel-traces-endpoint`): le span di Bifrost, senza contenuti, entrano nella stessa
-  traccia del nodo ([observability.md](docs/observability.md)).
+  traccia del nodo ([observability.md](docs/observability.md)). Sul PC di chi sviluppa,
+  dalla 0.13.0, `lgw-local otel enable` aggiunge un Collector e un Jaeger locali, e la
+  pagina Osservabilità della console apre la traccia di ogni tentativo a partire dalla
+  ricevuta nel ledger.
 - **Console web** in italiano e in inglese, dalla procedura guidata del primo avvio alla
   chat con i modelli configurati.
 - **Installazione per persone e agenti.** Il comando `lgw` installa, aggiorna senza

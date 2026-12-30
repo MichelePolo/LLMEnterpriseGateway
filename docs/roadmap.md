@@ -1377,6 +1377,11 @@ repository è pubblico, e la guida non chiede token
   delle chiavi dirette. Dal 2026-12-28 `lgw install` e `lgw upgrade` accendono su richiesta
   le tracce del nodo e di Bifrost, con il suo plugin `otel` senza contenuti, verso un solo
   collector HTTPS (`--otel-traces-endpoint`, [ADR-0059](adr/0059-tracce-del-nodo-e-di-bifrost.md)).
+  Dalla 0.13.0 (2026-12-30) `lgw-local otel enable` aggiunge Collector e Jaeger
+  all'installazione quotidiana del PC, solo su loopback; gli eventi di consumo 0.1.6
+  portano l'ID della traccia di ogni tentativo e la pagina Osservabilità della console
+  lo apre in Jaeger ([ADR-0060](adr/0060-otel-locale.md)). Provato lo
+  stesso giorno sull'installazione quotidiana, con un embedding e una chat verso Ollama.
 - La visibilità di repository, release e immagini: pubblici da subito, scelta di Michele
   del 2026-12-20, quando le run del repository privato si sono fermate per i minuti finiti
   ([ADR-0050](adr/0050-repository-pubblico-da-subito.md)). L'email resta nella
