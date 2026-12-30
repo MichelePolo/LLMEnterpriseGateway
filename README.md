@@ -32,9 +32,9 @@ dalla 0.6.0 alla 0.10.0:
   ricevuta dice che si sono persi
   ([inference-api.md](docs/spec/inference-api.md#campi-inoltrati)).
 
-La prossima è la [fase 9](docs/roadmap.md#fase-9-fiducia-e-strumenti): ricevute firmate,
-verificabili anche fuori dal gateway, poi guardrail sul contenuto e un gateway per gli
-strumenti MCP.
+In corso la [fase 9](docs/roadmap.md#fase-9-fiducia-e-strumenti): le ricevute firmate,
+verificabili anche fuori dal gateway, ci sono; seguono i guardrail sul contenuto e un gateway
+per gli strumenti MCP.
 
 ## Cosa fa
 

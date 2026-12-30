@@ -16,15 +16,15 @@ lavoro esplorativo dichiarato.
 | 6. MVP | Tutte le funzioni del perimetro del primo rilascio ([vision.md](vision.md#perimetro)), in sei sotto-fasi | Un criterio per sotto-fase (sotto) | Fatto il 2026-12-16 (6.3 provata con Google, 6.4 sul PC il 2026-12-14, 6.5 e 6.6 il 2026-12-16; xAI solo con un provider finto, la prova vera passa alla 7.6) |
 | 7. Primo rilascio | Aggiornamenti senza fermare il traffico, credenziali dall'Admin API, chat nella console, sicurezza, più nodi, pacchetto e guida d'installazione per agenti ([ADR-0030](adr/0030-installazione-eseguibile-da-un-agente.md)), misure finali, configurazione iniziale in locale con Ollama e le CLI di coding ([ADR-0052](adr/0052-configurazione-iniziale-in-locale.md)) | Un criterio per sotto-fase (sotto); il primo rilascio pubblico chiude la fase | Fatto il 2026-12-21 con la 0.5.0, il primo rilascio pubblico. Due prove di Michele, Codex nella prova con un agente (7.5) e xAI con la chiave vera (7.6), sono [rinviate](#prove-rinviate) dal 2026-12-30. Le tracce verso Bifrost sono fatte dal 2026-12-26 |
 | 8. Verificabilità | Vincoli dichiarati dall'applicazione e ricevuta di ogni richiesta ([ADR-0054](adr/0054-vincoli-della-richiesta-e-ricevuta.md)), prova di confinamento con `lgw confine` ([ADR-0055](adr/0055-prova-di-confinamento.md)), prove di capacità, operazioni da agente, inoltro dei campi sconosciuti | Un criterio per sotto-fase (sotto); un'applicazione reale usa vincoli e ricevute e passa la prova di confinamento nella sua CI | Fatto il 2026-12-30, scelta di Michele, che usa il gateway ogni giorno sul suo PC. Le cinque sotto-fasi sono uscite dalla 0.6.0 alla 0.10.0. La dimostrazione che parte dal README e il resto della prova sull'applicazione reale sono [rinviati](#prove-rinviate) |
-| 9. Fiducia e strumenti | Ricevute firmate, guardrail, gateway MCP | Un criterio per sotto-fase ([sotto](#fase-9-fiducia-e-strumenti)) | In corso: la 9.1 è partita con l'ADR 0061, accettato il 2026-12-30 |
+| 9. Fiducia e strumenti | Ricevute firmate, guardrail, gateway MCP | Un criterio per sotto-fase ([sotto](#fase-9-fiducia-e-strumenti)) | In corso: la 9.1 è fatta dal 2026-12-31; ora la 9.2 |
 | 10. Azienda | Versioni e rollback della configurazione, proxy aziendali in uscita, SCIM | Un criterio per sotto-fase ([sotto](#fase-10-azienda)) | Da fare |
 | 11. Qualità ed efficienza | Cache semantica, routing per qualità misurata | Un criterio per sotto-fase ([sotto](#fase-11-qualità-ed-efficienza)) | Da fare |
 
 ## Prossimo passo consigliato
 
-**La [9.1](#fase-91-ricevute-firmate), le ricevute firmate.** ADR, contratti, piano di
-controllo, nodo, `lgw receipt verify`, console e guida d'uso ci sono: ora la prova del criterio
-di uscita in CI e la misura del costo nel nodo.
+**La [9.2](#fase-92-guardrail), i guardrail.** Si comincia dall'ADR, che risponde alle domande
+scritte là. La [9.1](#fase-91-ricevute-firmate-fatta), le ricevute firmate, è fatta dal
+2026-12-31.
 
 Scelte di Michele del 2026-12-30:
 
@@ -1998,9 +1998,9 @@ accende la catena dei filtri, la terza è la più grande. Ognuna parte da un ADR
 contratti, poi il codice. Le domande scritte nella 9.2 e nella 9.3 sono quelle a cui l'ADR
 deve rispondere, non scelte già fatte.
 
-### Fase 9.1: ricevute firmate
+### Fase 9.1: ricevute firmate (fatta)
 
-Oggi chi legge una ricevuta si fida del gateway, o di chi gliela passa. Con una firma, chi
+Prima chi leggeva una ricevuta si fidava del gateway, o di chi gliela passava. Con una firma, chi
 ha la chiave pubblica verifica una ricevuta anche dopo, e senza chiedere niente al gateway.
 Era rinviata nell'[ADR-0054](adr/0054-vincoli-della-richiesta-e-ricevuta.md#alternative-considerate).
 
@@ -2054,11 +2054,16 @@ Il lavoro, in ordine:
    si fa sulla chiave, come nell'API: così un nodo rimasto senza chiave dopo una revoca ha il
    suo comando per ripartire. La guida «Ricevute firmate», con un esempio per SDK eseguito
    contro un nodo vero ([clients.md](clients.md#conservare-e-verificare-una-ricevuta-firmata)).
-6. La prova del criterio di uscita e la misura del costo nel nodo.
+6. **Fatto il 2026-12-31.** La prova del criterio di uscita,
+   [receipt_check.py](development.md#il-comando-lgw), nel job delle immagini: `lgw` verifica in
+   un container senza rete. La misura del costo nel nodo: 0,03–0,04 ms a richiesta, più circa
+   mezzo millisecondo per ogni MB del corpo ([dettagli](development.md#costo-della-firma)).
 
 **Criterio di uscita:** in CI, la ricevuta di una risposta vera si verifica con la sola
 chiave pubblica e senza rete. Un campo cambiato la rende non valida. Una ricevuta firmata
 prima di una rotazione resta valida.
+
+Soddisfatto il 2026-12-31 (passo 6).
 
 ### Fase 9.2: guardrail
 

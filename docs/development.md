@@ -301,6 +301,28 @@ strada e per modo; la tabella dà il più basso e il più alto dei tre giri:
 - **La misura del 2026-12-12.** Dava 0,05 ms a p50 senza streaming, con un altro provider
   finto e senza uno script da ripetere: questi numeri la sostituiscono.
 
+#### Costo della firma
+
+Il nodo firma la ricevuta di ogni risposta
+([ADR-0061](adr/0061-ricevute-firmate.md)). [receipt_check.py](../deploy/images/receipt_check.py)
+con `--measure` confronta due nodi uguali, uno che firma e uno con la chiave revocata, che
+quindi non firma, con le stesse richieste alternate fra i due. La differenza comprende la
+firma, l'impronta del corpo, i due header e la ricevuta nell'evento.
+
+Tre giri il 2026-12-31 sul PC di sviluppo, con le immagini di release; la tabella dà il più
+basso e il più alto dei tre:
+
+| Corpo della richiesta | In più con la firma, p50 | p95 |
+| --- | --- | --- |
+| 176 byte | 0,03–0,04 ms | 0,02–0,04 ms |
+| 100 KB | 0,09–0,11 ms | 0,09–0,12 ms |
+| 1 MB | 0,45–0,51 ms | 0,39–0,48 ms |
+
+La parte fissa è la firma, il resto è SHA-256, che cresce con il corpo: circa mezzo
+millisecondo per MB, come stimava l'ADR. Con un modello vero, che risponde in centinaia di
+millisecondi, non si nota. L'overhead [qui sopra](#overhead-del-nodo) è stato misurato prima
+delle ricevute firmate, quindi non la comprende.
+
 ### Claude Code e Codex verso il gateway
 
 Claude Code e Codex vanno lanciati con una configurazione separata: con la propria, Claude Code
@@ -521,7 +543,7 @@ le immagini, `lgw`, la guida d'installazione, le note di terze parti, il workflo
 rilascio, `Cargo.lock` o il toolchain, e su `main` dopo
 ogni merge che cambia il codice. Dopo la prova di fumo fa la prova generale del rilascio
 ([sotto](#rilasci)), poi le prove d'installazione e d'aggiornamento di `lgw`
-([sotto](#il-comando-lgw)). Il job dura una ventina di minuti, quasi tutti per le build:
+([sotto](#il-comando-lgw)), quella di confinamento e quella delle ricevute firmate. Il job dura una ventina di minuti, quasi tutti per le build:
 per questo non gira su ogni pull request.
 
 ## Il comando `lgw`
@@ -686,6 +708,27 @@ nell'immagine minima dei rilasci, come per chi usa `lgw confine`. In locale, sen
 test di `confine.rs`. Alla fine lo script toglie anche le immagini che ha scaricato lui,
 quella di Python e quella della sentinella. La prova con `--require-local` aspetta le
 ricevute per almeno 70 secondi: lo script dura qualche minuto.
+
+**La prova delle ricevute firmate.** Il criterio d'uscita della 9.1
+([roadmap](roadmap.md#fase-91-ricevute-firmate-fatta)): la ricevuta di una risposta vera,
+verificata da chi ha solo la chiave pubblica.
+
+```bash
+docker build -f deploy/images/Dockerfile --target lgw --output type=local,dest=dist .
+python3 deploy/images/receipt_check.py --lgw dist/lgw
+```
+
+Lo script parte dallo stesso ambiente di `smoke.py`, con un provider finto ospitato in casa.
+Manda una richiesta, conserva ricevuta, sale e corpo, scarica l'elenco pubblico delle chiavi
+e verifica con `lgw receipt verify` in un container **senza rete**, che contiene solo `lgw` e
+quei file. Poi controlla che:
+
+- ogni claim, cambiato da solo, renda la ricevuta non valida, e che un altro corpo non passi;
+- dopo una rotazione valgano la ricevuta di prima e quella nuova, con due chiavi diverse;
+- dopo la revoca della chiave nuova la sua ricevuta non valga più, e quella di prima sì.
+
+Dura meno di un minuto. In CI gira con il `lgw` statico della prova del rilascio. Con
+`--measure` misura quanto costa la firma ([sopra](#costo-della-firma)).
 
 ## Rilasci
 
