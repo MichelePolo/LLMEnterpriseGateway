@@ -1490,7 +1490,6 @@ Chiusa il 2026-12-30, scelta di Michele: le cinque sotto-fasi sono fatte e rilas
 Michele usa il gateway ogni giorno sul suo PC. Che cosa manca al criterio di uscita è
 scritto [in fondo alla fase](#criterio-di-uscita-della-fase). Il piano, com'era:
 
-
 Scelta di Michele del 2026-12-23, dopo un'analisi della strategia open source del
 progetto. Prima di promuovere il gateway serve una differenza tecnica che si possa
 mostrare. Instradare, contare e limitare lo fanno molti gateway. La fase 8 aggiunge tre
@@ -2016,8 +2015,8 @@ Ed25519 degli snapshot ([ADR-0020](adr/0020-firma-snapshot-e-credenziale-dei-nod
   generato né gli avvisi tardivi, che stanno solo nell'evento di consumo.
 - **La chiave del nodo.** Oggi il nodo ricava la sua chiave dal token, che il piano di
   controllo ha visto ([ADR-0032](adr/0032-credenziali-dei-provider-iniettate-dal-nodo.md)).
-  Per le ricevute la chiave privata deve nascere sul nodo e non uscirne: altrimenti anche
-  il piano di controllo potrebbe scriverne di false.
+  Va deciso dove nasce quella che firma le ricevute: se il piano di controllo la conosce,
+  può scriverne di false.
 - **La rotazione.** Una ricevuta di ieri deve restare valida dopo il cambio di chiave o la
   revoca del nodo. La rotazione con due chiavi manca anche agli snapshot.
 - **Il formato,** da uno standard aperto (invariante 8), e il comando che verifica.
