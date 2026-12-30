@@ -88,7 +88,7 @@ pub struct UsageRecord {
     pub constraints: Option<RequestConstraints>,
     /// The warnings of the response that answered, born on the request or on the response.
     pub warnings: crate::receipt::Warnings,
-    /// What the receipt needs, from the plan on (`x-gateway-receipt`).
+    /// What the receipt needs, from the plan on (`x-gateway-receipt`), and the signed one.
     pub receipt: Option<crate::receipt::Receipt>,
     /// (test id, probe) for the requests of a capability test (ADR-0056).
     pub capability_test: Option<(String, &'static str)>,
@@ -196,6 +196,9 @@ impl UsageRecord {
         }
         if let Some(t) = self.time_to_first_token_ms {
             data["timing"]["time_to_first_token_ms"] = json!(t);
+        }
+        if let Some(jws) = self.receipt.as_ref().and_then(|r| r.signed.as_ref()) {
+            data["signed_receipt"] = json!(jws);
         }
         if let Some((test_id, probe)) = &self.capability_test {
             data["capability_test"] = json!({"test_id": test_id, "probe": probe});

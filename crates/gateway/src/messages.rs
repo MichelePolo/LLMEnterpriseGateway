@@ -27,14 +27,14 @@ use lgw_dialect_messages::StreamParser;
 use lgw_dialect_messages::ingress::{StreamRenderer, error_type, render_response};
 use lgw_spi::{RawBody, RawRequest, RouteRequest};
 use serde_json::Value;
+use tracing::Span;
 
 use crate::faithful::{
     self, Dialectal, FullSummary, SideParser, check_tenant_scope, full_response, origin_of,
     with_model,
 };
-use crate::metering::estimate_tokens;
-use crate::pipeline::{Ctx, admit, begin_attempt, invalid, new_record, simple};
-use crate::receipt;
+use crate::metering::{UsageRecord, estimate_tokens};
+use crate::pipeline::{Ctx, admit, begin_attempt, invalid, new_record, record_success, simple};
 use crate::runtime::Runtime;
 use crate::translated::{Renderer, Translated};
 use crate::{AppState, REQUEST_ID_HEADER, authenticate, authenticate_chat};
@@ -198,6 +198,7 @@ pub async fn messages(
         started: Instant::now(),
         dialect: Dialect::Messages,
         render: error_response,
+        body: body.clone(),
     };
     let a = match prepare(&state, &ctx.request_id, &headers, &body, true) {
         Ok(a) => a,
@@ -286,23 +287,24 @@ pub async fn count_tokens(
     headers: HeaderMap,
     body: Bytes,
 ) -> Response {
-    let request_id = format!("req_{}", uuid::Uuid::now_v7().simple());
-    let a = match prepare(&state, &request_id, &headers, &body, false) {
+    let ctx = Ctx {
+        state: &state,
+        request_id: format!("req_{}", uuid::Uuid::now_v7().simple()),
+        started: Instant::now(),
+        dialect: Dialect::Messages,
+        render: error_response,
+        body: body.clone(),
+    };
+    let request_id = ctx.request_id.as_str();
+    let a = match prepare(&state, request_id, &headers, &body, false) {
         Ok(a) => a,
-        Err(e) => return error_response(&request_id, &e),
+        Err(e) => return error_response(request_id, &e),
     };
     // The policies apply here too: the prompt still reaches the provider. The record is
-    // only a carrier for admit and is never written.
+    // only a carrier for admit and the receipt, and is never written.
     let mut record = new_record(&a.runtime, &a.key, &a.request, Dialect::Messages);
     if a.dry_run {
         // The plan of /v1/messages; counting uses its first attempt and no rate limit.
-        let ctx = Ctx {
-            state: &state,
-            request_id: request_id.clone(),
-            started: Instant::now(),
-            dialect: Dialect::Messages,
-            render: error_response,
-        };
         if let Err(e) = check_tenant_scope(&body, STATEFUL) {
             return crate::dry_run::refuse(&ctx, &record, &e);
         }
@@ -310,23 +312,19 @@ pub async fn count_tokens(
         return crate::dry_run::answer(&ctx, &a.runtime, &a.key, request, record, &body, false)
             .await;
     }
+    let answer = |mut record: UsageRecord, mut resp: Response| {
+        resp.headers_mut().extend(ctx.receipts(&mut record, true));
+        resp
+    };
     let targets = match check_tenant_scope(&body, STATEFUL)
         .and_then(|()| admit(&a.runtime, &a.key, &a.request, &mut record))
     {
         Ok((t, _)) => t,
-        Err(e) => {
-            let receipt = receipt::header(&record, None);
-            return with_receipt(error_response(&request_id, &e), receipt);
-        }
+        Err(e) => return answer(record, error_response(request_id, &e)),
     };
     let Some(t) = targets.first() else {
-        return with_receipt(
-            error_response(
-                &request_id,
-                &simple(ErrorCategory::Internal, "no deployment to count with", None),
-            ),
-            receipt::header(&record, None),
-        );
+        let e = simple(ErrorCategory::Internal, "no deployment to count with", None);
+        return answer(record, error_response(request_id, &e));
     };
     if !t.adapter.can_forward(&t.deployment, Dialect::Messages) {
         // An estimate: no provider sees the prompt.
@@ -337,12 +335,11 @@ pub async fn count_tokens(
             "x-gateway-token-count",
             HeaderValue::from_static("estimated"),
         );
-        if let Ok(v) = HeaderValue::from_str(&request_id) {
+        if let Ok(v) = HeaderValue::from_str(request_id) {
             h.insert(REQUEST_ID_HEADER, v);
         }
-        return with_receipt(out, receipt::header(&record, None));
+        return answer(record, out);
     }
-    let receipt = begin_attempt(&mut record, t, RouteRequest::Chat(&a.request));
     let raw = match with_model(&body, &t.deployment.upstream_model, &[]) {
         Ok(b) => RawRequest {
             dialect: Dialect::Messages,
@@ -350,30 +347,26 @@ pub async fn count_tokens(
             body: b,
             headers: a.headers,
         },
-        Err(e) => return error_response(&request_id, &e),
+        Err(e) => return answer(record, error_response(request_id, &e)),
     };
-    let out = match t.adapter.forward(&t.deployment, raw).await {
-        Ok(resp) => match resp.body {
-            RawBody::Full(b) => full_response(&request_id, &resp.content_type, b),
-            RawBody::Stream(_) => error_response(
-                &request_id,
-                &simple(
-                    ErrorCategory::ProviderError,
-                    "unexpected stream from the provider",
-                    None,
-                ),
+    begin_attempt(&mut record, t, RouteRequest::Chat(&a.request));
+    let result = t.adapter.forward(&t.deployment, raw).await;
+    // Whatever it answers, the provider was sent the prompt: for the receipt it is one
+    // attempt, and nothing else reads this record.
+    record_success(&mut record, t, &Span::none());
+    let out = match result.map(|r| (r.content_type, r.body)) {
+        Ok((content_type, RawBody::Full(b))) => full_response(request_id, &content_type, b),
+        Ok((_, RawBody::Stream(_))) => error_response(
+            request_id,
+            &simple(
+                ErrorCategory::ProviderError,
+                "unexpected stream from the provider",
+                None,
             ),
-        },
-        Err(e) => error_response(&request_id, &e),
+        ),
+        Err(e) => error_response(request_id, &e),
     };
-    with_receipt(out, receipt)
-}
-
-fn with_receipt(mut resp: Response, receipt: Option<HeaderValue>) -> Response {
-    if let Some(v) = receipt {
-        resp.headers_mut().insert(receipt::HEADER, v);
-    }
-    resp
+    answer(record, out)
 }
 
 /// Anthropic's SSE error event, sent when the stream breaks after the first byte (the

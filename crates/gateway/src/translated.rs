@@ -18,7 +18,7 @@ use tracing::Instrument;
 use crate::REQUEST_ID_HEADER;
 use crate::chat::sse_response;
 use crate::metering::{Status, UsageRecord};
-use crate::pipeline::{Ctx, StreamMeter, record_success, simple, span_success};
+use crate::pipeline::{Ctx, StreamMeter, simple, span_success};
 use crate::runtime::Target;
 
 /// Writes canonical stream events in the client's dialect.
@@ -58,7 +58,7 @@ pub async fn attempt(
             .await
         {
             Ok(events) => {
-                record_success(&mut record, t, &span);
+                let issued = ctx.answered(&mut record, t, &span);
                 record.translated = true;
                 let meter = StreamMeter::new(
                     record,
@@ -69,7 +69,9 @@ pub async fn attempt(
                     input_chars,
                 );
                 let renderer = (tr.renderer)(&ctx.request_id, request);
-                Ok(stream(&ctx.request_id, events, renderer, meter))
+                let mut out = stream(&ctx.request_id, events, renderer, meter);
+                out.headers_mut().extend(issued);
+                Ok(out)
             }
             Err(e) => Err(Box::new((e, record))),
         };
@@ -90,7 +92,7 @@ pub async fn attempt(
                 tracing::info!(request_id = %ctx.request_id, warnings = ?w, "translation warnings");
                 record.warnings.extend(w);
             }
-            record_success(&mut record, t, &span);
+            let issued = ctx.answered(&mut record, t, &span);
             record.translated = true;
             record.usage = Some(resp.usage.clone());
             record.status = Status::Success;
@@ -106,6 +108,7 @@ pub async fn attempt(
             if let Ok(v) = HeaderValue::from_str(&ctx.request_id) {
                 out.headers_mut().insert(REQUEST_ID_HEADER, v);
             }
+            out.headers_mut().extend(issued);
             Ok(out)
         }
         Err(e) => Err(Box::new((e, record))),

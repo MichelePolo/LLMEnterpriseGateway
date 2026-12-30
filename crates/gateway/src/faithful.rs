@@ -28,8 +28,8 @@ use tracing::Instrument;
 use crate::chat::sse_response;
 use crate::metering::{Status, UsageRecord};
 use crate::pipeline::{
-    Ctx, StreamMeter, admit, begin_attempt, gateway_headers, invalid, limit, new_record,
-    provider_span, record_failure, record_success, simple, span_error, span_success,
+    Ctx, StreamMeter, admit, begin_attempt, invalid, limit, new_record, provider_span,
+    record_failure, simple, span_error, span_success,
 };
 use crate::runtime::{Runtime, Target, should_fall_back};
 use crate::translated::{self, Failed, Translated};
@@ -340,7 +340,7 @@ pub async fn serve(
     };
     for (i, t) in targets.iter().enumerate() {
         let span = provider_span(t, request);
-        let receipt = begin_attempt(&mut record, t, RouteRequest::Chat(request));
+        begin_attempt(&mut record, t, RouteRequest::Chat(request));
         let last = i + 1 == targets.len();
         let translate = d
             .translated
@@ -357,7 +357,6 @@ pub async fn serve(
         };
         let e = match outcome {
             Ok(mut out) => {
-                gateway_headers(runtime, key, t, receipt, &mut out);
                 if translate.is_some() {
                     out.headers_mut()
                         .insert(TRANSLATED_HEADER, HeaderValue::from_static("true"));
@@ -412,8 +411,8 @@ async fn forward(
         Ok(resp) => resp,
         Err(e) => return Err(Box::new((e, record))),
     };
-    record_success(&mut record, t, &span);
-    Ok(match resp.body {
+    let issued = ctx.answered(&mut record, t, &span);
+    let mut out = match resp.body {
         RawBody::Stream(bytes) => {
             let meter = StreamMeter::new(
                 record,
@@ -451,7 +450,9 @@ async fn forward(
             ctx.state.metering.record(&mut record);
             full_response(&ctx.request_id, &resp.content_type, bytes)
         }
-    })
+    };
+    out.headers_mut().extend(issued);
+    Ok(out)
 }
 
 /// A faithful stream: bytes go to the client as they arrive, and a copy is parsed for the

@@ -4229,3 +4229,397 @@ async fn a_call_charged_without_a_usage_counts_its_worst_case_for_the_cap() {
         (vec!["provider_error".into(), "provider_error".into()], 2)
     );
 }
+
+// --- Signed receipts (ADR-0061) ------------------------------------------------------
+
+use lgw_config::signed_receipt::{self, KeySet, Verified};
+
+const SIGNED: &str = "x-gateway-receipt-jws";
+const SALT: &str = "x-gateway-receipt-salt";
+
+/// A node with a registered key, and the public key set a verifier has. The key is read
+/// from disk, as after a restart.
+async fn signing_node(
+    ollama_url: &str,
+    edit: impl FnOnce(&mut Value),
+) -> (Arc<AppState>, Arc<MemorySink>, KeySet) {
+    let (state, sink) = node_with(ollama_url, edit).await;
+    let dir = std::env::temp_dir().join(format!("lgw-sign-{}", uuid::Uuid::now_v7().simple()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let key = signed_receipt::new_key();
+    std::fs::write(
+        dir.join("snapshot.json.receipt-key"),
+        signed_receipt::private_jwk(&key).to_string(),
+    )
+    .unwrap();
+    let keys = receipt_key::ReceiptKeys::open(&dir.join("snapshot.json"));
+    std::fs::remove_dir_all(dir).unwrap();
+    let state = Arc::into_inner(state).unwrap().with_receipt_keys(keys);
+    let mut jwk = signed_receipt::public_jwk(&key.verifying_key());
+    jwk["kid"] = json!(signed_receipt::thumbprint(&key.verifying_key()));
+    jwk["use"] = json!("sig");
+    jwk["iat"] = json!(unix_now());
+    let set = KeySet::from_json(&json!({"keys": [jwk]})).unwrap();
+    (Arc::new(state), sink, set)
+}
+
+/// The signed receipt of an answer to `body`, verified with the public keys only: it says
+/// what the plain header says, and it is about this request and this body.
+fn verified(h: &HeaderMap, keys: &KeySet, body: &str) -> Verified {
+    let jws = h
+        .get(SIGNED)
+        .unwrap_or_else(|| panic!("not signed: {h:?}"))
+        .to_str()
+        .unwrap();
+    assert!(jws.len() <= signed_receipt::MAX_CHARS);
+    let v = signed_receipt::verify(jws, keys).unwrap_or_else(|e| panic!("{e:?}: {jws}"));
+    assert!(v.issuer_is(CONSOLE));
+    let salt = h[SALT].to_str().unwrap();
+    assert!(signed_receipt::is_salt(salt));
+    assert!(v.body_is(salt, body.as_bytes()));
+    assert!(!v.body_is(salt, format!("{body} ").as_bytes()));
+    assert_eq!(v.claims["jti"], h[REQUEST_ID_HEADER].to_str().unwrap());
+    assert!(v.claims["iat"].as_u64().unwrap().abs_diff(unix_now()) < 60);
+
+    let plain = receipt(h);
+    let yes = |b: &Value| if b == true { "?1" } else { "?0" };
+    assert_eq!(plain["attempts"], v.claims["attempts"].to_string());
+    assert_eq!(plain["local"], yes(&v.claims["local"]));
+    assert_eq!(plain["translated"], yes(&v.claims["translated"]));
+    assert_eq!(plain["mode"], v.claims["mode"].as_str().unwrap());
+    assert_eq!(plain["config"], v.claims["config"].to_string());
+    assert_eq!(
+        plain.get("deployment").map(|d| d.trim_matches('"')),
+        v.claims.get("deployment").and_then(Value::as_str)
+    );
+    let warnings: Vec<String> = v.claims["warnings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|w| format!("\"{}\"", w.as_str().unwrap()))
+        .collect();
+    assert_eq!(plain["warnings"], format!("({})", warnings.join(" ")));
+    v
+}
+
+fn assert_valid_event(ev: &CloudEvent) {
+    let schema: Value = serde_json::from_str(include_str!(
+        "../../../spec/schemas/events/0.1/usage.schema.json"
+    ))
+    .unwrap();
+    let doc = serde_json::to_value(ev).unwrap();
+    let validator = jsonschema::validator_for(&schema).unwrap();
+    let errors: Vec<String> = validator.iter_errors(&doc).map(|e| e.to_string()).collect();
+    assert!(errors.is_empty(), "{errors:?}");
+}
+
+/// Every endpoint, complete and streamed, forwarded and translated: whoever has the public
+/// key verifies the receipt, and the usage event carries the same one without its salt.
+#[tokio::test]
+async fn every_dialect_signs_its_receipt() {
+    let (state, sink, keys) = signing_node(&fake_ollama().await, |doc| {
+        with_embeddings(doc);
+        disclosed(doc);
+    })
+    .await;
+    let embedding = json!({"model": "embed-local", "input": "Ciao"}).to_string();
+    let chat = |stream| chat("local-chat", stream).to_string();
+    // Endpoint, body, dialect, in house, translated.
+    let cases = [
+        (
+            "/v1/chat/completions",
+            chat(false),
+            "chat_completions",
+            true,
+            false,
+        ),
+        (
+            "/v1/chat/completions",
+            chat(true),
+            "chat_completions",
+            true,
+            false,
+        ),
+        (
+            "/v1/messages",
+            claude_code_body("Ciao", false),
+            "messages",
+            false,
+            false,
+        ),
+        (
+            "/v1/messages",
+            claude_code_body("Ciao", true),
+            "messages",
+            false,
+            false,
+        ),
+        (
+            "/v1/messages",
+            local_body(false, false),
+            "messages",
+            true,
+            true,
+        ),
+        (
+            "/v1/messages",
+            local_body(true, false),
+            "messages",
+            true,
+            true,
+        ),
+        (
+            "/v1/responses",
+            codex_body("codex-fast", false),
+            "responses",
+            false,
+            false,
+        ),
+        (
+            "/v1/responses",
+            codex_body("codex-fast", true),
+            "responses",
+            false,
+            false,
+        ),
+        (
+            "/v1/responses",
+            codex_body("local-chat", false),
+            "responses",
+            true,
+            true,
+        ),
+        (
+            "/v1/responses",
+            codex_body("local-chat", true),
+            "responses",
+            true,
+            true,
+        ),
+        ("/v1/embeddings", embedding, "embeddings", true, false),
+    ];
+    for (i, (uri, body, dialect, local, translated)) in cases.into_iter().enumerate() {
+        let (status, h, out) = call_at(&state, uri, body.clone(), Some(KEY), CLAUDE_CODE).await;
+        assert_eq!(status, StatusCode::OK, "{uri}: {out}");
+        let v = verified(&h, &keys, &body);
+        let c = &v.claims;
+        assert_eq!(c["dialect"], dialect);
+        assert_eq!(c["attempts"], 1, "{uri}");
+        assert_eq!(
+            (&c["local"], &c["translated"]),
+            (&json!(local), &json!(translated)),
+            "{uri}"
+        );
+        assert_eq!(v.stayed_local().is_ok(), local);
+        assert_eq!(
+            (c["org"].as_str(), c["prj"].as_str()),
+            (Some("org_default01"), Some("prj_default01"))
+        );
+        assert!(c["key"].as_str().unwrap().starts_with("key_"));
+        assert!(c.get("count_tokens").is_none());
+        assert!(c.get("constraints").is_none());
+
+        let ev = events(&sink, i + 1).await;
+        assert_eq!(
+            ev[i].data["signed_receipt"],
+            h[SIGNED].to_str().unwrap(),
+            "{uri}"
+        );
+        assert!(!ev[i].data.to_string().contains(h[SALT].to_str().unwrap()));
+        assert_valid_event(&ev[i]);
+    }
+}
+
+/// `count_tokens` says what it is: the provider sees the prompt, but nobody asked for an
+/// answer. No usage event.
+#[tokio::test]
+async fn count_tokens_signs_its_receipt_too() {
+    let (state, sink, keys) = signing_node(&fake_ollama().await, |_| {}).await;
+    // Forwarded, estimated without any provider, refused before one.
+    let refused = local_body(false, false).replace("\"stream\":false", "\"container\":\"c1\"");
+    for (body, code, attempts) in [
+        (claude_code_body("Ciao", false), StatusCode::OK, Some(1)),
+        (local_body(false, false), StatusCode::OK, Some(0)),
+        (refused, StatusCode::BAD_REQUEST, None),
+    ] {
+        let uri = "/v1/messages/count_tokens";
+        let (status, h, out) = call_at(&state, uri, body.clone(), Some(KEY), CLAUDE_CODE).await;
+        assert_eq!(status, code, "{out}");
+        match attempts {
+            Some(n) => {
+                let v = verified(&h, &keys, &body);
+                assert_eq!(v.claims["count_tokens"], true);
+                assert_eq!(v.claims["attempts"], n);
+                assert_eq!(
+                    v.stayed_local(),
+                    Err(if n == 0 { "no_attempts" } else { "not_local" })
+                );
+            }
+            None => assert!(!h.contains_key(RECEIPT) && !h.contains_key(SIGNED)),
+        }
+    }
+    let (_, h, _) = chat_with(&state, chat("local-chat", false), "local").await;
+    assert!(h.contains_key(SIGNED));
+    assert_eq!(
+        events(&sink, 1).await.len(),
+        1,
+        "only the chat has an event"
+    );
+}
+
+/// After a fallback, on a failure and on a refusal after the plan the receipt is signed as
+/// on a good answer; the constraints are in it.
+#[tokio::test]
+async fn errors_and_fallbacks_are_signed_after_the_plan() {
+    let (down, sink, keys) = signing_node("http://127.0.0.1:9", disclosed).await;
+    let body = chat("local-chat", false);
+    let (status, h, out) = call(&down, body.clone(), Some(KEY)).await;
+    assert_eq!(status, StatusCode::OK, "{out}");
+    let v = verified(&h, &keys, &body.to_string());
+    assert_eq!(v.claims["attempts"], 2);
+    assert_eq!(v.claims["deployment"], "dep_claudehaiku");
+    assert_eq!(v.stayed_local(), Err("not_local"));
+
+    // The provider fails, in house.
+    let (status, h, _) = chat_with(&down, body.clone(), "local, mode=strict").await;
+    assert_eq!(status, StatusCode::BAD_GATEWAY);
+    let v = verified(&h, &keys, &body.to_string());
+    assert_eq!(v.stayed_local(), Ok(()));
+    assert_eq!(
+        v.claims["constraints"],
+        json!({"local": true, "fallback": true, "mode": "strict"})
+    );
+    let ev = events(&sink, 2).await;
+    assert_eq!(ev[1].data["signed_receipt"], h[SIGNED].to_str().unwrap());
+    assert_eq!(ev[1].data["outcome"]["http_status"], 502);
+    assert_valid_event(&ev[1]);
+
+    // No destination: signed, and it proves nothing about where data go.
+    let remote = chat("claude-fast", false);
+    let (status, h, _) = chat_with(&down, remote.clone(), "local").await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let v = verified(&h, &keys, &remote.to_string());
+    assert_eq!(v.stayed_local(), Err("no_attempts"));
+}
+
+/// No signature on what comes before the plan, on an admission refusal and on a dry run,
+/// and none from a node without a registered key.
+#[tokio::test]
+async fn only_a_served_request_is_signed() {
+    let ollama = fake_ollama().await;
+    let one_request = |doc: &mut Value| {
+        doc["limits"][1]["rate_limits"] =
+            json!([{"metric": "requests", "limit": 1, "window_seconds": 3600}]);
+    };
+    let (state, sink, _) = signing_node(&ollama, one_request).await;
+    let unsigned =
+        |h: &HeaderMap| assert!(!h.contains_key(SIGNED) && !h.contains_key(SALT), "{h:?}");
+    let body = chat("local-chat", false);
+
+    let (status, h, _) = call(&state, body.clone(), None).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    unsigned(&h);
+    let (status, h, _) = call(&state, json!({"model": 1}), Some(KEY)).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    unsigned(&h);
+    let uri = "/v1/chat/completions";
+    let (_, h, _) = dry_run(
+        &state,
+        uri,
+        chat("claude-fast", false).to_string(),
+        Some("local"),
+    )
+    .await;
+    assert!(h.contains_key(RECEIPT));
+    unsigned(&h);
+    let (status, h, _) = dry_run(&state, uri, body.to_string(), None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(h.contains_key(RECEIPT));
+    unsigned(&h);
+    // The dry run took the only request of the limit.
+    let (status, h, _) = call(&state, body.clone(), Some(KEY)).await;
+    assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
+    unsigned(&h);
+    let ev = events(&sink, 1).await;
+    assert!(ev[0].data.get("signed_receipt").is_none());
+
+    let (state, sink) = node(&ollama).await;
+    let (status, h, _) = call(&state, body.clone(), Some(KEY)).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(h.contains_key(RECEIPT));
+    unsigned(&h);
+    assert!(
+        events(&sink, 1).await[0]
+            .data
+            .get("signed_receipt")
+            .is_none()
+    );
+
+    // Without the public address there is nobody to name as the issuer.
+    let (state, _, _) = signing_node(&ollama, |doc| {
+        doc["installation"].as_object_mut().unwrap().remove("chat");
+    })
+    .await;
+    let (status, h, _) = call(&state, body, Some(KEY)).await;
+    assert_eq!(status, StatusCode::OK);
+    unsigned(&h);
+}
+
+/// The receipt is made to be handed to others: the one of the console chat names no person,
+/// while the ledger does.
+#[tokio::test]
+async fn the_signed_receipt_of_the_chat_names_no_person() {
+    let (state, sink, keys) = signing_node(&fake_ollama().await, |_| {}).await;
+    let body = local_body(true, false);
+    let (status, h, out) = call_at(
+        &state,
+        "/v1/messages",
+        body.clone(),
+        Some(&chat_token(|_| {})),
+        &[("origin", CONSOLE)],
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{out}");
+    let v = verified(&h, &keys, &body);
+    assert!(v.claims.get("key").is_none());
+    assert!(!v.claims.to_string().contains("michele"), "{}", v.claims);
+    // The console can read it.
+    let exposed = h["access-control-expose-headers"].to_str().unwrap();
+    assert!(
+        exposed.contains(SIGNED) && exposed.contains(SALT),
+        "{exposed}"
+    );
+    let ev = events(&sink, 1).await;
+    assert_eq!(ev[0].data["tenant"]["user_id"], "usr_michele0001");
+    assert_eq!(ev[0].data["signed_receipt"], h[SIGNED].to_str().unwrap());
+}
+
+/// The same request twice: two salts, so nobody can tell from two receipts that the bodies
+/// were the same.
+#[tokio::test]
+async fn the_salt_changes_at_every_request() {
+    let (state, _, keys) = signing_node(&fake_ollama().await, |_| {}).await;
+    let body = chat("local-chat", false);
+    let mut seen = vec![];
+    for _ in 0..2 {
+        let (_, h, _) = call(&state, body.clone(), Some(KEY)).await;
+        let v = verified(&h, &keys, &body.to_string());
+        seen.push((h[SALT].clone(), v.claims["body"]["hash"].clone()));
+    }
+    assert_ne!(seen[0].0, seen[1].0);
+    assert_ne!(seen[0].1, seen[1].1);
+}
+
+/// Names the client chose, whatever they are, leave a receipt that still verifies.
+#[tokio::test]
+async fn unknown_names_leave_a_valid_signed_receipt() {
+    let (state, _, keys) = signing_node(&fake_ollama().await, |_| {}).await;
+    let mut body = chat("local-chat", false);
+    for name in ["perché", "perchè", "a\nb", "", "x\"y"] {
+        body[name] = json!(1);
+    }
+    let (status, h, out) = call(&state, body.clone(), Some(KEY)).await;
+    assert_eq!(status, StatusCode::OK, "{out}");
+    let v = verified(&h, &keys, &body.to_string());
+    assert_eq!(v.claims["warnings"], json!(["parameter_dropped:*"]));
+}

@@ -1,5 +1,6 @@
-//! Secrets written to files instead of the log: the one-time setup token with
-//! `GATEWAY_SETUP_TOKEN_FILE` (docs/spec/configuration.md#primo-avvio, ADR-0044).
+//! Secrets written to files, readable only by their owner: the one-time setup token with
+//! `GATEWAY_SETUP_TOKEN_FILE` (docs/spec/configuration.md#primo-avvio, ADR-0044) and the
+//! receipt key of a node (ADR-0061).
 
 use std::io::Write;
 use std::os::unix::fs::OpenOptionsExt;
@@ -21,6 +22,8 @@ pub fn write(path: &Path, secret: &str) -> std::io::Result<()> {
         name.to_string_lossy(),
         std::process::id()
     ));
+    // Left by a process that died in between: in a container the pid is always the same.
+    let _ = std::fs::remove_file(&aside);
     let written = (|| {
         let mut f = std::fs::OpenOptions::new()
             .write(true)
@@ -45,7 +48,8 @@ mod tests {
     use super::*;
 
     fn scratch() -> std::path::PathBuf {
-        let d = std::env::temp_dir().join(format!("lgw-secret-{}", uuid::Uuid::new_v4().simple()));
+        let name = format!("lgw-secret-{:032x}", rand::random::<u128>());
+        let d = std::env::temp_dir().join(name);
         std::fs::create_dir_all(&d).unwrap();
         d
     }
@@ -57,6 +61,8 @@ mod tests {
         // A file left by someone else, readable by everybody.
         std::fs::write(&path, "old").unwrap();
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
+        let aside = dir.join(format!(".setup-token.{}.tmp", std::process::id()));
+        std::fs::write(aside, "half a tok").unwrap();
         write(&path, "lgw_setup_new").unwrap();
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "lgw_setup_new\n");
         let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;

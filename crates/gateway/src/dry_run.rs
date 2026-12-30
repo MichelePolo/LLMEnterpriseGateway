@@ -2,7 +2,8 @@
 //! ?1` a request goes through authentication, admission, capabilities, policies,
 //! constraints and the translation towards every destination, and stops before calling
 //! any provider. The answer is the plan document of `spec/schemas/plan/0.1`, the same in
-//! every dialect. No provider call, no tokens, no cost, no usage event.
+//! every dialect. No provider call, no tokens, no cost, no usage event, and no signature:
+//! «zero attempts, all in house» signed would look like the proof of a request never served.
 
 use axum::http::{HeaderMap, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
@@ -46,7 +47,7 @@ pub fn requested(headers: &HeaderMap) -> Result<bool, CanonicalError> {
 /// one would carry it, but without writing the record: no usage event.
 pub fn refuse(ctx: &Ctx<'_>, record: &UsageRecord, err: &CanonicalError) -> Response {
     let mut resp = ctx.reject(err);
-    if let Some(v) = receipt::header(record, None) {
+    if let Some(v) = receipt::header(record) {
         resp.headers_mut().insert(receipt::HEADER, v);
     }
     resp
@@ -81,7 +82,7 @@ pub async fn answer(
     if let Ok(v) = HeaderValue::from_str(&ctx.request_id) {
         h.insert(REQUEST_ID_HEADER, v);
     }
-    if let Some(v) = receipt::header(&record, None) {
+    if let Some(v) = receipt::header(&record) {
         h.insert(receipt::HEADER, v);
     }
     resp

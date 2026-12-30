@@ -2,21 +2,25 @@
 //! did with it, in the `x-gateway-receipt` header, an RFC 9651 Dictionary. It is on every
 //! response that follows a plan, errors included; not on the errors that come before (key,
 //! body, size, constraints header) nor on an admission refusal (rate limits, budgets).
+//!
+//! The signed receipt (ADR-0061, docs/spec/inference-api.md#ricevuta-firmata) says the same
+//! facts to whoever does not trust the bearer: both come from [`Facts`].
 
 use std::collections::BTreeSet;
 
 use axum::http::HeaderValue;
 use lgw_canonical::{ConstraintMode, Warning};
+use lgw_config::signed_receipt::{BodyHash, Claims, MAX_WARNINGS, encode_salt, new_salt, sign};
 
 use crate::metering::UsageRecord;
-use crate::runtime::Target;
+use crate::pipeline::wire_name;
+use crate::receipt_key::Signing;
 
 pub const HEADER: &str = "x-gateway-receipt";
-
-/// The most warnings the header lists; `warnings_omitted` counts the others. The pairs
-/// without indices are far fewer, so this only bounds the header against a field that
-/// one day carried text of the request.
-const MAX_LISTED: usize = 32;
+/// The signed receipt.
+pub const SIGNED_HEADER: &str = "x-gateway-receipt-jws";
+/// The salt of the body hash of the signed receipt: only the client gets it.
+pub const SALT_HEADER: &str = "x-gateway-receipt-salt";
 
 /// What the receipt needs beyond the usage record. The record carries one once the node
 /// computes a plan.
@@ -29,6 +33,10 @@ pub struct Receipt {
     pub translated: bool,
     /// The warnings born on the request in the last attempt.
     pub warnings: Warnings,
+    /// The installation, for the signed receipt (`installation.chat.issuer`).
+    pub issuer: Option<String>,
+    /// The signed receipt of the answer, once it is made: the usage event carries it.
+    pub signed: Option<String>,
 }
 
 /// Warnings as the receipt, the usage event and `constraints_unsatisfiable` report them:
@@ -97,38 +105,114 @@ impl<'a> FromIterator<&'a Warning> for Warnings {
     }
 }
 
-/// The `warnings` member, and `warnings_omitted` beyond [`MAX_LISTED`].
+/// What a receipt says, plain or signed.
+struct Facts<'a> {
+    receipt: &'a Receipt,
+    attempts: usize,
+    local: bool,
+    translated: bool,
+    /// The last deployment tried, when the organization discloses it.
+    deployment: Option<&'a str>,
+}
+
+/// `None` when the record carries no receipt.
+fn facts(record: &UsageRecord) -> Option<Facts<'_>> {
+    let receipt = record.receipt.as_ref()?;
+    let attempts = record.attempts.len();
+    Some(Facts {
+        receipt,
+        attempts,
+        // A failed attempt received the prompt too.
+        local: record.attempts.iter().all(|a| a.local),
+        translated: attempts > 0 && receipt.translated,
+        deployment: record
+            .attempts
+            .last()
+            .map(|a| a.deployment_id.as_str())
+            .filter(|_| receipt.disclose),
+    })
+}
+
+/// The `warnings` member, and `warnings_omitted` beyond [`MAX_WARNINGS`]. The labels are far
+/// fewer, so this only bounds the header against a field that one day carried text of the
+/// request.
 fn warnings_member(w: &Warnings) -> String {
-    let listed: Vec<String> = w.labels().take(MAX_LISTED).map(|l| string(&l)).collect();
+    let listed: Vec<String> = w.labels().take(MAX_WARNINGS).map(|l| string(&l)).collect();
     let mut out = format!("warnings=({})", listed.join(" "));
-    if w.len() > MAX_LISTED {
-        out.push_str(&format!(", warnings_omitted={}", w.len() - MAX_LISTED));
+    if w.len() > MAX_WARNINGS {
+        out.push_str(&format!(", warnings_omitted={}", w.len() - MAX_WARNINGS));
     }
     out
 }
 
-/// The header for `record`, counting `pending`, the attempt about to answer, as one more.
-/// `None` when the record carries no receipt.
-pub fn header(record: &UsageRecord, pending: Option<&Target>) -> Option<HeaderValue> {
-    let r = record.receipt.as_ref()?;
-    let attempts = record.attempts.len() + usize::from(pending.is_some());
-    // A failed attempt received the prompt too.
-    let local = record.attempts.iter().all(|a| a.local) && pending.is_none_or(|t| t.local);
-    let last = pending
-        .map(|t| t.deployment.id.as_str())
-        .or_else(|| record.attempts.last().map(|a| a.deployment_id.as_str()));
+/// The header for `record`, once its last attempt is noted. `None` when the record carries
+/// no receipt.
+pub fn header(record: &UsageRecord) -> Option<HeaderValue> {
+    let f = facts(record)?;
     let mut out = format!(
-        "attempts={attempts}, local={}, translated={}, mode={}, {}, config={}",
-        boolean(local),
-        boolean(attempts > 0 && r.translated),
-        r.mode.as_str(),
-        warnings_member(&r.warnings),
+        "attempts={}, local={}, translated={}, mode={}, {}, config={}",
+        f.attempts,
+        boolean(f.local),
+        boolean(f.translated),
+        f.receipt.mode.as_str(),
+        warnings_member(&f.receipt.warnings),
         record.config_version,
     );
-    if let Some(d) = last.filter(|_| r.disclose) {
+    if let Some(d) = f.deployment {
         out.push_str(&format!(", deployment={}", string(d)));
     }
     HeaderValue::from_str(&out).ok()
+}
+
+/// The signed receipt of `record` for a request with this body, and its salt. `None` when
+/// the record carries no receipt, or when it cannot be signed: the log says why.
+pub fn signed(
+    record: &UsageRecord,
+    body: &[u8],
+    count_tokens: bool,
+    with: &Signing,
+) -> Option<(String, String)> {
+    static NO_ISSUER: std::sync::Once = std::sync::Once::new();
+
+    let f = facts(record)?;
+    let Some(iss) = f.receipt.issuer.clone() else {
+        NO_ISSUER.call_once(|| {
+            tracing::warn!("the snapshot has no public address of the installation (installation.chat): receipts are not signed");
+        });
+        return None;
+    };
+    let salt = new_salt();
+    let claims = Claims {
+        iss,
+        iat: crate::unix_now_i64(),
+        jti: record.request_id.clone(),
+        org: record.organization_id.clone(),
+        prj: record.project_id.clone(),
+        // The chat of the console has the id of a person in its place (`cht_`).
+        key: Some(record.api_key_id.clone()).filter(|k| k.starts_with("key_")),
+        model: record.model.clone(),
+        dialect: wire_name(record.dialect),
+        count_tokens: count_tokens.then_some(true),
+        attempts: f.attempts,
+        local: f.local,
+        translated: f.translated,
+        mode: f.receipt.mode.as_str().to_string(),
+        // `sign` cuts them to what fits.
+        warnings: f.receipt.warnings.labels().collect(),
+        warnings_omitted: None,
+        config: record.config_version,
+        deployment: f.deployment.map(str::to_string),
+        constraints: record
+            .constraints
+            .as_ref()
+            .and_then(|c| serde_json::to_value(c).ok()),
+        body: BodyHash::new(&salt, body),
+    };
+    let jws = sign(claims, &with.kid, &with.key);
+    if jws.is_none() {
+        tracing::warn!(request_id = %record.request_id, "the signed receipt is too long even without warnings: not sent");
+    }
+    Some((jws?, encode_salt(&salt)))
 }
 
 fn boolean(b: bool) -> &'static str {
@@ -217,7 +301,7 @@ mod tests {
             })
             .collect();
         let member = warnings_member(&many.iter().collect());
-        assert_eq!(member.matches("parameter_dropped").count(), MAX_LISTED);
+        assert_eq!(member.matches("parameter_dropped").count(), MAX_WARNINGS);
         assert!(member.ends_with(", warnings_omitted=8"), "{member}");
         assert_eq!(warnings_member(&Warnings::default()), "warnings=()");
     }

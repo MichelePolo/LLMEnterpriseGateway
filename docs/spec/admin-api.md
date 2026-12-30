@@ -164,8 +164,7 @@ nodo (`node_id`) e vede quale nodo ha eseguito la prova.
 
 Fase 9.1 ([ADR-0061](../adr/0061-ricevute-firmate.md)). Ogni nodo firma le ricevute con una
 chiave sua, che registra da solo
-([configuration.md](configuration.md#chiavi-delle-ricevute-firmate)). Il piano di controllo fa
-tutto quello che segue; il nodo non registra ancora la sua chiave, quindi gli elenchi sono vuoti.
+([configuration.md](configuration.md#chiavi-delle-ricevute-firmate)).
 
 - **Elenco pubblico.** `GET /receipt-keys`, senza login, dà il JWK Set di tutte le chiavi, per
   chi verifica una ricevuta. Una chiave ritirata ha `exp`; una revocata anche

@@ -22,8 +22,8 @@ lavoro esplorativo dichiarato.
 
 ## Prossimo passo consigliato
 
-**La [9.1](#fase-91-ricevute-firmate), le ricevute firmate.** ADR, contratti e piano di
-controllo ci sono: ora il nodo.
+**La [9.1](#fase-91-ricevute-firmate), le ricevute firmate.** ADR, contratti, piano di
+controllo e nodo ci sono: ora `lgw receipt verify`.
 
 Scelte di Michele del 2026-12-30:
 
@@ -2032,7 +2032,15 @@ Il lavoro, in ordine:
    nuovo, `node`: una chiave la registra il nodo, non una persona. Dopo una revoca è il piano
    di controllo a rifiutare una chiave nuova finché un admin non chiede la rotazione: nel
    contratto se ne asteneva solo il nodo, e chi ne aveva il token poteva registrarne una.
-3. Il nodo: la chiave su disco, la registrazione, la firma in tutti i dialetti.
+3. **Fatto il 2026-12-30.** Il nodo: la chiave su disco, la registrazione, la firma in tutti i
+   dialetti, `signed_receipt` nell'evento. Una prova con i due processi veri e un provider finto
+   ha verificato le ricevute con l'implementazione di riferimento in Python: dopo una rotazione
+   valgono la vecchia e la nuova, dopo una revoca nessuna di quella chiave, e un nodo riavviato
+   con il piano di controllo spento firma ancora. Una rotazione o una revoca arrivano al nodo in
+   circa 30 secondi, la durata del long poll. La stessa prova ha trovato un difetto: subito dopo
+   una registrazione potevano servirne 60, perché la richiesta già aperta non nomina la chiave
+   nuova; ora il nodo la chiude e ne manda un'altra. Deciso qui: un file della chiave che non si
+   legge resta com'è, e il nodo serve senza firmare.
 4. `lgw receipt verify`.
 5. La console, con le chiavi dei nodi e i comandi per ruotarle e revocarle, e la guida d'uso
    con un esempio per SDK.

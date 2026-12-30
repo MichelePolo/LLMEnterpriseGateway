@@ -15,6 +15,7 @@ use reqwest::StatusCode;
 use reqwest::header::{AUTHORIZATION, ETAG, IF_NONE_MATCH};
 
 use crate::AppState;
+use crate::receipt_key;
 use crate::runtime::Runtime;
 
 /// Where and how the node pulls its snapshots.
@@ -202,7 +203,12 @@ pub async fn run(state: Arc<AppState>, src: Source) {
         .expect("static client configuration");
     let mut backoff = Duration::from_secs(1);
     loop {
-        match poll(&state, &src, &client).await {
+        // Nothing is lost by dropping a poll: a snapshot is applied after its last await.
+        let polled = tokio::select! {
+            polled = poll(&state, &src, &client) => polled,
+            () = state.receipt_keys.renamed() => continue,
+        };
+        match polled {
             Ok(_) => {
                 contacted(src.path.as_deref());
                 backoff = Duration::from_secs(1);
@@ -226,14 +232,29 @@ async fn poll(state: &AppState, src: &Source, client: &reqwest::Client) -> anyho
             .header(IF_NONE_MATCH, format!("\"{}\"", rt.snapshot.hash))
             .header(APPLIED_VERSION_HEADER, rt.snapshot.version());
     }
+    // The key this node signs receipts with: the answer says how it is (ADR-0061).
+    let named = state.receipt_keys.named();
+    if let Some(kid) = &named {
+        req = req.header(receipt_key::KEY_HEADER, kid);
+    }
     let res = req.send().await?;
     match res.status() {
-        StatusCode::NOT_MODIFIED => return Ok(Outcome::Unchanged),
-        StatusCode::OK => {}
+        StatusCode::NOT_MODIFIED | StatusCode::OK => {}
         StatusCode::UNAUTHORIZED => {
+            // The key of a revoked node is retired: what it signs from now on is not valid.
+            state.receipt_keys.pause("the node token was refused");
             anyhow::bail!("control plane refused the node token (revoked?)")
         }
         s => anyhow::bail!("control plane answered {s}"),
+    }
+    if let Some(kid) = &named {
+        let status = res.headers().get(receipt_key::STATUS_HEADER);
+        state
+            .receipt_keys
+            .heard(kid, status.and_then(|v| v.to_str().ok()));
+    }
+    if res.status() == StatusCode::NOT_MODIFIED {
+        return Ok(Outcome::Unchanged);
     }
     let signature = res
         .headers()
@@ -425,6 +446,140 @@ mod tests {
             Ok(Outcome::Applied)
         ));
         assert_eq!(in_use(), Some(6));
+        std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
+    }
+
+    /// The node names its receipt key in every request, and follows what a `200` or a `304`
+    /// says of it. When the control plane does not answer, it keeps signing.
+    #[tokio::test]
+    async fn every_answer_tells_how_the_receipt_key_is() {
+        type Script = Arc<Mutex<(u16, Option<&'static str>, Vec<Option<String>>)>>;
+        async fn answer(State(script): State<Script>, h: HeaderMap) -> Response {
+            let mut s = script.lock().unwrap();
+            let named = h.get(receipt_key::KEY_HEADER);
+            s.2.push(named.map(|v| v.to_str().unwrap().to_string()));
+            let mut out = StatusCode::from_u16(s.0).unwrap().into_response();
+            if let Some(status) = s.1 {
+                out.headers_mut()
+                    .insert(receipt_key::STATUS_HEADER, status.parse().unwrap());
+            }
+            out
+        }
+        let script = Script::default();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let app = Router::new()
+            .route("/distribution/v1/snapshot", get(answer))
+            .with_state(script.clone());
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+
+        let path = scratch();
+        let key = lgw_config::signed_receipt::new_key();
+        let file = path.with_extension("json.receipt-key");
+        let jwk = lgw_config::signed_receipt::private_jwk(&key);
+        std::fs::write(&file, jwk.to_string()).unwrap();
+        let state = AppState::new(None, Metering::start("/gateway/test".into(), vec![]))
+            .with_receipt_keys(receipt_key::ReceiptKeys::open(&path));
+        let mut src = Source {
+            url: format!("http://{addr}/distribution/v1/snapshot?wait=30"),
+            token: Secret::new(NODE_TOKEN),
+            key: SigningKey::from_bytes(&[7; 32]).verifying_key(),
+            path: Some(path.clone()),
+            node_key: NodeKey::from_token(NODE_TOKEN),
+            bifrost_url: None,
+        };
+        let client = reqwest::Client::new();
+        let signs = || state.receipt_keys.signing().is_some();
+        assert!(signs(), "from the first moment");
+
+        // A 200 whose snapshot is refused still says how the key is.
+        for (code, status, expected) in [
+            (304, Some("active"), true),
+            (304, None, false),
+            (200, Some("active"), true),
+            (401, None, false),
+            (304, Some("active"), true),
+            (503, None, true),
+        ] {
+            script.lock().unwrap().0 = code;
+            script.lock().unwrap().1 = status;
+            let _ = poll(&state, &src, &client).await;
+            assert_eq!(signs(), expected, "{code} {status:?}");
+        }
+        let url = std::mem::replace(&mut src.url, "http://127.0.0.1:9/".into());
+        assert!(poll(&state, &src, &client).await.is_err());
+        assert!(signs(), "nobody answers: the last thing known holds");
+        src.url = url;
+
+        script.lock().unwrap().0 = 304;
+        script.lock().unwrap().1 = Some("retired");
+        poll(&state, &src, &client).await.unwrap();
+        assert!(!signs());
+        assert!(!std::fs::read_to_string(&file).unwrap().contains("\"d\""));
+        let kid = lgw_config::signed_receipt::thumbprint(&key.verifying_key());
+        let named = script.lock().unwrap().2.clone();
+        assert_eq!(named, vec![Some(kid); 7]);
+        std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
+    }
+
+    /// The first key is registered while a request that names none is open: the node asks
+    /// again at once, or it would hear of a rotation or a revocation 30 seconds later.
+    #[tokio::test]
+    async fn a_new_receipt_key_does_not_wait_for_the_open_request() {
+        type Named = Arc<Mutex<Vec<Option<String>>>>;
+        async fn hold(State(named): State<Named>, h: HeaderMap) -> Response {
+            let kid = h.get(receipt_key::KEY_HEADER);
+            let kid = kid.map(|v| v.to_str().unwrap().to_string());
+            named.lock().unwrap().push(kid);
+            std::future::pending().await
+        }
+        let named = Named::default();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}/distribution/v1", listener.local_addr().unwrap());
+        let app = Router::new()
+            .route("/distribution/v1/snapshot", get(hold))
+            .route(
+                "/distribution/v1/receipt-key",
+                axum::routing::put(|| async { StatusCode::NO_CONTENT }),
+            )
+            .with_state(named.clone());
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+
+        let path = scratch();
+        let state = AppState::new(None, Metering::start("/gateway/test".into(), vec![]))
+            .with_receipt_keys(receipt_key::ReceiptKeys::open(&path));
+        let state = Arc::new(state);
+        let src = Source {
+            url: format!("{base}/snapshot?wait=30"),
+            token: Secret::new(NODE_TOKEN),
+            key: SigningKey::from_bytes(&[7; 32]).verifying_key(),
+            path: None,
+            node_key: NodeKey::from_token(NODE_TOKEN),
+            bifrost_url: None,
+        };
+        let asked = async |n: usize| {
+            for _ in 0..500 {
+                if named.lock().unwrap().len() >= n {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+            named.lock().unwrap().clone()
+        };
+        let polling = tokio::spawn(run(state.clone(), src));
+        assert_eq!(asked(1).await, [None]);
+        let registering = tokio::spawn(receipt_key::run(
+            state.receipt_keys.clone(),
+            receipt_key::Target {
+                url: format!("{base}/receipt-key"),
+                token: Secret::new(NODE_TOKEN),
+            },
+        ));
+        let seen = asked(2).await;
+        let kid = state.receipt_keys.signing().unwrap().kid.clone();
+        assert_eq!(seen, [None, Some(kid)]);
+        polling.abort();
+        registering.abort();
         std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
     }
 
