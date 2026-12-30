@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: LLM Enterprise Gateway - Snapshot distribution
-  version: 0.7.0
+  version: 0.8.0
   summary: How data plane nodes fetch the configuration snapshot and hand back their events.
   description: |
     Internal contract between the `control-plane` and the `gateway` nodes (ADR-0014,
@@ -46,6 +46,11 @@ info:
       outcomes, codes and numbers with
       `POST /distribution/v1/capability-tests/{test_id}/result`, never the text of an
       answer.
+    - **Receipt keys (ADR-0061, phase 9.1).** A node signs the receipt of each request with a
+      key born on the node. It registers the public key with
+      `PUT /distribution/v1/receipt-key`, names it at each snapshot request in
+      `x-gateway-receipt-key`, and learns its state from
+      `x-gateway-receipt-key-status`. The private key never leaves the node.
   license:
     name: Apache-2.0
     identifier: Apache-2.0
@@ -70,6 +75,8 @@ tags:
     description: Connection tests of the Admin API run by a data plane node.
   - name: CapabilityTests
     description: Capability tests of the Admin API run by a data plane node.
+  - name: ReceiptKeys
+    description: Public keys the data plane nodes sign receipts with.
 paths:
   /distribution/v1/spend:
     get:
@@ -117,6 +124,13 @@ paths:
           in: header
           description: Snapshot version the node has applied, absent if none.
           schema: {type: integer, minimum: 0}
+        - name: x-gateway-receipt-key
+          in: header
+          description: |
+            Since 0.8.0 (ADR-0061). The `kid` of the key the node signs receipts with; absent
+            while it has none registered. The answer then carries
+            `x-gateway-receipt-key-status`.
+          schema: {type: string, pattern: '^[A-Za-z0-9_-]{43}$'}
       responses:
         '200':
           description: A snapshot newer than the one in If-None-Match.
@@ -130,6 +144,7 @@ paths:
             x-gateway-snapshot-signature:
               description: '`ed25519=<base64>` signature of the exact body bytes.'
               schema: {type: string}
+            x-gateway-receipt-key-status: {$ref: '#/components/headers/ReceiptKeyStatus'}
           content:
             application/json:
               schema:
@@ -137,6 +152,8 @@ paths:
                 type: object
         '304':
           description: No newer snapshot within the wait time.
+          headers:
+            x-gateway-receipt-key-status: {$ref: '#/components/headers/ReceiptKeyStatus'}
         '401':
           description: Missing, unknown or revoked node token.
           content:
@@ -147,6 +164,57 @@ paths:
           headers:
             Retry-After:
               schema: {type: integer}
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Problem'}
+        default:
+          description: Error.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Problem'}
+  /distribution/v1/receipt-key:
+    put:
+      operationId: putReceiptKey
+      tags: [ReceiptKeys]
+      summary: Register the key this node signs receipts with
+      description: |
+        Since 0.8.0 (ADR-0061). A node has one active key: registering another one retires
+        the previous one at once and ends a requested rotation. Registering again the active
+        key changes nothing. A key the control plane has never seen, for example after a
+        database restore, is registered as new. The registration is in the audit log.
+
+        The node signs with a key only after `204`. Without an answer within 10 seconds it
+        also stops signing with the key it is replacing, which may be retired already, until
+        a repeat succeeds: the 10 seconds stay within the 60 of tolerance a verifier grants
+        after a retirement.
+
+        A node that receives `404` talks to an older control plane: it serves without
+        signing and tries again every 5 minutes.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ReceiptKeyRegistration'}
+      responses:
+        '204':
+          description: The key is registered and active.
+        '401':
+          description: Missing, unknown or revoked node token.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Problem'}
+        '409':
+          description: |
+            `receipt_key_refused`: the key was retired or revoked, or belongs to another node
+            (for example, a copied data directory). The node deletes the private part and does
+            not sign until it receives `rotate`.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Problem'}
+        '422':
+          description: |
+            `receipt_key_proof_invalid`: the proof does not follow the schema, its signature
+            does not verify, or it was made for another token.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Problem'}
@@ -440,7 +508,45 @@ components:
       type: http
       scheme: bearer
       description: '`lgw_node_...` token created with the Admin API (`/installation/nodes`).'
+  headers:
+    ReceiptKeyStatus:
+      description: |
+        Since 0.8.0 (ADR-0061), only when the request names a key in `x-gateway-receipt-key`.
+        Read when the answer leaves, after the wait:
+
+        - `active`: nothing to do;
+        - `unknown`: the control plane does not have this key: the node registers it again;
+        - `rotate`: an administrator asked for a new key: the node creates one, registers it,
+          then destroys the old one. It wins over the other values;
+        - `retired`: the key was retired or revoked, or is another node's: the node stops
+          signing, deletes the private part and logs an error. It keeps naming the key, and
+          signs again only after a `rotate`. Two nodes started with the same token end up
+          here.
+
+        A `200` or `304` without this header comes from an older control plane, which would
+        also refuse events with `signed_receipt`: the node stops signing until the header
+        is back.
+      schema:
+        type: string
+        enum: [active, unknown, rotate, retired]
   schemas:
+    ReceiptKeyRegistration:
+      type: object
+      required: [proof]
+      properties:
+        proof:
+          type: string
+          maxLength: 2048
+          pattern: '^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$'
+          description: |
+            Proof of possession: a compact JWS signed with the private key being registered.
+            Header: `alg` `EdDSA`, `typ` `lgw-receipt-key+jwt` and the public key in `jwk`.
+            Only claim: `ath`, base64url of the SHA-256 of the node token, as in DPoP
+            (RFC 9449). Schema: `RegistrationHeader` and `RegistrationClaims` of
+            `spec/schemas/receipt/0.1/receipt.schema.json`; reference implementation:
+            `spec/tools/receipt.py`; test vectors:
+            `spec/fixtures/receipt/0.1/registrations.json`.
+      additionalProperties: false
     Spend:
       type: object
       required: [cutoff, entries]

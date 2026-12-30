@@ -1,0 +1,48 @@
+{
+  "schema_version": "0.1.6",
+  "ok": false,
+  "command": "receipt verify",
+  "lgw_version": "0.14.0",
+  "changed": false,
+  "exit_code": 9,
+  "result": {
+    "kid": "V7GH-eDKiK3pP8c-xbiGFFaFHuKox9nEXz-iqGkcGfs",
+    "key_status": "active",
+    "claims": {
+      "iss": "https://gateway.example.com",
+      "iat": 1798621200,
+      "jti": "req_01JG2K8W3N5P",
+      "org": "org_default01",
+      "prj": "prj_default01",
+      "key": "key_example0001",
+      "model": "assistente-clinico",
+      "dialect": "chat_completions",
+      "attempts": 2,
+      "local": false,
+      "translated": false,
+      "mode": "compatible",
+      "warnings": [],
+      "config": 57,
+      "body": {
+        "alg": "sha-256",
+        "hash": "KafiRDbXRYDMwu3uV4JSCnDlFFJWI4TUpIMjLF60U0Y"
+      }
+    },
+    "conditions": [
+      {
+        "name": "local",
+        "met": false
+      }
+    ]
+  },
+  "error": {
+    "code": "receipt.condition_unmet",
+    "message": "La ricevuta è autentica, ma la richiesta req_01JG2K8W3N5P non è rimasta in casa: 2 destinazioni, non tutte locali.",
+    "remedy": "Non è un errore da aggirare: riporta alla persona l'id della richiesta e quello che dice la ricevuta.",
+    "details": {
+      "conditions": [
+        "local"
+      ]
+    }
+  }
+}

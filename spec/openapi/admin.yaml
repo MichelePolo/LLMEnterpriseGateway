@@ -116,6 +116,8 @@ tags:
     description: Recorded request and response payloads; every read is audited.
   - name: Chat
     description: The console chat, which calls the nodes with a short token (ADR-0036).
+  - name: Receipt keys
+    description: Public keys the nodes sign receipts with (ADR-0061), not implemented yet.
 
 paths:
   # ------------------------------------------------------------------ session
@@ -557,10 +559,131 @@ paths:
       operationId: revokeNode
       tags: [Installation]
       summary: Revoke a node token
-      description: The node keeps serving with its last snapshot but receives no new ones.
+      description: |
+        The node keeps serving with its last snapshot but receives no new ones. Its receipt
+        signing key is retired at the same moment (ADR-0061, phase 9.1).
       x-required-role: installation_admin
       responses:
         '204': {$ref: '#/components/responses/NoContent'}
+        '4XX': {$ref: '#/components/responses/Problem'}
+        default: {$ref: '#/components/responses/Problem'}
+  /installation/nodes/{node_id}/receipt-key/rotate:
+    parameters:
+      - name: node_id
+        in: path
+        required: true
+        schema: {$ref: '#/components/schemas/Id'}
+    post:
+      operationId: rotateNodeReceiptKey
+      tags: [Receipt keys]
+      summary: Ask a node for a new receipt signing key
+      description: |
+        Phase 9.1 (ADR-0061). The private key lives only on the node, so the node does the
+        work: at its next snapshot request, within about 30 seconds if it is connected, it
+        creates a new key, registers it and destroys the old one, which is retired at that
+        moment. Receipts signed before stay valid. Until then `receipt_key_rotation_requested`
+        is true on the node; asking again changes nothing.
+
+        It is also the way back for a node whose key was revoked: a node never replaces a
+        revoked key by itself. Answers `409 node_revoked` for a revoked node.
+      x-required-role: installation_admin
+      parameters:
+        - $ref: '#/components/parameters/ChangeReason'
+      responses:
+        '202':
+          description: Rotation requested; the node as it is now.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Node'}
+        '4XX': {$ref: '#/components/responses/Problem'}
+        default: {$ref: '#/components/responses/Problem'}
+  /installation/receipt-keys:
+    get:
+      operationId: listReceiptKeys
+      tags: [Receipt keys]
+      summary: Receipt signing keys of every node, with their state
+      description: |
+        Phase 9.1 (ADR-0061). The same keys as the public `GET /receipt-keys`, with the node
+        each one belongs to, newest first. Retired and revoked keys stay forever.
+      x-required-role: installation_admin
+      parameters:
+        - name: node_id
+          in: query
+          schema: {$ref: '#/components/schemas/Id'}
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: Keys, newest first.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ReceiptKeyPage'}
+        '4XX': {$ref: '#/components/responses/Problem'}
+        default: {$ref: '#/components/responses/Problem'}
+  /installation/receipt-keys/{kid}/revoke:
+    parameters:
+      - name: kid
+        in: path
+        required: true
+        description: RFC 7638 thumbprint of the key.
+        schema: {type: string, pattern: '^[A-Za-z0-9_-]{43}$'}
+    post:
+      operationId: revokeReceiptKey
+      tags: [Receipt keys]
+      summary: Revoke a receipt signing key that may have been copied
+      description: |
+        Phase 9.1 (ADR-0061). Not a rotation: from now on **no** receipt signed with this key
+        verifies, not even the old ones, because whoever holds the key can write any date.
+        It cannot be undone. An active key is also retired, and its node stops signing within
+        about 30 seconds; ask for a rotation once the node can be trusted again. A key already
+        retired can be revoked too. Revoking a revoked key changes nothing.
+
+        `reason` is public, in `GET /receipt-keys`; the free text of
+        `x-gateway-change-reason` goes only to the audit log.
+      x-required-role: installation_admin
+      parameters:
+        - $ref: '#/components/parameters/ChangeReason'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ReceiptKeyRevocation'}
+      responses:
+        '200':
+          description: The key, revoked.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ReceiptKey'}
+        '4XX': {$ref: '#/components/responses/Problem'}
+        default: {$ref: '#/components/responses/Problem'}
+  /receipt-keys:
+    get:
+      operationId: getReceiptKeySet
+      tags: [Receipt keys]
+      summary: Public keys that verify signed receipts, without login
+      description: |
+        Phase 9.1 (ADR-0061). A JWK Set (RFC 7517) with every key the nodes have ever signed
+        receipts with. Public, like the keys of an OIDC provider: whoever receives a receipt
+        verifies it without an account. It tells how many keys there were and when, never
+        the names or ids of the nodes.
+
+        `iat`, `exp` and `revoked` have the meaning of the historical keys of OpenID
+        Federation 1.0: `exp` is when the key was retired, and a receipt dated after it (60
+        seconds of tolerance) is not valid; with `revoked`, no receipt of that key is.
+        `iat` is informative: after a database restore it may be later than valid receipts.
+        How to verify a receipt: `docs/spec/inference-api.md#ricevuta-firmata`.
+      security: []
+      x-required-role: none
+      responses:
+        '200':
+          description: The keys, newest first.
+          headers:
+            Cache-Control:
+              description: Always `public, max-age=60`.
+              schema: {type: string}
+          content:
+            application/jwk-set+json:
+              schema: {$ref: '#/components/schemas/ReceiptKeySet'}
         '4XX': {$ref: '#/components/responses/Problem'}
         default: {$ref: '#/components/responses/Problem'}
   /installation/snapshot-signing-key:
@@ -3283,6 +3406,23 @@ components:
                 The node is a recipient of the provider credentials in the snapshot
                 (ADR-0032). False for nodes registered before snapshot 0.7: register them
                 again, with a new token, so that they can call providers with a credential.
+            receipt_key:
+              description: |
+                Phase 9.1 (ADR-0061). The active key the node signs receipts with; null while
+                it has none, and then its responses carry no signed receipt. Absent before
+                the control plane knows receipt keys.
+              oneOf:
+                - type: object
+                  required: [kid, registered_at]
+                  properties:
+                    kid:
+                      type: string
+                      description: RFC 7638 thumbprint of the public key.
+                    registered_at: {$ref: '#/components/schemas/Timestamp'}
+                - type: 'null'
+            receipt_key_rotation_requested:
+              type: boolean
+              description: An administrator asked for a new receipt key and the node has not registered it yet.
     NodeWithToken:
       allOf:
         - $ref: '#/components/schemas/Node'
@@ -3302,6 +3442,87 @@ components:
           items: {$ref: '#/components/schemas/Node'}
         next_cursor:
           type: [string, 'null']
+    ReceiptKey:
+      type: object
+      description: A key a node signs receipts with (ADR-0061). The private part never leaves the node.
+      required: [kid, node_id, node_name, status, registered_at]
+      properties:
+        kid:
+          type: string
+          description: RFC 7638 thumbprint of the public key, the `kid` of the receipts.
+        node_id: {$ref: '#/components/schemas/Id'}
+        node_name:
+          type: string
+        status:
+          type: string
+          enum: [active, retired, revoked]
+        registered_at: {$ref: '#/components/schemas/Timestamp'}
+        retired_at:
+          allOf: [{$ref: '#/components/schemas/Timestamp'}]
+          description: Absent while the key is active.
+        revoked_at:
+          allOf: [{$ref: '#/components/schemas/Timestamp'}]
+          description: Only for a revoked key.
+        revocation_reason: {$ref: '#/components/schemas/ReceiptKeyRevocationReason'}
+    ReceiptKeyPage:
+      type: object
+      required: [data, next_cursor]
+      properties:
+        data:
+          type: array
+          items: {$ref: '#/components/schemas/ReceiptKey'}
+        next_cursor:
+          type: [string, 'null']
+    ReceiptKeyRevocationReason:
+      type: string
+      enum: [compromised, unspecified]
+      description: Reason of a revocation, as OpenID Federation 1.0 names it. Public.
+    ReceiptKeyRevocation:
+      type: object
+      required: [reason]
+      properties:
+        reason: {$ref: '#/components/schemas/ReceiptKeyRevocationReason'}
+      additionalProperties: false
+    ReceiptKeySet:
+      description: JWK Set of the receipt signing keys, retired and revoked ones included, forever. The copy of `KeySet` in `spec/schemas/receipt/0.1/receipt.schema.json`.
+      type: object
+      required: [keys]
+      properties:
+        keys:
+          type: array
+          items:
+            type: object
+            required: [kty, crv, x, kid, use, iat]
+            properties:
+              kty: {const: OKP}
+              crv: {const: Ed25519}
+              x:
+                type: string
+                pattern: '^[A-Za-z0-9_-]{43}$'
+                description: Raw 32-byte public key, base64url.
+              kid:
+                type: string
+                pattern: '^[A-Za-z0-9_-]{43}$'
+                description: RFC 7638 thumbprint of the key.
+              use: {const: sig}
+              iat:
+                type: integer
+                minimum: 0
+                description: When the control plane registered the key, Unix seconds.
+              exp:
+                type: integer
+                minimum: 0
+                description: When the key was retired, Unix seconds. Absent for an active key, always present with `revoked`.
+              revoked:
+                type: object
+                required: [revoked_at, reason]
+                properties:
+                  revoked_at:
+                    type: integer
+                    minimum: 0
+                    description: Unix seconds.
+                  reason: {enum: [compromised, unspecified]}
+            dependentRequired: {revoked: [exp]}
 
     # ---------------------------------------------------------- organizations
     OrganizationStatus:
@@ -5532,6 +5753,13 @@ components:
         config_version:
           type: integer
           description: Version of the configuration snapshot in force, which tells which policies applied.
+        signed_receipt:
+          type: string
+          description: |
+            Phase 9.1 (ADR-0061). The signed receipt exactly as the client got it in
+            `x-gateway-receipt-jws`; verify it with the keys of `GET /receipt-keys`. Absent
+            when the node did not sign, and before usage event 0.1.7. The salt of the body
+            hash is only with the client.
     ReceiptAttempt:
       type: object
       required: [deployment_id, status]

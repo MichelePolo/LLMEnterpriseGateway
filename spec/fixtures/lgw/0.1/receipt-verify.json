@@ -1,0 +1,54 @@
+{
+  "schema_version": "0.1.6",
+  "ok": true,
+  "command": "receipt verify",
+  "lgw_version": "0.14.0",
+  "changed": false,
+  "exit_code": 0,
+  "result": {
+    "kid": "V7GH-eDKiK3pP8c-xbiGFFaFHuKox9nEXz-iqGkcGfs",
+    "key_status": "active",
+    "claims": {
+      "iss": "https://gateway.example.com",
+      "iat": 1798621200,
+      "jti": "req_01JG2K8W3N5P",
+      "org": "org_default01",
+      "prj": "prj_default01",
+      "key": "key_example0001",
+      "model": "assistente-clinico",
+      "dialect": "chat_completions",
+      "attempts": 2,
+      "local": true,
+      "translated": false,
+      "mode": "compatible",
+      "warnings": [
+        "parameter_dropped:generation.seed"
+      ],
+      "config": 57,
+      "body": {
+        "alg": "sha-256",
+        "hash": "KafiRDbXRYDMwu3uV4JSCnDlFFJWI4TUpIMjLF60U0Y"
+      },
+      "deployment": "dep_vllmclinico",
+      "constraints": {
+        "local": true,
+        "fallback": true,
+        "mode": "compatible"
+      }
+    },
+    "conditions": [
+      {
+        "name": "issuer",
+        "met": true
+      },
+      {
+        "name": "body",
+        "met": true
+      },
+      {
+        "name": "local",
+        "met": true
+      }
+    ]
+  }
+}

@@ -22,8 +22,8 @@ lavoro esplorativo dichiarato.
 
 ## Prossimo passo consigliato
 
-**La [9.1](#fase-91-ricevute-firmate), le ricevute firmate.** L'ADR è accettato: ora i
-contratti, poi il codice.
+**La [9.1](#fase-91-ricevute-firmate), le ricevute firmate.** ADR e contratti ci sono: ora il
+piano di controllo, poi il nodo.
 
 Scelte di Michele del 2026-12-30:
 
@@ -2013,9 +2013,19 @@ con le scelte di Michele:
 
 Il lavoro, in ordine:
 
-1. I contratti: la ricevuta firmata con i vettori di prova e l'implementazione di
-   riferimento, i due header, la registrazione della chiave, l'elenco pubblico, l'evento di
-   consumo 0.1.7, `lgw receipt verify`, le regole in [security.md](security.md).
+1. **Fatto il 2026-12-30.** I contratti: la
+   [ricevuta firmata](spec/inference-api.md#ricevuta-firmata) con i vettori di prova e
+   l'implementazione di riferimento, i due header, la
+   [registrazione della chiave](spec/configuration.md#chiavi-delle-ricevute-firmate), l'elenco
+   pubblico, l'evento di consumo 0.1.7, `lgw receipt verify`, le regole in
+   [security.md](security.md#ricevute-firmate). I vettori passano anche con PyJWT, joserfc,
+   jwcrypto e jose. Dettagli decisi qui, che l'ADR non dava:
+   - la ricevuta della chat non nomina la chiave, che contiene l'id dell'utente;
+   - quella di `count_tokens` lo dice, con un claim suo;
+   - il nodo cancella la parte privata di una chiave ritirata o revocata, e ne crea un'altra
+     solo se un admin chiede la rotazione;
+   - il nodo firma solo con un piano di controllo che conosce le chiavi, perché uno vecchio
+     rifiuterebbe i suoi eventi.
 2. Il piano di controllo: registrazione, stato, rotazione e revoca delle chiavi, elenco
    pubblico, `signed_receipt` nel ledger e nelle ricevute. Prima dei nodi, perché un piano di
    controllo vecchio rifiuterebbe l'evento nuovo.
