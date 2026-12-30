@@ -16,14 +16,14 @@ lavoro esplorativo dichiarato.
 | 6. MVP | Tutte le funzioni del perimetro del primo rilascio ([vision.md](vision.md#perimetro)), in sei sotto-fasi | Un criterio per sotto-fase (sotto) | Fatto il 2026-12-16 (6.3 provata con Google, 6.4 sul PC il 2026-12-14, 6.5 e 6.6 il 2026-12-16; xAI solo con un provider finto, la prova vera passa alla 7.6) |
 | 7. Primo rilascio | Aggiornamenti senza fermare il traffico, credenziali dall'Admin API, chat nella console, sicurezza, più nodi, pacchetto e guida d'installazione per agenti ([ADR-0030](adr/0030-installazione-eseguibile-da-un-agente.md)), misure finali, configurazione iniziale in locale con Ollama e le CLI di coding ([ADR-0052](adr/0052-configurazione-iniziale-in-locale.md)) | Un criterio per sotto-fase (sotto); il primo rilascio pubblico chiude la fase | Fatto il 2026-12-21 con la 0.5.0, il primo rilascio pubblico. Due prove di Michele, Codex nella prova con un agente (7.5) e xAI con la chiave vera (7.6), sono [rinviate](#prove-rinviate) dal 2026-12-30. Le tracce verso Bifrost sono fatte dal 2026-12-26 |
 | 8. Verificabilità | Vincoli dichiarati dall'applicazione e ricevuta di ogni richiesta ([ADR-0054](adr/0054-vincoli-della-richiesta-e-ricevuta.md)), prova di confinamento con `lgw confine` ([ADR-0055](adr/0055-prova-di-confinamento.md)), prove di capacità, operazioni da agente, inoltro dei campi sconosciuti | Un criterio per sotto-fase (sotto); un'applicazione reale usa vincoli e ricevute e passa la prova di confinamento nella sua CI | Fatto il 2026-12-30, scelta di Michele, che usa il gateway ogni giorno sul suo PC. Le cinque sotto-fasi sono uscite dalla 0.6.0 alla 0.10.0. La dimostrazione che parte dal README e il resto della prova sull'applicazione reale sono [rinviati](#prove-rinviate) |
-| 9. Fiducia e strumenti | Ricevute firmate, guardrail, gateway MCP | Un criterio per sotto-fase ([sotto](#fase-9-fiducia-e-strumenti)) | Prossima: parte dall'ADR della 9.1 |
+| 9. Fiducia e strumenti | Ricevute firmate, guardrail, gateway MCP | Un criterio per sotto-fase ([sotto](#fase-9-fiducia-e-strumenti)) | In corso: la 9.1 è partita con l'ADR 0061, accettato il 2026-12-30 |
 | 10. Azienda | Versioni e rollback della configurazione, proxy aziendali in uscita, SCIM | Un criterio per sotto-fase ([sotto](#fase-10-azienda)) | Da fare |
 | 11. Qualità ed efficienza | Cache semantica, routing per qualità misurata | Un criterio per sotto-fase ([sotto](#fase-11-qualità-ed-efficienza)) | Da fare |
 
 ## Prossimo passo consigliato
 
-**La [9.1](#fase-91-ricevute-firmate), le ricevute firmate.** Parte dal suo ADR, che risponde
-alle domande elencate nella sotto-fase; poi i contratti, poi il codice.
+**La [9.1](#fase-91-ricevute-firmate), le ricevute firmate.** L'ADR è accettato: ora i
+contratti, poi il codice.
 
 Scelte di Michele del 2026-12-30:
 
@@ -1994,8 +1994,8 @@ tre passi in più:
 
 Le sotto-fasi vanno in quest'ordine: la prima è la più piccola e completa la 8, la seconda
 accende la catena dei filtri, la terza è la più grande. Ognuna parte da un ADR, poi i
-contratti, poi il codice. Le domande scritte qui sono quelle a cui l'ADR deve rispondere,
-non scelte già fatte.
+contratti, poi il codice. Le domande scritte nella 9.2 e nella 9.3 sono quelle a cui l'ADR
+deve rispondere, non scelte già fatte.
 
 ### Fase 9.1: ricevute firmate
 
@@ -2003,25 +2003,27 @@ Oggi chi legge una ricevuta si fida del gateway, o di chi gliela passa. Con una 
 ha la chiave pubblica verifica una ricevuta anche dopo, e senza chiedere niente al gateway.
 Era rinviata nell'[ADR-0054](adr/0054-vincoli-della-richiesta-e-ricevuta.md#alternative-considerate).
 
-**Si parte da:** `x-gateway-receipt` su ogni risposta, le ricevute nel ledger e la firma
-Ed25519 degli snapshot ([ADR-0020](adr/0020-firma-snapshot-e-credenziale-dei-nodi.md)).
+**Decisa** con l'[ADR-0061](adr/0061-ricevute-firmate.md), scritto e accettato il 2026-12-30
+con le scelte di Michele:
 
-**Domande per l'ADR:**
+- la chiave privata nasce sul nodo e resta sul suo disco; il nodo registra la pubblica;
+- la ricevuta firmata è un JWS autonomo, nell'header `x-gateway-receipt-jws` e nel ledger;
+- si lega al corpo della richiesta con un'impronta, e il sale va solo al client;
+- le chiavi pubbliche, anche quelle ritirate, stanno a un indirizzo senza login.
 
-- **Che cosa si firma.** L'header di oggi non dice di quale richiesta parla, né quando è
-  stata servita. Senza, una ricevuta vera si può presentare per un'altra richiesta. Va
-  deciso anche se legarla al corpo della richiesta con un hash.
-- **Lo streaming.** L'header parte prima della risposta: la firma non può coprire il testo
-  generato né gli avvisi tardivi, che stanno solo nell'evento di consumo.
-- **La chiave del nodo.** Oggi il nodo ricava la sua chiave dal token, che il piano di
-  controllo ha visto ([ADR-0032](adr/0032-credenziali-dei-provider-iniettate-dal-nodo.md)).
-  Va deciso dove nasce quella che firma le ricevute: se il piano di controllo la conosce,
-  può scriverne di false.
-- **La rotazione.** Una ricevuta di ieri deve restare valida dopo il cambio di chiave o la
-  revoca del nodo. La rotazione con due chiavi manca anche agli snapshot.
-- **Il formato,** da uno standard aperto (invariante 8), e il comando che verifica.
-- **Che cosa la firma non prova.** Dice che il nodo ha dichiarato quei fatti, non che cosa
-  il provider ha fatto dei dati. Va scritto in [security.md](security.md).
+Il lavoro, in ordine:
+
+1. I contratti: la ricevuta firmata con i vettori di prova e l'implementazione di
+   riferimento, i due header, la registrazione della chiave, l'elenco pubblico, l'evento di
+   consumo 0.1.7, `lgw receipt verify`, le regole in [security.md](security.md).
+2. Il piano di controllo: registrazione, stato, rotazione e revoca delle chiavi, elenco
+   pubblico, `signed_receipt` nel ledger e nelle ricevute. Prima dei nodi, perché un piano di
+   controllo vecchio rifiuterebbe l'evento nuovo.
+3. Il nodo: la chiave su disco, la registrazione, la firma in tutti i dialetti.
+4. `lgw receipt verify`.
+5. La console, con le chiavi dei nodi e i comandi per ruotarle e revocarle, e la guida d'uso
+   con un esempio per SDK.
+6. La prova del criterio di uscita e la misura del costo nel nodo.
 
 **Criterio di uscita:** in CI, la ricevuta di una risposta vera si verifica con la sola
 chiave pubblica e senza rete. Un campo cambiato la rende non valida. Una ricevuta firmata
