@@ -1,8 +1,8 @@
 # ADR-0060: Tracce per tentativo sul PC dello sviluppatore
 
-- **Stato:** Proposto
+- **Stato:** Accettato
 - **Data:** 2026-12-30
-- **Decisori:** manutentore del progetto, in attesa di revisione
+- **Decisori:** Michele Polo (scelta del 2026-12-30)
 
 ## Contesto
 
