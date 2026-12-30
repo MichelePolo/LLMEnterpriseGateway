@@ -16,6 +16,7 @@ identificatori. Se un concetto non è qui, aggiungilo prima di usarlo.
 | Capacità osservata | `observed_capabilities` | Esito di una prova di capacità su un deployment (`passed`, `failed`, `inconclusive`), con data, versione e nodo; entra nel piano solo quando l'admin lo applica ([ADR-0056](adr/0056-prove-di-capacita.md)) |
 | Catalogo | `Catalog` | Registro di provider, deployment, modelli logici, capacità, listini e stato di salute |
 | Chiave (API key) | `ApiKey` | Credenziale di un software esterno; appartiene sempre a un progetto, mai a una persona |
+| Chiave delle ricevute | `ReceiptKey` | Coppia Ed25519 con cui un nodo firma le ricevute. Nasce sul nodo e la parte privata non ne esce; il piano di controllo pubblica quella pubblica, anche dopo il ritiro ([ADR-0061](adr/0061-ricevute-firmate.md)) |
 | Circuit breaker | `CircuitBreaker` | Interruttore che esclude temporaneamente un deployment dopo errori ripetuti. Non ancora nel nodo ([ADR-0028](adr/0028-salute-dei-provider-dal-ledger.md)) |
 | Config Distributor | `config-distributor` | Compila lo stato desiderato in snapshot e li distribuisce ai nodi del piano dati |
 | Crypto-shredding | - | Cancellazione dei payload di un'organizzazione distruggendone la chiave di cifratura |
@@ -45,6 +46,7 @@ identificatori. Se un concetto non è qui, aggiungilo prima di usarlo.
 | Proxy fidato | `trusted_proxies` | Rete di un reverse proxy davanti al piano di controllo, da cui si accetta l'indirizzo del client scritto nell'intestazione scelta dall'installazione, `X-Forwarded-For` o `Forwarded` ([ADR-0040](adr/0040-ip-del-client-e-limiti-sul-login.md), [ADR-0041](adr/0041-intestazione-dell-indirizzo-del-client.md)) |
 | Regole di uscita | `egress` | Destinazioni che i provider ospitati in casa e gli identity provider possono raggiungere: indirizzi pubblici sì, privati solo dalla lista dell'installazione, metadati del cloud mai; si controllano a ogni connessione ([ADR-0038](adr/0038-controlli-di-rete-a-ogni-connessione.md)) |
 | Ricevuta | `x-gateway-receipt` | Quello che il gateway ha fatto con una richiesta: destinazioni tentate, località, traduzione, avvisi, versione della configurazione ([ADR-0054](adr/0054-vincoli-della-richiesta-e-ricevuta.md)) |
+| Ricevuta firmata | `x-gateway-receipt-jws` | La ricevuta come JWT firmato dal nodo, con l'id della richiesta e un'impronta del corpo: chi ha le chiavi pubbliche la verifica senza rete e senza accesso al gateway ([ADR-0061](adr/0061-ricevute-firmate.md), fase 9.1) |
 | Rotta | `Route` | Regola che associa un modello logico a una lista ordinata o pesata di deployment, con fallback |
 | Sentinella | `sentinel` | Il container della prova di confinamento che fa da DNS, inoltra le connessioni al gateway e registra ogni altro tentativo ([lgw.md](spec/lgw.md#la-sentinella)) |
 | Slot | `slot` | Uno dei due posti, `a` e `b`, in cui gira il nodo di un host, ciascuno con il suo Bifrost e le sue porte. All'aggiornamento il nodo nuovo parte nello slot libero e il vecchio si ritira quando il nuovo è pronto ([ADR-0043](adr/0043-installazione-di-produzione-con-caddy-e-slot.md)) |

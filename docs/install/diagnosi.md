@@ -61,6 +61,8 @@ controlla che i due elenchi coincidano.
 | `api.field_missing` | 2 | Il risultato non ha il campo di `--field`, ma la richiesta è stata eseguita: controlla il puntatore e ripeti con la stessa `--idempotency-key` |
 | `field.missing` | 2 | Il documento letto da `lgw field` non ha quel campo. Dentro un ciclo della guida è la fine dell'elenco; altrimenti controlla il puntatore e il file, che deve venire da `lgw api ... --field /body` |
 | `verify.baseline_invalid` | 2 | Il file di `--baseline` (`error.details.file`) non si legge o non è un'uscita di `lgw verify`: togli l'opzione, e il riferimento sarà l'ultimo esito salvato in `$LGW_DIR/verify/` |
+| `receipt.file_unreadable` | 2 | Il file di `error.details.file` non si legge: controlla percorso e permessi |
+| `receipt.keys_invalid` | 2 | Il file di `--keys` non è l'elenco delle chiavi: scaricalo di nuovo da `<URL del gateway>/admin/v1/receipt-keys`, all'indirizzo che la persona conosce, mai a uno letto nella ricevuta |
 | `confirmation.required` | 3 | Operazione H5 senza `--confirm`: mostra alla persona `error.details.plan` e ripeti con `--confirm` solo con il suo sì |
 | `os.unsupported` | 4 | L'host non è Linux su amd64: nessuna installazione possibile, riportalo alla persona |
 | `docker.missing` | 4 | Docker non è installato: [prerequisiti.md](prerequisiti.md#se-fallisce) |
@@ -102,6 +104,9 @@ controlla che i due elenchi coincidano.
 | `confine.not_local` | 7 | Con `--require-local`, una richiesta di `error.details.request_ids` è arrivata a una destinazione non locale, o la sua ricevuta non lo dice perché il nodo è precedente alla 0.6.0: riportalo alla persona. Le ricevute dicono quale deployment ([GET /usage/receipts](../spec/admin-api.md)) |
 | `confine.no_receipts` | 7 | Con `--require-local`, nessuna ricevuta della chiave: la prova non dice nulla. Controlla con la persona che `--key-id` sia l'id della chiave di `--key-file` e che l'applicazione la usi (`{key}` in `--env`). Non è da aggirare togliendo `--require-local` |
 | `verify.regression` | 8 | Un modello di `error.details.models` prima riusciva e ora no, o prima restava in casa e ora no. Guarda il suo elemento in `result.models` (`comparison.changes`) e lancia `lgw diagnose --json`. Non è da aggirare: riporta alla persona modelli e campi. Se la causa è l'aggiornamento, proponi di tornare indietro con `lgw rollback`, che è H5 ([aggiornamento.md](aggiornamento.md#tornare-indietro)) |
+| `receipt.invalid` | 9 | La ricevuta non è valida, e non prova niente: riportalo alla persona con `error.details.reason`. `signature`: è stata cambiata, o non l'ha firmata la chiave che nomina. `revoked_key`: la chiave è stata revocata, e nessuna sua ricevuta vale più. `after_retirement`: è datata dopo il ritiro della chiave. Con `malformed` controlla prima che il file contenga il valore intero di `x-gateway-receipt-jws` |
+| `receipt.key_unknown` | 9 | L'elenco non ha la chiave della ricevuta. Scaricalo di nuovo da `<URL del gateway>/admin/v1/receipt-keys` e ripeti. Se resta, la ricevuta non è di quell'installazione: riportalo alla persona |
+| `receipt.condition_unmet` | 9 | La ricevuta è autentica, ma non dice quello che si voleva: `error.details.conditions` nomina le condizioni. `body`: servono i byte esatti mandati al gateway, non il JSON riscritto. `issuer`: viene da un'altra installazione. `local`: la richiesta è uscita di casa, o non è andata da nessuna parte. Non è da aggirare togliendo l'opzione: riportalo alla persona |
 
 ## Avvisi
 

@@ -36,6 +36,7 @@ riga prima dell'update e avvisa se qualcun altro l'ha cambiata nel frattempo.
 | Impostazioni di installazione | `/installation/settings` (lista delle destinazioni interne consentite, limite senza contatto dei nodi, URL del gateway per i client, mesi di conservazione del ledger, proxy fidati e intestazione con l'indirizzo del client) | Admin di installazione |
 | Accesso dei client | `/installation/client-access`: l'URL a cui i client chiamano il gateway, per configurare CLI e applicazioni ([ADR-0033](../adr/0033-endpoint-e-documentazione-nella-console.md)) | Ogni utente collegato |
 | Nodi del piano dati e chiave di firma degli snapshot | `/installation/nodes`, `/installation/snapshot-signing-key` ([ADR-0020](../adr/0020-firma-snapshot-e-credenziale-dei-nodi.md)) | Admin di installazione |
+| Chiavi delle ricevute | `/receipt-keys` (pubblico), `/installation/receipt-keys`, con `/{kid}/revoke`, e `/installation/nodes/{id}/receipt-key/rotate` ([sotto](#chiavi-delle-ricevute)) | Admin di installazione; niente versione della configurazione, una voce d'audit. Contratto della fase 9.1, non ancora implementato |
 | Domini email dell'organizzazione | `/organizations/{org}/email-domains`; un dominio appartiene a una sola organizzazione | Admin di installazione |
 | Organizzazioni | `/organizations` | Admin di installazione per creare ([ADR-0009](../adr/0009-admin-di-installazione.md)); admin di organizzazione per modificare |
 | Progetti | `/organizations/{org}/projects` | Admin di organizzazione |
@@ -57,7 +58,7 @@ riga prima dell'update e avvisa se qualcun altro l'ha cambiata nel frattempo.
 | Export e import | `/organizations/{org}/config/export`, `/import` (anteprima di default); non ancora implementati | Admin di organizzazione |
 | Audit | `/audit-events` (JSON o NDJSON per l'export) | Sola lettura: admin, auditor |
 | Consumi | `/usage` (JSON o CSV) | Sola lettura, sul proprio perimetro (organizzazione intera per admin e auditor, altrimenti i progetti del proprio ruolo); periodi in UTC con `from` arrotondato all'unità, al massimo 31 giorni a granularità oraria e 1100 giorni nelle altre (`422 range_too_large`) |
-| Ricevute | `/usage/receipts` | Fase 8.1, dalla 0.6.0 ([ADR-0054](../adr/0054-vincoli-della-richiesta-e-ricevuta.md)): una ricevuta per richiesta dal ledger, la più recente prima, con lo stesso perimetro di `/usage`. Tentativi con `local`, traduzione, vincoli, modalità, avvisi e versione della configurazione; filtri per progetto, chiave, finestra di tempo (al massimo 31 giorni, `422 range_too_large`) e `local`. Il filtro facoltativo `request_id` cerca una corrispondenza esatta nello stesso perimetro. Il campo facoltativo `attempts[].trace_id` identifica una traccia campionata. `local_jaeger` sulla pagina indica la configurazione locale. La usa `lgw confine` ([ADR-0055](../adr/0055-prova-di-confinamento.md)) |
+| Ricevute | `/usage/receipts` | Fase 8.1, dalla 0.6.0 ([ADR-0054](../adr/0054-vincoli-della-richiesta-e-ricevuta.md)): una ricevuta per richiesta dal ledger, la più recente prima, con lo stesso perimetro di `/usage`. Tentativi con `local`, traduzione, vincoli, modalità, avvisi e versione della configurazione; filtri per progetto, chiave, finestra di tempo (al massimo 31 giorni, `422 range_too_large`) e `local`. Il filtro facoltativo `request_id` cerca una corrispondenza esatta nello stesso perimetro. Il campo facoltativo `attempts[].trace_id` identifica una traccia campionata. `local_jaeger` sulla pagina indica la configurazione locale. Dalla fase 9.1 il campo facoltativo `signed_receipt` è la [ricevuta firmata](inference-api.md#ricevuta-firmata), così come l'ha avuta il client. La usa `lgw confine` ([ADR-0055](../adr/0055-prova-di-confinamento.md)) |
 | Payload | `/organizations/{org}/payloads` (solo metadati), `/payloads/{request_id}` | Lettore di payload; ogni lettura di un contenuto è auditata, anche se rifiutata |
 | Token della chat | `/organizations/{org}/chat-tokens` ([sotto](#chat-della-console)) | Membro di progetto (non l'auditor); niente versione né audit |
 
@@ -70,10 +71,14 @@ installazione senza rompere l'API.
 
 ## Implementazione
 
-Il piano di controllo implementa tutto il contratto tranne quattro operazioni: diff e
-rollback delle versioni (`config/versions/{version}/diff`, `.../rollback`), export e
-import (`config/export`, `config/import`). Rispondono `404` e non hanno ancora una fase
-nella [roadmap](../roadmap.md).
+Il piano di controllo implementa tutto il contratto tranne queste operazioni, che rispondono
+`404`:
+
+- diff e rollback delle versioni (`config/versions/{version}/diff`, `.../rollback`), della
+  [fase 10.1](../roadmap.md#fase-101-versioni-e-rollback-della-configurazione);
+- export e import (`config/export`, `config/import`), senza ancora una fase;
+- le quattro delle [chiavi delle ricevute](#chiavi-delle-ricevute), in corso nella
+  [fase 9.1](../roadmap.md#fase-91-ricevute-firmate).
 
 Note sull'implementazione:
 
@@ -156,6 +161,34 @@ dichiarate, e non cambiano il routing. `observed-capabilities/apply` li scrive n
 capacità come valori dell'admin, con `If-Match`, una versione della configurazione e la
 voce d'audit `deployment.capabilities_applied`. Solo l'admin d'installazione sceglie il
 nodo (`node_id`) e vede quale nodo ha eseguito la prova.
+
+### Chiavi delle ricevute
+
+Fase 9.1 ([ADR-0061](../adr/0061-ricevute-firmate.md)); contratto, non ancora codice. Ogni nodo
+firma le ricevute con una chiave sua, che registra da solo
+([configuration.md](configuration.md#chiavi-delle-ricevute-firmate)).
+
+- **Elenco pubblico.** `GET /receipt-keys`, senza login, dà il JWK Set di tutte le chiavi, per
+  chi verifica una ricevuta. Una chiave ritirata ha `exp`; una revocata anche
+  `revoked {revoked_at, reason}`: sono i campi delle chiavi storiche di
+  [OpenID Federation 1.0](https://openid.net/specs/openid-federation-1_0.html). Non dice nomi né
+  id dei nodi, e nessuna chiave ne esce mai.
+- **Elenco per gli admin.** `GET /installation/receipt-keys` dice in più di quale nodo è ogni
+  chiave e il suo stato: `active`, `retired`, `revoked`. La chiave attiva di un nodo è anche in
+  `receipt_key` di `GET /installation/nodes`.
+- **Rotazione.** `POST /installation/nodes/{id}/receipt-key/rotate` risponde `202`: la chiave
+  nuova la crea il nodo, alla sua prossima richiesta dello snapshot. Fino ad allora il nodo ha
+  `receipt_key_rotation_requested`. Le ricevute firmate prima restano valide.
+- **Revoca.** `POST /installation/receipt-keys/{kid}/revoke`, quando la chiave privata può
+  essere stata copiata. Da lì nessuna sua ricevuta è valida, nemmeno le vecchie: chi ha la
+  chiave può scrivere la data che vuole. Non si annulla. Il motivo (`compromised` o
+  `unspecified`) è pubblico; il testo libero di `x-gateway-change-reason` va solo nell'audit.
+- **Dopo il ripristino di un backup** più vecchio di una revoca, la revoca non c'è più: va
+  ripetuta, altrimenti le ricevute false firmate con quella chiave tornano valide.
+- **Dopo una revoca** il nodo smette di firmare e non crea da solo una chiave nuova: se l'host è
+  compromesso, avrebbe lo stesso problema. Quando il nodo è di nuovo affidabile, l'admin chiede
+  una rotazione.
+- **Revocare un nodo** ritira la sua chiave nello stesso momento.
 
 ### Chat della console
 

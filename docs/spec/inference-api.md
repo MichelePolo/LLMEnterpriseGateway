@@ -159,7 +159,9 @@ Il nodo lo dà solo alla console, e solo dove serve alla chat:
 - le risposte portano `Access-Control-Allow-Origin` e `Access-Control-Expose-Headers:
   x-gateway-request-id, request-id, retry-after, x-gateway-receipt`, e tutte quelle di
   questi percorsi `Vary: Origin`;
-- `x-gateway-constraints` e `x-gateway-receipt` sono nelle liste dalla 0.6.0.
+- `x-gateway-constraints` e `x-gateway-receipt` sono nelle liste dalla 0.6.0;
+  `x-gateway-receipt-jws` e `x-gateway-receipt-salt` ci entrano quando il nodo firma le
+  ricevute (fase 9.1);
 - mai `Access-Control-Allow-Credentials`: il token viaggia in un header, mai in un cookie.
 
 Le altre origini e gli altri percorsi non ricevono intestazioni CORS: il browser blocca la
@@ -256,6 +258,8 @@ un numero intero di secondi, mai una data, come richiesto da Claude Code.
 | `retry-after` | Errori con un tempo d'attesa noto | Secondi interi |
 | `x-should-retry` | Ogni errore del dialetto Anthropic | `true` o `false`, deciso dal gateway dalla ritentabilità dell'errore |
 | `x-gateway-receipt` | Fase 8.1: ogni risposta per cui il gateway ha calcolato un piano, errori compresi | La [ricevuta](#ricevuta) |
+| `x-gateway-receipt-jws` | Fase 9.1, non ancora nel nodo: ogni risposta con la ricevuta, salvo l'anteprima, da un nodo con una chiave registrata | La [ricevuta firmata](#ricevuta-firmata) |
+| `x-gateway-receipt-salt` | Insieme a `x-gateway-receipt-jws` | Il [sale](#ricevuta-firmata) dell'impronta del corpo |
 
 Gli header del provider non arrivano mai al client, nemmeno in inoltro fedele: niente
 `anthropic-ratelimit-*` né `x-ratelimit-*`. Il segnale per riprovare è `retry-after`. Un
@@ -479,6 +483,105 @@ sulla risposta (schema
 con `GET /usage/receipts` dell'[Admin API](admin-api.md). Lo span di ogni tentativo porta
 `lgw.attempt.local`, e quello della richiesta, quando ci sarà, gli attributi
 `lgw.receipt.*` ([observability.md](../observability.md#tracce-e-metriche)).
+
+### Ricevuta firmata
+
+**Fase 9.1** ([ADR-0061](../adr/0061-ricevute-firmate.md)). Questo è il contratto; il nodo
+non la scrive ancora. La ricevuta dice che cosa ha fatto il gateway a chi si fida di chi
+gliela mostra. Quella firmata lo dice anche a chi non si fida: chi ha le chiavi pubbliche la
+verifica dopo, senza rete e senza accesso al gateway.
+
+L'header `x-gateway-receipt-jws` contiene un JWT (RFC 7519) in serializzazione compatta,
+firmato EdDSA su Ed25519 (RFC 8037) dal nodo. Contratto:
+[receipt.schema.json](../../spec/schemas/receipt/0.1/receipt.schema.json); implementazione di
+riferimento: [receipt.py](../../spec/tools/receipt.py);
+[casi di prova](../../spec/fixtures/receipt/0.1/receipts.json), uno o più per ogni motivo di
+rifiuto.
+
+**Header del JWT.** Esattamente `{"alg": "EdDSA", "typ": "lgw-receipt+jwt", "kid": <impronta
+della chiave>}`. L'impronta è quella della RFC 7638.
+
+**Claims.**
+
+| Claim | Contenuto |
+| --- | --- |
+| `iss` | L'URL pubblico dell'installazione (`installation.chat.issuer` dello snapshot) |
+| `iat` | Quando il nodo ha firmato, in secondi Unix, con il suo orologio |
+| `jti` | L'id della richiesta, lo stesso di `x-gateway-request-id` |
+| `org`, `prj` | Organizzazione e progetto |
+| `key` | La chiave. Manca per la chat della console: l'identificativo che il ledger usa al suo posto (`cht_…`) contiene l'id di una persona, e la ricevuta è fatta per essere consegnata ad altri |
+| `model`, `dialect` | Il modello logico chiesto e il dialetto |
+| `count_tokens` | `true` su `/v1/messages/count_tokens`, assente altrove: anche lì il prompt può arrivare a un provider, ma nessuno ha chiesto una risposta |
+| `attempts`, `local`, `translated`, `mode`, `warnings`, `warnings_omitted`, `config`, `deployment` | Gli stessi fatti della [ricevuta](#ricevuta), con le stesse regole |
+| `constraints` | I vincoli di `x-gateway-constraints`, normalizzati, se c'erano |
+| `body` | `{"alg": "sha-256", "hash": …}`: l'impronta del corpo, spiegata più avanti |
+
+Non c'è `exp`: una ricevuta è un fatto e non scade.
+
+**Quando c'è.** Su ogni risposta che porta `x-gateway-receipt`, errori e streaming compresi, in
+tutti i dialetti. Manca:
+
+- nell'anteprima: «zero tentativi, tutto in casa» firmato sembrerebbe la prova di una
+  richiesta mai servita;
+- finché il nodo non ha una chiave registrata, o dopo che è stata ritirata
+  ([configuration.md](configuration.md#chiavi-delle-ricevute-firmate));
+- da un nodo senza piano di controllo o senza cartella dati, come in sviluppo.
+
+**Quanto è lunga.** Al massimo 2048 caratteri: alcuni proxy rifiutano le risposte con troppi
+header. Se non ci sta, il nodo toglie gli avvisi a partire dall'ultimo e li conta in
+`warnings_omitted`, quindi l'elenco può essere più corto di quello di `x-gateway-receipt`.
+Senza avvisi occupa circa 700 caratteri. Se non ci sta nemmeno così, per esempio con un URL
+pubblico di centinaia di caratteri, il nodo non la manda e lo scrive nel log.
+
+**Il legame con il corpo.** `body.hash` è il base64url di `SHA-256(sale ‖ corpo)`: i 32 byte
+del sale, poi i byte del corpo come sono arrivati al nodo. Il sale è casuale, nuovo a ogni
+richiesta, e sta solo nell'header `x-gateway-receipt-salt`, in base64url senza riempimento
+(43 caratteri). Il gateway non lo conserva. Chi vuole provare che una ricevuta parla di un
+documento conserva la ricevuta, il sale e i byte esatti che ha mandato: lo stesso JSON scritto
+con altri spazi ha un'altra impronta.
+
+**Le chiavi pubbliche.** `GET /admin/v1/receipt-keys`, senza login: un JWK Set (RFC 7517) con
+tutte le chiavi, anche quelle ritirate ([admin-api.md](admin-api.md#chiavi-delle-ricevute)).
+Chi verifica lo scarica dall'indirizzo che conosce e lo conserva. Non segue mai un indirizzo
+letto nella ricevuta, e nemmeno `iss`: un falsario ci scriverebbe il suo.
+
+**Come si verifica.** Con `lgw receipt verify` ([lgw.md](lgw.md#lgw-receipt-verify)), oppure
+con una libreria JOSE e questi passi. L'ordine decide il motivo:
+
+| # | Condizione | Motivo |
+| --- | --- | --- |
+| 1 | Tre parti base64url; header e claims sono oggetti JSON | `malformed` |
+| 2 | Header con esattamente `alg`, `typ` e `kid`; `typ` è `lgw-receipt+jwt`; `alg` è `EdDSA`, o `Ed25519`, il nome nuovo della stessa firma (RFC 9864) | `header` |
+| 3 | `kid` tra le chiavi dell'elenco | `unknown_key` |
+| 4 | La chiave non ha `revoked` | `revoked_key` |
+| 5 | Firma valida con quella chiave | `signature` |
+| 6 | Claims validi per lo schema. Un claim sconosciuto si ignora: può venire da una versione più nuova | `claims` |
+| 7 | Se la chiave ha `exp`, `iat` al massimo 60 secondi dopo `exp` | `after_retirement` |
+
+Se tutto passa la ricevuta è autentica. Poi si controlla quello che interessa a chi verifica:
+
+| # | Condizione | Motivo |
+| --- | --- | --- |
+| 8 | `iss` è l'installazione attesa, carattere per carattere | `issuer` |
+| 9 | L'impronta di sale e corpo è `body.hash` | `body` |
+| 10 | Per «è rimasta in casa»: `attempts` è almeno 1 | `no_attempts` |
+| 11 | Per «è rimasta in casa»: `local` è vero | `not_local` |
+
+- Il punto 10 serve perché `local` è vero anche con zero tentativi: la richiesta non è andata
+  da nessuna parte, e quindi non prova dove vanno i dati.
+- `iat` della chiave non si confronta con quello della ricevuta: dopo il ripristino di un
+  backup una chiave può risultare registrata più tardi delle ricevute che ha firmato.
+- Le librerie JOSE fanno i passi 1, 2, 3 e 5. I passi 4 e 7 restano a chi verifica: `exp` e
+  `revoked` stanno nella chiave, non nel token.
+
+**Dove finisce.** L'evento di consumo la porta in `signed_receipt` (schema
+[0.1.7](../../spec/schemas/events/0.1/usage.schema.json)), così com'è uscita, e
+`GET /usage/receipts` la restituisce. Il sale non c'è. `count_tokens` ha la ricevuta firmata
+nella risposta ma non nel ledger, perché non produce un evento; una prova di capacità non ne
+ha, perché nessuna risposta va a un client.
+
+**Che cosa non prova.** L'elenco è in [security.md](../security.md#ricevute-firmate): fra
+l'altro, che la configurazione sia vera e che cosa ha risposto il modello.
 
 ### Anteprima
 

@@ -1,0 +1,64 @@
+{
+  "specversion": "1.0",
+  "id": "evt_7e1f4a52-0c9d-4b83-9a6e-2d5c8b1f0e47",
+  "source": "/gateway/node-1",
+  "type": "lgw.usage.recorded",
+  "time": "2026-12-30T09:00:02.310Z",
+  "datacontenttype": "application/json",
+  "dataschema": "https://github.com/MichelePolo/LLMEnterpriseGateway/spec/schemas/events/0.1/usage.schema.json",
+  "subject": "req_01JG2K8W3N5P",
+  "data": {
+    "request_id": "req_01JG2K8W3N5P",
+    "config_version": 57,
+    "tenant": {
+      "organization_id": "org_default01",
+      "project_id": "prj_default01",
+      "api_key_id": "key_example0001"
+    },
+    "model": "assistente-clinico",
+    "deployment": {
+      "id": "dep_vllmclinico",
+      "provider_family": "vllm",
+      "upstream_model": "qwen4-32b"
+    },
+    "dialect": "chat_completions",
+    "stream": false,
+    "constraints": {
+      "local": true,
+      "fallback": true,
+      "mode": "compatible"
+    },
+    "warnings": [
+      {
+        "code": "parameter_dropped",
+        "field": "generation.seed"
+      }
+    ],
+    "usage": {
+      "input_tokens": 812,
+      "output_tokens": 164,
+      "source": "provider"
+    },
+    "outcome": {
+      "status": "success",
+      "stop_reason": "end_turn"
+    },
+    "attempts": [
+      {
+        "deployment_id": "dep_ollamaclinico",
+        "status": "error",
+        "error_category": "timeout",
+        "local": true
+      },
+      {
+        "deployment_id": "dep_vllmclinico",
+        "status": "success",
+        "local": true
+      }
+    ],
+    "timing": {
+      "duration_ms": 31840
+    },
+    "signed_receipt": "eyJhbGciOiJFZERTQSIsInR5cCI6Imxndy1yZWNlaXB0K2p3dCIsImtpZCI6IlY3R0gtZURLaUszcFA4Yy14YmlHRkZhRkh1S294OW5FWHotaXFHa2NHZnMifQ.eyJpc3MiOiJodHRwczovL2dhdGV3YXkuZXhhbXBsZS5jb20iLCJpYXQiOjE3OTg2MjEyMDAsImp0aSI6InJlcV8wMUpHMks4VzNONVAiLCJvcmciOiJvcmdfZGVmYXVsdDAxIiwicHJqIjoicHJqX2RlZmF1bHQwMSIsImtleSI6ImtleV9leGFtcGxlMDAwMSIsIm1vZGVsIjoiYXNzaXN0ZW50ZS1jbGluaWNvIiwiZGlhbGVjdCI6ImNoYXRfY29tcGxldGlvbnMiLCJhdHRlbXB0cyI6MiwibG9jYWwiOnRydWUsInRyYW5zbGF0ZWQiOmZhbHNlLCJtb2RlIjoiY29tcGF0aWJsZSIsIndhcm5pbmdzIjpbInBhcmFtZXRlcl9kcm9wcGVkOmdlbmVyYXRpb24uc2VlZCJdLCJjb25maWciOjU3LCJib2R5Ijp7ImFsZyI6InNoYS0yNTYiLCJoYXNoIjoiS2FmaVJEYlhSWURNd3UzdVY0SlNDbkRsRkZKV0k0VFVwSU1qTEY2MFUwWSJ9LCJkZXBsb3ltZW50IjoiZGVwX3ZsbG1jbGluaWNvIiwiY29uc3RyYWludHMiOnsibG9jYWwiOnRydWUsImZhbGxiYWNrIjp0cnVlLCJtb2RlIjoiY29tcGF0aWJsZSJ9fQ.LktlW5lhcP9UNf2CANZZxc2vkjwqb8tQWWS6hBpsykkd-uqgjXQ-KZ-ijyrgn_MzfFPWSlJ2ulMrEJmM9W-uCA"
+  }
+}

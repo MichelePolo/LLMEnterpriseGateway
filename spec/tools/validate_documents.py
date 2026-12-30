@@ -26,6 +26,12 @@ Ripete i vettori di prova del token della chat (spec/fixtures/chat/0.1/tokens.js
 con l'implementazione di riferimento spec/tools/chat_token.py: ognuno deve essere accettato o
 rifiutato con il motivo scritto nel vettore.
 
+Fa lo stesso con la ricevuta firmata (spec/fixtures/receipt/0.1, ADR-0061) e
+spec/tools/receipt.py: le ricevute, con almeno un vettore per ogni motivo di rifiuto, e le
+prove di possesso con cui un nodo registra la sua chiave. Controlla l'impronta delle chiavi con
+l'esempio della RFC 8037, che la ricevuta dell'evento d'esempio dica le stesse cose
+dell'evento, e che la copia di KeySet in admin.yaml sia quella dello schema.
+
 Ripete allo stesso modo i vettori dell'header x-gateway-constraints
 (spec/fixtures/constraints/0.1/vectors.json, ADR-0054) con spec/tools/constraints.py, valida
 gli esempi dell'anteprima (spec/fixtures/plan/0.1) e controlla che le copie di
@@ -53,6 +59,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from snapshot_secrets import FIXTURE_NODES, PROVIDER_TEST_TYP, open_secrets  # noqa: E402
 import chat_token  # noqa: E402
 import constraints  # noqa: E402
+import receipt  # noqa: E402
 import capability_tests  # noqa: E402
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -81,6 +88,13 @@ SECRETS = [
     ("spec/schemas/snapshot/0.11/secrets.schema.json", "spec/fixtures/snapshot/0.11/*.json"),
 ]
 CHAT_TOKENS = "spec/fixtures/chat/0.1/tokens.json"
+RECEIPT_VECTORS = "spec/fixtures/receipt/0.1/receipts.json"
+RECEIPT_REGISTRATIONS = "spec/fixtures/receipt/0.1/registrations.json"
+RECEIPT_EVENT = "spec/fixtures/events/0.1/usage-signed-receipt.json"
+RECEIPT_LGW = "spec/fixtures/lgw/0.1/receipt-verify*.json"
+# The public key of RFC 8037, A.2, and its thumbprint, A.3.
+RFC8037_KEY = {"kty": "OKP", "crv": "Ed25519", "x": "11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo"}
+RFC8037_THUMBPRINT = "kPrK_qmxVWaYVA9wwBF6Iuo3vVzz7TxHCTwXBygrS4k"
 CONSTRAINT_VECTORS = "spec/fixtures/constraints/0.1/vectors.json"
 # The reference RequestConstraints and the schemas that carry an identical copy of it.
 CONSTRAINTS_REFERENCE = "spec/schemas/constraints/0.1/vectors.schema.json"
@@ -88,6 +102,7 @@ CONSTRAINTS_COPIES = [
     "spec/schemas/canonical/0.2/canonical.schema.json",
     "spec/schemas/events/0.1/usage.schema.json",
     "spec/schemas/plan/0.1/plan.schema.json",
+    "spec/schemas/receipt/0.1/receipt.schema.json",
 ]
 # The OpenAPI copy has English descriptions: it is compared without them.
 CONSTRAINTS_OPENAPI_COPY = "spec/openapi/admin.yaml"
@@ -275,6 +290,75 @@ def chat_tokens():
     return checked, errors
 
 
+def signed_receipts():
+    """Errori della ricevuta firmata: vettori, registrazioni, evento d'esempio, copie dello schema."""
+    schema = json.loads(receipt.SCHEMA.read_text())
+    Draft202012Validator.check_schema(schema)
+    found, checked = [], 0
+    if receipt.thumbprint(RFC8037_KEY) != RFC8037_THUMBPRINT:
+        found.append("receipt.py: l'impronta non è quella dell'esempio della RFC 8037")
+
+    doc = json.loads((ROOT / RECEIPT_VECTORS).read_text())
+    keys = receipt.read_keys(json.loads((ROOT / doc["keys"]).read_text()))
+    header_value = receipt.definition("Compact")
+    for v in doc["vectors"]:
+        checked += 1
+        _, reason = receipt.check(v["receipt"], keys, v.get("conditions", {}))
+        if v["accepted"] != (reason is None) or reason != v.get("reason"):
+            found.append(f"{RECEIPT_VECTORS}: «{v['name']}»: il verificatore di riferimento dice {reason!r}, il vettore {v.get('reason')!r}")
+        if v["accepted"] and not header_value.is_valid(v["receipt"]):
+            found.append(f"{RECEIPT_VECTORS}: «{v['name']}» non sta nell'header")
+    registrations = json.loads((ROOT / RECEIPT_REGISTRATIONS).read_text())
+    if registrations["node_token"] not in FIXTURE_NODES.values():
+        found.append(f"{RECEIPT_REGISTRATIONS}: node_token non è quello di un nodo d'esempio")
+    for v in registrations["vectors"]:
+        checked += 1
+        jwk, reason = receipt.verify_registration(v["proof"], registrations["node_token"])
+        if v["accepted"] != (reason is None) or reason != v.get("reason"):
+            found.append(f"{RECEIPT_REGISTRATIONS}: «{v['name']}»: il riferimento dice {reason!r}, il vettore {v.get('reason')!r}")
+        elif jwk and receipt.thumbprint(jwk) != v["kid"]:
+            found.append(f"{RECEIPT_REGISTRATIONS}: «{v['name']}»: kid diverso dall'impronta")
+    for path, vectors, reasons in ((RECEIPT_VECTORS, doc["vectors"], receipt.REASONS),
+                                   (RECEIPT_REGISTRATIONS, registrations["vectors"], receipt.REGISTRATION_REASONS)):
+        missing = {None, *reasons} - {v.get("reason") for v in vectors}
+        if missing:
+            found.append(f"{path}: nessun vettore per {sorted(map(str, missing))}")
+
+    checked += 1
+    event = json.loads((ROOT / RECEIPT_EVENT).read_text())["data"]
+    claims, reason = receipt.verify(event["signed_receipt"], keys)
+    if reason is not None:
+        found.append(f"{RECEIPT_EVENT}: signed_receipt non valida ({reason})")
+    else:
+        labels = {w["code"] + (f":{w['field']}" if "field" in w else "") for w in event.get("warnings", [])}
+        same = {
+            "jti": event["request_id"], "org": event["tenant"]["organization_id"], "prj": event["tenant"]["project_id"],
+            "key": event["tenant"]["api_key_id"], "model": event["model"], "dialect": event["dialect"],
+            "attempts": len(event["attempts"]), "local": all(a["local"] for a in event["attempts"]),
+            "translated": event.get("translated", False), "config": event["config_version"],
+            "constraints": event["constraints"], "mode": event["constraints"]["mode"],
+        }
+        found += [f"{RECEIPT_EVENT}: {k} è {claims.get(k)!r} nella ricevuta e {v!r} nell'evento"
+                  for k, v in same.items() if claims.get(k) != v]
+        if not set(claims["warnings"]) <= labels:
+            found.append(f"{RECEIPT_EVENT}: la ricevuta ha avvisi che l'evento non ha")
+    for f in sorted(ROOT.glob(RECEIPT_LGW)):
+        result = json.loads(f.read_text()).get("result")
+        for e in receipt.definition("Claims").iter_errors(result["claims"]) if result else ():
+            found.append(f"{f.relative_to(ROOT)} (claims): {'/'.join(map(str, e.absolute_path))}: {e.message}")
+
+    event_schema = json.loads((ROOT / "spec/schemas/events/0.1/usage.schema.json").read_text())
+    in_event = event_schema["$defs"]["UsageRecord"]["properties"]["signed_receipt"]
+    if without_descriptions(in_event) != without_descriptions(schema["$defs"]["Compact"]):
+        found.append("usage.schema.json: signed_receipt diverso da Compact di receipt.schema.json")
+    copy = yaml.safe_load((ROOT / "spec/openapi/admin.yaml").read_text())["components"]["schemas"]["ReceiptKeySet"]
+    if without_descriptions(copy) != without_descriptions(schema["$defs"]["KeySet"]):
+        found.append("admin.yaml: ReceiptKeySet diverso da KeySet di receipt.schema.json")
+    for m in found:
+        print(m)
+    return checked, len(found)
+
+
 def constraint_vectors():
     """Errori dei vettori dei vincoli: esito, vincoli normalizzati e motivo come li scrive il vettore."""
     doc = json.loads((ROOT / CONSTRAINT_VECTORS).read_text())
@@ -351,9 +435,9 @@ def lgw_codes():
     exits, codes, warnings = lgw_tables()
     checked = errors = 0
     pattern = re.compile(r"^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$")
-    if exits != set(range(9)):
+    if exits != set(range(10)):
         errors += 1
-        print(f"{LGW_SPEC}: i codici d'uscita devono essere 0-8, non {sorted(exits)}")
+        print(f"{LGW_SPEC}: i codici d'uscita devono essere 0-9, non {sorted(exits)}")
     if not codes or not warnings:
         errors += 1
         print(f"{LGW_SPEC}: tabella dei codici d'errore o degli avvisi non trovata")
@@ -393,7 +477,7 @@ def main():
                 for e in validator.iter_errors(json.loads(f.read_text())):
                     errors += 1
                     print(f"{f.relative_to(ROOT)}: {'/'.join(map(str, e.absolute_path))}: {e.message}")
-    for c, e in (previous_minor(), secrets(), provider_tests(), capability_test_documents(), chat_tokens(), constraint_vectors(),
+    for c, e in (previous_minor(), secrets(), provider_tests(), capability_test_documents(), chat_tokens(), signed_receipts(), constraint_vectors(),
                  constraint_definitions(), lgw_codes(), capability_tests.check(), probe_result_definitions()):
         checked += c
         errors += e

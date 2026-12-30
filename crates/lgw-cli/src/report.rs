@@ -5,7 +5,7 @@
 use serde_json::{Map, Value, json};
 
 /// Version of the output schema, spec/schemas/lgw/0.1.
-pub const SCHEMA_VERSION: &str = "0.1.5";
+pub const SCHEMA_VERSION: &str = "0.1.6";
 /// Version of this `lgw`: the one of the workspace, which release-please moves. The test
 /// of `upgrade` builds two versions from the same sources with `LGW_BUILD_VERSION`.
 pub const LGW_VERSION: &str = match option_env!("LGW_BUILD_VERSION") {
@@ -49,6 +49,8 @@ codes! {
     ApiFieldMissing = "api.field_missing" => 2,
     FieldMissing = "field.missing" => 2,
     VerifyBaselineInvalid = "verify.baseline_invalid" => 2,
+    ReceiptFileUnreadable = "receipt.file_unreadable" => 2,
+    ReceiptKeysInvalid = "receipt.keys_invalid" => 2,
     ConfirmationRequired = "confirmation.required" => 3,
     OsUnsupported = "os.unsupported" => 4,
     DockerMissing = "docker.missing" => 4,
@@ -90,6 +92,9 @@ codes! {
     ConfineNotLocal = "confine.not_local" => 7,
     ConfineNoReceipts = "confine.no_receipts" => 7,
     VerifyRegression = "verify.regression" => 8,
+    ReceiptInvalid = "receipt.invalid" => 9,
+    ReceiptKeyUnknown = "receipt.key_unknown" => 9,
+    ReceiptConditionUnmet = "receipt.condition_unmet" => 9,
 }
 
 /// A warning: the command succeeds anyway (docs/spec/lgw.md, "Codici degli avvisi").
@@ -493,9 +498,9 @@ mod tests {
             .keys()
             .map(|k| k.parse().unwrap())
             .collect();
-        assert_eq!(classes, (0..=8).collect::<Vec<u8>>());
+        assert_eq!(classes, (0..=9).collect::<Vec<u8>>());
         for code in Code::ALL {
-            assert!((1..=8).contains(&code.exit()), "{}", code.as_str());
+            assert!((1..=9).contains(&code.exit()), "{}", code.as_str());
         }
     }
 

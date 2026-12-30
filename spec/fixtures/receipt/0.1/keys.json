@@ -1,0 +1,41 @@
+{
+  "keys": [
+    {
+      "kty": "OKP",
+      "crv": "Ed25519",
+      "x": "qkojQEsT9ug217BywVlyszt6TPQKodQOuKfTN2fejJw",
+      "kid": "V7GH-eDKiK3pP8c-xbiGFFaFHuKox9nEXz-iqGkcGfs",
+      "use": "sig",
+      "iat": 1798534800
+    },
+    {
+      "kty": "OKP",
+      "crv": "Ed25519",
+      "x": "LwWAr-rdvZwS6oMdrNrrK9sMqd85dwVGkdwcT9m7xis",
+      "kid": "n0XVwFW0tiZZfdrTE5HmLMVhawGlFWDKKTLhzN4aEPg",
+      "use": "sig",
+      "iat": 1790845200,
+      "exp": 1798534800
+    },
+    {
+      "kty": "OKP",
+      "crv": "Ed25519",
+      "x": "8jEIJM9h83a_qUU9cDocdEriZnDosOyWplaK5Q_D-l4",
+      "kid": "5OpRxKRdUmL5srIUJaokj1uhg4g_VHVLmRONnGsLEj0",
+      "use": "sig",
+      "iat": 1790845200,
+      "exp": 1798617600,
+      "revoked": {
+        "revoked_at": 1798617600,
+        "reason": "compromised"
+      }
+    },
+    {
+      "kty": "AKP",
+      "alg": "ML-DSA-44",
+      "kid": "a-key-of-a-later-version",
+      "use": "sig",
+      "pub": "AA"
+    }
+  ]
+}

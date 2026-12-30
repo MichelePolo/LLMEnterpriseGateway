@@ -336,6 +336,67 @@ scritto in [inference-api.md](inference-api.md#token-della-chat).
   minuti più la tolleranza di 30 secondi). Oggi c'è una sola chiave e nessuna operazione di
   rotazione.
 
+### Chiavi delle ricevute firmate
+
+Regole di [ADR-0061](../adr/0061-ricevute-firmate.md), fase 9.1: il contratto c'è, il codice
+non ancora. Come è fatta una ricevuta firmata è in
+[inference-api.md](inference-api.md#ricevuta-firmata).
+
+- **La chiave nasce sul nodo.** Una coppia Ed25519 per nodo, in `<percorso>.receipt-key`
+  accanto alla copia dello snapshot (`GATEWAY_SNAPSHOT_PATH`): un JWK (RFC 8037) leggibile solo
+  dall'utente del nodo, permessi `600`. La parte privata non esce dal nodo: non è nei log, non
+  è nel backup, nessuna API la restituisce. Il piano di controllo conserva solo la pubblica.
+- **Il file c'è solo se la chiave è registrata.** Una chiave nuova sta in
+  `<percorso>.receipt-key.next` finché il piano di controllo non la conferma, poi prende il
+  posto dell'altra. Così un nodo che riparte con il piano di controllo giù firma ancora, e uno
+  che si era fermato a metà riprende dalla stessa chiave.
+- **Una chiave ritirata si distrugge.** Quando il nodo sa che la sua chiave è ritirata, revocata
+  o rifiutata, cancella la parte privata e tiene nel file solo la pubblica: continua a
+  dichiararla, ma non può più firmare, nemmeno dopo un riavvio. Un piano di controllo
+  ripristinato da un backup precedente alla revoca non la può rimettere in uso.
+- **Serve una cartella dati che resta.** Senza, ogni riavvio registra una chiave nuova, e
+  l'elenco pubblico cresce.
+
+**Registrazione.** `PUT /distribution/v1/receipt-key`, con il token del nodo e una prova di
+possesso: un JWS firmato con la chiave da registrare, che porta la chiave pubblica in `jwk` e
+l'impronta del token del nodo in `ath`, come in DPoP (RFC 9449). Schema, implementazione di
+riferimento e [casi di prova](../../spec/fixtures/receipt/0.1/registrations.json) sono quelli
+della ricevuta firmata. Il piano di controllo controlla nell'ordine forma (`malformed`), header
+(`header`), firma (`signature`), claims (`claims`) e token (`token`); un rifiuto è sempre
+`422 receipt_key_proof_invalid`, e il motivo va solo nel suo log.
+
+| Risposta | Che cosa vuol dire | Che cosa fa il nodo |
+| --- | --- | --- |
+| `204` | La chiave è attiva. Se il nodo ne aveva un'altra, è ritirata da questo momento | Firma con questa |
+| `409 receipt_key_refused` | La chiave è ritirata, revocata o di un altro nodo, per esempio con una cartella dati copiata | Cancella la parte privata, non firma e scrive un errore nel log. Si riparte con una rotazione |
+| `404` | Il piano di controllo è più vecchio | Serve senza firmare e riprova ogni 5 minuti |
+| Nessuna risposta | Non si sa se è registrata | Dopo 10 secondi riprova, con attesa crescente. Intanto non firma, nemmeno con la chiave che sta sostituendo: potrebbe essere già ritirata, e quelle ricevute risulterebbero non valide. I 10 secondi stanno nei 60 di tolleranza della verifica |
+
+**Stato.** A ogni richiesta dello snapshot il nodo dice quale chiave usa in
+`x-gateway-receipt-key`, e la risposta (`200` o `304`) ne porta lo stato in
+`x-gateway-receipt-key-status`:
+
+| Stato | Quando | Che cosa fa il nodo |
+| --- | --- | --- |
+| `active` | È la chiave attiva del nodo | Niente |
+| `unknown` | Il piano di controllo non l'ha, per esempio dopo il ripristino di un backup | Registra di nuovo la stessa chiave, e riprende a firmare dopo il `204` |
+| `rotate` | Un admin ha chiesto una chiave nuova. Vince sugli altri stati | Ne crea una, la registra, poi distrugge la vecchia |
+| `retired` | È ritirata o revocata, o è di un altro nodo | Smette di firmare, cancella la parte privata e scrive un errore nel log |
+
+- Lo stato è quello del momento della risposta: un nodo collegato sa di una rotazione o di una
+  revoca entro 30 secondi, la durata del long poll.
+- Un nodo che ha solo la parte pubblica non firma, qualunque sia lo stato, finché non riceve
+  `rotate`.
+- Due nodi avviati per sbaglio con lo stesso token si riconoscono così: il secondo registra la
+  sua chiave, ritira quella del primo, e il primo trova `retired`.
+- Un `200` o un `304` senza lo stato viene da un piano di controllo più vecchio, che
+  rifiuterebbe anche gli eventi con `signed_receipt`: il nodo smette di firmare finché lo stato
+  non torna.
+- Con un `401` il token del nodo è revocato e la sua chiave è ritirata: il nodo continua a
+  servire, come oggi, ma smette di firmare.
+- Se il piano di controllo non risponde, il nodo continua a firmare con la chiave registrata
+  (invariante 5).
+
 ### Protocollo di distribuzione
 
 Contratto: [spec/openapi/distribution.yaml](../../spec/openapi/distribution.yaml)
@@ -354,6 +415,9 @@ Contratto: [spec/openapi/distribution.yaml](../../spec/openapi/distribution.yaml
    richiama subito.
 4. Se il piano di controllo non risponde o rifiuta il token, il nodo continua con lo
    snapshot che ha e riprova con attesa crescente (fino a 30 secondi).
+
+Dalla distribuzione 0.8 (fase 9.1, non ancora nel codice) la stessa richiesta porta lo stato
+della [chiave delle ricevute](#chiavi-delle-ricevute-firmate).
 
 Un contatto riuscito è uno snapshot applicato o un `304`: uno snapshot rifiutato non
 conta. Il nodo scrive l'istante dell'ultimo contatto in `<percorso>.contact`, accanto alla

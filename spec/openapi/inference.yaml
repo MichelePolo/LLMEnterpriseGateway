@@ -61,6 +61,21 @@ info:
       `spec/schemas/plan/0.1/plan.schema.json`.
     - `x-gateway-*` request headers are never forwarded to providers.
 
+    ## Signed receipt (ADR-0061)
+
+    Phase 9.1, not in the nodes yet. Next to `x-gateway-receipt`, the node sends the same
+    facts signed, so that whoever has the public keys verifies them later, without a
+    network and without the gateway:
+
+    - `x-gateway-receipt-jws` (response) is a JWT signed by the node, which also names the
+      request, its time, organization, project and key, and carries a salted hash of the
+      request body. Schema: `spec/schemas/receipt/0.1/receipt.schema.json`; reference
+      implementation and test vectors: `spec/tools/receipt.py`,
+      `spec/fixtures/receipt/0.1/`.
+    - `x-gateway-receipt-salt` (response) is the salt of that hash. The gateway does not
+      keep it.
+    - The public keys are at `GET /admin/v1/receipt-keys` of the Admin API, without login.
+
     ## Console chat (ADR-0036)
 
     The console chat calls the node directly from the browser, with a short-lived token
@@ -74,9 +89,9 @@ info:
       `Access-Control-Allow-Headers: authorization, content-type, anthropic-version,
       anthropic-beta, x-gateway-constraints` and `Access-Control-Max-Age: 600`;
     - responses carry `Access-Control-Allow-Origin` and `Access-Control-Expose-Headers:
-      x-gateway-request-id, request-id, retry-after, x-gateway-receipt`, and every response
-      on those paths
-      carries `Vary: Origin`;
+      x-gateway-request-id, request-id, retry-after, x-gateway-receipt` (and, once the
+      nodes sign receipts, `x-gateway-receipt-jws, x-gateway-receipt-salt`), and every
+      response on those paths carries `Vary: Origin`;
     - never `Access-Control-Allow-Credentials`: the token travels in a header, never in a
       cookie;
     - other origins and other paths get no CORS headers.
@@ -150,6 +165,10 @@ paths:
               $ref: '#/components/headers/GatewayDeployment'
             x-gateway-receipt:
               $ref: '#/components/headers/GatewayReceipt'
+            x-gateway-receipt-jws:
+              $ref: '#/components/headers/GatewayReceiptJws'
+            x-gateway-receipt-salt:
+              $ref: '#/components/headers/GatewayReceiptSalt'
           content:
             application/json:
               schema:
@@ -219,6 +238,10 @@ paths:
               $ref: '#/components/headers/GatewayDeployment'
             x-gateway-receipt:
               $ref: '#/components/headers/GatewayReceipt'
+            x-gateway-receipt-jws:
+              $ref: '#/components/headers/GatewayReceiptJws'
+            x-gateway-receipt-salt:
+              $ref: '#/components/headers/GatewayReceiptSalt'
           content:
             application/json:
               schema:
@@ -288,6 +311,10 @@ paths:
               $ref: '#/components/headers/GatewayDeployment'
             x-gateway-receipt:
               $ref: '#/components/headers/GatewayReceipt'
+            x-gateway-receipt-jws:
+              $ref: '#/components/headers/GatewayReceiptJws'
+            x-gateway-receipt-salt:
+              $ref: '#/components/headers/GatewayReceiptSalt'
             request-id:
               $ref: '#/components/headers/AnthropicRequestId'
           content:
@@ -344,6 +371,10 @@ paths:
               $ref: '#/components/headers/GatewayRequestId'
             x-gateway-receipt:
               $ref: '#/components/headers/GatewayReceipt'
+            x-gateway-receipt-jws:
+              $ref: '#/components/headers/GatewayReceiptJws'
+            x-gateway-receipt-salt:
+              $ref: '#/components/headers/GatewayReceiptSalt'
             x-gateway-token-count:
               description: '`exact` when computed by the provider, `estimated` otherwise.'
               schema:
@@ -479,6 +510,10 @@ paths:
               $ref: '#/components/headers/GatewayDeployment'
             x-gateway-receipt:
               $ref: '#/components/headers/GatewayReceipt'
+            x-gateway-receipt-jws:
+              $ref: '#/components/headers/GatewayReceiptJws'
+            x-gateway-receipt-salt:
+              $ref: '#/components/headers/GatewayReceiptSalt'
           content:
             application/json:
               schema:
@@ -640,6 +675,40 @@ components:
         warnings=("parameter_dropped:generation.seed"), config=57`.
       schema:
         type: string
+    GatewayReceiptJws:
+      description: |
+        The signed receipt (ADR-0061, phase 9.1): a JWT in compact serialization, `typ`
+        `lgw-receipt+jwt`, signed with EdDSA over Ed25519 by the node. On every response
+        that carries `x-gateway-receipt`, streams and errors included, except the dry run.
+        Absent also while the node has no registered key, and on a node without a control
+        plane or a data directory. Claims:
+
+        - `iss` (public URL of the installation), `iat`, `jti` (the value of
+          `x-gateway-request-id`), `org`, `prj`, `key` (absent for the console chat);
+        - `model`, `dialect`, `count_tokens` (true, only on that endpoint), and the facts of
+          `x-gateway-receipt` with the same rules:
+          `attempts`, `local`, `translated`, `mode`, `warnings`, `warnings_omitted`,
+          `config`, `deployment`;
+        - `constraints`: those of `x-gateway-constraints`, normalized, if any;
+        - `body`: `{"alg": "sha-256", "hash": ...}`, SHA-256 of the salt followed by the
+          bytes of the request body as they reached the node.
+
+        No `exp`: a receipt does not expire. No personal data. Warnings that do not fit are
+        counted in `warnings_omitted`.
+      schema:
+        type: string
+        maxLength: 2048
+        pattern: '^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$'
+    GatewayReceiptSalt:
+      description: |
+        Salt of the body hash in `x-gateway-receipt-jws` (ADR-0061, phase 9.1): 32 random
+        bytes, base64url without padding. Present exactly when the signed receipt is. It is
+        only here: never in the usage event, the ledger, the logs or the traces. A client that
+        wants to tie the receipt to its document keeps the receipt, the salt and the exact
+        bytes it sent.
+      schema:
+        type: string
+        pattern: '^[A-Za-z0-9_-]{43}$'
     AnthropicRequestId:
       description: Anthropic-style request id, equal to `x-gateway-request-id`. Provider headers are never forwarded, so it is never the provider's own id.
       schema:
@@ -661,6 +730,8 @@ components:
       headers:
         x-gateway-request-id: {$ref: '#/components/headers/GatewayRequestId'}
         x-gateway-receipt: {$ref: '#/components/headers/GatewayReceipt'}
+        x-gateway-receipt-jws: {$ref: '#/components/headers/GatewayReceiptJws'}
+        x-gateway-receipt-salt: {$ref: '#/components/headers/GatewayReceiptSalt'}
       content:
         application/json:
           schema: {$ref: '#/components/schemas/OpenAIErrorResponse'}
@@ -676,6 +747,8 @@ components:
       headers:
         x-gateway-request-id: {$ref: '#/components/headers/GatewayRequestId'}
         x-gateway-receipt: {$ref: '#/components/headers/GatewayReceipt'}
+        x-gateway-receipt-jws: {$ref: '#/components/headers/GatewayReceiptJws'}
+        x-gateway-receipt-salt: {$ref: '#/components/headers/GatewayReceiptSalt'}
       content:
         application/json:
           schema: {$ref: '#/components/schemas/OpenAIErrorResponse'}
@@ -698,6 +771,8 @@ components:
       headers:
         x-gateway-request-id: {$ref: '#/components/headers/GatewayRequestId'}
         x-gateway-receipt: {$ref: '#/components/headers/GatewayReceipt'}
+        x-gateway-receipt-jws: {$ref: '#/components/headers/GatewayReceiptJws'}
+        x-gateway-receipt-salt: {$ref: '#/components/headers/GatewayReceiptSalt'}
         retry-after: {$ref: '#/components/headers/RetryAfter'}
       content:
         application/json:
@@ -709,6 +784,8 @@ components:
       headers:
         x-gateway-request-id: {$ref: '#/components/headers/GatewayRequestId'}
         x-gateway-receipt: {$ref: '#/components/headers/GatewayReceipt'}
+        x-gateway-receipt-jws: {$ref: '#/components/headers/GatewayReceiptJws'}
+        x-gateway-receipt-salt: {$ref: '#/components/headers/GatewayReceiptSalt'}
         retry-after: {$ref: '#/components/headers/RetryAfter'}
       content:
         application/json:
@@ -718,6 +795,8 @@ components:
       headers:
         x-gateway-request-id: {$ref: '#/components/headers/GatewayRequestId'}
         x-gateway-receipt: {$ref: '#/components/headers/GatewayReceipt'}
+        x-gateway-receipt-jws: {$ref: '#/components/headers/GatewayReceiptJws'}
+        x-gateway-receipt-salt: {$ref: '#/components/headers/GatewayReceiptSalt'}
         request-id: {$ref: '#/components/headers/AnthropicRequestId'}
       content:
         application/json:
@@ -735,6 +814,8 @@ components:
       headers:
         x-gateway-request-id: {$ref: '#/components/headers/GatewayRequestId'}
         x-gateway-receipt: {$ref: '#/components/headers/GatewayReceipt'}
+        x-gateway-receipt-jws: {$ref: '#/components/headers/GatewayReceiptJws'}
+        x-gateway-receipt-salt: {$ref: '#/components/headers/GatewayReceiptSalt'}
         request-id: {$ref: '#/components/headers/AnthropicRequestId'}
       content:
         application/json:
@@ -752,6 +833,8 @@ components:
       headers:
         x-gateway-request-id: {$ref: '#/components/headers/GatewayRequestId'}
         x-gateway-receipt: {$ref: '#/components/headers/GatewayReceipt'}
+        x-gateway-receipt-jws: {$ref: '#/components/headers/GatewayReceiptJws'}
+        x-gateway-receipt-salt: {$ref: '#/components/headers/GatewayReceiptSalt'}
         request-id: {$ref: '#/components/headers/AnthropicRequestId'}
         retry-after: {$ref: '#/components/headers/RetryAfter'}
         x-should-retry: {$ref: '#/components/headers/ShouldRetry'}
@@ -767,6 +850,8 @@ components:
       headers:
         x-gateway-request-id: {$ref: '#/components/headers/GatewayRequestId'}
         x-gateway-receipt: {$ref: '#/components/headers/GatewayReceipt'}
+        x-gateway-receipt-jws: {$ref: '#/components/headers/GatewayReceiptJws'}
+        x-gateway-receipt-salt: {$ref: '#/components/headers/GatewayReceiptSalt'}
         request-id: {$ref: '#/components/headers/AnthropicRequestId'}
         retry-after: {$ref: '#/components/headers/RetryAfter'}
         x-should-retry: {$ref: '#/components/headers/ShouldRetry'}

@@ -1,0 +1,53 @@
+{
+  "node_token": "lgw_node_fixture-not-a-secret-0001",
+  "vectors": [
+    {
+      "name": "valid",
+      "proof": "eyJhbGciOiJFZERTQSIsInR5cCI6Imxndy1yZWNlaXB0LWtleStqd3QiLCJqd2siOnsia3R5IjoiT0tQIiwiY3J2IjoiRWQyNTUxOSIsIngiOiJxa29qUUVzVDl1ZzIxN0J5d1ZseXN6dDZUUFFLb2RRT3VLZlROMmZlakp3In19.eyJhdGgiOiI1Zkp0ODBvMnFTUDVBWDFiNGxMQmwwZ2g3cGVjRktxYmJsNFZSUjNiejVVIn0.wtfspq57KZI1SGy_E-Gwi4URFLUAMm3-5BSYSOQ-_y7Kw7pbCNYEBq4hoBRaO1b38rVnNgIE6Zjog1JFkHlrDw",
+      "accepted": true,
+      "kid": "V7GH-eDKiK3pP8c-xbiGFFaFHuKox9nEXz-iqGkcGfs"
+    },
+    {
+      "name": "two parts",
+      "proof": "eyJhbGciOiJFZERTQSIsInR5cCI6Imxndy1yZWNlaXB0LWtleStqd3QiLCJqd2siOnsia3R5IjoiT0tQIiwiY3J2IjoiRWQyNTUxOSIsIngiOiJxa29qUUVzVDl1ZzIxN0J5d1ZseXN6dDZUUFFLb2RRT3VLZlROMmZlakp3In19.eyJhdGgiOiI1Zkp0ODBvMnFTUDVBWDFiNGxMQmwwZ2g3cGVjRktxYmJsNFZSUjNiejVVIn0",
+      "accepted": false,
+      "reason": "malformed"
+    },
+    {
+      "name": "typ of a receipt",
+      "proof": "eyJhbGciOiJFZERTQSIsInR5cCI6Imxndy1yZWNlaXB0K2p3dCIsImp3ayI6eyJrdHkiOiJPS1AiLCJjcnYiOiJFZDI1NTE5IiwieCI6InFrb2pRRXNUOXVnMjE3Qnl3Vmx5c3p0NlRQUUtvZFFPdUtmVE4yZmVqSncifX0.eyJhdGgiOiI1Zkp0ODBvMnFTUDVBWDFiNGxMQmwwZ2g3cGVjRktxYmJsNFZSUjNiejVVIn0.wrkut39HeQdAQr0BmiJ59FdsY4qm-iuZhut4loqGM8tQP-guupYGxyRT5tMbo7OKjRaNlcX_8EYBau2ypjLmAg",
+      "accepted": false,
+      "reason": "header"
+    },
+    {
+      "name": "a kid instead of the key",
+      "proof": "eyJhbGciOiJFZERTQSIsInR5cCI6Imxndy1yZWNlaXB0LWtleStqd3QiLCJraWQiOiJWN0dILWVES2lLM3BQOGMteGJpR0ZGYUZIdUtveDluRVh6LWlxR2tjR2ZzIn0.eyJhdGgiOiI1Zkp0ODBvMnFTUDVBWDFiNGxMQmwwZ2g3cGVjRktxYmJsNFZSUjNiejVVIn0.UK3GAdFQh7kAgW9t0oYHD8iYQaasRzJ-Co30FTsPwFff2b_DgWLqJo2cKysGkF5kv4NDOYKlQOOnITko90z9Aw",
+      "accepted": false,
+      "reason": "header"
+    },
+    {
+      "name": "a private part in the key",
+      "proof": "eyJhbGciOiJFZERTQSIsInR5cCI6Imxndy1yZWNlaXB0LWtleStqd3QiLCJqd2siOnsia3R5IjoiT0tQIiwiY3J2IjoiRWQyNTUxOSIsIngiOiJxa29qUUVzVDl1ZzIxN0J5d1ZseXN6dDZUUFFLb2RRT3VLZlROMmZlakp3IiwiZCI6IkFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUEifX0.eyJhdGgiOiI1Zkp0ODBvMnFTUDVBWDFiNGxMQmwwZ2g3cGVjRktxYmJsNFZSUjNiejVVIn0.48_1Pkg2u6dfgMn_cTObQf-YjMfvgx0LzlqrLaIdxThtHUrHNgBI36JRmHwiXcEqdDzbH7HA-nd9OXy4oDIOAw",
+      "accepted": false,
+      "reason": "header"
+    },
+    {
+      "name": "the public key of another node",
+      "proof": "eyJhbGciOiJFZERTQSIsInR5cCI6Imxndy1yZWNlaXB0LWtleStqd3QiLCJqd2siOnsia3R5IjoiT0tQIiwiY3J2IjoiRWQyNTUxOSIsIngiOiJxa29qUUVzVDl1ZzIxN0J5d1ZseXN6dDZUUFFLb2RRT3VLZlROMmZlakp3In19.eyJhdGgiOiI1Zkp0ODBvMnFTUDVBWDFiNGxMQmwwZ2g3cGVjRktxYmJsNFZSUjNiejVVIn0.ZvWX6JnmX9ZrMZ9qQZe_Cze8n_8mBwRutfSV6E6crzXTzeDvrzG1gYtT2wUJh47lb_oBM0WlSPqrEsy7zAYSAA",
+      "accepted": false,
+      "reason": "signature"
+    },
+    {
+      "name": "without ath",
+      "proof": "eyJhbGciOiJFZERTQSIsInR5cCI6Imxndy1yZWNlaXB0LWtleStqd3QiLCJqd2siOnsia3R5IjoiT0tQIiwiY3J2IjoiRWQyNTUxOSIsIngiOiJxa29qUUVzVDl1ZzIxN0J5d1ZseXN6dDZUUFFLb2RRT3VLZlROMmZlakp3In19.e30.T-BJWPYB4X6F0b_bZ_LeRWDJvbb0UqAsCejK7NZRVVCOcENKiluSCKxcHE0JK0ComOh__JRVhzceGnvPOgp6Dw",
+      "accepted": false,
+      "reason": "claims"
+    },
+    {
+      "name": "the token of another node",
+      "proof": "eyJhbGciOiJFZERTQSIsInR5cCI6Imxndy1yZWNlaXB0LWtleStqd3QiLCJqd2siOnsia3R5IjoiT0tQIiwiY3J2IjoiRWQyNTUxOSIsIngiOiJxa29qUUVzVDl1ZzIxN0J5d1ZseXN6dDZUUFFLb2RRT3VLZlROMmZlakp3In19.eyJhdGgiOiJBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBIn0.r5oAdgIiaPrNkS4fAq5dutAk1LL43EyR23UgpZAyZEVneigC6c0yACps8py_2WQjq0P7ryBFZ2j3dHPbwxUBDA",
+      "accepted": false,
+      "reason": "token"
+    }
+  ]
+}

@@ -9,7 +9,7 @@
     "schema_version": {"type": "string", "pattern": "^0\\.1\\.[0-9]+$"},
     "ok": {"type": "boolean"},
     "command": {
-      "enum": ["check", "install", "status", "reload", "reconfigure", "upgrade", "rollback", "backup", "restore", "logs", "api", "uninstall", "field", "client", "confine", "diagnose", "verify", "version"]
+      "enum": ["check", "install", "status", "reload", "reconfigure", "upgrade", "rollback", "backup", "restore", "logs", "api", "uninstall", "field", "client", "confine", "diagnose", "verify", "receipt verify", "version"]
     },
     "lgw_version": {"$ref": "#/$defs/version"},
     "changed": {
@@ -20,7 +20,7 @@
       "type": "integer",
       "minimum": 0,
       "maximum": 255,
-      "description": "The exit code of the process: 0 with ok true, the class of the error otherwise (1-7). With ok true, confine passes on the exit code of the application's command."
+      "description": "The exit code of the process: 0 with ok true, the class of the error otherwise (1-9). With ok true, confine passes on the exit code of the application's command."
     },
     "result": {"type": "object"},
     "error": {"$ref": "#/$defs/error"},
@@ -47,7 +47,7 @@
       },
       "else": {
         "required": ["error"],
-        "properties": {"exit_code": {"minimum": 1, "maximum": 8}}
+        "properties": {"exit_code": {"minimum": 1, "maximum": 9}}
       }
     },
     {
@@ -123,7 +123,19 @@
       "then": {"required": ["result"]}
     },
     {
-      "if": {"properties": {"command": {"not": {"enum": ["check", "confine", "verify"]}}, "ok": {"const": false}}},
+      "if": {"properties": {"command": {"const": "receipt verify"}}, "required": ["result"]},
+      "then": {"properties": {"result": {"$ref": "#/$defs/receipt_verify"}}}
+    },
+    {
+      "if": {"properties": {"command": {"const": "receipt verify"}, "ok": {"const": false}, "error": {"properties": {"code": {"const": "receipt.condition_unmet"}}}}, "required": ["error"]},
+      "then": {"required": ["result"]}
+    },
+    {
+      "if": {"properties": {"command": {"const": "receipt verify"}, "ok": {"const": false}, "error": {"properties": {"code": {"not": {"const": "receipt.condition_unmet"}}}}}, "required": ["error"]},
+      "then": {"not": {"required": ["result"]}}
+    },
+    {
+      "if": {"properties": {"command": {"not": {"enum": ["check", "confine", "verify", "receipt verify"]}}, "ok": {"const": false}}},
       "then": {"not": {"required": ["result"]}}
     },
     {
@@ -714,6 +726,33 @@
               "additionalProperties": false
             }
           ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "receipt_verify": {
+      "type": "object",
+      "description": "lgw receipt verify: a genuine signed receipt (ADR-0061), and the conditions asked for. Only genuine receipts have a result.",
+      "required": ["kid", "key_status", "claims", "conditions"],
+      "properties": {
+        "kid": {"type": "string", "pattern": "^[A-Za-z0-9_-]{43}$", "description": "RFC 7638 thumbprint of the key that signed it."},
+        "key_status": {"enum": ["active", "retired"], "description": "State of that key in the key set given."},
+        "retired_at": {"$ref": "#/$defs/timestamp"},
+        "claims": {"type": "object", "description": "What the receipt says, as signed: Claims of spec/schemas/receipt/0.1/receipt.schema.json, with the claims this lgw does not know."},
+        "conditions": {
+          "type": "array",
+          "description": "The conditions asked for, in this order, all of them even after one that is not met. Empty: only signature and dates were checked.",
+          "uniqueItems": true,
+          "maxItems": 3,
+          "items": {
+            "type": "object",
+            "required": ["name", "met"],
+            "properties": {
+              "name": {"enum": ["issuer", "body", "local"]},
+              "met": {"type": "boolean"}
+            },
+            "additionalProperties": false
+          }
         }
       },
       "additionalProperties": false

@@ -1,0 +1,383 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/MichelePolo/LLMEnterpriseGateway/spec/schemas/receipt/0.1/receipt.schema.json",
+  "title": "Ricevuta firmata v0.1",
+  "description": "Header e claims della ricevuta firmata (x-gateway-receipt-jws, ADR-0061): un JWT (RFC 7519) in serializzazione compatta, firmato EdDSA su Ed25519 (RFC 8037) dal nodo. In $defs anche l'elenco delle chiavi pubbliche (KeySet, GET /admin/v1/receipt-keys) e la prova con cui un nodo registra la sua (RegistrationHeader, RegistrationClaims). Regole di verifica e motivi di rifiuto: docs/spec/inference-api.md#ricevuta-firmata e l'implementazione di riferimento spec/tools/receipt.py.",
+  "$comment": "schema_version 0.1.0.",
+  "type": "object",
+  "required": [
+    "header",
+    "claims"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "header": {
+      "$ref": "#/$defs/Header"
+    },
+    "claims": {
+      "$ref": "#/$defs/Claims"
+    }
+  },
+  "$defs": {
+    "Id": {
+      "type": "string",
+      "pattern": "^[a-z]{2,5}_[A-Za-z0-9]{8,40}$"
+    },
+    "Header": {
+      "description": "Header JOSE: esattamente questi tre campi. Ogni altro campo (jwk, jku, x5u, crit...) fa rifiutare la ricevuta: chi verifica non prende mai una chiave, o un indirizzo, dalla ricevuta.",
+      "type": "object",
+      "required": [
+        "alg",
+        "typ",
+        "kid"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "alg": {
+          "enum": [
+            "EdDSA",
+            "Ed25519"
+          ],
+          "description": "Il nodo scrive EdDSA. Chi verifica accetta anche Ed25519, il nome nuovo della stessa firma (RFC 9864), sempre e solo con una chiave Ed25519."
+        },
+        "typ": {
+          "const": "lgw-receipt+jwt",
+          "description": "Tipo esplicito (RFC 8725, 3.11): un token della chat non passa per una ricevuta, e viceversa."
+        },
+        "kid": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{43}$",
+          "description": "Impronta RFC 7638 (SHA-256, base64url) della chiave pubblica."
+        }
+      }
+    },
+    "Claims": {
+      "description": "I fatti della ricevuta. Una versione nuova può aggiungere claim: chi verifica ignora quelli che non conosce. Nessun exp: una ricevuta non scade. Nessun dato di una persona.",
+      "type": "object",
+      "required": [
+        "iss",
+        "iat",
+        "jti",
+        "org",
+        "prj",
+        "model",
+        "dialect",
+        "attempts",
+        "local",
+        "translated",
+        "mode",
+        "warnings",
+        "config",
+        "body"
+      ],
+      "properties": {
+        "iss": {
+          "type": "string",
+          "minLength": 1,
+          "description": "GATEWAY_PUBLIC_URL dell'installazione, da installation.chat.issuer dello snapshot."
+        },
+        "iat": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Quando il nodo ha firmato, in secondi Unix, con il suo orologio."
+        },
+        "jti": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "Id della richiesta, lo stesso di x-gateway-request-id."
+        },
+        "org": {
+          "$ref": "#/$defs/Id",
+          "description": "Organizzazione."
+        },
+        "prj": {
+          "$ref": "#/$defs/Id",
+          "description": "Progetto."
+        },
+        "key": {
+          "type": "string",
+          "pattern": "^key_[A-Za-z0-9]{8,40}$",
+          "description": "Chiave che ha fatto la richiesta. Assente per la chat della console: l'identificativo che il ledger usa al suo posto (cht_…) contiene l'id di una persona."
+        },
+        "model": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Modello logico chiesto dal client."
+        },
+        "dialect": {
+          "enum": [
+            "chat_completions",
+            "messages",
+            "responses",
+            "embeddings"
+          ],
+          "description": "Dialetto della richiesta."
+        },
+        "count_tokens": {
+          "const": true,
+          "description": "La richiesta chiedeva un conteggio di token (POST /v1/messages/count_tokens), non una risposta. Assente altrimenti."
+        },
+        "attempts": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Destinazioni a cui il nodo ha mandato la richiesta, comprese quelle fallite."
+        },
+        "local": {
+          "type": "boolean",
+          "description": "Vero solo se tutte quelle destinazioni sono ospitate in casa (ADR-0039). Vero con zero tentativi."
+        },
+        "translated": {
+          "type": "boolean",
+          "description": "La risposta è una traduzione da un altro dialetto."
+        },
+        "mode": {
+          "enum": [
+            "compatible",
+            "strict",
+            "native"
+          ],
+          "description": "La modalità applicata."
+        },
+        "warnings": {
+          "type": "array",
+          "maxItems": 32,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z_]+(:.+)?$"
+          },
+          "description": "Gli avvisi di x-gateway-receipt, come codice:campo o codice, nello stesso ordine. Possono essere meno, per restare in 2048 caratteri."
+        },
+        "warnings_omitted": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Quanti avvisi non sono in warnings; assente se ci sono tutti."
+        },
+        "config": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Versione dello snapshot in vigore."
+        },
+        "deployment": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Ultimo deployment tentato, solo se l'organizzazione lo mostra (disclose_deployment_header)."
+        },
+        "constraints": {
+          "$ref": "#/$defs/RequestConstraints",
+          "description": "I vincoli dell'header x-gateway-constraints, normalizzati. Assente senza header."
+        },
+        "body": {
+          "type": "object",
+          "required": [
+            "alg",
+            "hash"
+          ],
+          "additionalProperties": false,
+          "description": "L'impronta del corpo della richiesta, con il sale di x-gateway-receipt-salt.",
+          "properties": {
+            "alg": {
+              "const": "sha-256"
+            },
+            "hash": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{43}$",
+              "description": "base64url di SHA-256(sale ‖ corpo): i 32 byte del sale, poi i byte del corpo come sono arrivati al nodo."
+            }
+          }
+        }
+      }
+    },
+    "Salt": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{43}$",
+      "description": "x-gateway-receipt-salt: 32 byte casuali, in base64url senza riempimento. Solo nella risposta al client, mai nell'evento, nel ledger, nei log o nelle tracce."
+    },
+    "Compact": {
+      "type": "string",
+      "maxLength": 2048,
+      "pattern": "^[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+$",
+      "description": "La ricevuta firmata così come sta nell'header."
+    },
+    "KeySet": {
+      "description": "JWK Set (RFC 7517) delle chiavi con cui i nodi firmano le ricevute, comprese quelle ritirate, per sempre. Chi verifica ignora le chiavi di un altro tipo e i campi che non conosce.",
+      "type": "object",
+      "required": [
+        "keys"
+      ],
+      "properties": {
+        "keys": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "kty",
+              "crv",
+              "x",
+              "kid",
+              "use",
+              "iat"
+            ],
+            "properties": {
+              "kty": {
+                "const": "OKP"
+              },
+              "crv": {
+                "const": "Ed25519"
+              },
+              "x": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_-]{43}$",
+                "description": "Chiave pubblica, 32 byte."
+              },
+              "kid": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_-]{43}$",
+                "description": "Impronta RFC 7638 della chiave."
+              },
+              "use": {
+                "const": "sig"
+              },
+              "iat": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Quando il piano di controllo l'ha registrata, in secondi Unix. Dopo il ripristino di un backup può essere successiva alle ricevute: non serve alla verifica."
+              },
+              "exp": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Quando è stata ritirata, in secondi Unix. Assente per una chiave attiva; c'è sempre con revoked."
+              },
+              "revoked": {
+                "type": "object",
+                "required": [
+                  "revoked_at",
+                  "reason"
+                ],
+                "description": "La chiave non è più affidabile: nessuna sua ricevuta è valida, di qualunque data. Campi di OpenID Federation 1.0, 8.7.",
+                "properties": {
+                  "revoked_at": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Quando è stata revocata, in secondi Unix."
+                  },
+                  "reason": {
+                    "enum": [
+                      "compromised",
+                      "unspecified"
+                    ]
+                  }
+                }
+              }
+            },
+            "dependentRequired": {
+              "revoked": [
+                "exp"
+              ]
+            }
+          }
+        }
+      }
+    },
+    "RegistrationHeader": {
+      "description": "Header della prova di possesso con cui un nodo registra la sua chiave (PUT /distribution/v1/receipt-key): esattamente questi campi. La chiave pubblica sta in jwk (RFC 7515, 4.1.3), senza la parte privata.",
+      "type": "object",
+      "required": [
+        "alg",
+        "typ",
+        "jwk"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "alg": {
+          "const": "EdDSA"
+        },
+        "typ": {
+          "const": "lgw-receipt-key+jwt"
+        },
+        "jwk": {
+          "type": "object",
+          "required": [
+            "kty",
+            "crv",
+            "x"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "kty": {
+              "const": "OKP"
+            },
+            "crv": {
+              "const": "Ed25519"
+            },
+            "x": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{43}$"
+            }
+          }
+        }
+      }
+    },
+    "RegistrationClaims": {
+      "type": "object",
+      "required": [
+        "ath"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "ath": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{43}$",
+          "description": "base64url di SHA-256 del token del nodo, come in DPoP (RFC 9449, 4.2): lega la prova al nodo che la manda."
+        }
+      }
+    },
+    "RequestConstraints": {
+      "description": "Vincoli di una richiesta, normalizzati dall'header x-gateway-constraints (ADR-0054). Senza header non ci sono vincoli. families assente: ogni famiglia è ammessa.",
+      "type": "object",
+      "required": [
+        "local",
+        "fallback",
+        "mode"
+      ],
+      "properties": {
+        "local": {
+          "description": "Solo destinazioni ospitate in casa (regola di resource.local, ADR-0039).",
+          "type": "boolean"
+        },
+        "families": {
+          "description": "Solo destinazioni di queste famiglie di provider, in ordine alfabetico e senza ripetizioni.",
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "anthropic",
+              "openai",
+              "xai",
+              "google",
+              "openai_compatible",
+              "ollama",
+              "vllm",
+              "lmstudio"
+            ]
+          }
+        },
+        "fallback": {
+          "description": "Falso: solo la prima destinazione ammessa del piano.",
+          "type": "boolean"
+        },
+        "mode": {
+          "description": "Quanto il gateway può adattare la richiesta.",
+          "enum": [
+            "compatible",
+            "strict",
+            "native"
+          ]
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

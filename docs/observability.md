@@ -153,6 +153,7 @@ stesso dell'intestazione `x-gateway-request-id` e dell'attributo `lgw.request.id
 | Costo | costo calcolato dal listino della versione di configurazione attiva |
 | Esito | successo o categoria di errore, fallback eseguiti, traduzione (`translated`, dalla 0.1.2) |
 | Ricevuta | dalla 0.1.4, fase 8.1: `local` in ogni tentativo, i vincoli della richiesta (`constraints`) e gli avvisi (`warnings`, con codice e campo) |
+| Ricevuta firmata | dalla 0.1.7, fase 9.1: `signed_receipt`, il valore di `x-gateway-receipt-jws` così com'è uscito. Il nodo non la scrive ancora |
 | Prova di capacità | dalla 0.1.5, fase 8.3: `capability_test`, con l'id della prova e il nome della prova, solo sulle richieste di una prova di capacità |
 | Tempi | latenza al primo token, durata totale |
 
@@ -168,6 +169,13 @@ ledger: `local` di un tentativo segue la regola di `resource.local`
 ha ricevuto il prompt. `constraints` c'è solo se il client ha mandato
 `x-gateway-constraints`; `warnings` comprende anche gli avvisi nati sulla risposta, che in
 streaming arrivano dopo gli header. Il nodo li scrive dalla 0.6.0.
+
+`signed_receipt` (dalla 0.1.7, [ADR-0061](adr/0061-ricevute-firmate.md)) è la
+[ricevuta firmata](spec/inference-api.md#ricevuta-firmata) che ha avuto il client. Il piano di
+controllo la conserva com'è: non la controlla, non la corregge e non la rifà. Contiene
+un'impronta del corpo della richiesta, ma non il sale: con il solo ledger non si può indovinare
+un testo né riconoscere due richieste uguali. Il sale non va nemmeno nei log e nelle tracce. Ogni
+riga del ledger cresce di circa 1 KB.
 
 Una richiesta di una [prova di capacità](spec/capability-tests.md#eventi-di-consumo)
 (dalla 0.1.5, [ADR-0056](adr/0056-prove-di-capacita.md)) manda un evento come le altre, ma

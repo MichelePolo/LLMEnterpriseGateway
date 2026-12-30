@@ -45,6 +45,7 @@ contratto.
 | `confine` | | `--image` e `--key-file`, obbligatorie; `--url`, `--env` (ripetibile), `--allow` (ripetibile), `--gateway-unavailable`, `--token-file`, `--key-id`, `--admin-url`, `--require-local`, poi `--` e il comando ([sotto](#lgw-confine)) |
 | `diagnose` | | `--since <durata>`, predefinito `1h` ([sotto](#lgw-diagnose)) |
 | `verify` | | `--allow-remote`, `--baseline <file>` ([sotto](#lgw-verify)) |
+| `receipt verify` | | `<file>`; `--keys <file>`, obbligatoria; `--issuer`, `--body` con `--salt`, `--require-local` ([sotto](#lgw-receipt-verify)). Contratto della fase 9.1: il comando non c'è ancora |
 | `version` | | |
 
 - `check` esegue tutti i controlli e li riporta tutti, anche dopo il primo che non passa:
@@ -821,6 +822,46 @@ o senza riferimento, ha l'avviso `verify.model_failing`.
 - `changed` è `false`: la configurazione resta quella di prima. Restano le chiavi
   revocate nell'elenco, con il loro audit, e il file dell'esito.
 
+## `lgw receipt verify`
+
+**Fase 9.1** ([ADR-0061](../adr/0061-ricevute-firmate.md)): questo è il contratto, il comando
+non c'è ancora.
+
+`lgw receipt verify` controlla una [ricevuta firmata](inference-api.md#ricevuta-firmata) con le
+chiavi pubbliche dell'installazione. Non usa la rete e non serve un'installazione: è fatto per
+chi riceve una ricevuta da altri. Gira dove gira `lgw`, Linux su amd64.
+
+```sh
+curl -fsS https://gateway.example.com/admin/v1/receipt-keys -o chiavi.json
+lgw receipt verify ricevuta.jws --keys chiavi.json \
+  --issuer https://gateway.example.com \
+  --body richiesta.json --salt "$SALE" --require-local
+```
+
+| Opzione | Effetto |
+| --- | --- |
+| `<file>` | Obbligatorio. Il valore di `x-gateway-receipt-jws`. Spazi e a capo intorno si ignorano |
+| `--keys <file>` | Obbligatoria. L'elenco di `GET /admin/v1/receipt-keys`, scaricato prima. `lgw` non lo scarica da solo: l'indirizzo lo sceglie chi verifica, mai la ricevuta |
+| `--issuer <url>` | La ricevuta deve venire da questa installazione: uguale a `iss`, carattere per carattere |
+| `--body <file>` e `--salt <valore>` | La ricevuta deve parlare di questo documento: i byte esatti del corpo mandato, e il valore di `x-gateway-receipt-salt`. Vanno insieme (`usage.option_missing` altrimenti). Il sale può cominciare con `-`, e l'opzione lo accetta |
+| `--require-local` | La richiesta deve essere rimasta in casa: `local` vero e almeno una destinazione. Con zero destinazioni `local` è vero, ma non prova niente |
+
+I controlli e il loro ordine sono quelli di
+[inference-api.md](inference-api.md#ricevuta-firmata), e il comando deve dare la stessa risposta
+su tutti i [casi di prova](../../spec/fixtures/receipt/0.1/receipts.json).
+
+- **Autentica, e con tutte le condizioni chieste:** uscita `0`. `result` riporta i claims così
+  come sono firmati, la chiave con il suo stato (`active` o `retired`) e le condizioni
+  controllate. Senza condizioni il comando dice solo che la ricevuta è autentica.
+- **Autentica, ma una condizione non è soddisfatta:** `receipt.condition_unmet` (uscita `9`).
+  `result` c'è, con l'esito di ogni condizione chiesta, anche dopo la prima che manca.
+- **Non valida:** `receipt.invalid` (uscita `9`), con il motivo in `details.reason`:
+  `malformed`, `header`, `revoked_key`, `signature`, `claims` o `after_retirement`. `result`
+  non c'è, e i claims non si riportano: non c'è ragione di crederci.
+- **Firmata con una chiave che l'elenco non ha:** `receipt.key_unknown` (uscita `9`). O l'elenco
+  è più vecchio della chiave, o la ricevuta non è di quell'installazione.
+- `changed` è sempre `false`.
+
 ## Uscita JSON
 
 Un oggetto, sempre con la stessa forma:
@@ -833,7 +874,7 @@ Un oggetto, sempre con la stessa forma:
 | `lgw_version` | La versione di `lgw` |
 | `changed` | `true` se il comando ha cambiato qualcosa. Un comando ripetuto con successo dà `ok: true`, `changed: false` |
 | `exit_code` | Lo stesso codice d'uscita del processo. Con `ok: true` è `0`, salvo per `confine`, che esce con il codice del comando dell'applicazione |
-| `result` | Il risultato del comando, con una forma per comando (vedi lo schema). C'è sempre se `ok` è `true`; con `check` c'è anche quando fallisce, con l'esito di ogni controllo, con `confine` quando fallisce dopo l'avvio del comando, con quello che la prova ha visto, e con `verify` quando trova una regressione |
+| `result` | Il risultato del comando, con una forma per comando (vedi lo schema). C'è sempre se `ok` è `true`; con `check` c'è anche quando fallisce, con l'esito di ogni controllo, con `confine` quando fallisce dopo l'avvio del comando, con quello che la prova ha visto, con `verify` quando trova una regressione, e con `receipt verify` quando la ricevuta è autentica ma non rispetta una condizione |
 | `error` | Solo se `ok` è `false`: `code`, `message`, `remedy` e, per alcuni codici, `details` |
 | `warnings` | Facoltativo: avvisi con `code` e `message`, che non fanno fallire il comando |
 
@@ -857,6 +898,7 @@ stderr spiega e l'uscita è `2`.
 | `6` | Conflitto con lo stato dell'installazione |
 | `7` | Prova di confinamento fallita: l'applicazione ha cercato un'altra strada, o non risulta che le richieste siano rimaste in locale |
 | `8` | Verifica fallita: un modello che prima riusciva ora no, o una richiesta che prima restava in casa ora no |
+| `9` | Ricevuta firmata che non è valida, o che è autentica ma non rispetta una condizione chiesta |
 
 Il `2` coincide con quello degli errori d'uso della libreria che legge le opzioni.
 
@@ -878,6 +920,8 @@ significato cambia, si crea un codice nuovo.
 | `api.request_refused` | 2 | L'Admin API ha risposto con un `4xx`. `details.status` e `details.problem` riportano la risposta |
 | `api.field_missing` | 2 | Il risultato di `lgw api` non ha il campo di `--field`. La richiesta è stata eseguita: `details.status` ne dà lo stato, `details.field` il puntatore |
 | `verify.baseline_invalid` | 2 | Il file di `--baseline` non si legge, o non è un'uscita di `lgw verify`. `details.file` lo nomina |
+| `receipt.file_unreadable` | 2 | Il file della ricevuta o quello di `--body` non si legge. `details.file` lo nomina |
+| `receipt.keys_invalid` | 2 | Il file di `--keys` non si legge o non è un elenco di chiavi: non è un JWK Set, una chiave non ha come `kid` la propria impronta, o un `kid` compare due volte. `details.file` lo nomina |
 | `field.missing` | 2 | Il documento letto da `lgw field` non ha il campo del puntatore. `details.field` lo nomina |
 | `confirmation.required` | 3 | Operazione H5 senza `--confirm`. `details.plan` elenca cosa farebbe |
 | `os.unsupported` | 4 | Il sistema non è Linux su amd64 |
@@ -920,6 +964,9 @@ significato cambia, si crea un codice nuovo.
 | `confine.not_local` | 7 | Con `--require-local`, almeno una ricevuta non ha `local` vero: falso, o assente per un nodo precedente alla 0.6.0. `details.request_ids` nomina le richieste, al più 20 |
 | `confine.no_receipts` | 7 | Con `--require-local`, nessuna ricevuta della chiave nella finestra della prova: la prova non dice dove sono andate le richieste. Di solito `--key-id` è di un'altra chiave, o l'applicazione non usa la chiave di `--key-file` |
 | `verify.regression` | 8 | Almeno un modello che nel riferimento riusciva ora fallisce, o che restava in casa ora no. `details.models` li elenca; `result` c'è, con l'esito di ogni modello |
+| `receipt.invalid` | 9 | La ricevuta firmata non è valida. `details.reason` dice quale controllo non passa |
+| `receipt.key_unknown` | 9 | L'elenco di `--keys` non ha la chiave che ha firmato la ricevuta. `details.kid` la nomina |
+| `receipt.condition_unmet` | 9 | La ricevuta è autentica, ma non rispetta una condizione chiesta. `details.conditions` elenca quali: `issuer`, `body`, `local` |
 
 ## Codici degli avvisi
 

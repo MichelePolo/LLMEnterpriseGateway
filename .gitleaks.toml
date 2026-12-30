@@ -25,6 +25,11 @@ targetRules = ["jwt"]
 paths = ['''^spec/fixtures/chat/''']
 
 [[allowlists]]
+description = "Test vectors of the signed receipt, signed with the keys of the fixtures: public by design"
+targetRules = ["jwt"]
+paths = ['''^spec/fixtures/receipt/''', '''^spec/fixtures/events/0\.1/usage-signed-receipt\.json$''']
+
+[[allowlists]]
 description = "Example credentials sealed with the keys of the fixtures (the JWE of snapshots and provider tests)"
 targetRules = ["generic-api-key"]
 condition = "AND"

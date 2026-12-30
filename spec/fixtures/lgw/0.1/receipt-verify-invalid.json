@@ -1,0 +1,16 @@
+{
+  "schema_version": "0.1.6",
+  "ok": false,
+  "command": "receipt verify",
+  "lgw_version": "0.14.0",
+  "changed": false,
+  "exit_code": 9,
+  "error": {
+    "code": "receipt.invalid",
+    "message": "La firma non corrisponde: la ricevuta è stata cambiata, o non l'ha firmata la chiave che nomina.",
+    "remedy": "Chiedi di nuovo la ricevuta a chi l'ha ricevuta dal gateway. Il ledger ne conserva una copia, nel campo signed_receipt di GET /usage/receipts.",
+    "details": {
+      "reason": "signature"
+    }
+  }
+}

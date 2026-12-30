@@ -255,6 +255,50 @@ provare che parla solo con il gateway ([ADR-0055](adr/0055-prova-di-confinamento
 - **Limite dichiarato.** È una prova per un'applicazione distratta, non per una ostile: un
   indirizzo IP scritto nel codice non esce, ma il rapporto non lo nomina.
 
+## Ricevute firmate
+
+**Fase 9.1** ([ADR-0061](adr/0061-ricevute-firmate.md)): regole del contratto, il codice non c'è
+ancora. Ogni nodo firma la [ricevuta](spec/inference-api.md#ricevuta-firmata) delle richieste, e
+chi ha le chiavi pubbliche la verifica senza fidarsi di chi gliela mostra. Le righe nella
+tabella delle minacce arrivano con il codice, ognuna con il suo test.
+
+- **La chiave privata resta sul nodo.** Nasce lì, sta in un file `600` nella sua cartella dati, e
+  non è nei log, nel backup o in una risposta. Non si ricava dal token del nodo: il piano di
+  controllo ha visto il token, e potrebbe firmare al posto suo.
+- **Per registrarla serve possederla.** La registrazione è firmata con la chiave stessa e legata
+  al token del nodo. Una chiave ritirata, revocata o di un altro nodo si rifiuta. Ogni
+  registrazione è nell'audit.
+- **Chi ruba il token di un nodo** può registrare una chiave sua e firmare ricevute false. Si
+  vede: la chiave nuova è nell'audit e nell'elenco pubblico, e il nodo vero trova la sua
+  ritirata e lo scrive nel log. Il rimedio è revocare la chiave e il nodo.
+- **Rotazione e revoca sono diverse.** Dopo una rotazione le ricevute vecchie valgono ancora.
+  Dopo una revoca non vale più nessuna: chi ha copiato la chiave può scrivere la data che vuole.
+  Il nodo cancella la parte privata di una chiave ritirata o revocata. Dopo il ripristino di un
+  backup più vecchio di una revoca, la revoca va ripetuta.
+- **Chi verifica sceglie le chiavi.** Un verificatore non prende mai una chiave, o un indirizzo,
+  dalla ricevuta: l'header ha solo `alg`, `typ` e `kid`, e ogni altro campo (`jwk`, `jku`,
+  `x5u`) la fa rifiutare. `alg: none` e gli algoritmi a chiave condivisa non passano.
+- **Un tipo per ogni documento.** Ricevute, token della chat e registrazioni hanno un `typ`
+  diverso: uno non passa per l'altro.
+- **Nessuna persona e nessun testo.** Nella ricevuta non ci sono nomi, email o id utente; per la
+  chat della console manca anche la chiave, che contiene l'id dell'utente. Del corpo c'è solo
+  un'impronta con sale, e il sale lo ha solo il client.
+- **L'elenco pubblico dice poco.** Senza login si vede quante chiavi ci sono state e quando, non
+  di quali nodi.
+
+Una ricevuta valida **non prova**:
+
+- che la configurazione sia vera: `local` vuol dire che l'admin ha dichiarato quella
+  destinazione ospitata in casa ([ADR-0039](adr/0039-modelli-ospitati-in-casa.md));
+- che il nodo sia integro: chi lo controlla ha la chiave;
+- che l'elenco delle chiavi sia onesto: il piano di controllo non può firmare al posto di un
+  nodo, ma può pubblicare una chiave in più. Chi teme questo caso conserva le proprie copie
+  dell'elenco;
+- che cosa ha fatto il provider dei dati, e che cosa ha risposto il modello: gli header partono
+  prima della risposta;
+- che non ci siano altre richieste, o altre strade: per quello c'è la
+  [prova di confinamento](#prova-di-confinamento).
+
 ## Prove di capacità
 
 Una prova di capacità manda a un deployment poche richieste fisse, con la credenziale

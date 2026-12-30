@@ -1,0 +1,236 @@
+{
+  "keys": "spec/fixtures/receipt/0.1/keys.json",
+  "vectors": [
+    {
+      "name": "valid",
+      "receipt": "eyJhbGciOiJFZERTQSIsInR5cCI6Imxndy1yZWNlaXB0K2p3dCIsImtpZCI6IlY3R0gtZURLaUszcFA4Yy14YmlHRkZhRkh1S294OW5FWHotaXFHa2NHZnMifQ.eyJpc3MiOiJodHRwczovL2dhdGV3YXkuZXhhbXBsZS5jb20iLCJpYXQiOjE3OTg2MjEyMDAsImp0aSI6InJlcV8wMUpHMks4VzNONVAiLCJvcmciOiJvcmdfZGVmYXVsdDAxIiwicHJqIjoicHJqX2RlZmF1bHQwMSIsImtleSI6ImtleV9leGFtcGxlMDAwMSIsIm1vZGVsIjoiYXNzaXN0ZW50ZS1jbGluaWNvIiwiZGlhbGVjdCI6ImNoYXRfY29tcGxldGlvbnMiLCJhdHRlbXB0cyI6MSwibG9jYWwiOnRydWUsInRyYW5zbGF0ZWQiOmZhbHNlLCJtb2RlIjoiY29tcGF0aWJsZSIsIndhcm5pbmdzIjpbXSwiY29uZmlnIjo1NywiYm9keSI6eyJhbGciOiJzaGEtMjU2IiwiaGFzaCI6IkthZmlSRGJYUllETXd1M3VWNEpTQ25EbEZGSldJNFRVcElNakxGNjBVMFkifX0.EIc-hkJGVEfTe3i-ybvgi_N-ZMLyUsestPz8-bDs7Kqcgo71L6M2w-OFhdmgZvKFP3qShhvUI0SEA7wGOb65Dw",
+      "accepted": true
+    },
+    {
+      "name": "valid, with every optional claim",
+      "receipt": "eyJhbGciOiJFZERTQSIsInR5cCI6Imxndy1yZWNlaXB0K2p3dCIsImtpZCI6IlY3R0gtZURLaUszcFA4Yy14YmlHRkZhRkh1S294OW5FWHotaXFHa2NHZnMifQ.eyJpc3MiOiJodHRwczovL2dhdGV3YXkuZXhhbXBsZS5jb20iLCJpYXQiOjE3OTg2MjEyMDAsImp0aSI6InJlcV8wMUpHMks4VzNONVAiLCJvcmciOiJvcmdfZGVmYXVsdDAxIiwicHJqIjoicHJqX2RlZmF1bHQwMSIsImtleSI6ImtleV9leGFtcGxlMDAwMSIsIm1vZGVsIjoiYXNzaXN0ZW50ZS1jbGluaWNvIiwiZGlhbGVjdCI6ImNoYXRfY29tcGxldGlvbnMiLCJhdHRlbXB0cyI6MiwibG9jYWwiOnRydWUsInRyYW5zbGF0ZWQiOmZhbHNlLCJtb2RlIjoiY29tcGF0aWJsZSIsIndhcm5pbmdzIjpbInBhcmFtZXRlcl9kcm9wcGVkOmdlbmVyYXRpb24uc2VlZCJdLCJjb25maWciOjU3LCJib2R5Ijp7ImFsZyI6InNoYS0yNTYiLCJoYXNoIjoiS2FmaVJEYlhSWURNd3UzdVY0SlNDbkRsRkZKV0k0VFVwSU1qTEY2MFUwWSJ9LCJkZXBsb3ltZW50IjoiZGVwX3ZsbG1jbGluaWNvIiwiY29uc3RyYWludHMiOnsibG9jYWwiOnRydWUsImZhbGxiYWNrIjp0cnVlLCJtb2RlIjoiY29tcGF0aWJsZSJ9fQ.LktlW5lhcP9UNf2CANZZxc2vkjwqb8tQWWS6hBpsykkd-uqgjXQ-KZ-ijyrgn_MzfFPWSlJ2ulMrEJmM9W-uCA",
+      "accepted": true
+    },
+    {
+      "name": "valid, warnings cut at 2048 characters",
+      "receipt": "eyJhbGciOiJFZERTQSIsInR5cCI6Imxndy1yZWNlaXB0K2p3dCIsImtpZCI6IlY3R0gtZURLaUszcFA4Yy14YmlHRkZhRkh1S294OW5FWHotaXFHa2NHZnMifQ.eyJpc3MiOiJodHRwczovL2dhdGV3YXkuZXhhbXBsZS5jb20iLCJpYXQiOjE3OTg2MjEyMDAsImp0aSI6InJlcV8wMUpHMks4VzNONVAiLCJvcmciOiJvcmdfZGVmYXVsdDAxIiwicHJqIjoicHJqX2RlZmF1bHQwMSIsImtleSI6ImtleV9leGFtcGxlMDAwMSIsIm1vZGVsIjoiYXNzaXN0ZW50ZS1jbGluaWNvIiwiZGlhbGVjdCI6ImNoYXRfY29tcGxldGlvbnMiLCJhdHRlbXB0cyI6MiwibG9jYWwiOnRydWUsInRyYW5zbGF0ZWQiOmZhbHNlLCJtb2RlIjoiY29tcGF0aWJsZSIsIndhcm5pbmdzIjpbInBhcmFtZXRlcl9kcm9wcGVkOnVua25vd25fZmllbGRfd2l0aF9hX2xvbmdfbmFtZV8wMCIsInBhcmFtZXRlcl9kcm9wcGVkOnVua25vd25fZmllbGRfd2l0aF9hX2xvbmdfbmFtZV8wMSIsInBhcmFtZXRlcl9kcm9wcGVkOnVua25vd25fZmllbGRfd2l0aF9hX2xvbmdfbmFtZV8wMiIsInBhcmFtZXRlcl9kcm9wcGVkOnVua25vd25fZmllbGRfd2l0aF9hX2xvbmdfbmFtZV8wMyIsInBhcmFtZXRlcl9kcm9wcGVkOnVua25vd25fZmllbGRfd2l0aF9hX2xvbmdfbmFtZV8wNCIsInBhcmFtZXRlcl9kcm9wcGVkOnVua25vd25fZmllbGRfd2l0aF9hX2xvbmdfbmFtZV8wNSIsInBhcmFtZXRlcl9kcm9wcGVkOnVua25vd25fZmllbGRfd2l0aF9hX2xvbmdfbmFtZV8wNiIsInBhcmFtZXRlcl9kcm9wcGVkOnVua25vd25fZmllbGRfd2l0aF9hX2xvbmdfbmFtZV8wNyIsInBhcmFtZXRlcl9kcm9wcGVkOnVua25vd25fZmllbGRfd2l0aF9hX2xvbmdfbmFtZV8wOCIsInBhcmFtZXRlcl9kcm9wcGVkOnVua25vd25fZmllbGRfd2l0aF9hX2xvbmdfbmFtZV8wOSIsInBhcmFtZXRlcl9kcm9wcGVkOnVua25vd25fZmllbGRfd2l0aF9hX2xvbmdfbmFtZV8xMCIsInBhcmFtZXRlcl9kcm9wcGVkOnVua25vd25fZmllbGRfd2l0aF9hX2xvbmdfbmFtZV8xMSIsInBhcmFtZXRlcl9kcm9wcGVkOnVua25vd25fZmllbGRfd2l0aF9hX2xvbmdfbmFtZV8xMiIsInBhcmFtZXRlcl9kcm9wcGVkOnVua25vd25fZmllbGRfd2l0aF9hX2xvbmdfbmFtZV8xMyIsInBhcmFtZXRlcl9kcm9wcGVkOnVua25vd25fZmllbGRfd2l0aF9hX2xvbmdfbmFtZV8xNCIsInBhcmFtZXRlcl9kcm9wcGVkOnVua25vd25fZmllbGRfd2l0aF9hX2xvbmdfbmFtZV8xNSJdLCJjb25maWciOjU3LCJib2R5Ijp7ImFsZyI6InNoYS0yNTYiLCJoYXNoIjoiS2FmaVJEYlhSWURNd3UzdVY0SlNDbkRsRkZKV0k0VFVwSU1qTEY2MFUwWSJ9LCJkZXBsb3ltZW50IjoiZGVwX3ZsbG1jbGluaWNvIiwiY29uc3RyYWludHMiOnsibG9jYWwiOnRydWUsImZhbGxiYWNrIjp0cnVlLCJtb2RlIjoiY29tcGF0aWJsZSJ9LCJ3YXJuaW5nc19vbWl0dGVkIjoyNH0.tto-Q1Qn4molY8OcvaM3tVE7bOgP1MozGGt3rtgTq67saoIlDPvnF2CcyI4qBkC2c9HdJNN5AOZlBXzgan2hCg",
+      "accepted": true
+    },
+    {
+      "name": "valid, a request of the console chat has no key",
+      "receipt": "eyJhbGciOiJFZERTQSIsInR5cCI6Imxndy1yZWNlaXB0K2p3dCIsImtpZCI6IlY3R0gtZURLaUszcFA4Yy14YmlHRkZhRkh1S294OW5FWHotaXFHa2NHZnMifQ.eyJpc3MiOiJodHRwczovL2dhdGV3YXkuZXhhbXBsZS5jb20iLCJpYXQiOjE3OTg2MjEyMDAsImp0aSI6InJlcV8wMUpHMks4VzNONVAiLCJvcmciOiJvcmdfZGVmYXVsdDAxIiwicHJqIjoicHJqX2RlZmF1bHQwMSIsIm1vZGVsIjoiYXNzaXN0ZW50ZS1jbGluaWNvIiwiZGlhbGVjdCI6ImNoYXRfY29tcGxldGlvbnMiLCJhdHRlbXB0cyI6MSwibG9jYWwiOnRydWUsInRyYW5zbGF0ZWQiOmZhbHNlLCJtb2RlIjoiY29tcGF0aWJsZSIsIndhcm5pbmdzIjpbXSwiY29uZmlnIjo1NywiYm9keSI6eyJhbGciOiJzaGEtMjU2IiwiaGFzaCI6IkthZmlSRGJYUllETXd1M3VWNEpTQ25EbEZGSldJNFRVcElNakxGNjBVMFkifX0.7qckCMgORU_5_xaWfDhS3TQEtyB_FaY05eDD4dSeiQTOG9tMs06JUeL0DBaN8aAQ8cAmxU0eecjirE6NSRCnAw",
+      "accepted": true
+    },
+    {
+      "name": "valid, a token count says so",
+      "receipt": "eyJhbGciOiJFZERTQSIsInR5cCI6Imxndy1yZWNlaXB0K2p3dCIsImtpZCI6IlY3R0gtZURLaUszcFA4Yy14YmlHRkZhRkh1S294OW5FWHotaXFHa2NHZnMifQ.eyJpc3MiOiJodHRwczovL2dhdGV3YXkuZXhhbXBsZS5jb20iLCJpYXQiOjE3OTg2MjEyMDAsImp0aSI6InJlcV8wMUpHMks4VzNONVAiLCJvcmciOiJvcmdfZGVmYXVsdDAxIiwicHJqIjoicHJqX2RlZmF1bHQwMSIsImtleSI6ImtleV9leGFtcGxlMDAwMSIsIm1vZGVsIjoiYXNzaXN0ZW50ZS1jbGluaWNvIiwiZGlhbGVjdCI6Im1lc3NhZ2VzIiwiYXR0ZW1wdHMiOjEsImxvY2FsIjp0cnVlLCJ0cmFuc2xhdGVkIjpmYWxzZSwibW9kZSI6ImNvbXBhdGlibGUiLCJ3YXJuaW5ncyI6W10sImNvbmZpZyI6NTcsImJvZHkiOnsiYWxnIjoic2hhLTI1NiIsImhhc2giOiJLYWZpUkRiWFJZRE13dTN1VjRKU0NuRGxGRkpXSTRUVXBJTWpMRjYwVTBZIn0sImNvdW50X3Rva2VucyI6dHJ1ZX0.kXluG9hFcEM3GGb8yyJl-2Okg-8bPk5Jr5Z7lMg7RhDmbXAmlRavh8q_v0l5w-EwkyReTSykpItAZxVgwiSqCg",
+      "accepted": true
+    },
+    {
+      "name": "valid, a claim of a later version is ignored",
+      "receipt": "eyJhbGciOiJFZERTQSIsInR5cCI6Imxndy1yZWNlaXB0K2p3dCIsImtpZCI6IlY3R0gtZURLaUszcFA4Yy14YmlHRkZhRkh1S294OW5FWHotaXFHa2NHZnMifQ.eyJpc3MiOiJodHRwczovL2dhdGV3YXkuZXhhbXBsZS5jb20iLCJpYXQiOjE3OTg2MjEyMDAsImp0aSI6InJlcV8wMUpHMks4VzNONVAiLCJvcmciOiJvcmdfZGVmYXVsdDAxIiwicHJqIjoicHJqX2RlZmF1bHQwMSIsImtleSI6ImtleV9leGFtcGxlMDAwMSIsIm1vZGVsIjoiYXNzaXN0ZW50ZS1jbGluaWNvIiwiZGlhbGVjdCI6ImNoYXRfY29tcGxldGlvbnMiLCJhdHRlbXB0cyI6MSwibG9jYWwiOnRydWUsInRyYW5zbGF0ZWQiOmZhbHNlLCJtb2RlIjoiY29tcGF0aWJsZSIsIndhcm5pbmdzIjpbXSwiY29uZmlnIjo1NywiYm9keSI6eyJhbGciOiJzaGEtMjU2IiwiaGFzaCI6IkthZmlSRGJYUllETXd1M3VWNEpTQ25EbEZGSldJNFRVcElNakxGNjBVMFkifSwibGF0ZXIiOnsiYSI6MX19.NX6YUAIdNNEzfbEiJKxoI_8zyI5gnnI6Z1GF0g5r4nUuMXrLug2SZ-zWD9ZFYntnAFoipzUJyHqKkojJjKWnBw",
+      "accepted": true
+    },
+    {
+      "name": "valid, alg Ed25519 is the same signature",
+      "receipt": "eyJhbGciOiJFZDI1NTE5IiwidHlwIjoibGd3LXJlY2VpcHQrand0Iiwia2lkIjoiVjdHSC1lREtpSzNwUDhjLXhiaUdGRmFGSHVLb3g5bkVYei1pcUdrY0dmcyJ9.eyJpc3MiOiJodHRwczovL2dhdGV3YXkuZXhhbXBsZS5jb20iLCJpYXQiOjE3OTg2MjEyMDAsImp0aSI6InJlcV8wMUpHMks4VzNONVAiLCJvcmciOiJvcmdfZGVmYXVsdDAxIiwicHJqIjoicHJqX2RlZmF1bHQwMSIsImtleSI6ImtleV9leGFtcGxlMDAwMSIsIm1vZGVsIjoiYXNzaXN0ZW50ZS1jbGluaWNvIiwiZGlhbGVjdCI6ImNoYXRfY29tcGxldGlvbnMiLCJhdHRlbXB0cyI6MSwibG9jYWwiOnRydWUsInRyYW5zbGF0ZWQiOmZhbHNlLCJtb2RlIjoiY29tcGF0aWJsZSIsIndhcm5pbmdzIjpbXSwiY29uZmlnIjo1NywiYm9keSI6eyJhbGciOiJzaGEtMjU2IiwiaGFzaCI6IkthZmlSRGJYUllETXd1M3VWNEpTQ25EbEZGSldJNFRVcElNakxGNjBVMFkifX0.PcePSZd6TsKxnVHohChuW1Z_JAt-QDKtpfJ58Ef_oMOnS1ifW_BmW9lMMRe23bmrvhCYsupXjx4JoPgZJ4GFAA",
+      "accepted": true
+    },
+    {
+      "name": "valid, signed before the key was retired",
+      "receipt": "eyJhbGciOiJFZERTQSIsInR5cCI6Imxndy1yZWNlaXB0K2p3dCIsImtpZCI6Im4wWFZ3RlcwdGlaWmZkclRFNUhtTE1WaGF3R2xGV0RLS1RMaHpONGFFUGcifQ.eyJpc3MiOiJodHRwczovL2dhdGV3YXkuZXhhbXBsZS5jb20iLCJpYXQiOjE3OTg1MzEyMDAsImp0aSI6InJlcV8wMUpHMks4VzNONVAiLCJvcmciOiJvcmdfZGVmYXVsdDAxIiwicHJqIjoicHJqX2RlZmF1bHQwMSIsImtleSI6ImtleV9leGFtcGxlMDAwMSIsIm1vZGVsIjoiYXNzaXN0ZW50ZS1jbGluaWNvIiwiZGlhbGVjdCI6ImNoYXRfY29tcGxldGlvbnMiLCJhdHRlbXB0cyI6MSwibG9jYWwiOnRydWUsInRyYW5zbGF0ZWQiOmZhbHNlLCJtb2RlIjoiY29tcGF0aWJsZSIsIndhcm5pbmdzIjpbXSwiY29uZmlnIjo1NywiYm9keSI6eyJhbGciOiJzaGEtMjU2IiwiaGFzaCI6IkthZmlSRGJYUllETXd1M3VWNEpTQ25EbEZGSldJNFRVcElNakxGNjBVMFkifX0.K0JIZc99ZEj9sWmGlV9Fe5kxAeS6sK1fxgFjiH55NOY-gJQ3C1zzPaBZEXV0hXGX9QTSfeCLFaGN27pphFw5Bw",
+      "accepted": true
+    },
+    {
+      "name": "valid, 60 seconds after the retirement",
+      "receipt": "eyJhbGciOiJFZERTQSIsInR5cCI6Imxndy1yZWNlaXB0K2p3dCIsImtpZCI6Im4wWFZ3RlcwdGlaWmZkclRFNUhtTE1WaGF3R2xGV0RLS1RMaHpONGFFUGcifQ.eyJpc3MiOiJodHRwczovL2dhdGV3YXkuZXhhbXBsZS5jb20iLCJpYXQiOjE3OTg1MzQ4NjAsImp0aSI6InJlcV8wMUpHMks4VzNONVAiLCJvcmciOiJvcmdfZGVmYXVsdDAxIiwicHJqIjoicHJqX2RlZmF1bHQwMSIsImtleSI6ImtleV9leGFtcGxlMDAwMSIsIm1vZGVsIjoiYXNzaXN0ZW50ZS1jbGluaWNvIiwiZGlhbGVjdCI6ImNoYXRfY29tcGxldGlvbnMiLCJhdHRlbXB0cyI6MSwibG9jYWwiOnRydWUsInRyYW5zbGF0ZWQiOmZhbHNlLCJtb2RlIjoiY29tcGF0aWJsZSIsIndhcm5pbmdzIjpbXSwiY29uZmlnIjo1NywiYm9keSI6eyJhbGciOiJzaGEtMjU2IiwiaGFzaCI6IkthZmlSRGJYUllETXd1M3VWNEpTQ25EbEZGSldJNFRVcElNakxGNjBVMFkifX0.wcOg60QPPNGB4OFcFROFicjtWtvlwbwQwJKYmZe9W6o3eB6djtU8OBKsdxNiB4dsj5EFEEXDqJOWqFNberDfDA",
+      "accepted": true
+    },
+    {
+      "name": "valid, every condition met",
+      "receipt": "eyJhbGciOiJFZERTQSIsInR5cCI6Imxndy1yZWNlaXB0K2p3dCIsImtpZCI6IlY3R0gtZURLaUszcFA4Yy14YmlHRkZhRkh1S294OW5FWHotaXFHa2NHZnMifQ.eyJpc3MiOiJodHRwczovL2dhdGV3YXkuZXhhbXBsZS5jb20iLCJpYXQiOjE3OTg2MjEyMDAsImp0aSI6InJlcV8wMUpHMks4VzNONVAiLCJvcmciOiJvcmdfZGVmYXVsdDAxIiwicHJqIjoicHJqX2RlZmF1bHQwMSIsImtleSI6ImtleV9leGFtcGxlMDAwMSIsIm1vZGVsIjoiYXNzaXN0ZW50ZS1jbGluaWNvIiwiZGlhbGVjdCI6ImNoYXRfY29tcGxldGlvbnMiLCJhdHRlbXB0cyI6MSwibG9jYWwiOnRydWUsInRyYW5zbGF0ZWQiOmZhbHNlLCJtb2RlIjoiY29tcGF0aWJsZSIsIndhcm5pbmdzIjpbXSwiY29uZmlnIjo1NywiYm9keSI6eyJhbGciOiJzaGEtMjU2IiwiaGFzaCI6IkthZmlSRGJYUllETXd1M3VWNEpTQ25EbEZGSldJNFRVcElNakxGNjBVMFkifX0.EIc-hkJGVEfTe3i-ybvgi_N-ZMLyUsestPz8-bDs7Kqcgo71L6M2w-OFhdmgZvKFP3qShhvUI0SEA7wGOb65Dw",
+      "conditions": {
+        "issuer": "https://gateway.example.com",
+        "body": "{\"model\": \"assistente-clinico\", \"messages\": [{\"role\": \"user\", \"content\": \"Perché?\"}]}\n",
+        "salt": "liAPFFZJbXWoXYtGnTJt6prBNtjie_KsHr2j-c6zHlc",
+        "require_local": true
+      },
+      "accepted": true
+    },
+    {
+      "name": "valid, a remote destination nobody asked about",
+      "receipt": "eyJhbGciOiJFZERTQSIsInR5cCI6Imxndy1yZWNlaXB0K2p3dCIsImtpZCI6IlY3R0gtZURLaUszcFA4Yy14YmlHRkZhRkh1S294OW5FWHotaXFHa2NHZnMifQ.eyJpc3MiOiJodHRwczovL2dhdGV3YXkuZXhhbXBsZS5jb20iLCJpYXQiOjE3OTg2MjEyMDAsImp0aSI6InJlcV8wMUpHMks4VzNONVAiLCJvcmciOiJvcmdfZGVmYXVsdDAxIiwicHJqIjoicHJqX2RlZmF1bHQwMSIsImtleSI6ImtleV9leGFtcGxlMDAwMSIsIm1vZGVsIjoiYXNzaXN0ZW50ZS1jbGluaWNvIiwiZGlhbGVjdCI6ImNoYXRfY29tcGxldGlvbnMiLCJhdHRlbXB0cyI6MiwibG9jYWwiOmZhbHNlLCJ0cmFuc2xhdGVkIjpmYWxzZSwibW9kZSI6ImNvbXBhdGlibGUiLCJ3YXJuaW5ncyI6W10sImNvbmZpZyI6NTcsImJvZHkiOnsiYWxnIjoic2hhLTI1NiIsImhhc2giOiJLYWZpUkRiWFJZRE13dTN1VjRKU0NuRGxGRkpXSTRUVXBJTWpMRjYwVTBZIn19.pLIj1YwFs8MLiyyXGjCTnuhMUelM1DosHVD7-bXWD4v9fVSFDLJbrzeQ5a4VEpfdaj6l_SgiTcbbDc24QWCYCw",
+      "accepted": true
+    },
+    {
+      "name": "two parts",
+      "receipt": "eyJhbGciOiJFZERTQSIsInR5cCI6Imxndy1yZWNlaXB0K2p3dCIsImtpZCI6IlY3R0gtZURLaUszcFA4Yy14YmlHRkZhRkh1S294OW5FWHotaXFHa2NHZnMifQ.eyJpc3MiOiJodHRwczovL2dhdGV3YXkuZXhhbXBsZS5jb20iLCJpYXQiOjE3OTg2MjEyMDAsImp0aSI6InJlcV8wMUpHMks4VzNONVAiLCJvcmciOiJvcmdfZGVmYXVsdDAxIiwicHJqIjoicHJqX2RlZmF1bHQwMSIsImtleSI6ImtleV9leGFtcGxlMDAwMSIsIm1vZGVsIjoiYXNzaXN0ZW50ZS1jbGluaWNvIiwiZGlhbGVjdCI6ImNoYXRfY29tcGxldGlvbnMiLCJhdHRlbXB0cyI6MSwibG9jYWwiOnRydWUsInRyYW5zbGF0ZWQiOmZhbHNlLCJtb2RlIjoiY29tcGF0aWJsZSIsIndhcm5pbmdzIjpbXSwiY29uZmlnIjo1NywiYm9keSI6eyJhbGciOiJzaGEtMjU2IiwiaGFzaCI6IkthZmlSRGJYUllETXd1M3VWNEpTQ25EbEZGSldJNFRVcElNakxGNjBVMFkifX0",
+      "accepted": false,
+      "reason": "malformed"
+    },
+    {
+      "name": "signature not base64url",
+      "receipt": "eyJhbGciOiJFZERTQSIsInR5cCI6Imxndy1yZWNlaXB0K2p3dCIsImtpZCI6IlY3R0gtZURLaUszcFA4Yy14YmlHRkZhRkh1S294OW5FWHotaXFHa2NHZnMifQ.eyJpc3MiOiJodHRwczovL2dhdGV3YXkuZXhhbXBsZS5jb20iLCJpYXQiOjE3OTg2MjEyMDAsImp0aSI6InJlcV8wMUpHMks4VzNONVAiLCJvcmciOiJvcmdfZGVmYXVsdDAxIiwicHJqIjoicHJqX2RlZmF1bHQwMSIsImtleSI6ImtleV9leGFtcGxlMDAwMSIsIm1vZGVsIjoiYXNzaXN0ZW50ZS1jbGluaWNvIiwiZGlhbGVjdCI6ImNoYXRfY29tcGxldGlvbnMiLCJhdHRlbXB0cyI6MSwibG9jYWwiOnRydWUsInRyYW5zbGF0ZWQiOmZhbHNlLCJtb2RlIjoiY29tcGF0aWJsZSIsIndhcm5pbmdzIjpbXSwiY29uZmlnIjo1NywiYm9keSI6eyJhbGciOiJzaGEtMjU2IiwiaGFzaCI6IkthZmlSRGJYUllETXd1M3VWNEpTQ25EbEZGSldJNFRVcElNakxGNjBVMFkifX0.***",
+      "accepted": false,
+      "reason": "malformed"
+    },
+    {
+      "name": "claims are not an object",
+      "receipt": "eyJhbGciOiJFZERTQSIsInR5cCI6Imxndy1yZWNlaXB0K2p3dCIsImtpZCI6IlY3R0gtZURLaUszcFA4Yy14YmlHRkZhRkh1S294OW5FWHotaXFHa2NHZnMifQ.W10.EIc-hkJGVEfTe3i-ybvgi_N-ZMLyUsestPz8-bDs7Kqcgo71L6M2w-OFhdmgZvKFP3qShhvUI0SEA7wGOb65Dw",
+      "accepted": false,
+      "reason": "malformed"
+    },
+    {
+      "name": "alg none with an empty signature",
+      "receipt": "eyJhbGciOiAibm9uZSIsICJ0eXAiOiAibGd3LXJlY2VpcHQrand0IiwgImtpZCI6ICJWN0dILWVES2lLM3BQOGMteGJpR0ZGYUZIdUtveDluRVh6LWlxR2tjR2ZzIn0.eyJpc3MiOiJodHRwczovL2dhdGV3YXkuZXhhbXBsZS5jb20iLCJpYXQiOjE3OTg2MjEyMDAsImp0aSI6InJlcV8wMUpHMks4VzNONVAiLCJvcmciOiJvcmdfZGVmYXVsdDAxIiwicHJqIjoicHJqX2RlZmF1bHQwMSIsImtleSI6ImtleV9leGFtcGxlMDAwMSIsIm1vZGVsIjoiYXNzaXN0ZW50ZS1jbGluaWNvIiwiZGlhbGVjdCI6ImNoYXRfY29tcGxldGlvbnMiLCJhdHRlbXB0cyI6MSwibG9jYWwiOnRydWUsInRyYW5zbGF0ZWQiOmZhbHNlLCJtb2RlIjoiY29tcGF0aWJsZSIsIndhcm5pbmdzIjpbXSwiY29uZmlnIjo1NywiYm9keSI6eyJhbGciOiJzaGEtMjU2IiwiaGFzaCI6IkthZmlSRGJYUllETXd1M3VWNEpTQ25EbEZGSldJNFRVcElNakxGNjBVMFkifX0.",
+      "accepted": false,
+      "reason": "malformed"
+    },
+    {
+      "name": "alg none with a signature",
+      "receipt": "eyJhbGciOiAibm9uZSIsICJ0eXAiOiAibGd3LXJlY2VpcHQrand0IiwgImtpZCI6ICJWN0dILWVES2lLM3BQOGMteGJpR0ZGYUZIdUtveDluRVh6LWlxR2tjR2ZzIn0.eyJpc3MiOiJodHRwczovL2dhdGV3YXkuZXhhbXBsZS5jb20iLCJpYXQiOjE3OTg2MjEyMDAsImp0aSI6InJlcV8wMUpHMks4VzNONVAiLCJvcmciOiJvcmdfZGVmYXVsdDAxIiwicHJqIjoicHJqX2RlZmF1bHQwMSIsImtleSI6ImtleV9leGFtcGxlMDAwMSIsIm1vZGVsIjoiYXNzaXN0ZW50ZS1jbGluaWNvIiwiZGlhbGVjdCI6ImNoYXRfY29tcGxldGlvbnMiLCJhdHRlbXB0cyI6MSwibG9jYWwiOnRydWUsInRyYW5zbGF0ZWQiOmZhbHNlLCJtb2RlIjoiY29tcGF0aWJsZSIsIndhcm5pbmdzIjpbXSwiY29uZmlnIjo1NywiYm9keSI6eyJhbGciOiJzaGEtMjU2IiwiaGFzaCI6IkthZmlSRGJYUllETXd1M3VWNEpTQ25EbEZGSldJNFRVcElNakxGNjBVMFkifX0.EIc-hkJGVEfTe3i-ybvgi_N-ZMLyUsestPz8-bDs7Kqcgo71L6M2w-OFhdmgZvKFP3qShhvUI0SEA7wGOb65Dw",
+      "accepted": false,
+      "reason": "header"
+    },
+    {
+      "name": "alg HS256",
+      "receipt": "eyJhbGciOiAiSFMyNTYiLCAidHlwIjogImxndy1yZWNlaXB0K2p3dCIsICJraWQiOiAiVjdHSC1lREtpSzNwUDhjLXhiaUdGRmFGSHVLb3g5bkVYei1pcUdrY0dmcyJ9.eyJpc3MiOiJodHRwczovL2dhdGV3YXkuZXhhbXBsZS5jb20iLCJpYXQiOjE3OTg2MjEyMDAsImp0aSI6InJlcV8wMUpHMks4VzNONVAiLCJvcmciOiJvcmdfZGVmYXVsdDAxIiwicHJqIjoicHJqX2RlZmF1bHQwMSIsImtleSI6ImtleV9leGFtcGxlMDAwMSIsIm1vZGVsIjoiYXNzaXN0ZW50ZS1jbGluaWNvIiwiZGlhbGVjdCI6ImNoYXRfY29tcGxldGlvbnMiLCJhdHRlbXB0cyI6MSwibG9jYWwiOnRydWUsInRyYW5zbGF0ZWQiOmZhbHNlLCJtb2RlIjoiY29tcGF0aWJsZSIsIndhcm5pbmdzIjpbXSwiY29uZmlnIjo1NywiYm9keSI6eyJhbGciOiJzaGEtMjU2IiwiaGFzaCI6IkthZmlSRGJYUllETXd1M3VWNEpTQ25EbEZGSldJNFRVcElNakxGNjBVMFkifX0.EIc-hkJGVEfTe3i-ybvgi_N-ZMLyUsestPz8-bDs7Kqcgo71L6M2w-OFhdmgZvKFP3qShhvUI0SEA7wGOb65Dw",
+      "accepted": false,
+      "reason": "header"
+    },
+    {
+      "name": "typ of the chat token",
+      "receipt": "eyJhbGciOiJFZERTQSIsInR5cCI6Imxndy1jaGF0K2p3dCIsImtpZCI6IlY3R0gtZURLaUszcFA4Yy14YmlHRkZhRkh1S294OW5FWHotaXFHa2NHZnMifQ.eyJpc3MiOiJodHRwczovL2dhdGV3YXkuZXhhbXBsZS5jb20iLCJpYXQiOjE3OTg2MjEyMDAsImp0aSI6InJlcV8wMUpHMks4VzNONVAiLCJvcmciOiJvcmdfZGVmYXVsdDAxIiwicHJqIjoicHJqX2RlZmF1bHQwMSIsImtleSI6ImtleV9leGFtcGxlMDAwMSIsIm1vZGVsIjoiYXNzaXN0ZW50ZS1jbGluaWNvIiwiZGlhbGVjdCI6ImNoYXRfY29tcGxldGlvbnMiLCJhdHRlbXB0cyI6MSwibG9jYWwiOnRydWUsInRyYW5zbGF0ZWQiOmZhbHNlLCJtb2RlIjoiY29tcGF0aWJsZSIsIndhcm5pbmdzIjpbXSwiY29uZmlnIjo1NywiYm9keSI6eyJhbGciOiJzaGEtMjU2IiwiaGFzaCI6IkthZmlSRGJYUllETXd1M3VWNEpTQ25EbEZGSldJNFRVcElNakxGNjBVMFkifX0.Cd3vgyR5MSSiL7z01RTDbQICcR3cXDKeWHwAkPbbvWj57aKfavytt-DxhEV60LazFJqtC5WOl5uaMNseh4lPBw",
+      "accepted": false,
+      "reason": "header"
+    },
+    {
+      "name": "without typ",
+      "receipt": "eyJhbGciOiJFZERTQSIsImtpZCI6IlY3R0gtZURLaUszcFA4Yy14YmlHRkZhRkh1S294OW5FWHotaXFHa2NHZnMifQ.eyJpc3MiOiJodHRwczovL2dhdGV3YXkuZXhhbXBsZS5jb20iLCJpYXQiOjE3OTg2MjEyMDAsImp0aSI6InJlcV8wMUpHMks4VzNONVAiLCJvcmciOiJvcmdfZGVmYXVsdDAxIiwicHJqIjoicHJqX2RlZmF1bHQwMSIsImtleSI6ImtleV9leGFtcGxlMDAwMSIsIm1vZGVsIjoiYXNzaXN0ZW50ZS1jbGluaWNvIiwiZGlhbGVjdCI6ImNoYXRfY29tcGxldGlvbnMiLCJhdHRlbXB0cyI6MSwibG9jYWwiOnRydWUsInRyYW5zbGF0ZWQiOmZhbHNlLCJtb2RlIjoiY29tcGF0aWJsZSIsIndhcm5pbmdzIjpbXSwiY29uZmlnIjo1NywiYm9keSI6eyJhbGciOiJzaGEtMjU2IiwiaGFzaCI6IkthZmlSRGJYUllETXd1M3VWNEpTQ25EbEZGSldJNFRVcElNakxGNjBVMFkifX0.WnN4K1J4Wt5PiXuGcOAcFqsRKm2yaSE6A9xrQpnDOGirK49YEV5On1lHwKFdUEhXdm2tEJXvQBZi0KBr0wt-Dw",
+      "accepted": false,
+      "reason": "header"
+    },
+    {
+      "name": "a key inside the receipt",
+      "receipt": "eyJhbGciOiJFZERTQSIsInR5cCI6Imxndy1yZWNlaXB0K2p3dCIsImtpZCI6IlY3R0gtZURLaUszcFA4Yy14YmlHRkZhRkh1S294OW5FWHotaXFHa2NHZnMiLCJqd2siOnsia3R5IjoiT0tQIiwiY3J2IjoiRWQyNTUxOSIsIngiOiJHRnpKb0gwcWdGUkZqLUZXUXZzRW9OalJMNXJjbzNvdXNYQ1dWQVI3MXQwIn19.eyJpc3MiOiJodHRwczovL2dhdGV3YXkuZXhhbXBsZS5jb20iLCJpYXQiOjE3OTg2MjEyMDAsImp0aSI6InJlcV8wMUpHMks4VzNONVAiLCJvcmciOiJvcmdfZGVmYXVsdDAxIiwicHJqIjoicHJqX2RlZmF1bHQwMSIsImtleSI6ImtleV9leGFtcGxlMDAwMSIsIm1vZGVsIjoiYXNzaXN0ZW50ZS1jbGluaWNvIiwiZGlhbGVjdCI6ImNoYXRfY29tcGxldGlvbnMiLCJhdHRlbXB0cyI6MSwibG9jYWwiOnRydWUsInRyYW5zbGF0ZWQiOmZhbHNlLCJtb2RlIjoiY29tcGF0aWJsZSIsIndhcm5pbmdzIjpbXSwiY29uZmlnIjo1NywiYm9keSI6eyJhbGciOiJzaGEtMjU2IiwiaGFzaCI6IkthZmlSRGJYUllETXd1M3VWNEpTQ25EbEZGSldJNFRVcElNakxGNjBVMFkifX0.-nNiMP3-aPUTdtDjwZYW4n9TWqmme-j9NC1_5B8r04Kiu9Z1cLRQrPYKkiJb02yJ1h9_snBrHPZ4PKZ9Mb1MAA",
+      "accepted": false,
+      "reason": "header"
+    },
+    {
+      "name": "an address for the keys inside the receipt",
+      "receipt": "eyJhbGciOiJFZERTQSIsInR5cCI6Imxndy1yZWNlaXB0K2p3dCIsImtpZCI6IlY3R0gtZURLaUszcFA4Yy14YmlHRkZhRkh1S294OW5FWHotaXFHa2NHZnMiLCJqa3UiOiJodHRwczovL2V4YW1wbGUuY29tL2tleXMifQ.eyJpc3MiOiJodHRwczovL2dhdGV3YXkuZXhhbXBsZS5jb20iLCJpYXQiOjE3OTg2MjEyMDAsImp0aSI6InJlcV8wMUpHMks4VzNONVAiLCJvcmciOiJvcmdfZGVmYXVsdDAxIiwicHJqIjoicHJqX2RlZmF1bHQwMSIsImtleSI6ImtleV9leGFtcGxlMDAwMSIsIm1vZGVsIjoiYXNzaXN0ZW50ZS1jbGluaWNvIiwiZGlhbGVjdCI6ImNoYXRfY29tcGxldGlvbnMiLCJhdHRlbXB0cyI6MSwibG9jYWwiOnRydWUsInRyYW5zbGF0ZWQiOmZhbHNlLCJtb2RlIjoiY29tcGF0aWJsZSIsIndhcm5pbmdzIjpbXSwiY29uZmlnIjo1NywiYm9keSI6eyJhbGciOiJzaGEtMjU2IiwiaGFzaCI6IkthZmlSRGJYUllETXd1M3VWNEpTQ25EbEZGSldJNFRVcElNakxGNjBVMFkifX0.5viQylFzSORf3LhEUKRRx4JrdV-60sKIkoAal_zw2t9NdeEUyU6Vw6eJFZmpIagRvhVulpDWSV-b2ymazxeeAw",
+      "accepted": false,
+      "reason": "header"
+    },
+    {
+      "name": "key not in the set",
+      "receipt": "eyJhbGciOiJFZERTQSIsInR5cCI6Imxndy1yZWNlaXB0K2p3dCIsImtpZCI6InZScG1ldUpReHYxS0N5bW1ZQWRhLS0tc0JPMkV3RVpxSThjMWMzcklRT3MifQ.eyJpc3MiOiJodHRwczovL2dhdGV3YXkuZXhhbXBsZS5jb20iLCJpYXQiOjE3OTg2MjEyMDAsImp0aSI6InJlcV8wMUpHMks4VzNONVAiLCJvcmciOiJvcmdfZGVmYXVsdDAxIiwicHJqIjoicHJqX2RlZmF1bHQwMSIsImtleSI6ImtleV9leGFtcGxlMDAwMSIsIm1vZGVsIjoiYXNzaXN0ZW50ZS1jbGluaWNvIiwiZGlhbGVjdCI6ImNoYXRfY29tcGxldGlvbnMiLCJhdHRlbXB0cyI6MSwibG9jYWwiOnRydWUsInRyYW5zbGF0ZWQiOmZhbHNlLCJtb2RlIjoiY29tcGF0aWJsZSIsIndhcm5pbmdzIjpbXSwiY29uZmlnIjo1NywiYm9keSI6eyJhbGciOiJzaGEtMjU2IiwiaGFzaCI6IkthZmlSRGJYUllETXd1M3VWNEpTQ25EbEZGSldJNFRVcElNakxGNjBVMFkifX0.Lf6VHDB50gUVSqqz35Obs5C671ymqe-J_ae46uaYgK9flHpVPKElLI7OsRDOAG3HlS8Gdh-AeK1aRMZr9M41Bw",
+      "accepted": false,
+      "reason": "unknown_key"
+    },
+    {
+      "name": "revoked key, even for a receipt signed before",
+      "receipt": "eyJhbGciOiJFZERTQSIsInR5cCI6Imxndy1yZWNlaXB0K2p3dCIsImtpZCI6IjVPcFJ4S1JkVW1MNXNySVVKYW9rajF1aGc0Z19WSFZMbVJPTm5Hc0xFajAifQ.eyJpc3MiOiJodHRwczovL2dhdGV3YXkuZXhhbXBsZS5jb20iLCJpYXQiOjE3OTg1MzQ4MDAsImp0aSI6InJlcV8wMUpHMks4VzNONVAiLCJvcmciOiJvcmdfZGVmYXVsdDAxIiwicHJqIjoicHJqX2RlZmF1bHQwMSIsImtleSI6ImtleV9leGFtcGxlMDAwMSIsIm1vZGVsIjoiYXNzaXN0ZW50ZS1jbGluaWNvIiwiZGlhbGVjdCI6ImNoYXRfY29tcGxldGlvbnMiLCJhdHRlbXB0cyI6MSwibG9jYWwiOnRydWUsInRyYW5zbGF0ZWQiOmZhbHNlLCJtb2RlIjoiY29tcGF0aWJsZSIsIndhcm5pbmdzIjpbXSwiY29uZmlnIjo1NywiYm9keSI6eyJhbGciOiJzaGEtMjU2IiwiaGFzaCI6IkthZmlSRGJYUllETXd1M3VWNEpTQ25EbEZGSldJNFRVcElNakxGNjBVMFkifX0.cwJr_7fcKb7RtHAgO_i60oaE7mJW2BXbk0HDMhhyWr0jjSktqmf8kbG2CjjCVD6-P5yo3sFlYnzVn4r7HPI6BA",
+      "accepted": false,
+      "reason": "revoked_key"
+    },
+    {
+      "name": "signed by another key",
+      "receipt": "eyJhbGciOiJFZERTQSIsInR5cCI6Imxndy1yZWNlaXB0K2p3dCIsImtpZCI6IlY3R0gtZURLaUszcFA4Yy14YmlHRkZhRkh1S294OW5FWHotaXFHa2NHZnMifQ.eyJpc3MiOiJodHRwczovL2dhdGV3YXkuZXhhbXBsZS5jb20iLCJpYXQiOjE3OTg2MjEyMDAsImp0aSI6InJlcV8wMUpHMks4VzNONVAiLCJvcmciOiJvcmdfZGVmYXVsdDAxIiwicHJqIjoicHJqX2RlZmF1bHQwMSIsImtleSI6ImtleV9leGFtcGxlMDAwMSIsIm1vZGVsIjoiYXNzaXN0ZW50ZS1jbGluaWNvIiwiZGlhbGVjdCI6ImNoYXRfY29tcGxldGlvbnMiLCJhdHRlbXB0cyI6MSwibG9jYWwiOnRydWUsInRyYW5zbGF0ZWQiOmZhbHNlLCJtb2RlIjoiY29tcGF0aWJsZSIsIndhcm5pbmdzIjpbXSwiY29uZmlnIjo1NywiYm9keSI6eyJhbGciOiJzaGEtMjU2IiwiaGFzaCI6IkthZmlSRGJYUllETXd1M3VWNEpTQ25EbEZGSldJNFRVcElNakxGNjBVMFkifX0.Ra5xUJFrNGJFtvkOSsFKNJiuT-J4Sd-t2qHtmupD0oRIMMQ7dZ5HCpMt8835YytY6OrCV_rKGNUH4XDkyYAwDA",
+      "accepted": false,
+      "reason": "signature"
+    },
+    {
+      "name": "local changed after signing",
+      "receipt": "eyJhbGciOiJFZERTQSIsInR5cCI6Imxndy1yZWNlaXB0K2p3dCIsImtpZCI6IlY3R0gtZURLaUszcFA4Yy14YmlHRkZhRkh1S294OW5FWHotaXFHa2NHZnMifQ.eyJpc3MiOiJodHRwczovL2dhdGV3YXkuZXhhbXBsZS5jb20iLCJpYXQiOjE3OTg2MjEyMDAsImp0aSI6InJlcV8wMUpHMks4VzNONVAiLCJvcmciOiJvcmdfZGVmYXVsdDAxIiwicHJqIjoicHJqX2RlZmF1bHQwMSIsImtleSI6ImtleV9leGFtcGxlMDAwMSIsIm1vZGVsIjoiYXNzaXN0ZW50ZS1jbGluaWNvIiwiZGlhbGVjdCI6ImNoYXRfY29tcGxldGlvbnMiLCJhdHRlbXB0cyI6MSwibG9jYWwiOmZhbHNlLCJ0cmFuc2xhdGVkIjpmYWxzZSwibW9kZSI6ImNvbXBhdGlibGUiLCJ3YXJuaW5ncyI6W10sImNvbmZpZyI6NTcsImJvZHkiOnsiYWxnIjoic2hhLTI1NiIsImhhc2giOiJLYWZpUkRiWFJZRE13dTN1VjRKU0NuRGxGRkpXSTRUVXBJTWpMRjYwVTBZIn19.EIc-hkJGVEfTe3i-ybvgi_N-ZMLyUsestPz8-bDs7Kqcgo71L6M2w-OFhdmgZvKFP3qShhvUI0SEA7wGOb65Dw",
+      "accepted": false,
+      "reason": "signature"
+    },
+    {
+      "name": "another request id after signing",
+      "receipt": "eyJhbGciOiJFZERTQSIsInR5cCI6Imxndy1yZWNlaXB0K2p3dCIsImtpZCI6IlY3R0gtZURLaUszcFA4Yy14YmlHRkZhRkh1S294OW5FWHotaXFHa2NHZnMifQ.eyJpc3MiOiJodHRwczovL2dhdGV3YXkuZXhhbXBsZS5jb20iLCJpYXQiOjE3OTg2MjEyMDAsImp0aSI6InJlcV8wMUpHMks4VzNONVEiLCJvcmciOiJvcmdfZGVmYXVsdDAxIiwicHJqIjoicHJqX2RlZmF1bHQwMSIsImtleSI6ImtleV9leGFtcGxlMDAwMSIsIm1vZGVsIjoiYXNzaXN0ZW50ZS1jbGluaWNvIiwiZGlhbGVjdCI6ImNoYXRfY29tcGxldGlvbnMiLCJhdHRlbXB0cyI6MSwibG9jYWwiOnRydWUsInRyYW5zbGF0ZWQiOmZhbHNlLCJtb2RlIjoiY29tcGF0aWJsZSIsIndhcm5pbmdzIjpbXSwiY29uZmlnIjo1NywiYm9keSI6eyJhbGciOiJzaGEtMjU2IiwiaGFzaCI6IkthZmlSRGJYUllETXd1M3VWNEpTQ25EbEZGSldJNFRVcElNakxGNjBVMFkifX0.EIc-hkJGVEfTe3i-ybvgi_N-ZMLyUsestPz8-bDs7Kqcgo71L6M2w-OFhdmgZvKFP3qShhvUI0SEA7wGOb65Dw",
+      "accepted": false,
+      "reason": "signature"
+    },
+    {
+      "name": "without local",
+      "receipt": "eyJhbGciOiJFZERTQSIsInR5cCI6Imxndy1yZWNlaXB0K2p3dCIsImtpZCI6IlY3R0gtZURLaUszcFA4Yy14YmlHRkZhRkh1S294OW5FWHotaXFHa2NHZnMifQ.eyJpc3MiOiJodHRwczovL2dhdGV3YXkuZXhhbXBsZS5jb20iLCJpYXQiOjE3OTg2MjEyMDAsImp0aSI6InJlcV8wMUpHMks4VzNONVAiLCJvcmciOiJvcmdfZGVmYXVsdDAxIiwicHJqIjoicHJqX2RlZmF1bHQwMSIsImtleSI6ImtleV9leGFtcGxlMDAwMSIsIm1vZGVsIjoiYXNzaXN0ZW50ZS1jbGluaWNvIiwiZGlhbGVjdCI6ImNoYXRfY29tcGxldGlvbnMiLCJhdHRlbXB0cyI6MSwidHJhbnNsYXRlZCI6ZmFsc2UsIm1vZGUiOiJjb21wYXRpYmxlIiwid2FybmluZ3MiOltdLCJjb25maWciOjU3LCJib2R5Ijp7ImFsZyI6InNoYS0yNTYiLCJoYXNoIjoiS2FmaVJEYlhSWURNd3UzdVY0SlNDbkRsRkZKV0k0VFVwSU1qTEY2MFUwWSJ9fQ.lCFvPgrzQHvUCDD5luAoLJlCW35IQTGDO6tlipFQKy93ptiynk0-1-aXgGpV_vigfCWpAh8psRFZgAObJc3LDQ",
+      "accepted": false,
+      "reason": "claims"
+    },
+    {
+      "name": "without the hash of the body",
+      "receipt": "eyJhbGciOiJFZERTQSIsInR5cCI6Imxndy1yZWNlaXB0K2p3dCIsImtpZCI6IlY3R0gtZURLaUszcFA4Yy14YmlHRkZhRkh1S294OW5FWHotaXFHa2NHZnMifQ.eyJpc3MiOiJodHRwczovL2dhdGV3YXkuZXhhbXBsZS5jb20iLCJpYXQiOjE3OTg2MjEyMDAsImp0aSI6InJlcV8wMUpHMks4VzNONVAiLCJvcmciOiJvcmdfZGVmYXVsdDAxIiwicHJqIjoicHJqX2RlZmF1bHQwMSIsImtleSI6ImtleV9leGFtcGxlMDAwMSIsIm1vZGVsIjoiYXNzaXN0ZW50ZS1jbGluaWNvIiwiZGlhbGVjdCI6ImNoYXRfY29tcGxldGlvbnMiLCJhdHRlbXB0cyI6MSwibG9jYWwiOnRydWUsInRyYW5zbGF0ZWQiOmZhbHNlLCJtb2RlIjoiY29tcGF0aWJsZSIsIndhcm5pbmdzIjpbXSwiY29uZmlnIjo1N30.gcn-EDNYPMHc9sQMKJRccfPH7X4w_t5WboIvkK10GQsaoZh12TXwrr638_YolnyVRXLlgmMRI6Ld1RvDUu3OAQ",
+      "accepted": false,
+      "reason": "claims"
+    },
+    {
+      "name": "an id of a person in key",
+      "receipt": "eyJhbGciOiJFZERTQSIsInR5cCI6Imxndy1yZWNlaXB0K2p3dCIsImtpZCI6IlY3R0gtZURLaUszcFA4Yy14YmlHRkZhRkh1S294OW5FWHotaXFHa2NHZnMifQ.eyJpc3MiOiJodHRwczovL2dhdGV3YXkuZXhhbXBsZS5jb20iLCJpYXQiOjE3OTg2MjEyMDAsImp0aSI6InJlcV8wMUpHMks4VzNONVAiLCJvcmciOiJvcmdfZGVmYXVsdDAxIiwicHJqIjoicHJqX2RlZmF1bHQwMSIsImtleSI6ImNodF9taWNoZWxlMDAwMSIsIm1vZGVsIjoiYXNzaXN0ZW50ZS1jbGluaWNvIiwiZGlhbGVjdCI6ImNoYXRfY29tcGxldGlvbnMiLCJhdHRlbXB0cyI6MSwibG9jYWwiOnRydWUsInRyYW5zbGF0ZWQiOmZhbHNlLCJtb2RlIjoiY29tcGF0aWJsZSIsIndhcm5pbmdzIjpbXSwiY29uZmlnIjo1NywiYm9keSI6eyJhbGciOiJzaGEtMjU2IiwiaGFzaCI6IkthZmlSRGJYUllETXd1M3VWNEpTQ25EbEZGSldJNFRVcElNakxGNjBVMFkifX0.qscK_tZ7nUdARxyBfggEUOS9jrGEatITeWManLuRW_1XJhSWIFs0dORIb3SWHwbXnvKrLHtigtuXPK7VdsGeBg",
+      "accepted": false,
+      "reason": "claims"
+    },
+    {
+      "name": "61 seconds after the retirement",
+      "receipt": "eyJhbGciOiJFZERTQSIsInR5cCI6Imxndy1yZWNlaXB0K2p3dCIsImtpZCI6Im4wWFZ3RlcwdGlaWmZkclRFNUhtTE1WaGF3R2xGV0RLS1RMaHpONGFFUGcifQ.eyJpc3MiOiJodHRwczovL2dhdGV3YXkuZXhhbXBsZS5jb20iLCJpYXQiOjE3OTg1MzQ4NjEsImp0aSI6InJlcV8wMUpHMks4VzNONVAiLCJvcmciOiJvcmdfZGVmYXVsdDAxIiwicHJqIjoicHJqX2RlZmF1bHQwMSIsImtleSI6ImtleV9leGFtcGxlMDAwMSIsIm1vZGVsIjoiYXNzaXN0ZW50ZS1jbGluaWNvIiwiZGlhbGVjdCI6ImNoYXRfY29tcGxldGlvbnMiLCJhdHRlbXB0cyI6MSwibG9jYWwiOnRydWUsInRyYW5zbGF0ZWQiOmZhbHNlLCJtb2RlIjoiY29tcGF0aWJsZSIsIndhcm5pbmdzIjpbXSwiY29uZmlnIjo1NywiYm9keSI6eyJhbGciOiJzaGEtMjU2IiwiaGFzaCI6IkthZmlSRGJYUllETXd1M3VWNEpTQ25EbEZGSldJNFRVcElNakxGNjBVMFkifX0.ZYp2OlbuDoRp9QY3fuIQZd8Rbh4AZh1MDPsg73eavf0ZafXcYy1zuCCTLxDbVZ9pK5f6huh0lTBCjAo79L8UBg",
+      "accepted": false,
+      "reason": "after_retirement"
+    },
+    {
+      "name": "another issuer",
+      "receipt": "eyJhbGciOiJFZERTQSIsInR5cCI6Imxndy1yZWNlaXB0K2p3dCIsImtpZCI6IlY3R0gtZURLaUszcFA4Yy14YmlHRkZhRkh1S294OW5FWHotaXFHa2NHZnMifQ.eyJpc3MiOiJodHRwczovL2dhdGV3YXkuZXhhbXBsZS5jb20iLCJpYXQiOjE3OTg2MjEyMDAsImp0aSI6InJlcV8wMUpHMks4VzNONVAiLCJvcmciOiJvcmdfZGVmYXVsdDAxIiwicHJqIjoicHJqX2RlZmF1bHQwMSIsImtleSI6ImtleV9leGFtcGxlMDAwMSIsIm1vZGVsIjoiYXNzaXN0ZW50ZS1jbGluaWNvIiwiZGlhbGVjdCI6ImNoYXRfY29tcGxldGlvbnMiLCJhdHRlbXB0cyI6MSwibG9jYWwiOnRydWUsInRyYW5zbGF0ZWQiOmZhbHNlLCJtb2RlIjoiY29tcGF0aWJsZSIsIndhcm5pbmdzIjpbXSwiY29uZmlnIjo1NywiYm9keSI6eyJhbGciOiJzaGEtMjU2IiwiaGFzaCI6IkthZmlSRGJYUllETXd1M3VWNEpTQ25EbEZGSldJNFRVcElNakxGNjBVMFkifX0.EIc-hkJGVEfTe3i-ybvgi_N-ZMLyUsestPz8-bDs7Kqcgo71L6M2w-OFhdmgZvKFP3qShhvUI0SEA7wGOb65Dw",
+      "conditions": {
+        "issuer": "https://other.example.com"
+      },
+      "accepted": false,
+      "reason": "issuer"
+    },
+    {
+      "name": "a trailing slash makes another issuer",
+      "receipt": "eyJhbGciOiJFZERTQSIsInR5cCI6Imxndy1yZWNlaXB0K2p3dCIsImtpZCI6IlY3R0gtZURLaUszcFA4Yy14YmlHRkZhRkh1S294OW5FWHotaXFHa2NHZnMifQ.eyJpc3MiOiJodHRwczovL2dhdGV3YXkuZXhhbXBsZS5jb20iLCJpYXQiOjE3OTg2MjEyMDAsImp0aSI6InJlcV8wMUpHMks4VzNONVAiLCJvcmciOiJvcmdfZGVmYXVsdDAxIiwicHJqIjoicHJqX2RlZmF1bHQwMSIsImtleSI6ImtleV9leGFtcGxlMDAwMSIsIm1vZGVsIjoiYXNzaXN0ZW50ZS1jbGluaWNvIiwiZGlhbGVjdCI6ImNoYXRfY29tcGxldGlvbnMiLCJhdHRlbXB0cyI6MSwibG9jYWwiOnRydWUsInRyYW5zbGF0ZWQiOmZhbHNlLCJtb2RlIjoiY29tcGF0aWJsZSIsIndhcm5pbmdzIjpbXSwiY29uZmlnIjo1NywiYm9keSI6eyJhbGciOiJzaGEtMjU2IiwiaGFzaCI6IkthZmlSRGJYUllETXd1M3VWNEpTQ25EbEZGSldJNFRVcElNakxGNjBVMFkifX0.EIc-hkJGVEfTe3i-ybvgi_N-ZMLyUsestPz8-bDs7Kqcgo71L6M2w-OFhdmgZvKFP3qShhvUI0SEA7wGOb65Dw",
+      "conditions": {
+        "issuer": "https://gateway.example.com/"
+      },
+      "accepted": false,
+      "reason": "issuer"
+    },
+    {
+      "name": "body without its last newline",
+      "receipt": "eyJhbGciOiJFZERTQSIsInR5cCI6Imxndy1yZWNlaXB0K2p3dCIsImtpZCI6IlY3R0gtZURLaUszcFA4Yy14YmlHRkZhRkh1S294OW5FWHotaXFHa2NHZnMifQ.eyJpc3MiOiJodHRwczovL2dhdGV3YXkuZXhhbXBsZS5jb20iLCJpYXQiOjE3OTg2MjEyMDAsImp0aSI6InJlcV8wMUpHMks4VzNONVAiLCJvcmciOiJvcmdfZGVmYXVsdDAxIiwicHJqIjoicHJqX2RlZmF1bHQwMSIsImtleSI6ImtleV9leGFtcGxlMDAwMSIsIm1vZGVsIjoiYXNzaXN0ZW50ZS1jbGluaWNvIiwiZGlhbGVjdCI6ImNoYXRfY29tcGxldGlvbnMiLCJhdHRlbXB0cyI6MSwibG9jYWwiOnRydWUsInRyYW5zbGF0ZWQiOmZhbHNlLCJtb2RlIjoiY29tcGF0aWJsZSIsIndhcm5pbmdzIjpbXSwiY29uZmlnIjo1NywiYm9keSI6eyJhbGciOiJzaGEtMjU2IiwiaGFzaCI6IkthZmlSRGJYUllETXd1M3VWNEpTQ25EbEZGSldJNFRVcElNakxGNjBVMFkifX0.EIc-hkJGVEfTe3i-ybvgi_N-ZMLyUsestPz8-bDs7Kqcgo71L6M2w-OFhdmgZvKFP3qShhvUI0SEA7wGOb65Dw",
+      "conditions": {
+        "body": "{\"model\": \"assistente-clinico\", \"messages\": [{\"role\": \"user\", \"content\": \"Perché?\"}]}",
+        "salt": "liAPFFZJbXWoXYtGnTJt6prBNtjie_KsHr2j-c6zHlc"
+      },
+      "accepted": false,
+      "reason": "body"
+    },
+    {
+      "name": "another salt",
+      "receipt": "eyJhbGciOiJFZERTQSIsInR5cCI6Imxndy1yZWNlaXB0K2p3dCIsImtpZCI6IlY3R0gtZURLaUszcFA4Yy14YmlHRkZhRkh1S294OW5FWHotaXFHa2NHZnMifQ.eyJpc3MiOiJodHRwczovL2dhdGV3YXkuZXhhbXBsZS5jb20iLCJpYXQiOjE3OTg2MjEyMDAsImp0aSI6InJlcV8wMUpHMks4VzNONVAiLCJvcmciOiJvcmdfZGVmYXVsdDAxIiwicHJqIjoicHJqX2RlZmF1bHQwMSIsImtleSI6ImtleV9leGFtcGxlMDAwMSIsIm1vZGVsIjoiYXNzaXN0ZW50ZS1jbGluaWNvIiwiZGlhbGVjdCI6ImNoYXRfY29tcGxldGlvbnMiLCJhdHRlbXB0cyI6MSwibG9jYWwiOnRydWUsInRyYW5zbGF0ZWQiOmZhbHNlLCJtb2RlIjoiY29tcGF0aWJsZSIsIndhcm5pbmdzIjpbXSwiY29uZmlnIjo1NywiYm9keSI6eyJhbGciOiJzaGEtMjU2IiwiaGFzaCI6IkthZmlSRGJYUllETXd1M3VWNEpTQ25EbEZGSldJNFRVcElNakxGNjBVMFkifX0.EIc-hkJGVEfTe3i-ybvgi_N-ZMLyUsestPz8-bDs7Kqcgo71L6M2w-OFhdmgZvKFP3qShhvUI0SEA7wGOb65Dw",
+      "conditions": {
+        "body": "{\"model\": \"assistente-clinico\", \"messages\": [{\"role\": \"user\", \"content\": \"Perché?\"}]}\n",
+        "salt": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+      },
+      "accepted": false,
+      "reason": "body"
+    },
+    {
+      "name": "a destination that is not local",
+      "receipt": "eyJhbGciOiJFZERTQSIsInR5cCI6Imxndy1yZWNlaXB0K2p3dCIsImtpZCI6IlY3R0gtZURLaUszcFA4Yy14YmlHRkZhRkh1S294OW5FWHotaXFHa2NHZnMifQ.eyJpc3MiOiJodHRwczovL2dhdGV3YXkuZXhhbXBsZS5jb20iLCJpYXQiOjE3OTg2MjEyMDAsImp0aSI6InJlcV8wMUpHMks4VzNONVAiLCJvcmciOiJvcmdfZGVmYXVsdDAxIiwicHJqIjoicHJqX2RlZmF1bHQwMSIsImtleSI6ImtleV9leGFtcGxlMDAwMSIsIm1vZGVsIjoiYXNzaXN0ZW50ZS1jbGluaWNvIiwiZGlhbGVjdCI6ImNoYXRfY29tcGxldGlvbnMiLCJhdHRlbXB0cyI6MiwibG9jYWwiOmZhbHNlLCJ0cmFuc2xhdGVkIjpmYWxzZSwibW9kZSI6ImNvbXBhdGlibGUiLCJ3YXJuaW5ncyI6W10sImNvbmZpZyI6NTcsImJvZHkiOnsiYWxnIjoic2hhLTI1NiIsImhhc2giOiJLYWZpUkRiWFJZRE13dTN1VjRKU0NuRGxGRkpXSTRUVXBJTWpMRjYwVTBZIn19.pLIj1YwFs8MLiyyXGjCTnuhMUelM1DosHVD7-bXWD4v9fVSFDLJbrzeQ5a4VEpfdaj6l_SgiTcbbDc24QWCYCw",
+      "conditions": {
+        "require_local": true
+      },
+      "accepted": false,
+      "reason": "not_local"
+    },
+    {
+      "name": "no destination at all",
+      "receipt": "eyJhbGciOiJFZERTQSIsInR5cCI6Imxndy1yZWNlaXB0K2p3dCIsImtpZCI6IlY3R0gtZURLaUszcFA4Yy14YmlHRkZhRkh1S294OW5FWHotaXFHa2NHZnMifQ.eyJpc3MiOiJodHRwczovL2dhdGV3YXkuZXhhbXBsZS5jb20iLCJpYXQiOjE3OTg2MjEyMDAsImp0aSI6InJlcV8wMUpHMks4VzNONVAiLCJvcmciOiJvcmdfZGVmYXVsdDAxIiwicHJqIjoicHJqX2RlZmF1bHQwMSIsImtleSI6ImtleV9leGFtcGxlMDAwMSIsIm1vZGVsIjoiYXNzaXN0ZW50ZS1jbGluaWNvIiwiZGlhbGVjdCI6ImNoYXRfY29tcGxldGlvbnMiLCJhdHRlbXB0cyI6MCwibG9jYWwiOnRydWUsInRyYW5zbGF0ZWQiOmZhbHNlLCJtb2RlIjoiY29tcGF0aWJsZSIsIndhcm5pbmdzIjpbXSwiY29uZmlnIjo1NywiYm9keSI6eyJhbGciOiJzaGEtMjU2IiwiaGFzaCI6IkthZmlSRGJYUllETXd1M3VWNEpTQ25EbEZGSldJNFRVcElNakxGNjBVMFkifX0.iPyzTEQXOhJsIdpZphrUDOYSJU4qhe-035I0nVmx7WRratojCmGojDr1CqhICn4Y7RGkE4qcleq-iGRRdHmoCQ",
+      "conditions": {
+        "require_local": true
+      },
+      "accepted": false,
+      "reason": "no_attempts"
+    }
+  ]
+}
