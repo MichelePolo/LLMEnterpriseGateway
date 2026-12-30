@@ -45,7 +45,7 @@ contratto.
 | `confine` | | `--image` e `--key-file`, obbligatorie; `--url`, `--env` (ripetibile), `--allow` (ripetibile), `--gateway-unavailable`, `--token-file`, `--key-id`, `--admin-url`, `--require-local`, poi `--` e il comando ([sotto](#lgw-confine)) |
 | `diagnose` | | `--since <durata>`, predefinito `1h` ([sotto](#lgw-diagnose)) |
 | `verify` | | `--allow-remote`, `--baseline <file>` ([sotto](#lgw-verify)) |
-| `receipt verify` | | `<file>`; `--keys <file>`, obbligatoria; `--issuer`, `--body` con `--salt`, `--require-local` ([sotto](#lgw-receipt-verify)). Contratto della fase 9.1: il comando non c'è ancora |
+| `receipt verify` | | `<file>`; `--keys <file>`, obbligatoria; `--issuer`, `--body` con `--salt`, `--require-local` ([sotto](#lgw-receipt-verify)) |
 | `version` | | |
 
 - `check` esegue tutti i controlli e li riporta tutti, anche dopo il primo che non passa:
@@ -824,8 +824,7 @@ o senza riferimento, ha l'avviso `verify.model_failing`.
 
 ## `lgw receipt verify`
 
-**Fase 9.1** ([ADR-0061](../adr/0061-ricevute-firmate.md)): questo è il contratto, il comando
-non c'è ancora.
+**Fase 9.1** ([ADR-0061](../adr/0061-ricevute-firmate.md)).
 
 `lgw receipt verify` controlla una [ricevuta firmata](inference-api.md#ricevuta-firmata) con le
 chiavi pubbliche dell'installazione. Non usa la rete e non serve un'installazione: è fatto per
@@ -843,7 +842,7 @@ lgw receipt verify ricevuta.jws --keys chiavi.json \
 | `<file>` | Obbligatorio. Il valore di `x-gateway-receipt-jws`. Spazi e a capo intorno si ignorano |
 | `--keys <file>` | Obbligatoria. L'elenco di `GET /admin/v1/receipt-keys`, scaricato prima. `lgw` non lo scarica da solo: l'indirizzo lo sceglie chi verifica, mai la ricevuta |
 | `--issuer <url>` | La ricevuta deve venire da questa installazione: uguale a `iss`, carattere per carattere |
-| `--body <file>` e `--salt <valore>` | La ricevuta deve parlare di questo documento: i byte esatti del corpo mandato, e il valore di `x-gateway-receipt-salt`. Vanno insieme (`usage.option_missing` altrimenti). Il sale può cominciare con `-`, e l'opzione lo accetta |
+| `--body <file>` e `--salt <valore>` | La ricevuta deve parlare di questo documento: i byte esatti del corpo mandato, e il valore di `x-gateway-receipt-salt`. Vanno insieme (`usage.option_missing` altrimenti). Il sale può cominciare con `-`, e l'opzione lo accetta. Un valore che non è di 43 caratteri base64url è `usage.invalid`: un sale copiato a metà non vuol dire che il documento è un altro |
 | `--require-local` | La richiesta deve essere rimasta in casa: `local` vero e almeno una destinazione. Con zero destinazioni `local` è vero, ma non prova niente |
 
 I controlli e il loro ordine sono quelli di
@@ -860,6 +859,9 @@ su tutti i [casi di prova](../../spec/fixtures/receipt/0.1/receipts.json).
   non c'è, e i claims non si riportano: non c'è ragione di crederci.
 - **Firmata con una chiave che l'elenco non ha:** `receipt.key_unknown` (uscita `9`). O l'elenco
   è più vecchio della chiave, o la ricevuta non è di quell'installazione.
+- **Un file che non va:** `receipt.file_unreadable` e `receipt.keys_invalid` (uscita `2`), con
+  il file in `details.file`. Il messaggio non dice che cosa c'è scritto in un elenco non valido:
+  per sbaglio potrebbe essere il file di una chiave privata.
 - `changed` è sempre `false`.
 
 ## Uscita JSON

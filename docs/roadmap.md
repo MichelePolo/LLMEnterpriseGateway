@@ -23,7 +23,7 @@ lavoro esplorativo dichiarato.
 ## Prossimo passo consigliato
 
 **La [9.1](#fase-91-ricevute-firmate), le ricevute firmate.** ADR, contratti, piano di
-controllo e nodo ci sono: ora `lgw receipt verify`.
+controllo, nodo e `lgw receipt verify` ci sono: ora la console e la guida d'uso.
 
 Scelte di Michele del 2026-12-30:
 
@@ -2041,7 +2041,12 @@ Il lavoro, in ordine:
    una registrazione potevano servirne 60, perché la richiesta già aperta non nomina la chiave
    nuova; ora il nodo la chiude e ne manda un'altra. Deciso qui: un file della chiave che non si
    legge resta com'è, e il nodo serve senza firmare.
-4. `lgw receipt verify`.
+4. **Fatto il 2026-12-31.** `lgw receipt verify`: gli stessi controlli del nodo e del piano di
+   controllo, dal crate comune, senza rete e senza installazione. Dà la risposta della referenza
+   su tutti i 36 casi di prova, e gli esempi del contratto sono la sua uscita vera, parola per
+   parola. Deciso qui: un sale che non ha la forma giusta è un errore d'uso, non «un altro
+   documento». Corretta una lettura dell'elenco: una data di ritiro scritta `1798534800.0`, che
+   per lo schema è un intero, lasciava la chiave attiva.
 5. La console, con le chiavi dei nodi e i comandi per ruotarle e revocarle, e la guida d'uso
    con un esempio per SDK.
 6. La prova del criterio di uscita e la misura del costo nel nodo.

@@ -1078,3 +1078,314 @@ fn field_reads_a_saved_response_one_value_at_a_time() {
     let v = object(&lgw_with_stdin(&["field", "/ok", "--json"], "<html>"));
     assert_eq!(v["error"]["code"], "usage.invalid");
 }
+
+const RECEIPT_KEYS: &str = include_str!("../../../spec/fixtures/receipt/0.1/keys.json");
+const RECEIPTS: &str = include_str!("../../../spec/fixtures/receipt/0.1/receipts.json");
+const ISSUER: &str = "https://gateway.example.com";
+
+fn receipt_vectors() -> Vec<Value> {
+    let doc: Value = serde_json::from_str(RECEIPTS).unwrap();
+    doc["vectors"].as_array().unwrap().clone()
+}
+
+fn receipt_vector(name: &str) -> Value {
+    receipt_vectors()
+        .into_iter()
+        .find(|v| v["name"] == name)
+        .unwrap_or_else(|| panic!("no vector {name}"))
+}
+
+/// Runs `lgw receipt verify` on `receipt`, with the key set of the fixtures and `options`.
+fn verify_receipt(dir: &Path, receipt: &str, options: &[&str]) -> Output {
+    let (file, keys) = (dir.join("receipt.jws"), dir.join("keys.json"));
+    std::fs::write(&file, receipt).unwrap();
+    std::fs::write(&keys, RECEIPT_KEYS).unwrap();
+    let mut args = vec!["--json", "receipt", "verify", file.to_str().unwrap()];
+    args.extend(["--keys", keys.to_str().unwrap()]);
+    args.extend(options);
+    lgw(&args)
+}
+
+#[test]
+fn every_receipt_vector_gets_the_answer_of_the_reference() {
+    let dir = temp("receipt-vectors");
+    let vectors = receipt_vectors();
+    assert!(vectors.len() >= 36);
+    for v in vectors {
+        let c = &v["conditions"];
+        let body = dir.join("body.json");
+        let mut options = Vec::new();
+        if let Some(issuer) = c["issuer"].as_str() {
+            options.extend(["--issuer", issuer]);
+        }
+        if let Some(text) = c["body"].as_str() {
+            std::fs::write(&body, text).unwrap();
+            options.extend(["--body", body.to_str().unwrap()]);
+            options.extend(["--salt", c["salt"].as_str().unwrap()]);
+        }
+        if c["require_local"] == true {
+            options.push("--require-local");
+        }
+        let out = object(&verify_receipt(
+            &dir,
+            v["receipt"].as_str().unwrap(),
+            &options,
+        ));
+        let (name, error) = (&v["name"], &out["error"]);
+        assert_eq!(out["changed"], false, "{name}");
+        match v["reason"].as_str() {
+            None => assert_eq!(out["ok"], true, "{name}: {out}"),
+            Some("unknown_key") => assert_eq!(error["code"], "receipt.key_unknown", "{name}"),
+            Some(unmet @ ("issuer" | "body" | "no_attempts" | "not_local")) => {
+                let condition = match unmet {
+                    "no_attempts" | "not_local" => "local",
+                    same => same,
+                };
+                assert_eq!(error["code"], "receipt.condition_unmet", "{name}");
+                assert_eq!(error["details"]["conditions"], json!([condition]), "{name}");
+            }
+            Some(reason) => {
+                assert_eq!(error["code"], "receipt.invalid", "{name}");
+                assert_eq!(error["details"]["reason"], reason, "{name}");
+                assert!(out.get("result").is_none(), "{name}");
+            }
+        }
+    }
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// The examples of the contract are what the binary says, word for word.
+#[test]
+fn the_receipt_examples_of_the_contract_are_the_real_output() {
+    let dir = temp("receipt-examples");
+    let met = receipt_vector("valid, every condition met");
+    let body = dir.join("body.json");
+    std::fs::write(&body, met["conditions"]["body"].as_str().unwrap()).unwrap();
+    let every = [
+        "--issuer",
+        ISSUER,
+        "--body",
+        body.to_str().unwrap(),
+        "--salt",
+        met["conditions"]["salt"].as_str().unwrap(),
+        "--require-local",
+    ];
+    let cases: [(&str, &str, &[&str]); 3] = [
+        (
+            include_str!("../../../spec/fixtures/lgw/0.1/receipt-verify.json"),
+            "valid, with every optional claim",
+            &every,
+        ),
+        (
+            include_str!("../../../spec/fixtures/lgw/0.1/receipt-verify-not-local.json"),
+            "a destination that is not local",
+            &["--require-local"],
+        ),
+        (
+            include_str!("../../../spec/fixtures/lgw/0.1/receipt-verify-invalid.json"),
+            "local changed after signing",
+            &[],
+        ),
+    ];
+    for (example, vector, options) in cases {
+        let receipt = receipt_vector(vector);
+        let out = object(&verify_receipt(
+            &dir,
+            receipt["receipt"].as_str().unwrap(),
+            options,
+        ));
+        let mut example: Value = serde_json::from_str(example).unwrap();
+        example["lgw_version"] = out["lgw_version"].clone();
+        assert_eq!(out, example, "{vector}");
+    }
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn a_receipt_answers_every_condition_and_says_what_its_key_is() {
+    let dir = temp("receipt-conditions");
+    let away = receipt_vector("a destination that is not local");
+    let away = away["receipt"].as_str().unwrap();
+    let met = receipt_vector("valid, every condition met");
+    let body = dir.join("body.json");
+    std::fs::write(&body, met["conditions"]["body"].as_str().unwrap()).unwrap();
+    // After a condition that is not met the others are still checked. White space around
+    // the receipt does not count.
+    let options = [
+        "--require-local",
+        "--issuer",
+        "https://other.example.com",
+        "--body",
+        body.to_str().unwrap(),
+        "--salt",
+        met["conditions"]["salt"].as_str().unwrap(),
+    ];
+    let out = object(&verify_receipt(&dir, &format!("\n {away}\r\n"), &options));
+    assert_eq!(
+        out["result"]["conditions"],
+        json!([{"name": "issuer", "met": false}, {"name": "body", "met": true}, {"name": "local", "met": false}])
+    );
+    assert_eq!(
+        out["error"]["details"]["conditions"],
+        json!(["issuer", "local"])
+    );
+    let message = out["error"]["message"].as_str().unwrap();
+    assert!(message.contains(ISSUER) && message.contains("https://other.example.com"));
+
+    // Nothing asked: genuine, and that is all.
+    let out = object(&verify_receipt(&dir, away, &[]));
+    assert_eq!(out["result"]["conditions"], json!([]));
+    assert_eq!(out["result"]["key_status"], "active");
+    assert!(out["result"].get("retired_at").is_none());
+
+    // A rotation does not take value away from the receipts of before.
+    let before = receipt_vector("valid, signed before the key was retired");
+    let out = object(&verify_receipt(
+        &dir,
+        before["receipt"].as_str().unwrap(),
+        &[],
+    ));
+    assert_eq!(out["result"]["key_status"], "retired");
+    assert_eq!(out["result"]["retired_at"], "2026-12-29T09:00:00Z");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn receipt_files_and_options_that_cannot_be_used_have_their_own_codes() {
+    let dir = temp("receipt-errors");
+    let valid = receipt_vector("valid");
+    let valid = valid["receipt"].as_str().unwrap();
+    let body = dir.join("body.json");
+    std::fs::write(&body, "{}").unwrap();
+    let body = body.to_str().unwrap();
+    let missing = dir.join("missing");
+    let missing = missing.to_str().unwrap();
+    // A salt may start with a dash; one that was cut is not "another document".
+    let dash = format!("-{}", "A".repeat(42));
+
+    let cases: [(&[&str], &str, Value); 6] = [
+        (
+            &["--body", body],
+            "usage.option_missing",
+            json!({"option": "--salt"}),
+        ),
+        (
+            &["--salt", &dash],
+            "usage.option_missing",
+            json!({"option": "--body"}),
+        ),
+        (
+            &["--body", body, "--salt", "cut"],
+            "usage.invalid",
+            Value::Null,
+        ),
+        (
+            &["--body", missing, "--salt", &dash],
+            "receipt.file_unreadable",
+            json!({"file": missing}),
+        ),
+        (
+            &["--body", body, "--salt", &dash],
+            "receipt.condition_unmet",
+            json!({"conditions": ["body"]}),
+        ),
+        (&["--body"], "usage.invalid", Value::Null),
+    ];
+    for (options, code, details) in cases {
+        let out = object(&verify_receipt(&dir, valid, options));
+        assert_eq!(out["command"], "receipt verify", "{options:?}");
+        assert_eq!(out["error"]["code"], code, "{options:?}");
+        if !details.is_null() {
+            assert_eq!(out["error"]["details"], details, "{options:?}");
+        }
+    }
+
+    let keys = dir.join("keys.json");
+    let keys = keys.to_str().unwrap();
+    let out = object(&lgw(&[
+        "--json", "receipt", "verify", missing, "--keys", keys,
+    ]));
+    assert_eq!(out["error"]["code"], "receipt.file_unreadable");
+    // Nothing to verify, or nothing to verify with.
+    for args in [&["receipt"][..], &["receipt", "verify", missing]] {
+        let out = object(&lgw(&[&["--json"], args].concat()));
+        assert_eq!(out["command"], "receipt verify", "{args:?}");
+        assert_eq!(out["error"]["code"], "usage.invalid", "{args:?}");
+    }
+
+    // Not a key set: a missing file, a page of a proxy, a set with a wrong name for a key.
+    // By mistake it could hold a private key, so the output never quotes it.
+    let private = json!({"keys": [{"kty": "OKP", "crv": "Ed25519", "use": "sig", "d": "PRIVATE"}]});
+    let not_keys = dir.join("not-keys.json");
+    let receipt = dir.join("receipt.jws");
+    for text in [
+        None,
+        Some("<html>".to_string()),
+        Some(private.to_string()),
+        Some(RECEIPT_KEYS.replacen("\"kid\": \"V", "\"kid\": \"W", 1)),
+    ] {
+        if let Some(text) = &text {
+            std::fs::write(&not_keys, text).unwrap();
+        }
+        let out = lgw(&[
+            "--json",
+            "receipt",
+            "verify",
+            receipt.to_str().unwrap(),
+            "--keys",
+            not_keys.to_str().unwrap(),
+        ]);
+        let v = object(&out);
+        assert_eq!(v["error"]["code"], "receipt.keys_invalid", "{text:?}");
+        assert_eq!(v["error"]["details"]["file"], not_keys.to_str().unwrap());
+        let said = [out.stdout, out.stderr].concat();
+        assert!(!String::from_utf8_lossy(&said).contains("PRIVATE"));
+    }
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn a_receipt_for_people_says_what_it_proves_and_what_it_does_not() {
+    let dir = temp("receipt-text");
+    let (file, keys) = (dir.join("receipt.jws"), dir.join("keys.json"));
+    std::fs::write(&keys, RECEIPT_KEYS).unwrap();
+    let text = |name: &str, options: &[&str]| {
+        let v = receipt_vector(name);
+        std::fs::write(&file, v["receipt"].as_str().unwrap()).unwrap();
+        let mut args = vec!["receipt", "verify", file.to_str().unwrap()];
+        args.extend(["--keys", keys.to_str().unwrap()]);
+        args.extend(options);
+        let out = lgw(&args);
+        (
+            String::from_utf8(out.stdout).unwrap(),
+            String::from_utf8(out.stderr).unwrap(),
+        )
+    };
+    let (out, err) = text("valid, with every optional claim", &[]);
+    assert!(out.starts_with("Ricevuta autentica"), "{out}");
+    for said in [
+        ISSUER,
+        "req_01JG2K8W3N5P, 2026-12-30T09:00:00Z",
+        "2 destinazioni, tutte locali",
+        "parameter_dropped:generation.seed",
+        "Nessuna condizione chiesta",
+    ] {
+        assert!(out.contains(said), "{said} in {out}");
+    }
+    assert_eq!(err, "");
+    let (out, _) = text("valid, a request of the console chat has no key", &[]);
+    assert!(out.contains("chat della console"), "{out}");
+    let (out, _) = text("valid, warnings cut at 2048 characters", &[]);
+    assert!(out.contains(", altri "), "{out}");
+    let (out, err) = text("no destination at all", &["--require-local"]);
+    assert!(out.contains("Condizioni chieste: local no"), "{out}");
+    assert!(err.contains("non è andata a nessuna destinazione"), "{err}");
+    // Nothing of a receipt that is not genuine is shown.
+    let (out, err) = text("local changed after signing", &[]);
+    assert_eq!(out, "");
+    assert!(
+        err.contains("receipt.invalid") && !err.contains("req_"),
+        "{err}"
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}

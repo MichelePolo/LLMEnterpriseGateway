@@ -24,7 +24,7 @@ OpenTelemetry, prende la configurazione dal `control-plane` come snapshot firmat
 rimanda gli eventi di consumo. Il piano di controllo ha l'Admin API su PostgreSQL con
 login OIDC, ruoli, token personali, listini, ledger dei consumi, budget e rate limit a
 cascata applicati dai nodi; la console la usa per tutto. Il comando `lgw` installa,
-aggiorna, diagnostica, verifica i modelli, fa backup e prepara le CLI di coding. Il lavoro procede dai contratti verso il
+aggiorna, diagnostica, verifica modelli e ricevute, fa backup e prepara le CLI di coding. Il lavoro procede dai contratti verso il
 codice. Non scrivere codice applicativo se il task non lo chiede esplicitamente. Struttura
 e regole del codice: [docs/development.md](docs/development.md).
 

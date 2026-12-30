@@ -212,6 +212,7 @@ pub enum Command {
     Confine,
     Diagnose,
     Verify,
+    ReceiptVerify,
     Version,
 }
 
@@ -234,6 +235,7 @@ impl Command {
         Command::Confine,
         Command::Diagnose,
         Command::Verify,
+        Command::ReceiptVerify,
         Command::Version,
     ];
 
@@ -256,12 +258,17 @@ impl Command {
             Command::Confine => "confine",
             Command::Diagnose => "diagnose",
             Command::Verify => "verify",
+            Command::ReceiptVerify => "receipt verify",
             Command::Version => "version",
         }
     }
 
-    pub fn from_name(name: &str) -> Option<Command> {
-        Command::ALL.iter().copied().find(|c| c.as_str() == name)
+    /// The command that starts with `word`: `receipt` has only `receipt verify`.
+    pub fn from_word(word: &str) -> Option<Command> {
+        Command::ALL
+            .iter()
+            .copied()
+            .find(|c| c.as_str().split(' ').next() == Some(word))
     }
 }
 
