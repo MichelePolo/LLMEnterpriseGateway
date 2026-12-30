@@ -476,6 +476,8 @@ async fn receipts_come_from_the_ledger() {
         {"deployment_id": dep, "status": "error", "error_category": "provider_unavailable", "local": true},
         {"deployment_id": dep, "status": "success", "local": false}
     ]);
+    let trace = "1234567890abcdef1234567890abcdef";
+    fell_back["data"]["attempts"][0]["trace_id"] = json!(trace);
     fell_back["data"]["translated"] = json!(true);
     // Recorded by a node before usage event 0.1.4: no `local` anywhere.
     let old = event("evt_r3", &s, &key[0], &t(11), None);
@@ -548,6 +550,19 @@ async fn receipts_come_from_the_ledger() {
         data[1]["attempts"],
         json!([{"deployment_id": dep, "status": "success"}])
     );
+
+    let r = h
+        .call(
+            "GET",
+            &receipts("&request_id=req_evt_r2"),
+            &s.token,
+            &[],
+            None,
+        )
+        .await;
+    assert_eq!(ids(&r.body), ["req_evt_r2"]);
+    assert_eq!(r.body["data"][0]["attempts"][0]["trace_id"], trace);
+    assert!(r.body["data"][0]["attempts"][1].get("trace_id").is_none());
 
     // Filters: local, key; an event before 0.1.4 matches neither value of local.
     let r = h

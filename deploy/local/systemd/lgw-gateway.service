@@ -7,6 +7,7 @@ Wants=lgw-control-plane.service
 
 [Service]
 EnvironmentFile=%h/.config/lgw/gateway.env
+EnvironmentFile=-%h/.config/lgw/otel.env
 ExecStart=%h/.local/share/lgw/bin/gateway
 Environment=NO_COLOR=1
 # One node and no proxy in front: nobody to warn before it stops accepting connections

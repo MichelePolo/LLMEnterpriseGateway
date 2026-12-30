@@ -125,7 +125,7 @@ pub async fn chat_completions(
                 .await
             {
                 Ok(events) => {
-                    record_success(&mut record, t);
+                    record_success(&mut record, t, &span);
                     let meter = StreamMeter::new(
                         record,
                         state.metering.clone(),
@@ -163,7 +163,7 @@ pub async fn chat_completions(
                         tracing::info!(request_id, warnings = ?w, "translation warnings");
                         record.warnings.extend(w);
                     }
-                    record_success(&mut record, t);
+                    record_success(&mut record, t, &span);
                     record.usage = Some(resp.usage.clone());
                     record.status = Status::Success;
                     record.stop_reason = stop;
@@ -185,7 +185,7 @@ pub async fn chat_completions(
             }
         };
         span_error(&span, &e);
-        record_failure(&mut record, t, &e);
+        record_failure(&mut record, t, &span, &e);
         if !last && should_fall_back(&e, &fallback_on) {
             tracing::warn!(request_id, deployment = %t.deployment.id, error = %e, "falling back to the next deployment");
             continue;

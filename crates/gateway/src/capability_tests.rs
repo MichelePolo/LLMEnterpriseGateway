@@ -521,6 +521,7 @@ impl<'a> Runner<'a> {
             error_category: s.error.clone(),
             http_status: None,
             attempts: vec![Attempt {
+                trace_id: None,
                 deployment_id: t.deployment.id.clone(),
                 error_category: s.error.clone(),
                 provider: crate::metrics::provider_name(t.provider_family),

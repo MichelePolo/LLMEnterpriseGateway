@@ -29,6 +29,7 @@ pub struct ReceiptQuery {
     organization_id: Option<String>,
     project_id: Option<String>,
     key_id: Option<String>,
+    request_id: Option<String>,
     from: Option<String>,
     to: Option<String>,
     /// A string: with `flatten` every query value reaches serde as one.
@@ -103,6 +104,16 @@ fn attempts(details: Option<&Value>) -> Value {
                             out.insert(k.to_string(), a[k].clone());
                         }
                     }
+                    // Events come from nodes. Never turn arbitrary metadata into links.
+                    if let Some(id) = a["trace_id"].as_str()
+                        && id.len() == 32
+                        && id
+                            .bytes()
+                            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+                        && id.bytes().any(|b| b != b'0')
+                    {
+                        out.insert("trace_id".into(), json!(id));
+                    }
                     Value::Object(out)
                 })
                 .collect()
@@ -173,7 +184,8 @@ pub async fn list(
            AND ($6::text IS NULL OR api_key_id = $6)
            AND ($7::boolean IS NULL OR local = $7)
            AND ($8::timestamptz IS NULL OR (occurred_at, event_id) < ($8, $9))
-         ORDER BY occurred_at DESC, event_id DESC LIMIT $10",
+           AND ($10::text IS NULL OR request_id = $10)
+         ORDER BY occurred_at DESC, event_id DESC LIMIT $11",
     )
     .bind(&scope.orgs)
     .bind(&scope.projects)
@@ -184,6 +196,7 @@ pub async fn list(
     .bind(local)
     .bind(after.as_ref().map(|a| a.0))
     .bind(after.as_ref().map(|a| a.1.clone()))
+    .bind(&q.request_id)
     .bind(limit + 1)
     .fetch_all(&state.pool)
     .await?;
@@ -198,12 +211,28 @@ pub async fn list(
         ));
         items.push(receipt(r)?);
     }
-    Ok(Json(page(items, ids, limit)).into_response())
+    let mut result = page(items, ids, limit);
+    if std::env::var("LGW_LOCAL_JAEGER").as_deref() == Ok("1") {
+        result["local_jaeger"] = json!(true);
+    }
+    Ok(Json(result).into_response())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn trace_ids_stay_with_their_attempt() {
+        let first = "1234567890abcdef1234567890abcdef";
+        let last = "abcde123abcde123abcde123abcde123";
+        let rows = json!([{"trace_id":first}, {"trace_id":last}, {"trace_id":"../path"},
+            {"trace_id":"00000000000000000000000000000000"}]);
+        assert_eq!(
+            attempts(Some(&rows)),
+            json!([{"trace_id":first},{"trace_id":last},{},{}])
+        );
+    }
 
     #[test]
     fn attempts_keep_the_fields_of_the_contract() {

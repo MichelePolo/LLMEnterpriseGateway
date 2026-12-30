@@ -371,7 +371,7 @@ pub async fn serve(
             }
         };
         span_error(&span, &e);
-        record_failure(&mut record, t, &e);
+        record_failure(&mut record, t, &span, &e);
         if !last && should_fall_back(&e, &fallback_on) {
             tracing::warn!(request_id = %ctx.request_id, deployment = %t.deployment.id, error = %e, "falling back to the next deployment");
             continue;
@@ -412,7 +412,7 @@ async fn forward(
         Ok(resp) => resp,
         Err(e) => return Err(Box::new((e, record))),
     };
-    record_success(&mut record, t);
+    record_success(&mut record, t, &span);
     Ok(match resp.body {
         RawBody::Stream(bytes) => {
             let meter = StreamMeter::new(

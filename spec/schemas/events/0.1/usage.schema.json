@@ -3,7 +3,7 @@
   "$id": "https://github.com/MichelePolo/LLMEnterpriseGateway/spec/schemas/events/0.1/usage.schema.json",
   "title": "Evento di consumo v0.1 (CloudEvents 1.0, formato JSON strutturato)",
   "description": "Emesso dal metering alla fine di ogni richiesta di inferenza, riuscita o no. Specifica: docs/observability.md#eventi-di-consumo.",
-  "$comment": "schema_version 0.1.5. La 0.1.1 aggiunge il costo facoltativo (cost), calcolato dal nodo con il listino in vigore. La 0.1.2 aggiunge translated, facoltativo. La 0.1.3 aggiunge il dialetto embeddings (POST /v1/embeddings: stream sempre falso, solo token di ingresso). La 0.1.4 aggiunge, facoltativi, local in ogni tentativo, constraints e warnings (ricevuta, ADR-0054). La 0.1.5 aggiunge capability_test, facoltativo, sulle richieste delle prove di capacità (ADR-0056).",
+  "$comment": "schema_version 0.1.6. La 0.1.1 aggiunge il costo facoltativo (cost), calcolato dal nodo con il listino in vigore. La 0.1.2 aggiunge translated, facoltativo. La 0.1.3 aggiunge il dialetto embeddings (POST /v1/embeddings: stream sempre falso, solo token di ingresso). La 0.1.4 aggiunge, facoltativi, local in ogni tentativo, constraints e warnings (ricevuta, ADR-0054). La 0.1.5 aggiunge capability_test, facoltativo, sulle richieste delle prove di capacità (ADR-0056). La 0.1.6 aggiunge trace_id facoltativo per tentativo.",
   "type": "object",
   "required": ["specversion", "id", "source", "type", "time", "datacontenttype", "dataschema", "subject", "data"],
   "properties": {
@@ -142,6 +142,7 @@
               "deployment_id": { "type": "string" },
               "status": { "type": "string", "enum": ["success", "error"] },
               "error_category": { "type": "string" },
+              "trace_id": { "description": "ID W3C della traccia campionata del tentativo, dalla 0.1.6.", "type": "string", "pattern": "^[0-9a-f]{32}$", "not": { "const": "00000000000000000000000000000000" } },
               "local": { "description": "La destinazione è ospitata in casa (ADR-0039). Dalla 0.1.4: un tentativo fallito ha ricevuto il prompt lo stesso.", "type": "boolean" }
             }
           }

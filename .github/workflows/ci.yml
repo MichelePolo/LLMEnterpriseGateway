@@ -36,6 +36,15 @@ jobs:
       # The tests docs/security.md names still exist, and every action is pinned to a commit.
       - run: python3 spec/tools/check_security.py
 
+  local-otel:
+    name: OpenTelemetry locale (Bifrost, Collector, Jaeger)
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - run: deploy/local/test-otel.sh
+      - run: deploy/local/test-otel.sh --docker
+
   rust:
     name: Rust (fmt, clippy, test)
     runs-on: ubuntu-latest

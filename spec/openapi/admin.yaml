@@ -2389,6 +2389,10 @@ paths:
       x-required-role: project_viewer
       parameters:
         - $ref: '#/components/parameters/OrganizationFilter'
+        - name: request_id
+          in: query
+          description: Exact x-gateway-request-id within the same authorized scope and time window.
+          schema: {type: string}
         - name: project_id
           in: query
           schema: {$ref: '#/components/schemas/Id'}
@@ -5533,6 +5537,11 @@ components:
       required: [deployment_id, status]
       properties:
         deployment_id: {$ref: '#/components/schemas/Id'}
+        trace_id:
+          description: Sampled W3C trace of this attempt, if recorded. Delivery and retention are independent of the ledger.
+          type: string
+          pattern: '^[0-9a-f]{32}$'
+          not: {const: '00000000000000000000000000000000'}
         status:
           type: string
           enum: [success, error]
@@ -5545,6 +5554,9 @@ components:
       type: object
       required: [data, next_cursor]
       properties:
+        local_jaeger:
+          type: boolean
+          description: True when lgw-local configured the local Jaeger UI. This is not a health check.
         data:
           type: array
           items: {$ref: '#/components/schemas/Receipt'}

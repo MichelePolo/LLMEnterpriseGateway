@@ -29,6 +29,7 @@ const OrganizationsPage = lazy(() => import('@/pages/organizations/organizations
 const PoliciesPage = lazy(() => import('@/pages/policies/policies-page').then((m) => ({ default: m.PoliciesPage })))
 const ProviderDetailPage = lazy(() => import('@/pages/providers/provider-detail-page').then((m) => ({ default: m.ProviderDetailPage })))
 const ProvidersPage = lazy(() => import('@/pages/providers/providers-page').then((m) => ({ default: m.ProvidersPage })))
+const ObservabilityPage = lazy(() => import('@/pages/observability-page').then((m) => ({ default: m.ObservabilityPage })))
 const UsagePage = lazy(() => import('@/pages/usage-page').then((m) => ({ default: m.UsagePage })))
 const SettingsPage = lazy(() => import('@/pages/settings-page').then((m) => ({ default: m.SettingsPage })))
 
@@ -51,6 +52,7 @@ export function AppRoutes() {
             <Route path="models" element={<ModelsPage />} />
             <Route path="keys" element={<KeysPage />} />
             <Route path="endpoints" element={<EndpointsPage />} />
+            <Route path="observability" element={<ObservabilityPage />} />
             <Route path="usage" element={<UsagePage />} />
             <Route path="organizations" element={<OrganizationsPage />} />
             <Route path="access" element={<AccessPage />} />

@@ -1,4 +1,5 @@
 import {
+  Activity,
   Boxes,
   Building2,
   ChartColumn,
@@ -26,6 +27,7 @@ export type NavKey =
   | 'models'
   | 'policies'
   | 'usage'
+  | 'observability'
   | 'audit'
   | 'settings'
 
@@ -55,6 +57,7 @@ export const NAV_SECTIONS: { key: 'gateway' | 'governance'; items: NavItem[] }[]
       { key: 'keys', path: '/keys', icon: KeyRound, requires: 'reader' },
       { key: 'endpoints', path: '/endpoints', icon: Plug },
       { key: 'usage', path: '/usage', icon: ChartColumn, requires: 'reader' },
+      { key: 'observability', path: '/observability', icon: Activity, requires: 'reader' },
     ],
   },
   {
