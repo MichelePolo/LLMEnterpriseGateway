@@ -21,8 +21,10 @@ per `lgw install` e `lgw upgrade`. Il profilo di esclusione dei contenuti è com
 Conserviamo l'ID W3C di ogni tentativo campionato nel JSON degli eventi di
 consumo. Lo restituiamo attraverso le ricevute, nello stesso perimetro di lettura.
 La console apre solo su richiesta un link locale costruito da un ID valido,
-quando il piano di controllo segnala Jaeger locale. Nessuna chiamata a Jaeger
-sul percorso di inferenza. Nessuna modifica alle intestazioni per i client.
+quando il piano di controllo segnala Jaeger locale. Il segnale è la variabile
+d'ambiente `LGW_LOCAL_JAEGER=1`, scritta da `lgw-local` in `~/.config/lgw/otel.env`
+e mai da `lgw install`: descrive l'ambiente del PC come l'endpoint OTLP, non è uno
+stato dell'Admin API. Nessuna chiamata a Jaeger sul percorso di inferenza. Nessuna modifica alle intestazioni per i client.
 
 ## Alternative considerate
 

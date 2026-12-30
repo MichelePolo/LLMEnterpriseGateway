@@ -236,7 +236,10 @@ Aspetta qualche secondo dopo la prima richiesta e fino a un minuto per le metric
 Una traccia registrata nel ledger può mancare in Jaeger se l'esportazione è fallita
 o se Jaeger è stato riavviato. Se hai configurato a mano gli endpoint OTLP o gli
 header in `~/.config/lgw/gateway.env`, rimuovi quelle righe prima di attivare il
-profilo gestito. Il comando preserva i file originali.
+profilo gestito. Il comando preserva i file originali: scrive solo
+`~/.config/lgw/otel.env`, letto dai due servizi utente, con l'endpoint OTLP del
+Collector, il campionamento di tutte le tracce e `LGW_LOCAL_JAEGER=1`, il segnale
+che accende i link della console ([ADR-0060](adr/0060-otel-locale.md)).
 
 `lgw-local otel disable` ripristina il file di base di Bifrost e rimuove i due
 container aggiuntivi, perdendo le tracce in memoria. Le ricevute restano nel
