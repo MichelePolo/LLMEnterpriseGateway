@@ -74,7 +74,7 @@ otel_status() {
         else echo "$name: fermo"; failed=1; fi
     done
     echo "Jaeger http://127.0.0.1:26686/  ·  Metriche http://127.0.0.1:18889/metrics"
-    services=$(curl --noproxy '*' -fsS --max-time 3 http://127.0.0.1:26686/api/services) || failed=1
+    services=$(curl --noproxy '*' -fsS --max-time 3 http://127.0.0.1:26686/api/v3/services) || failed=1
     curl --noproxy '*' -fsS --max-time 3 -o /dev/null http://127.0.0.1:18889/metrics || failed=1
     for name in lgw-gateway lgw-bifrost; do
         if grep -q "\"$name\"" <<<"$services"; then echo "$name: tracce presenti in Jaeger"
@@ -114,7 +114,7 @@ cmd_otel() {
             render_otel
             # Verify both listeners before switching a working gateway.
             if ! otel_compose up -d --wait jaeger otel-collector ||
-               ! wait_http http://127.0.0.1:26686/api/services 30 ||
+               ! wait_http http://127.0.0.1:26686/api/v3/services 30 ||
                ! wait_http http://127.0.0.1:18889/metrics 30; then
                 if [[ ! -f $switch ]]; then otel_remove; fi
                 die "Jaeger o Collector non pronto: controlla le porte 14318, 18889 e 26686"

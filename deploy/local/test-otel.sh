@@ -45,7 +45,7 @@ cat > "$work/bin/curl" <<'SH'
 if [[ $TEST_MODE == --docker && $* != *:9173/* && $* != *:9088/* ]]; then
     exec "$REAL_CURL" "${@/:9090\//:19090/}"
 fi
-if [[ $* == *api/services* ]]; then echo '{"data":["lgw-gateway","lgw-bifrost"]}'; fi
+if [[ $* == *api/v3/services* ]]; then echo '{"services":["lgw-gateway","lgw-bifrost"]}'; fi
 SH
 printf '#!/usr/bin/env bash\necho "$*" >>"$LGW_DATA_DIR/systemctl"\n' >"$work/bin/systemctl"
 chmod +x "$work/bin/"*
@@ -107,12 +107,14 @@ except urllib.error.HTTPError as e:
     assert e.code == 400, e.code
 for _ in range(40):
     try:
-        with urllib.request.urlopen(f"http://127.0.0.1:26686/api/traces/{trace}",timeout=3) as r:
-            data = json.load(r)["data"]
-        names = {p["serviceName"] for p in data[0]["processes"].values()} if data else set()
+        with urllib.request.urlopen(f"http://127.0.0.1:26686/api/v3/traces/{trace}",timeout=3) as r:
+            data = [group for line in r for group in json.loads(line).get("result", {}).get("resourceSpans", [])]
+        names = {a["value"]["stringValue"] for group in data
+                 for a in group["resource"]["attributes"] if a["key"] == "service.name"}
         if {"lgw-gateway", "lgw-bifrost"} <= names:
             assert marker not in json.dumps(data)
-            assert any(ref["spanID"] == parent for s in data[0]["spans"] for ref in s["references"])
+            assert any(span.get("parentSpanId") == parent and span["traceId"] == trace
+                       for group in data for scope in group["scopeSpans"] for span in scope["spans"])
             break
     except urllib.error.HTTPError as e:
         if e.code != 404:
