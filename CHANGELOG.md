@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.13.0](https://github.com/MichelePolo/LLMEnterpriseGateway/compare/v0.12.0...v0.13.0) (2026-12-30)
+
+
+### Novità
+
+* OpenTelemetry in lgw-local e tracce Jaeger per tentativo nella console ([#194](https://github.com/MichelePolo/LLMEnterpriseGateway/issues/194)) ([00443fc](https://github.com/MichelePolo/LLMEnterpriseGateway/commit/00443fc7a8ca0d2697e2cc42699ec58fe8ce8e67))
+
 ## [0.12.0](https://github.com/MichelePolo/LLMEnterpriseGateway/compare/v0.11.0...v0.12.0) (2026-12-28)
 
 
