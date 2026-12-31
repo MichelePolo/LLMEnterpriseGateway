@@ -123,21 +123,6 @@ async fn patterns_elsewhere(conn: &mut PgConnection, scope: &Scope) -> ApiResult
     Ok(found.into_iter().collect())
 }
 
-/// Gives the rules of a key to the one that replaces it: a rotation must not drop a check.
-pub(crate) async fn copy_to_key(conn: &mut PgConnection, old: &str, new: &str) -> ApiResult<()> {
-    sqlx::query(
-        "INSERT INTO guardrail_sets (level, target_id, organization_id, project_id, api_key_id,
-                                     rules)
-         SELECT level, $2, organization_id, project_id, $2, rules FROM guardrail_sets
-         WHERE level = 'key' AND target_id = $1 AND rules <> '[]'",
-    )
-    .bind(old)
-    .bind(new)
-    .execute(conn)
-    .await?;
-    Ok(())
-}
-
 async fn put_scope(
     state: &AppState,
     who: &Principal,

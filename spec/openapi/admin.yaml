@@ -925,8 +925,10 @@ paths:
       tags: [Keys]
       summary: Rotate a key with an overlap period
       description: |
-        Creates a new key with the same settings and returns its secret once. The old key
-        keeps working until the end of the overlap period, then expires.
+        Creates a new key with the same settings and returns its secret once: name, expiry,
+        allowed models, limits, logging policy and guardrails. The old key keeps working until
+        the end of the overlap period, then expires. Limits count each key on its own: the
+        new one starts from zero, and during the overlap both can spend.
       x-required-role: project_member
       parameters:
         - $ref: '#/components/parameters/IfMatch'

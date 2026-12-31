@@ -7,7 +7,7 @@ API keys are created on the [API keys](/keys) page, inside a project. A key:
 - is shown **only once**, when created: the gateway keeps only a fingerprint of it;
 - can have an expiry date and a list of allowed models;
 - can be rotated: the old one stays valid for an overlap period (24 hours by default), then
-  expires;
+  expires. The new one has the same limits and rules, but its usage starts again from zero;
 - can be revoked: it stops working as soon as the nodes receive the new configuration.
 
 ## Models

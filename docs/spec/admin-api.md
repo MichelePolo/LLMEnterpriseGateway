@@ -125,7 +125,11 @@ Note sull'implementazione:
   eseguita. Solo l'admin d'installazione vede id e nome del nodo, e solo lui può sceglierne
   uno con `node_id`.
 - **Rotazione** di una chiave con periodo di sovrapposizione (default 24 ore): la vecchia
-  passa allo stato `expiring` e scade alla fine del periodo.
+  passa allo stato `expiring` e scade alla fine del periodo. La nuova ha le stesse
+  impostazioni: nome, scadenza, modelli ammessi, limiti, politica di logging e guardrail. I
+  limiti contano ogni chiave per conto suo: la nuova parte da zero, e durante la
+  sovrapposizione possono spendere tutte e due. Il tetto che una rotazione non sposta è
+  quello del progetto o dell'organizzazione.
 - **Anteprima dell'impostazione effettiva**: dato un cambio proposto di limiti o logging,
   mostra le impostazioni effettive prima e dopo sul livello e su quelli sotto che hanno
   limiti o una politica di logging propri (al massimo 200), più gli errori che il
