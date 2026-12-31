@@ -616,6 +616,21 @@ pub fn error_type(category: ErrorCategory) -> (u16, &'static str) {
     }
 }
 
+/// The data of the `error` event of a stream. A code of the gateway goes with it, as in the
+/// body of an error.
+pub fn stream_error(error: &CanonicalError) -> Value {
+    let kind = match error.category {
+        ErrorCategory::ProviderOverloaded => "overloaded_error",
+        ErrorCategory::ContentFilter => "invalid_request_error",
+        _ => "api_error",
+    };
+    let mut data = json!({"type": "error", "error": {"type": kind, "message": error.message}});
+    if let Some(code) = error.code {
+        data["error"]["code"] = json!(code.as_str());
+    }
+    data
+}
+
 /// One SSE event towards the client: its `event:` name and its data.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SseEvent {
@@ -789,15 +804,7 @@ impl StreamRenderer {
                 self.ended = true;
             }
             StreamEvent::Error { error } => {
-                let kind = if error.category == ErrorCategory::ProviderOverloaded {
-                    "overloaded_error"
-                } else {
-                    "api_error"
-                };
-                out.push(SseEvent::new(
-                    "error",
-                    json!({"type": "error", "error": {"type": kind, "message": error.message}}),
-                ));
+                out.push(SseEvent::new("error", stream_error(error)));
                 self.ended = true;
             }
             // Tool arguments wait for the end of their block; reasoning is not shown.

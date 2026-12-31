@@ -50,7 +50,7 @@ riga prima dell'update e avvisa se qualcun altro l'ha cambiata nel frattempo.
 | Listini prezzi | `/organizations/{org}/price-lists` | Admin di organizzazione; un listino non si modifica, se ne crea uno nuovo con data di validità successiva |
 | Limiti | `.../limits` su organizzazione, progetto, chiave | Admin del livello; `ETag` `"0"` finché il livello non ha mai avuto limiti, `PUT {}` li toglie ([ADR-0024](../adr/0024-limiti-e-budget-sui-nodi.md)) |
 | Politica di logging | `.../logging-policy` su organizzazione, progetto, chiave | Admin del livello |
-| Guardrail | `.../guardrails` su organizzazione, progetto, chiave: le regole del livello e, in lettura, quelle ereditate ([specifica](guardrails.md)). Per ora i nodi le applicano solo alle richieste | Admin del livello; `PUT` con un elenco vuoto toglie quelle del livello |
+| Guardrail | `.../guardrails` su organizzazione, progetto, chiave: le regole del livello e, in lettura, quelle ereditate ([specifica](guardrails.md)). | Admin del livello; `PUT` con un elenco vuoto toglie quelle del livello |
 | Impostazioni effettive | `.../keys/{key}/effective-settings` | (sola lettura) Budget e rate limit di chiave, progetto e organizzazione, ognuno con il livello di origine; per ogni budget la spesa del periodo dal ledger; la politica di logging risolta, con il livello che decide ogni parametro |
 | Anteprima | `/organizations/{org}/settings-previews` | Admin di progetto |
 | Policy di accesso | `/organizations/{org}/policies`, con `/validate` (diagnosi mentre si scrive) e `/evaluate` (prova di una richiesta, anche con una bozza) | Admin di organizzazione; solo regole `forbid` sullo schema `spec/cedar/gateway.cedarschema` ([ADR-0026](../adr/0026-policy-cedar-sulle-destinazioni.md)) |

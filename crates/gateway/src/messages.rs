@@ -20,11 +20,11 @@ use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use bytes::Bytes;
 use lgw_canonical::{
-    CanonicalError, ClientContext, Dialect, ErrorCategory, ProviderFamily, ProviderOrigin,
-    StreamEvent, Tenant,
+    CanonicalError, CanonicalRequest, CanonicalResponse, ClientContext, Dialect, ErrorCategory,
+    ProviderFamily, ProviderOrigin, StreamEvent, Tenant,
 };
 use lgw_dialect_messages::StreamParser;
-use lgw_dialect_messages::ingress::{StreamRenderer, error_type, render_response};
+use lgw_dialect_messages::ingress::{StreamRenderer, error_type, render_response, stream_error};
 use lgw_spi::{RawBody, RawRequest, RouteRequest};
 use serde_json::Value;
 use tracing::Span;
@@ -35,7 +35,7 @@ use crate::faithful::{
 };
 use crate::metering::{UsageRecord, estimate_tokens};
 use crate::pipeline::{Ctx, admit, begin_attempt, invalid, new_record, record_success, simple};
-use crate::runtime::Runtime;
+use crate::runtime::{Runtime, Target};
 use crate::translated::{Renderer, Translated};
 use crate::{AppState, REQUEST_ID_HEADER, authenticate, authenticate_chat};
 
@@ -216,14 +216,17 @@ pub async fn messages(
                 HashSet::new(),
             )))
         },
-        summarize: |v, t, req| {
-            let p = lgw_dialect_messages::parse_response(
-                v,
-                req.id.clone(),
-                req.model.clone(),
+        watcher: |t, req| {
+            let (id, model) = (req.id.clone(), req.model.clone());
+            Box::new(MessagesSide(StreamParser::for_relay(
+                id,
+                model,
                 origin_of(t),
-                &HashSet::new(),
-            );
+            )))
+        },
+        read,
+        summarize: |v, t, req| {
+            let p = read(v, t, req);
             FullSummary {
                 stop: p.choices.first().map(|c| c.stop_reason),
                 response_id: p.provider_response_id.clone(),
@@ -375,12 +378,12 @@ pub async fn count_tokens(
 /// Anthropic's SSE error event, sent when the stream breaks after the first byte (the
 /// status line is already gone).
 fn sse_error(err: &CanonicalError) -> Bytes {
-    let kind = if err.category == ErrorCategory::ProviderOverloaded {
-        "overloaded_error"
-    } else {
-        "api_error"
-    };
-    let data =
-        serde_json::json!({"type": "error", "error": {"type": kind, "message": err.message}});
+    let data = stream_error(err);
     Bytes::from(format!("event: error\ndata: {data}\n\n"))
+}
+
+/// A complete Messages body in canonical form.
+fn read(v: &Value, t: &Target, req: &CanonicalRequest) -> CanonicalResponse {
+    let (id, model) = (req.id.clone(), req.model.clone());
+    lgw_dialect_messages::parse_response(v, id, model, origin_of(t), &HashSet::new())
 }

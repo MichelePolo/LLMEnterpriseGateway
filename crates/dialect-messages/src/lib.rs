@@ -660,6 +660,33 @@ struct OpenBlock {
     json: String,
 }
 
+/// What the event that opens a block already has of its text or of its arguments.
+fn opening_delta(index: u32, block: &Value, text: &str) -> Option<StreamEvent> {
+    let choice = None;
+    let text = text.to_string();
+    match block["type"].as_str()? {
+        "text" if !text.is_empty() => Some(StreamEvent::TextDelta {
+            choice,
+            index,
+            text,
+        }),
+        "thinking" if !text.is_empty() => Some(StreamEvent::ReasoningDelta {
+            choice,
+            index,
+            text,
+        }),
+        "tool_use" | "server_tool_use" => {
+            let input = block["input"].as_object().filter(|o| !o.is_empty())?;
+            Some(StreamEvent::ToolInputDelta {
+                choice,
+                index,
+                raw: Value::Object(input.clone()).to_string(),
+            })
+        }
+        _ => None,
+    }
+}
+
 /// Turns Anthropic SSE events (the JSON of each `data:` line) into canonical events.
 #[derive(Debug)]
 pub struct StreamParser {
@@ -671,9 +698,20 @@ pub struct StreamParser {
     open: std::collections::HashMap<u32, OpenBlock>,
     started: bool,
     ended: bool,
+    relay: bool,
 }
 
 impl StreamParser {
+    /// A parser for whoever looks at each event before passing on its bytes: everything an
+    /// event carries comes out with that event, and not at the end of the block (text in the
+    /// event that opens a block, arguments and results of the provider's tools).
+    pub fn for_relay(id: String, model: String, origin: ProviderOrigin) -> Self {
+        Self {
+            relay: true,
+            ..Self::new(id, model, origin, HashSet::new())
+        }
+    }
+
     pub fn new(
         id: String,
         model: String,
@@ -689,6 +727,7 @@ impl StreamParser {
             open: Default::default(),
             started: false,
             ended: false,
+            relay: false,
         }
     }
 
@@ -766,6 +805,26 @@ impl StreamParser {
                         .and_then(Value::as_str)
                         .unwrap_or_default()
                         .to_string();
+                    let kind = h.kind;
+                    out.push(StreamEvent::BlockStart {
+                        choice: None,
+                        index,
+                        block: h,
+                    });
+                    if self.relay {
+                        if kind == BlockKind::HostedToolResult {
+                            // It comes whole here: nothing is left for its end.
+                            out.extend(to_block(&cb, &self.origin, &self.freeform).map(|block| {
+                                StreamEvent::BlockEnd {
+                                    choice: None,
+                                    index,
+                                    block,
+                                }
+                            }));
+                            return out;
+                        }
+                        out.extend(opening_delta(index, &cb, &text));
+                    }
                     self.open.insert(
                         index,
                         OpenBlock {
@@ -775,11 +834,6 @@ impl StreamParser {
                             json: String::new(),
                         },
                     );
-                    out.push(StreamEvent::BlockStart {
-                        choice: None,
-                        index,
-                        block: h,
-                    });
                 }
             }
             "content_block_delta" => {
@@ -828,7 +882,8 @@ impl StreamParser {
                             .get("name")
                             .and_then(Value::as_str)
                             .is_some_and(|n| self.freeform.contains(n));
-                        if is_client_tool && !freeform && !s("partial_json").is_empty() {
+                        let shown = (is_client_tool && !freeform) || self.relay;
+                        if shown && !s("partial_json").is_empty() {
                             out.push(StreamEvent::ToolInputDelta {
                                 choice: None,
                                 index,

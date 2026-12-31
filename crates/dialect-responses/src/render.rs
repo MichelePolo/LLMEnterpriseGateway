@@ -9,8 +9,8 @@ use std::collections::{HashMap, HashSet};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use lgw_canonical::{
-    BlockKind, CanonicalError, CanonicalRequest, CanonicalResponse, ContentBlock, ErrorCategory,
-    InputKind, StopReason, StreamEvent, ToolDefinitionKind, Usage,
+    BlockKind, CanonicalError, CanonicalRequest, CanonicalResponse, ContentBlock, InputKind,
+    StopReason, StreamEvent, ToolDefinitionKind, Usage,
 };
 use serde_json::{Value, json};
 
@@ -46,9 +46,13 @@ pub fn usage_to_responses(u: &Usage) -> Value {
     })
 }
 
-/// The gateway's code for an error category (`provider_error`, `timeout`...).
-fn error_code(category: ErrorCategory) -> String {
-    serde_json::to_value(category)
+/// The gateway's code for an error of a stream: its own, or the name of the category
+/// (`provider_error`, `timeout`...).
+pub fn error_code(error: &CanonicalError) -> String {
+    if let Some(code) = error.code {
+        return code.as_str().to_string();
+    }
+    serde_json::to_value(error.category)
         .ok()
         .and_then(|v| v.as_str().map(str::to_string))
         .unwrap_or_else(|| "internal".into())
@@ -483,7 +487,7 @@ impl StreamRenderer {
     fn fail(&mut self, error: &CanonicalError, out: &mut Vec<SseEvent>) {
         self.start(out);
         let mut response = self.response("failed");
-        response["error"] = json!({"code": error_code(error.category), "message": error.message});
+        response["error"] = json!({"code": error_code(error), "message": error.message});
         self.push(out, "response.failed", json!({"response": response}));
         self.ended = true;
     }

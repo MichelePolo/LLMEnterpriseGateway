@@ -491,7 +491,7 @@ fn texts(v: Option<&Value>) -> Vec<String> {
 }
 
 /// Canonical blocks of one output item; hosted tool calls and unknown items are left out.
-fn blocks(item: &Value, origin: &ProviderOrigin) -> Vec<ContentBlock> {
+pub(crate) fn blocks(item: &Value, origin: &ProviderOrigin) -> Vec<ContentBlock> {
     let s = |k: &str| item.get(k).and_then(Value::as_str).map(str::to_string);
     let tool = |kind: InputKind, raw: String| ContentBlock::ToolUse {
         call_id: s("call_id").unwrap_or_default(),

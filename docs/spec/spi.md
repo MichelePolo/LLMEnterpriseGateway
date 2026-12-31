@@ -6,7 +6,8 @@
 - `RoutingStrategy`: solo `priority`.
 - `EventSink`: `spool` e `stdout`.
 - `Filter`: un'implementazione, i [guardrail](guardrails.md) in
-  [`crates/guardrails`](../../crates/guardrails/src/lib.rs); il nucleo la chiama sulle richieste, non ancora sulle risposte.
+  [`crates/guardrails`](../../crates/guardrails/src/lib.rs); il nucleo la chiama sulle
+  richieste, sulle risposte intere e su ogni evento di uno stream.
 
 Manca la suite di conformità per ciascuna interfaccia.
 

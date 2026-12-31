@@ -19,12 +19,13 @@ use lgw_canonical::{
     CanonicalError, ClientContext, Dialect, ProviderFamily, ProviderOrigin, StreamEvent, Tenant,
 };
 use lgw_dialect_responses::observe::{self, StreamObserver};
-use lgw_dialect_responses::render::{StreamRenderer, render_response};
+use lgw_dialect_responses::render::{StreamRenderer, error_code, render_response};
+use lgw_dialect_responses::watch::{StreamWatcher, read_response};
 use serde_json::{Value, json};
 
 use crate::chat::error_response;
-use crate::faithful::{self, Dialectal, FullSummary, SideParser};
-use crate::pipeline::{Ctx, category_name, invalid};
+use crate::faithful::{self, Dialectal, FullSummary, SideParser, origin_of};
+use crate::pipeline::{Ctx, invalid};
 use crate::translated::{Renderer, Translated};
 use crate::{AppState, authenticate};
 
@@ -122,6 +123,8 @@ pub async fn responses(
         path: "/v1/responses",
         headers: forwarded,
         side_parser: |_, _| Box::new(ResponsesSide(StreamObserver::new())),
+        watcher: |t, _| Box::new(ResponsesWatch(StreamWatcher::new(origin_of(t)))),
+        read: |v, t, req| read_response(v, req.id.clone(), req.model.clone(), origin_of(t)),
         summarize: |v, _, _| FullSummary {
             usage: observe::usage(v.get("usage")),
             stop: Some(observe::stop_reason(v)),
@@ -177,8 +180,21 @@ impl SideParser for ResponsesSide {
     }
 }
 
+/// The same stream, read whole for the content rules.
+struct ResponsesWatch(StreamWatcher);
+
+impl SideParser for ResponsesWatch {
+    fn on_event(&mut self, data: &Value) -> Vec<StreamEvent> {
+        self.0.on_event(data)
+    }
+
+    fn finish(&mut self) -> Vec<StreamEvent> {
+        self.0.finish()
+    }
+}
+
 /// The Responses in-stream `error` event, sent when the stream breaks after the first byte.
 fn sse_error(err: &CanonicalError) -> Bytes {
-    let data = json!({"type": "error", "code": category_name(err.category), "message": err.message, "param": err.field});
+    let data = json!({"type": "error", "code": error_code(err), "message": err.message, "param": err.field});
     Bytes::from(format!("event: error\ndata: {data}\n\n"))
 }

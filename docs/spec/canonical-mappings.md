@@ -373,7 +373,9 @@ I vincoli della richiesta hanno due codici propri, nella categoria `invalid_requ
 ([inference-api.md](inference-api.md#vincoli-della-richiesta)). Il codice viaggia nel campo
 `code` dell'errore canonico, che vince su quello della categoria. Allo stesso modo un
 [guardrail](guardrails.md) che blocca (fase 9.2) dà `guardrail_blocked`, nella categoria
-`content_filter`, con `400` e non ritentabile.
+`content_filter`, con `400` e non ritentabile. In uno stream già iniziato l'evento d'errore
+di ogni dialetto porta lo stesso `code`; quello di Messages, che nelle API di Anthropic non ha
+`code`, lo aggiunge solo per i codici propri del gateway.
 Alcuni codici seguono quelli di OpenAI (`rate_limit_exceeded`, `context_length_exceeded`),
 così i client OpenAI li riconoscono.
 

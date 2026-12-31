@@ -1,17 +1,25 @@
-//! The content rules on a request, before its plan (ADR-0063, docs/spec/guardrails.md).
+//! The content rules (ADR-0063, docs/spec/guardrails.md).
 //!
-//! Every endpoint and the dry run come here through [`crate::pipeline::route`], once the
-//! logical model is known and before any destination is. The rules read the body as it
-//! arrived, which is what faithful mode sends.
+//! On a request, before its plan: every endpoint and the dry run come here through
+//! [`crate::pipeline::route`], once the logical model is known and before any destination
+//! is. The rules read the body as it arrived, which is what faithful mode sends.
+//!
+//! On a response, before the client has it: [`check`] leaves in the record the rules that
+//! look at responses; a complete one goes through [`check_response`], a stream through the
+//! interceptor its [`crate::pipeline::StreamMeter`] opens.
 
 use std::sync::LazyLock;
 
 use bytes::Bytes;
-use lgw_canonical::{CanonicalError, CanonicalRequest, Dialect, EmbeddingRequest, ErrorCategory};
+use lgw_canonical::{
+    CanonicalError, CanonicalRequest, CanonicalResponse, Dialect, EmbeddingRequest, ErrorCategory,
+    Usage,
+};
 use lgw_config::ApiKey;
+use lgw_guardrails::Guardrails;
 use lgw_spi::{
     Filter, FilterRequest, FindingAction, FindingSide, Findings, RequestContext, RequestDecision,
-    RouteRequest,
+    ResponseDecision, RouteRequest, StreamInterceptor,
 };
 use tokio::runtime::Handle;
 use tokio::sync::Semaphore;
@@ -30,6 +38,68 @@ static LARGE: LazyLock<Semaphore> = LazyLock::new(|| {
     let cores = std::thread::available_parallelism().map_or(1, usize::from);
     Semaphore::new((cores / 2).max(1))
 });
+
+/// The rules in force for a request that look at its response, and who asked.
+#[derive(Debug, Clone)]
+pub struct ResponseRules {
+    rules: Guardrails,
+    who: RequestContext,
+}
+
+impl ResponseRules {
+    /// What looks at one stream.
+    pub fn open(&self) -> Option<Box<dyn StreamInterceptor>> {
+        self.rules.open_stream(&self.who)
+    }
+}
+
+/// Runs `work` on this thread when `bytes`, what it reads, are few; otherwise on another.
+async fn read<T: Send + 'static>(
+    bytes: usize,
+    work: impl Future<Output = T> + Send + 'static,
+) -> Result<T, CanonicalError> {
+    if bytes <= INLINE_BYTES {
+        return Ok(work.await);
+    }
+    let failed = || simple(ErrorCategory::Internal, "the guardrails did not run", None);
+    let permit = LARGE.acquire().await.map_err(|_| failed())?;
+    let handle = Handle::current();
+    // The permit goes with the work, which goes on if the client leaves.
+    let work = move || {
+        let _permit = permit;
+        handle.block_on(work)
+    };
+    tokio::task::spawn_blocking(work)
+        .await
+        .map_err(|_| failed())
+}
+
+/// The size of a response an adapter has read, from what the provider counted.
+pub fn approximate_size(usage: &Usage) -> usize {
+    usage.output_tokens.saturating_mul(4) as usize
+}
+
+/// Runs the rules on a complete response of about `bytes` bytes and gives it back. `Err`:
+/// the client must not have it. What they found goes in the record.
+pub async fn check_response(
+    record: &mut UsageRecord,
+    response: CanonicalResponse,
+    bytes: usize,
+) -> Result<CanonicalResponse, CanonicalError> {
+    let Some(ResponseRules { rules, who }) = record.response_rules.clone() else {
+        return Ok(response);
+    };
+    let work = async move {
+        let (decision, findings) = rules.on_response(&who, &response).await;
+        (decision, findings, response)
+    };
+    let (decision, findings, response) = read(bytes, work).await?;
+    record.guardrails.matches.extend(findings.matches);
+    match decision {
+        ResponseDecision::Continue => Ok(response),
+        ResponseDecision::Abort(e) => Err(e),
+    }
+}
 
 /// What the rules want for a request.
 pub enum Verdict {
@@ -51,7 +121,9 @@ pub async fn check(
     let rules = runtime
         .snapshot
         .guardrails(&key.organization_id, &key.project_id, Some(&key.id));
-    if !rules.looks_at(FindingSide::Request) {
+    let on_request = rules.looks_at(FindingSide::Request);
+    let on_response = rules.looks_at(FindingSide::Response);
+    if !on_request && !on_response {
         return Ok(Verdict::Pass);
     }
     let who = RequestContext {
@@ -62,22 +134,20 @@ pub async fn check(
         },
         api_key_id: key.id.clone(),
     };
+    if on_response {
+        let (rules, who) = (rules.clone(), who.clone());
+        record.response_rules = Some(ResponseRules { rules, who });
+    }
+    if !on_request {
+        return Ok(Verdict::Pass);
+    }
     let dialect = record.dialect;
     let (decision, findings) = if ctx.body.len() <= INLINE_BYTES {
         run(&rules, &who, request, dialect, &ctx.body).await?
     } else {
-        let internal = |_| simple(ErrorCategory::Internal, "the guardrails did not run", None);
-        let permit = LARGE.acquire().await.map_err(|_| internal(()))?;
         let (request, body) = (Owned::from(request), ctx.body.clone());
-        let handle = Handle::current();
-        // The permit goes with the work, which goes on if the client leaves.
-        let work = move || {
-            let _permit = permit;
-            handle.block_on(run(&rules, &who, request.as_route(), dialect, &body))
-        };
-        tokio::task::spawn_blocking(work)
-            .await
-            .map_err(|_| internal(()))??
+        let work = async move { run(&rules, &who, request.as_route(), dialect, &body).await };
+        read(ctx.body.len(), work).await??
     };
     record.guardrails = findings;
     match decision {

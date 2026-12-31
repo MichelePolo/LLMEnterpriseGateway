@@ -92,6 +92,8 @@ pub struct UsageRecord {
     pub receipt: Option<crate::receipt::Receipt>,
     /// What the content rules found, without the text (ADR-0063).
     pub guardrails: lgw_spi::Findings,
+    /// The content rules to run on the response, when some look at it.
+    pub response_rules: Option<crate::guardrails::ResponseRules>,
     /// (test id, probe) for the requests of a capability test (ADR-0056).
     pub capability_test: Option<(String, &'static str)>,
 }
@@ -440,6 +442,7 @@ pub(crate) mod tests {
             warnings: Default::default(),
             receipt: None,
             guardrails: Default::default(),
+            response_rules: None,
             capability_test: None,
         }
     }
