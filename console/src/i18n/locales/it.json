@@ -660,7 +660,8 @@
       "createChatCompletion": "Un turno di conversazione in dialetto Chat Completions, anche in streaming.",
       "createEmbedding": "I vettori di uno o più testi.",
       "listModels": "I modelli logici visibili alla chiave.",
-      "retrieveModel": "Un singolo modello logico."
+      "retrieveModel": "Un singolo modello logico.",
+      "callMcpServer": "Un messaggio per un server MCP registrato, con i soli elementi approvati."
     }
   },
   "docs": {
@@ -1267,14 +1268,16 @@
       "input_tokens": "token in ingresso",
       "output_tokens": "token in uscita",
       "total_tokens": "token totali",
-      "concurrent_requests": "richieste contemporanee"
+      "concurrent_requests": "richieste contemporanee",
+      "mcp_calls": "chiamate MCP"
     },
     "metricName": {
       "requests": "Richieste",
       "input_tokens": "Token in ingresso",
       "output_tokens": "Token in uscita",
       "total_tokens": "Token totali",
-      "concurrent_requests": "Richieste contemporanee"
+      "concurrent_requests": "Richieste contemporanee",
+      "mcp_calls": "Chiamate MCP"
     },
     "window": {
       "second": "al secondo",

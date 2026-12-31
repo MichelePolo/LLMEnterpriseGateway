@@ -96,6 +96,8 @@ tags:
     description: Models offered by a provider, with their capabilities.
   - name: Capability tests
     description: Fixed requests that check the capabilities of deployments (ADR-0056).
+  - name: MCP servers
+    description: MCP servers behind the gateway, with the elements approved for the clients (ADR-0064).
   - name: Logical models
     description: Stable model names exposed to clients, with their routes.
   - name: Pricing
@@ -1649,6 +1651,232 @@ paths:
         '4XX': {$ref: '#/components/responses/Problem'}
         default: {$ref: '#/components/responses/Problem'}
 
+  # ------------------------------------------------------------- MCP servers
+  /organizations/{org_id}/mcp-servers:
+    parameters:
+      - $ref: '#/components/parameters/OrgId'
+    get:
+      operationId: listMcpServers
+      tags: [MCP servers]
+      summary: List MCP servers
+      description: Phase 9.3 (ADR-0064, docs/spec/mcp.md), like every operation of this tag.
+      x-required-role: org_admin
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: MCP servers.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/McpServerPage'}
+        '4XX': {$ref: '#/components/responses/Problem'}
+        default: {$ref: '#/components/responses/Problem'}
+    post:
+      operationId: createMcpServer
+      tags: [MCP servers]
+      summary: Register an MCP server
+      description: |
+        The server starts with no project and no approved element: clients see nothing until
+        an administrator assigns it and approves its catalog. A name already used in the
+        organization gives `409 mcp_server_name_taken`. An address outside the egress rules
+        gives `422 egress_denied`. At most 50 servers per organization
+        (`422 mcp_server_limit`).
+      x-required-role: org_admin
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/ChangeReason'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/McpServerInput'}
+      responses:
+        '201':
+          description: MCP server registered.
+          headers:
+            ETag: {$ref: '#/components/headers/ETag'}
+            Location: {$ref: '#/components/headers/Location'}
+            x-gateway-config-version: {$ref: '#/components/headers/ConfigVersion'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/McpServer'}
+        '4XX': {$ref: '#/components/responses/Problem'}
+        default: {$ref: '#/components/responses/Problem'}
+  /organizations/{org_id}/mcp-servers/{mcp_server_id}:
+    parameters:
+      - $ref: '#/components/parameters/OrgId'
+      - $ref: '#/components/parameters/McpServerId'
+    get:
+      operationId: getMcpServer
+      tags: [MCP servers]
+      summary: Get an MCP server
+      x-required-role: org_admin
+      responses:
+        '200': {$ref: '#/components/responses/McpServer'}
+        '4XX': {$ref: '#/components/responses/Problem'}
+        default: {$ref: '#/components/responses/Problem'}
+    patch:
+      operationId: updateMcpServer
+      tags: [MCP servers]
+      summary: Update an MCP server (credential included)
+      description: |
+        `name` cannot change: clients and guardrail rules use it. Changing `url` or
+        `credential_header` of a server with a credential requires a new `credential` in the
+        same request (`422 credential_destination_changed`). The approvals stay.
+      x-required-role: org_admin
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+        - $ref: '#/components/parameters/ChangeReason'
+      requestBody:
+        required: true
+        content:
+          application/merge-patch+json:
+            schema: {$ref: '#/components/schemas/McpServerPatch'}
+      responses:
+        '200': {$ref: '#/components/responses/McpServer'}
+        '4XX': {$ref: '#/components/responses/Problem'}
+        default: {$ref: '#/components/responses/Problem'}
+    delete:
+      operationId: deleteMcpServer
+      tags: [MCP servers]
+      summary: Remove an MCP server with its catalog
+      x-required-role: org_admin
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+        - $ref: '#/components/parameters/ChangeReason'
+      responses:
+        '204': {$ref: '#/components/responses/NoContent'}
+        '4XX': {$ref: '#/components/responses/Problem'}
+        default: {$ref: '#/components/responses/Problem'}
+  /organizations/{org_id}/mcp-servers/{mcp_server_id}/catalog:
+    parameters:
+      - $ref: '#/components/parameters/OrgId'
+      - $ref: '#/components/parameters/McpServerId'
+    get:
+      operationId: getMcpCatalog
+      tags: [MCP servers]
+      summary: What the server declares and what is approved
+      description: |
+        Every element of the last successful reading, plus the approved ones the server no
+        longer declares. Names, descriptions and schemas are text written by the server:
+        show them as text.
+      x-required-role: org_admin
+      responses:
+        '200': {$ref: '#/components/responses/McpCatalog'}
+        '4XX': {$ref: '#/components/responses/Problem'}
+        default: {$ref: '#/components/responses/Problem'}
+  /organizations/{org_id}/mcp-servers/{mcp_server_id}/catalog/read:
+    parameters:
+      - $ref: '#/components/parameters/OrgId'
+      - $ref: '#/components/parameters/McpServerId'
+    post:
+      operationId: readMcpCatalog
+      tags: [MCP servers]
+      summary: Read the catalog from the server now
+      description: |
+        Runs on a connected node when there is one, otherwise on the control plane, like the
+        connection test of a provider (ADR-0035); it also runs by itself once a day. The call
+        waits at most 45 seconds. A failed reading is a `200` with `last_read.ok: false` and
+        leaves the elements as they were. A reading creates no configuration version, unless
+        the protocol of the server changed.
+      x-required-role: org_admin
+      parameters:
+        - $ref: '#/components/parameters/TestNodeId'
+      responses:
+        '200': {$ref: '#/components/responses/McpCatalog'}
+        '4XX': {$ref: '#/components/responses/Problem'}
+        default: {$ref: '#/components/responses/Problem'}
+  /organizations/{org_id}/mcp-servers/{mcp_server_id}/catalog/approve:
+    parameters:
+      - $ref: '#/components/parameters/OrgId'
+      - $ref: '#/components/parameters/McpServerId'
+    post:
+      operationId: approveMcpElements
+      tags: [MCP servers]
+      summary: Approve the definitions as read
+      description: |
+        Each item names an element and the `digest` of the definition the administrator saw.
+        All or nothing: `409 mcp_definition_changed` when a digest is no longer the last one
+        read, `422 mcp_element_not_approvable` for an element with a `problem` or unknown,
+        `422 mcp_catalog_too_large` over 200 approved elements or 512 KiB of definitions. A
+        configuration version and the audit event `mcp_server.approved`, with the elements
+        and their digests.
+      x-required-role: org_admin
+      parameters:
+        - $ref: '#/components/parameters/ChangeReason'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              minProperties: 1
+              additionalProperties: false
+              properties:
+                instructions_digest:
+                  type: string
+                  description: Approves the general instructions of the server too.
+                items:
+                  type: array
+                  minItems: 1
+                  maxItems: 200
+                  items:
+                    type: object
+                    required: [kind, key, digest]
+                    additionalProperties: false
+                    properties:
+                      kind: {$ref: '#/components/schemas/McpElementKind'}
+                      key: {type: string, minLength: 1, maxLength: 2048}
+                      digest: {type: string}
+      responses:
+        '200': {$ref: '#/components/responses/McpCatalog'}
+        '4XX': {$ref: '#/components/responses/Problem'}
+        default: {$ref: '#/components/responses/Problem'}
+  /organizations/{org_id}/mcp-servers/{mcp_server_id}/catalog/revoke:
+    parameters:
+      - $ref: '#/components/parameters/OrgId'
+      - $ref: '#/components/parameters/McpServerId'
+    post:
+      operationId: revokeMcpElements
+      tags: [MCP servers]
+      summary: Withdraw approvals
+      description: |
+        The elements leave the lists of the clients with the next snapshot and can no longer
+        be called. An element that is not approved is ignored. Audit event
+        `mcp_server.approval_revoked`.
+      x-required-role: org_admin
+      parameters:
+        - $ref: '#/components/parameters/ChangeReason'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              minProperties: 1
+              additionalProperties: false
+              properties:
+                instructions:
+                  type: boolean
+                  const: true
+                  description: Withdraws the approval of the general instructions too.
+                items:
+                  type: array
+                  minItems: 1
+                  maxItems: 200
+                  items:
+                    type: object
+                    required: [kind, key]
+                    additionalProperties: false
+                    properties:
+                      kind: {$ref: '#/components/schemas/McpElementKind'}
+                      key: {type: string, minLength: 1, maxLength: 2048}
+      responses:
+        '200': {$ref: '#/components/responses/McpCatalog'}
+        '4XX': {$ref: '#/components/responses/Problem'}
+        default: {$ref: '#/components/responses/Problem'}
+
   # ----------------------------------------------------------- logical models
   /organizations/{org_id}/models:
     parameters:
@@ -2661,6 +2889,104 @@ paths:
         '4XX': {$ref: '#/components/responses/Problem'}
         default: {$ref: '#/components/responses/Problem'}
 
+  /usage/mcp:
+    get:
+      operationId: getMcpUsage
+      tags: [Usage]
+      summary: Aggregated calls to MCP servers
+      description: |
+        Phase 9.3 (ADR-0064). Same scope and period limits as `GET /usage`. Calls have no cost
+        and are not in `GET /usage`.
+      x-required-role: project_viewer
+      parameters:
+        - $ref: '#/components/parameters/OrganizationFilter'
+        - name: project_id
+          in: query
+          schema: {$ref: '#/components/schemas/Id'}
+        - name: key_id
+          in: query
+          schema: {$ref: '#/components/schemas/Id'}
+        - name: server_id
+          in: query
+          schema: {$ref: '#/components/schemas/Id'}
+        - name: from
+          in: query
+          required: true
+          schema:
+            type: string
+            format: date-time
+        - $ref: '#/components/parameters/To'
+        - name: granularity
+          in: query
+          schema:
+            type: string
+            enum: [hour, day, month, total]
+            default: day
+        - name: group_by
+          in: query
+          description: Dimensions to group by, comma-separated.
+          style: form
+          explode: false
+          schema:
+            type: array
+            items:
+              type: string
+              enum: [project, key, server, item]
+      responses:
+        '200':
+          description: Usage buckets.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/McpUsageReport'}
+        '4XX': {$ref: '#/components/responses/Problem'}
+        default: {$ref: '#/components/responses/Problem'}
+
+  /usage/mcp-calls:
+    get:
+      operationId: listMcpCalls
+      tags: [Usage]
+      summary: Single calls to MCP servers
+      description: |
+        Phase 9.3 (ADR-0064). One entry per call, newest first, refused ones included. Never
+        the arguments, the result or the address of a resource. Same scope as `GET /usage`,
+        at most 31 days between `from` and `to` (`422 range_too_large`).
+      x-required-role: project_viewer
+      parameters:
+        - $ref: '#/components/parameters/OrganizationFilter'
+        - name: project_id
+          in: query
+          schema: {$ref: '#/components/schemas/Id'}
+        - name: key_id
+          in: query
+          schema: {$ref: '#/components/schemas/Id'}
+        - name: server_id
+          in: query
+          schema: {$ref: '#/components/schemas/Id'}
+        - name: from
+          in: query
+          required: true
+          schema:
+            type: string
+            format: date-time
+        - $ref: '#/components/parameters/To'
+        - name: request_id
+          in: query
+          description: Exact x-gateway-request-id within the same scope and time window.
+          schema: {type: string}
+        - name: status
+          in: query
+          schema: {$ref: '#/components/schemas/McpCallStatus'}
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: Calls, newest first.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/McpCallPage'}
+        '4XX': {$ref: '#/components/responses/Problem'}
+        default: {$ref: '#/components/responses/Problem'}
+
   # ----------------------------------------------------------------- payloads
   /organizations/{org_id}/payloads:
     parameters:
@@ -2762,6 +3088,11 @@ components:
       schema: {$ref: '#/components/schemas/Id'}
     UserId:
       name: user_id
+      in: path
+      required: true
+      schema: {$ref: '#/components/schemas/Id'}
+    McpServerId:
+      name: mcp_server_id
       in: path
       required: true
       schema: {$ref: '#/components/schemas/Id'}
@@ -2972,6 +3303,21 @@ components:
       content:
         application/json:
           schema: {$ref: '#/components/schemas/Provider'}
+    McpServer:
+      description: MCP server.
+      headers:
+        ETag: {$ref: '#/components/headers/ETag'}
+        x-gateway-config-version: {$ref: '#/components/headers/ConfigVersion'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/McpServer'}
+    McpCatalog:
+      description: Catalog of the server.
+      headers:
+        x-gateway-config-version: {$ref: '#/components/headers/ConfigVersion'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/McpCatalog'}
     ProviderCreated:
       description: Provider created.
       headers:
@@ -4498,6 +4844,250 @@ components:
         next_cursor:
           type: [string, 'null']
 
+    # ----------------------------------------------------------- MCP servers
+    McpServerName:
+      type: string
+      pattern: '^[a-z0-9]([a-z0-9_-]{0,61}[a-z0-9])?$'
+      not: {pattern: '__'}
+      description: |
+        Name in the address `/mcp/{name}` of the nodes, and in guardrail rules
+        (`mcp__{name}__{tool}`).
+    McpServerInput:
+      type: object
+      required: [name, url, on_premises]
+      properties:
+        name: {$ref: '#/components/schemas/McpServerName'}
+        url:
+          type: string
+          format: uri
+          maxLength: 2048
+          pattern: '^https?://'
+          description: Address of the MCP endpoint of the server (Streamable HTTP).
+        credential:
+          allOf:
+            - $ref: '#/components/schemas/SecretInput'
+          description: |
+            Sent by the nodes with every call, as `Authorization: Bearer` or in
+            `credential_header`. The key of the client never reaches the server.
+        credential_header:
+          type: [string, 'null']
+          pattern: '^[A-Za-z0-9-]{1,100}$'
+          description: |
+            Header that carries the credential as it is; `null` for `Authorization: Bearer`.
+            Headers of the transport and of the protocol are refused
+            (`422 credential_header_not_allowed`).
+        on_premises:
+          type: boolean
+          description: |
+            The server is hosted in house: guardrails with action `local` admit it, and it is
+            `resource.local` in access policies.
+        all_projects:
+          type: boolean
+          default: false
+          description: Every project uses the server, also those created later.
+        project_ids:
+          type: array
+          uniqueItems: true
+          maxItems: 1000
+          description: Projects that use the server. Ignored with `all_projects`.
+          items: {$ref: '#/components/schemas/Id'}
+        elicitation:
+          type: boolean
+          default: false
+          description: The server may ask questions to the person, through the client.
+        timeout_ms:
+          type: integer
+          minimum: 1000
+          maximum: 600000
+          default: 60000
+          description: Longest duration of a call.
+        enabled:
+          type: boolean
+          default: true
+      additionalProperties: false
+    McpServerPatch:
+      type: object
+      properties:
+        url:
+          type: string
+          format: uri
+          maxLength: 2048
+          pattern: '^https?://'
+          description: Address of the MCP endpoint of the server (Streamable HTTP).
+        credential:
+          oneOf:
+            - $ref: '#/components/schemas/SecretInput'
+            - type: 'null'
+          description: A new value replaces the secret; `null` removes it.
+        credential_header:
+          type: [string, 'null']
+          pattern: '^[A-Za-z0-9-]{1,100}$'
+          description: |
+            Header that carries the credential as it is; `null` for `Authorization: Bearer`.
+            Headers of the transport and of the protocol are refused
+            (`422 credential_header_not_allowed`).
+        on_premises:
+          type: boolean
+          description: |
+            The server is hosted in house: guardrails with action `local` admit it, and it is
+            `resource.local` in access policies.
+        all_projects:
+          type: boolean
+          description: Every project uses the server, also those created later.
+        project_ids:
+          type: array
+          uniqueItems: true
+          maxItems: 1000
+          description: Projects that use the server. Ignored with `all_projects`.
+          items: {$ref: '#/components/schemas/Id'}
+        elicitation:
+          type: boolean
+          description: The server may ask questions to the person, through the client.
+        timeout_ms:
+          type: integer
+          minimum: 1000
+          maximum: 600000
+          description: Longest duration of a call.
+        enabled:
+          type: boolean
+      additionalProperties: false
+    McpServer:
+      allOf:
+        - $ref: '#/components/schemas/ResourceMeta'
+        - type: object
+          required: [organization_id, name, url, credential, credential_header, on_premises, all_projects, project_ids, elicitation, timeout_ms, enabled, client_url, last_read, elements]
+          properties:
+            organization_id: {$ref: '#/components/schemas/Id'}
+            name: {$ref: '#/components/schemas/McpServerName'}
+            url: {type: string, format: uri}
+            credential: {$ref: '#/components/schemas/SecretStatus'}
+            credential_header: {type: [string, 'null']}
+            on_premises: {type: boolean}
+            all_projects: {type: boolean}
+            project_ids:
+              type: array
+              items: {$ref: '#/components/schemas/Id'}
+            elicitation: {type: boolean}
+            timeout_ms: {type: integer}
+            enabled: {type: boolean}
+            client_url:
+              type: [string, 'null']
+              description: Address for the clients, from the `gateway_url` of the installation; `null` when it is not set.
+            last_read: {$ref: '#/components/schemas/McpRead'}
+            elements:
+              type: object
+              description: How many elements are in each state.
+              required: [new, approved, changed, missing]
+              properties:
+                new: {type: integer, minimum: 0}
+                approved: {type: integer, minimum: 0}
+                changed: {type: integer, minimum: 0}
+                missing: {type: integer, minimum: 0}
+    McpServerPage:
+      type: object
+      required: [data, next_cursor]
+      properties:
+        data:
+          type: array
+          items: {$ref: '#/components/schemas/McpServer'}
+        next_cursor:
+          type: [string, 'null']
+    McpRead:
+      description: The last reading of the catalog, successful or not; `null` before the first.
+      oneOf:
+        - type: 'null'
+        - type: object
+          required: [ok, read_at]
+          properties:
+            ok: {type: boolean}
+            read_at: {$ref: '#/components/schemas/Timestamp'}
+            succeeded_at:
+              allOf: [{$ref: '#/components/schemas/Timestamp'}]
+              description: Last successful reading, the one the elements come from.
+            tested_from:
+              type: string
+              enum: [node, control_plane]
+            latency_ms: {type: integer}
+            protocol:
+              type: string
+              description: MCP version spoken with the server.
+            session:
+              type: boolean
+              description: |
+                The server keeps a session. Its state may be lost when a node restarts or a
+                load balancer changes node.
+            truncated:
+              type: boolean
+              description: The server declares more elements than a reading takes.
+            server_info:
+              type: object
+              description: Name and version the server declares about itself.
+              properties:
+                name: {type: string}
+                version: {type: string}
+            error:
+              type: object
+              required: [code]
+              properties:
+                code:
+                  type: string
+                  enum: [unreachable, dns_error, tls_error, unauthorized, not_found, timeout, egress_denied, unexpected_response]
+                message: {type: string}
+    McpElementKind:
+      type: string
+      enum: [tool, resource, resource_template, prompt]
+    McpElementState:
+      type: string
+      enum: [new, approved, changed, missing]
+      description: |
+        `new`: never approved. `approved`: the server declares what was approved. `changed`:
+        the server now declares something else; clients still see the approved definition.
+        `missing`: approved, but the server no longer declares it.
+    McpElement:
+      type: object
+      required: [kind, key, state]
+      properties:
+        kind: {$ref: '#/components/schemas/McpElementKind'}
+        key:
+          type: string
+          description: Name of a tool or prompt, `uri` of a resource, `uriTemplate` of a template.
+        state: {$ref: '#/components/schemas/McpElementState'}
+        digest:
+          type: string
+          description: Opaque fingerprint of `declared`, to approve exactly that text. Absent when `missing`.
+        declared:
+          type: object
+          description: Definition of the last reading. Absent when `missing`.
+        approved:
+          type: object
+          description: Definition the clients see. Absent when `new`.
+        approved_at: {$ref: '#/components/schemas/Timestamp'}
+        approved_by: {$ref: '#/components/schemas/Actor'}
+        problem:
+          type: string
+          enum: [invalid_name, invalid_schema, invalid_parameter_header, invalid_uri, unsupported_template, too_large, duplicate]
+          description: Why `declared` cannot be approved (docs/spec/mcp.md#il-catalogo).
+    McpCatalog:
+      type: object
+      required: [last_read, instructions, elements]
+      properties:
+        last_read: {$ref: '#/components/schemas/McpRead'}
+        instructions:
+          description: General instructions of the server for the model; `null` when it has none.
+          oneOf:
+            - type: 'null'
+            - type: object
+              required: [state]
+              properties:
+                state: {$ref: '#/components/schemas/McpElementState'}
+                digest: {type: string}
+                declared: {type: string}
+                approved: {type: string}
+        elements:
+          type: array
+          description: By kind, then by key.
+          items: {$ref: '#/components/schemas/McpElement'}
+
     # ------------------------------------------------------------ deployments
     Capabilities:
       type: object
@@ -5191,7 +5781,8 @@ components:
       properties:
         metric:
           type: string
-          enum: [requests, input_tokens, output_tokens, total_tokens, concurrent_requests]
+          enum: [requests, input_tokens, output_tokens, total_tokens, concurrent_requests, mcp_calls]
+          description: '`mcp_calls` (phase 9.3): calls to MCP servers, which do not count as `requests`.'
         limit:
           type: integer
           minimum: 0
@@ -5601,6 +6192,15 @@ components:
         diagnostics:
           type: array
           items: {$ref: '#/components/schemas/PolicyDiagnostic'}
+        applies_to:
+          type: array
+          description: |
+            Phase 9.3 (ADR-0064). What the rules can forbid. A source that reads attributes only
+            the models have, without naming an action, is valid and applies to `models` only.
+            Empty when not valid.
+          items:
+            type: string
+            enum: [models, mcp]
     PolicyEvaluationInput:
       type: object
       required: [api_key_id, model]
@@ -6087,6 +6687,84 @@ components:
         local:
           type: boolean
           description: The destination is hosted on premises (ADR-0039). Absent before usage event 0.1.4.
+    McpCallStatus:
+      type: string
+      enum: [success, tool_error, input_required, denied, error, client_aborted]
+      description: |
+        `tool_error`: the server answered that the tool failed. `input_required`: the server
+        asked a question to the person. `denied`: stopped by the gateway. `error`: the server
+        failed or did not answer.
+    McpCall:
+      type: object
+      required: [request_id, recorded_at, organization_id, project_id, key_id, server_id, server, local, operation, status, duration_ms, config_version]
+      properties:
+        request_id: {type: string}
+        recorded_at: {$ref: '#/components/schemas/Timestamp'}
+        organization_id: {$ref: '#/components/schemas/Id'}
+        project_id: {$ref: '#/components/schemas/Id'}
+        key_id: {$ref: '#/components/schemas/Id'}
+        server_id: {$ref: '#/components/schemas/Id'}
+        server:
+          type: string
+          description: Name of the server.
+        local: {type: boolean}
+        operation:
+          type: string
+          enum: [call_tool, read_resource, get_prompt]
+        item:
+          type: string
+          description: |
+            Key of the approved element; for a resource read through a template, the template.
+            Absent when the request named something outside the catalog.
+        status: {$ref: '#/components/schemas/McpCallStatus'}
+        code:
+          type: string
+          description: Reason of `denied` and `error` (`spec/schemas/events/0.1/mcp-call.schema.json`).
+        request_bytes: {type: integer}
+        response_bytes: {type: integer}
+        duration_ms: {type: integer}
+        guardrails: {$ref: '#/components/schemas/GuardrailReport'}
+        config_version: {type: integer}
+    McpCallPage:
+      type: object
+      required: [data, next_cursor]
+      properties:
+        data:
+          type: array
+          items: {$ref: '#/components/schemas/McpCall'}
+        next_cursor:
+          type: [string, 'null']
+    McpUsageReport:
+      type: object
+      required: [from, to, granularity, buckets]
+      properties:
+        from: {$ref: '#/components/schemas/Timestamp'}
+        to: {$ref: '#/components/schemas/Timestamp'}
+        granularity:
+          type: string
+          enum: [hour, day, month, total]
+        buckets:
+          type: array
+          items:
+            type: object
+            required: [start, end, group, calls, errors, denied, average_duration_ms]
+            properties:
+              start: {$ref: '#/components/schemas/Timestamp'}
+              end: {$ref: '#/components/schemas/Timestamp'}
+              group:
+                type: object
+                description: Values of the `group_by` dimensions for this bucket.
+                additionalProperties: {type: string}
+              calls:
+                type: integer
+                description: All of them, refused ones included.
+              errors:
+                type: integer
+                description: Status `error` or `tool_error`.
+              denied: {type: integer}
+              average_duration_ms:
+                type: [integer, 'null']
+                description: Over the calls that reached the server; `null` when none did.
     ReceiptPage:
       type: object
       required: [data, next_cursor]

@@ -2,18 +2,18 @@
 
 Uso: python3 spec/tools/validate_documents.py
 
-Controlla gli esempi dello snapshot contro il loro schema (spec/fixtures/snapshot/0.9, 0.10, 0.11 e 0.12), ogni evento
+Controlla gli esempi dello snapshot contro il loro schema (spec/fixtures/snapshot, dalla 0.9 alla 0.13), ogni evento
 di consumo (spec/fixtures/events/0.1/usage-*.json e gli expected-usage-event.json dei casi
 del modello canonico) contro lo schema degli eventi di consumo e ogni payload registrato
-(spec/fixtures/events/0.1/payload-*.json) contro il suo schema. Esce con codice 1 se trova
+(spec/fixtures/events/0.1/payload-*.json) e ogni chiamata MCP (mcp-call-*.json) contro il suo schema. Esce con codice 1 se trova
 errori.
 
 Controlla anche la regola delle versioni minori (ADR-0031): gli esempi della minore
-precedente (spec/fixtures/snapshot/0.8 per la 0.9, 0.9 per la 0.10, 0.10 per la 0.11, 0.11 per la 0.12) devono essere validi per
+precedente (spec/fixtures/snapshot/0.8 per la 0.9, 0.9 per la 0.10, 0.10 per la 0.11, 0.11 per la 0.12, 0.12 per la 0.13) devono essere validi per
 lo schema della minore successiva una volta sostituita `schema_version`, cioè la nuova minore ha
 solo aggiunto campi facoltativi.
 
-Infine apre `secrets` degli esempi 0.8, 0.9, 0.10, 0.11 e 0.12 con i token finti dei nodi d'esempio e valida il
+Infine apre `secrets` degli esempi dalla 0.8 alla 0.13 con i token finti dei nodi d'esempio e valida il
 contenuto contro secrets.schema.json (ADR-0032), e fa lo stesso con la richiesta cifrata delle
 prove di connessione per un nodo (spec/fixtures/distribution/0.1, ADR-0035), che deve portare
 `typ` lgw-provider-test, e la prova stessa contro ProviderTestJob di distribution.yaml.
@@ -50,6 +50,10 @@ prova di capacità (spec/fixtures/distribution/0.1/capability-test-*.json) contr
 CapabilityTestJob e CapabilityTestOutcome di distribution.yaml, e li confronta: le stesse
 prove, ciascuna una volta, gli id delle richieste quante le richieste, il costo entro
 l'importo confermato, e l'evento di consumo della prova d'esempio tra le sue richieste.
+
+Ripete i casi del gateway MCP (spec/fixtures/mcp/0.1, ADR-0064) con l'implementazione di
+riferimento spec/tools/mcp.py, confronta le copie delle definizioni nello snapshot e apre la
+richiesta cifrata con cui un nodo legge un catalogo.
 Richiede `cryptography` e PyYAML.
 """
 import json, pathlib, re, sys
@@ -61,10 +65,11 @@ from referencing import Registry, Resource
 from referencing.jsonschema import DRAFT202012
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-from snapshot_secrets import FIXTURE_NODES, PROVIDER_TEST_TYP, open_secrets  # noqa: E402
+from snapshot_secrets import FIXTURE_NODES, MCP_READ_TYP, PROVIDER_TEST_TYP, open_secrets  # noqa: E402
 import chat_token  # noqa: E402
 import constraints  # noqa: E402
 import guardrails  # noqa: E402
+import mcp  # noqa: E402
 import receipt  # noqa: E402
 import capability_tests  # noqa: E402
 
@@ -74,8 +79,11 @@ SETS = [
     ("spec/schemas/snapshot/0.10/snapshot.schema.json", ["spec/fixtures/snapshot/0.10/*.json"]),
     ("spec/schemas/snapshot/0.11/snapshot.schema.json", ["spec/fixtures/snapshot/0.11/*.json"]),
     ("spec/schemas/snapshot/0.12/snapshot.schema.json", ["spec/fixtures/snapshot/0.12/*.json"]),
+    ("spec/schemas/snapshot/0.13/snapshot.schema.json", ["spec/fixtures/snapshot/0.13/*.json"]),
     ("spec/schemas/events/0.1/usage.schema.json", ["spec/fixtures/events/0.1/usage-*.json", "spec/fixtures/canonical/0.2/*/expected-usage-event.json"]),
     ("spec/schemas/events/0.1/payload.schema.json", ["spec/fixtures/events/0.1/payload-*.json"]),
+    ("spec/schemas/events/0.1/mcp-call.schema.json", ["spec/fixtures/events/0.1/mcp-call-*.json"]),
+    ("spec/schemas/mcp/0.1/vectors.schema.json", ["spec/fixtures/mcp/0.1/vectors.json"]),
     ("spec/schemas/lgw/0.1/output.schema.json", ["spec/fixtures/lgw/0.1/*.json"]),
     ("spec/schemas/plan/0.1/plan.schema.json", ["spec/fixtures/plan/0.1/*.json"]),
     ("spec/schemas/constraints/0.1/vectors.schema.json", ["spec/fixtures/constraints/0.1/vectors.json"]),
@@ -89,6 +97,7 @@ SNAPSHOT_PREVIOUS_MINOR = [
     ("spec/schemas/snapshot/0.10/snapshot.schema.json", "spec/fixtures/snapshot/0.9/*.json", "0.10.0"),
     ("spec/schemas/snapshot/0.11/snapshot.schema.json", "spec/fixtures/snapshot/0.10/*.json", "0.11.0"),
     ("spec/schemas/snapshot/0.12/snapshot.schema.json", "spec/fixtures/snapshot/0.11/*.json", "0.12.0"),
+    ("spec/schemas/snapshot/0.13/snapshot.schema.json", "spec/fixtures/snapshot/0.12/*.json", "0.13.0"),
 ]
 SECRETS = [
     ("spec/schemas/snapshot/0.9/secrets.schema.json", "spec/fixtures/snapshot/0.8/*.json"),
@@ -96,6 +105,7 @@ SECRETS = [
     ("spec/schemas/snapshot/0.10/secrets.schema.json", "spec/fixtures/snapshot/0.10/*.json"),
     ("spec/schemas/snapshot/0.11/secrets.schema.json", "spec/fixtures/snapshot/0.11/*.json"),
     ("spec/schemas/snapshot/0.12/secrets.schema.json", "spec/fixtures/snapshot/0.12/*.json"),
+    ("spec/schemas/snapshot/0.13/secrets.schema.json", "spec/fixtures/snapshot/0.13/*.json"),
 ]
 CHAT_TOKENS = "spec/fixtures/chat/0.1/tokens.json"
 RECEIPT_VECTORS = "spec/fixtures/receipt/0.1/receipts.json"
@@ -122,9 +132,19 @@ GUARDRAIL_REFERENCE = "spec/schemas/guardrails/0.1/vectors.schema.json"
 GUARDRAIL_REPORT = ("GuardrailReport", "GuardrailMatch", "GuardrailUnread")
 GUARDRAIL_COPIES = {
     "spec/schemas/snapshot/0.12/snapshot.schema.json": ("GuardrailRule", "GuardrailCheck"),
+    "spec/schemas/snapshot/0.13/snapshot.schema.json": ("GuardrailRule", "GuardrailCheck"),
     "spec/schemas/events/0.1/usage.schema.json": GUARDRAIL_REPORT,
+    "spec/schemas/events/0.1/mcp-call.schema.json": GUARDRAIL_REPORT,
     "spec/schemas/plan/0.1/plan.schema.json": GUARDRAIL_REPORT,
 }
+MCP_VECTORS = "spec/fixtures/mcp/0.1/vectors.json"
+# The reference definitions of MCP servers and their elements, copied into the snapshot.
+MCP_REFERENCE = "spec/schemas/mcp/0.1/vectors.schema.json"
+MCP_SNAPSHOT = "spec/schemas/snapshot/0.13/snapshot.schema.json"
+MCP_DEFINITIONS = ("McpServerName", "McpServer", "McpTool", "McpResource", "McpResourceTemplate", "McpPrompt")
+MCP_READ_REQUEST = "spec/schemas/distribution/0.1/mcp-read-request.schema.json"
+MCP_READ_JOB = "spec/fixtures/distribution/0.1/mcp-read-job.json"
+MCP_READ_OUTCOME = "spec/fixtures/distribution/0.1/mcp-read-outcome.json"
 LGW_SPEC = "docs/spec/lgw.md"
 LGW_FIXTURES = "spec/fixtures/lgw/0.1/*.json"
 # The reference ProbeResult and the OpenAPI schemas that carry a copy of it, compared without
@@ -446,6 +466,39 @@ def guardrail_definitions():
     return checked, errors
 
 
+def mcp_contracts():
+    """Errori del gateway MCP: casi di prova, copie delle definizioni, lettura d'esempio di un catalogo."""
+    document = json.loads((ROOT / MCP_VECTORS).read_text())
+    found = [f"{MCP_VECTORS}: {m}" for m in mcp.replay(document)]
+    checked = sum(len(v) for k, v in document.items() if k != "servers")
+
+    reference = json.loads((ROOT / MCP_REFERENCE).read_text())["$defs"]
+    snapshot = json.loads((ROOT / MCP_SNAPSHOT).read_text())["$defs"]
+    for name in MCP_DEFINITIONS:
+        checked += 1
+        if snapshot.get(name) != reference[name]:
+            found.append(f"{MCP_SNAPSHOT}: {name} diversa da quella di {MCP_REFERENCE}")
+
+    contract = yaml.safe_load((ROOT / "spec/openapi/distribution.yaml").read_text())
+    uri = "urn:lgw:distribution"
+    registry = Registry().with_resource(uri, Resource.from_contents(contract, default_specification=DRAFT202012))
+    job = json.loads((ROOT / MCP_READ_JOB).read_text())
+    outcome = json.loads((ROOT / MCP_READ_OUTCOME).read_text())
+    node_id = job["request"]["recipients"][0]["header"]["kid"]
+    _, content = open_secrets(job["request"], FIXTURE_NODES[node_id], MCP_READ_TYP)
+    request_schema = json.loads((ROOT / MCP_READ_REQUEST).read_text())
+    Draft202012Validator.check_schema(request_schema)
+    for where, schema, doc in ((MCP_READ_JOB, {"$ref": f"{uri}#/components/schemas/McpReadJob"}, job),
+                               (MCP_READ_OUTCOME, {"$ref": f"{uri}#/components/schemas/McpReadOutcome"}, outcome),
+                               (f"{MCP_READ_JOB} (richiesta per {node_id})", request_schema, content)):
+        checked += 1
+        validator = Draft202012Validator(schema, registry=registry, format_checker=Draft202012Validator.FORMAT_CHECKER)
+        found += [f"{where}: {'/'.join(map(str, e.absolute_path))}: {e.message}" for e in validator.iter_errors(doc)]
+    for m in found:
+        print(m)
+    return checked, len(found)
+
+
 def without_descriptions(node):
     if isinstance(node, dict):
         return {k: without_descriptions(v) for k, v in node.items() if k != "description"}
@@ -546,7 +599,7 @@ def main():
                     errors += 1
                     print(f"{f.relative_to(ROOT)}: {'/'.join(map(str, e.absolute_path))}: {e.message}")
     for c, e in (previous_minor(), secrets(), provider_tests(), capability_test_documents(), chat_tokens(), signed_receipts(), constraint_vectors(),
-                 guardrail_vectors(), guardrail_definitions(),
+                 guardrail_vectors(), guardrail_definitions(), mcp_contracts(),
                  constraint_definitions(), lgw_codes(), capability_tests.check(), probe_result_definitions()):
         checked += c
         errors += e

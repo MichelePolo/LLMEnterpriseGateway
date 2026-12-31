@@ -140,6 +140,10 @@ tags:
     description: OpenAI embeddings dialect.
     externalDocs:
       url: https://platform.openai.com/docs/api-reference/embeddings
+  - name: MCP
+    description: Registered MCP servers, with their approved elements (ADR-0064).
+    externalDocs:
+      url: https://modelcontextprotocol.io/specification/2026-07-28
 
 paths:
   /v1/chat/completions:
@@ -539,6 +543,84 @@ paths:
         '502': {$ref: '#/components/responses/OpenAIServerError'}
         '503': {$ref: '#/components/responses/OpenAIServerError'}
         '504': {$ref: '#/components/responses/OpenAIServerError'}
+  /mcp/{server}:
+    parameters:
+      - name: server
+        in: path
+        required: true
+        description: Name of a server registered in the organization of the key and assigned to its project.
+        schema:
+          type: string
+          pattern: '^[a-z0-9]([a-z0-9_-]{0,61}[a-z0-9])?$'
+    post:
+      operationId: callMcpServer
+      tags: [MCP]
+      security:
+        - bearerAuth: []
+        - apiKeyHeader: []
+      summary: One JSON-RPC message for an MCP server
+      description: |
+        Phase 9.3 (ADR-0064, docs/spec/mcp.md). The Streamable HTTP transport of MCP, for
+        clients of version `2026-07-28` and of the versions that start with `initialize`
+        (`2025-11-25`, `2025-06-18`, `2025-03-26`), on the same address and never with a
+        session.
+
+        Lists come from the catalog approved by an administrator, without what policies and
+        guardrails forbid to the key. `tools/call`, `resources/read` and `prompts/get` go to
+        the server with the credential registered in the gateway: the key of the client and
+        its other headers never do. A tool call stopped by the gateway is a result with
+        `isError: true`, so that the model can read why.
+
+        `GET` and `DELETE` answer `405`; a request with an `Origin` header answers `403`.
+      parameters:
+        - name: MCP-Protocol-Version
+          in: header
+          required: false
+          description: Required with `2026-07-28`, where it must match the body, like `Mcp-Method`, `Mcp-Name` and the `Mcp-Param-*` headers.
+          schema: {type: string}
+        - name: Mcp-Method
+          in: header
+          required: false
+          schema: {type: string}
+        - name: Mcp-Name
+          in: header
+          required: false
+          description: Plain, or `=?base64?...?=` when the value does not fit in a header.
+          schema: {type: string}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/McpMessage'}
+      responses:
+        '200':
+          description: |
+            The JSON-RPC response, also for errors about an element. A stream only for a call
+            with a `progressToken`: progress notifications, then the response.
+          headers:
+            x-gateway-request-id:
+              $ref: '#/components/headers/GatewayRequestId'
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/McpResponse'}
+            text/event-stream:
+              schema:
+                type: string
+        '202':
+          description: Notification accepted. It does not reach the server.
+        '400': {$ref: '#/components/responses/McpError'}
+        '401': {$ref: '#/components/responses/McpError'}
+        '403':
+          description: The request comes from a browser.
+        '404':
+          description: Unknown server, server not assigned to the project of the key, or, with `2026-07-28`, unknown method.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/McpResponse'}
+        '405':
+          description: Not a `POST`.
+        '413': {$ref: '#/components/responses/McpError'}
+        '503': {$ref: '#/components/responses/McpError'}
 
 components:
   securitySchemes:
@@ -736,6 +818,11 @@ components:
         enum: ['true', 'false']
 
   responses:
+    McpError:
+      description: The message was refused before reaching the server. The body is a JSON-RPC error.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/McpResponse'}
     OpenAIBadRequest:
       description: Invalid body, or feature not supported by the selected deployment (`code` = `unsupported_feature`), or constraints header unreadable (`constraints_invalid`) or leaving no destination (`constraints_unsatisfiable`), or blocked by a content rule (`guardrail_blocked`).
       headers:
@@ -871,6 +958,36 @@ components:
           schema: {$ref: '#/components/schemas/AnthropicErrorResponse'}
 
   schemas:
+    McpMessage:
+      type: object
+      description: One JSON-RPC 2.0 request or notification. Batches are refused.
+      required: [jsonrpc, method]
+      properties:
+        jsonrpc: {const: '2.0'}
+        id:
+          type: [string, integer]
+          description: Absent in a notification.
+        method: {type: string}
+        params: {type: object}
+    McpResponse:
+      type: object
+      description: A JSON-RPC 2.0 response, with either `result` or `error`.
+      required: [jsonrpc, id]
+      properties:
+        jsonrpc: {const: '2.0'}
+        id: {type: [string, integer, 'null']}
+        result: {type: object}
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              type: integer
+              description: |
+                Of JSON-RPC, of MCP, of the server, or of the gateway (`40001`, `42901`,
+                `50201`-`50205`, `50401`), which also sets `data.code`.
+            message: {type: string}
+            data: {type: object}
     LogicalModelName:
       type: string
       minLength: 1

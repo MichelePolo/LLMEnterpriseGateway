@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: LLM Enterprise Gateway - Snapshot distribution
-  version: 0.8.0
+  version: 0.9.0
   summary: How data plane nodes fetch the configuration snapshot and hand back their events.
   description: |
     Internal contract between the `control-plane` and the `gateway` nodes (ADR-0014,
@@ -46,6 +46,10 @@ info:
       outcomes, codes and numbers with
       `POST /distribution/v1/capability-tests/{test_id}/result`, never the text of an
       answer.
+    - **MCP catalogs (0.9, ADR-0064).** The same long poll hands out the reading of the
+      catalog of an MCP server to a node that declares it can do it with `mcp=true`. The
+      node discovers the protocol, downloads the four lists with the credential of the
+      server and hands them back with `POST /distribution/v1/mcp-reads/{read_id}/result`.
     - **Receipt keys (ADR-0061, phase 9.1).** A node signs the receipt of each request with a
       key born on the node. It registers the public key with
       `PUT /distribution/v1/receipt-key`, names it at each snapshot request in
@@ -75,6 +79,8 @@ tags:
     description: Connection tests of the Admin API run by a data plane node.
   - name: CapabilityTests
     description: Capability tests of the Admin API run by a data plane node.
+  - name: McpReads
+    description: Catalogs of MCP servers read by a data plane node.
   - name: ReceiptKeys
     description: Public keys the data plane nodes sign receipts with.
 paths:
@@ -231,7 +237,8 @@ paths:
       summary: Hand a batch of usage events to the control plane
       description: |
         CloudEvents 1.0 in batched JSON mode. Each event must validate against its
-        `dataschema` (today `spec/schemas/events/0.1/usage.schema.json`). The batch is
+        `dataschema` (`spec/schemas/events/0.1/usage.schema.json`, and since 0.9
+        `mcp-call.schema.json` for the calls to MCP servers). The batch is
         stored in one transaction: `200` means every event is in the ledger, already or
         now. A batch with an invalid event is refused whole with `422`, and the node keeps
         it aside instead of retrying it forever.
@@ -376,6 +383,13 @@ paths:
         capability test becomes `running` before the node receives it. The two kinds are told apart by `kind`; a
         capability test carries no secret, so it is not encrypted, and the node uses the
         credential of its own snapshot.
+
+        **MCP catalogs (0.9, ADR-0064).** With `mcp=true` the node also receives `mcp_read`
+        jobs, chosen, encrypted and timed like connection tests: `request` carries
+        `"typ":"lgw-mcp-read"`, a job waits 5 seconds for its node before the control plane
+        runs it itself, and a reading lasts 30 seconds at most. The node reads one catalog at
+        a time, outside the request path, with the egress rules of the request, no redirects
+        and at most 1000 elements or 4 MiB.
       parameters:
         - name: wait
           in: query
@@ -385,15 +399,21 @@ paths:
           in: query
           description: Version of the capability test suite the node knows (`0.1`). Absent, the node receives only connection tests. A control plane older than 0.7 ignores it.
           schema: {type: string, pattern: '^[0-9]+\.[0-9]+$'}
+        - name: mcp
+          in: query
+          description: The node can read the catalog of an MCP server. Absent, it receives no `mcp_read` job. A control plane older than 0.9 ignores it.
+          schema: {type: boolean, default: false}
       responses:
         '200':
           description: A test for this node.
           content:
             application/json:
               schema:
-                oneOf:
+                description: The prefix of `id` and `kind`, absent in a connection test, tell the three apart.
+                anyOf:
                   - {$ref: '#/components/schemas/ProviderTestJob'}
                   - {$ref: '#/components/schemas/CapabilityTestJob'}
+                  - {$ref: '#/components/schemas/McpReadJob'}
         '204':
           description: No test within the wait time.
         '401':
@@ -495,6 +515,55 @@ paths:
               schema: {$ref: '#/components/schemas/Problem'}
         '422':
           description: The result does not follow the schema, or its probes are not those of the test.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Problem'}
+        default:
+          description: Error.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Problem'}
+  /distribution/v1/mcp-reads/{read_id}/result:
+    parameters:
+      - name: read_id
+        in: path
+        required: true
+        schema: {type: string, pattern: '^mread_[A-Za-z0-9]{8,40}$'}
+    post:
+      operationId: postMcpReadResult
+      tags: [McpReads]
+      summary: Hand back the catalog of an MCP server
+      description: |
+        Unlike a connection test, the result carries text written by the server: it is what
+        an administrator reads before approving it. The node keeps only the fields listed in
+        docs/spec/mcp.md#il-catalogo. The control plane checks the result against this schema
+        and its size, compares it with the approved definitions and never sends it to a node
+        before the approval.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/McpReadOutcome'}
+      responses:
+        '204':
+          description: Result accepted.
+        '401':
+          description: Missing, unknown or revoked node token.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Problem'}
+        '404':
+          description: No such reading for this node, or it expired (`expires_at`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Problem'}
+        '413':
+          description: Result larger than 5 MiB.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Problem'}
+        '422':
+          description: The result does not follow the schema.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Problem'}
@@ -620,6 +689,75 @@ components:
             iv: {type: string, pattern: '^[A-Za-z0-9_-]+$'}
             ciphertext: {type: string, pattern: '^[A-Za-z0-9_-]+$'}
             tag: {type: string, pattern: '^[A-Za-z0-9_-]+$'}
+    McpReadJob:
+      type: object
+      required: [kind, id, expires_at, request]
+      properties:
+        kind: {const: mcp_read}
+        id:
+          type: string
+          pattern: '^mread_[A-Za-z0-9]{8,40}$'
+        expires_at:
+          type: string
+          format: date-time
+          description: As for a connection test.
+        request:
+          allOf:
+            - $ref: '#/components/schemas/ProviderTestJob/properties/request'
+          description: |
+            A JWE for this node only, as in `ProviderTestJob`, with `"typ":"lgw-mcp-read"`.
+            The content follows
+            `spec/schemas/distribution/0.1/mcp-read-request.schema.json`: address, credential
+            and the egress rules of the organization.
+    McpReadOutcome:
+      type: object
+      description: |
+        With `ok: false` only `error` and `latency_ms`. The definitions keep the fields of the
+        snapshot schema, but may break its rules: the control plane says why such an element
+        cannot be approved.
+      required: [ok]
+      properties:
+        ok: {type: boolean}
+        latency_ms: {type: integer, minimum: 0}
+        protocol:
+          type: string
+          enum: ['2026-07-28', '2025-11-25', '2025-06-18', '2025-03-26']
+        session:
+          type: boolean
+          description: The server assigned a session (older protocol only).
+        truncated:
+          type: boolean
+          description: The reading stopped at its limits, so the lists are not complete.
+        server_info:
+          type: object
+          description: Name and version the server declares; shown only.
+          properties:
+            name: {type: string, maxLength: 200}
+            version: {type: string, maxLength: 200}
+        instructions: {type: string, maxLength: 65536}
+        tools:
+          type: array
+          items: {type: object}
+        resources:
+          type: array
+          items: {type: object}
+        resource_templates:
+          type: array
+          items: {type: object}
+        prompts:
+          type: array
+          items: {type: object}
+        error:
+          type: object
+          required: [code]
+          properties:
+            code:
+              type: string
+              enum: [unreachable, dns_error, tls_error, unauthorized, not_found, timeout, egress_denied, unexpected_response]
+            message:
+              type: string
+              maxLength: 500
+              description: The node's own fixed words, never the server's.
     ProviderTestOutcome:
       type: object
       description: |

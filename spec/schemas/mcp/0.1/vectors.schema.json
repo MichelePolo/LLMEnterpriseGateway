@@ -1,0 +1,504 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/MichelePolo/LLMEnterpriseGateway/spec/schemas/mcp/0.1/vectors.schema.json",
+  "title": "Casi di prova del gateway MCP v0.1",
+  "description": "Definizioni di riferimento del server MCP e dei suoi elementi, copiate nello snapshot, e i casi di prova (ADR-0064). Specifica: docs/spec/mcp.md.",
+  "type": "object",
+  "required": [
+    "servers",
+    "definitions",
+    "addresses",
+    "header_values",
+    "exchanges",
+    "outbound"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "servers": {
+      "description": "Server d'esempio, come nello snapshot.",
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/McpServer"
+      }
+    },
+    "definitions": {
+      "description": "Definizioni lette da un server: problem è il motivo per cui non si possono approvare, o null.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "name",
+          "kind",
+          "definition",
+          "problem"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "tool",
+              "resource",
+              "resource_template",
+              "prompt"
+            ]
+          },
+          "definition": {
+            "type": "object"
+          },
+          "problem": {
+            "enum": [
+              null,
+              "invalid_name",
+              "invalid_schema",
+              "invalid_parameter_header",
+              "invalid_uri",
+              "unsupported_template",
+              "too_large"
+            ]
+          }
+        }
+      }
+    },
+    "addresses": {
+      "description": "Indirizzi ammessi e rifiutati da un modello.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "template",
+          "admitted",
+          "refused"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "template": {
+            "type": "string"
+          },
+          "admitted": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "refused": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    "header_values": {
+      "description": "Valori e la loro forma in Mcp-Name e Mcp-Param-*.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "value",
+          "header"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "value": {
+            "type": "string"
+          },
+          "header": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "exchanges": {
+      "description": "Richieste al nodo e risposte. status forward: il nodo passa ai guardrail, al limite e poi al server. Un corpo scritto come stringa è il corpo così com'è. La versione del gateway nei casi è 0.0.0.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "name",
+          "server",
+          "request",
+          "response"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "server": {
+            "type": "string"
+          },
+          "forbidden": {
+            "description": "Nomi e indirizzi che policy e guardrail tolgono alla chiave.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "request": {
+            "type": "object",
+            "required": [
+              "method",
+              "headers"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "method": {
+                "type": "string"
+              },
+              "headers": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string"
+                }
+              },
+              "body": {}
+            }
+          },
+          "response": {
+            "type": "object",
+            "required": [
+              "status"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "status": {
+                "enum": [
+                  200,
+                  202,
+                  400,
+                  403,
+                  404,
+                  405,
+                  "forward"
+                ]
+              },
+              "body": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      }
+    },
+    "outbound": {
+      "description": "Che cosa parte verso un server del protocollo nuovo, senza la credenziale.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "name",
+          "server",
+          "body",
+          "sent"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "server": {
+            "type": "string"
+          },
+          "body": {
+            "type": "object"
+          },
+          "sent": {
+            "type": "object",
+            "required": [
+              "headers",
+              "body"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "headers": {
+                "type": "object"
+              },
+              "body": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "McpServerName": {
+      "description": "Nome del server nell'indirizzo /mcp/{nome} e nelle regole dei guardrail (mcp__{nome}__...).",
+      "type": "string",
+      "pattern": "^[a-z0-9]([a-z0-9_-]{0,61}[a-z0-9])?$",
+      "not": {
+        "pattern": "__"
+      }
+    },
+    "McpTool": {
+      "description": "Definizione approvata di uno strumento (ADR-0064): solo i campi che l'admin ha visto.",
+      "type": "object",
+      "required": [
+        "name",
+        "inputSchema"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_.-]{1,128}$"
+        },
+        "title": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "inputSchema": {
+          "type": "object",
+          "required": [
+            "type"
+          ],
+          "properties": {
+            "type": {
+              "const": "object"
+            }
+          }
+        },
+        "outputSchema": {
+          "type": "object"
+        },
+        "annotations": {
+          "description": "Le annotazioni dichiarate dal server, come le ha viste chi ha approvato. Non sono fidate: il gateway non le usa per decidere.",
+          "type": "object"
+        }
+      }
+    },
+    "McpResource": {
+      "description": "Definizione approvata di una risorsa con indirizzo fisso.",
+      "type": "object",
+      "required": [
+        "uri",
+        "name"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "uri": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2048
+        },
+        "name": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "mimeType": {
+          "type": "string"
+        },
+        "size": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "annotations": {
+          "description": "Le annotazioni dichiarate dal server, come le ha viste chi ha approvato. Non sono fidate: il gateway non le usa per decidere.",
+          "type": "object"
+        }
+      }
+    },
+    "McpResourceTemplate": {
+      "description": "Definizione approvata di un modello di indirizzo: {x} vale un segmento, {+x} anche più segmenti.",
+      "type": "object",
+      "required": [
+        "uriTemplate",
+        "name"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "uriTemplate": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2048
+        },
+        "name": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "mimeType": {
+          "type": "string"
+        },
+        "annotations": {
+          "description": "Le annotazioni dichiarate dal server, come le ha viste chi ha approvato. Non sono fidate: il gateway non le usa per decidere.",
+          "type": "object"
+        }
+      }
+    },
+    "McpPrompt": {
+      "description": "Definizione approvata di un prompt. Il testo arriva dal server a ogni richiesta.",
+      "type": "object",
+      "required": [
+        "name"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_.-]{1,128}$"
+        },
+        "title": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "arguments": {
+          "type": "array",
+          "items": {
+            "description": "Un argomento del prompt.",
+            "type": "object",
+            "required": [
+              "name"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "description": {
+                "type": "string"
+              },
+              "required": {
+                "type": "boolean"
+              }
+            }
+          }
+        }
+      }
+    },
+    "McpServer": {
+      "description": "Un server MCP registrato, con gli elementi approvati (ADR-0064).",
+      "type": "object",
+      "required": [
+        "id",
+        "organization_id",
+        "name",
+        "url",
+        "on_premises",
+        "timeout_ms"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "organization_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "name": {
+          "$ref": "#/$defs/McpServerName"
+        },
+        "url": {
+          "$ref": "#/$defs/HttpUrl"
+        },
+        "on_premises": {
+          "description": "Il server è ospitato in casa: decide il vincolo local dei guardrail e resource.local delle policy.",
+          "type": "boolean"
+        },
+        "credential_header": {
+          "description": "Header che porta la credenziale così com'è. Assente: Authorization: Bearer.",
+          "type": "string",
+          "pattern": "^[A-Za-z0-9-]{1,100}$"
+        },
+        "has_credential": {
+          "description": "Vero se il server ha una credenziale, che viaggia in secrets. Un nodo che non riesce ad aprirla non chiama il server. Assente: nessuna credenziale.",
+          "type": "boolean"
+        },
+        "timeout_ms": {
+          "description": "Durata massima di una chiamata.",
+          "type": "integer",
+          "minimum": 1000,
+          "maximum": 600000
+        },
+        "all_projects": {
+          "description": "Vero se lo usano tutti i progetti dell'organizzazione. Assente: falso.",
+          "type": "boolean"
+        },
+        "project_ids": {
+          "description": "I progetti che lo usano. Assente o vuoto, senza all_projects: nessuno.",
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/Id"
+          }
+        },
+        "elicitation": {
+          "description": "Il server può fare domande alla persona. Assente: falso.",
+          "type": "boolean"
+        },
+        "protocol": {
+          "description": "Versione del protocollo trovata dall'ultima lettura del catalogo, da cui il nodo parte. Assente: il nodo la scopre.",
+          "enum": [
+            "2026-07-28",
+            "2025-11-25",
+            "2025-06-18",
+            "2025-03-26"
+          ]
+        },
+        "instructions": {
+          "description": "Istruzioni generali del server, approvate.",
+          "type": "string",
+          "maxLength": 65536
+        },
+        "tools": {
+          "type": "array",
+          "maxItems": 200,
+          "items": {
+            "$ref": "#/$defs/McpTool"
+          }
+        },
+        "resources": {
+          "type": "array",
+          "maxItems": 200,
+          "items": {
+            "$ref": "#/$defs/McpResource"
+          }
+        },
+        "resource_templates": {
+          "type": "array",
+          "maxItems": 200,
+          "items": {
+            "$ref": "#/$defs/McpResourceTemplate"
+          }
+        },
+        "prompts": {
+          "type": "array",
+          "maxItems": 200,
+          "items": {
+            "$ref": "#/$defs/McpPrompt"
+          }
+        }
+      }
+    },
+    "Id": {
+      "description": "Identificatore opaco con prefisso di tipo, come nell'Admin API.",
+      "type": "string",
+      "pattern": "^[a-z]{2,5}_[A-Za-z0-9]{8,40}$"
+    },
+    "HttpUrl": {
+      "type": "string",
+      "pattern": "^https?://[^\\s/]+(/[^\\s]*)?$"
+    }
+  }
+}

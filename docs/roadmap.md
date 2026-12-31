@@ -22,8 +22,8 @@ lavoro esplorativo dichiarato.
 
 ## Prossimo passo consigliato
 
-**La [9.3](#fase-93-gateway-mcp), il gateway MCP.** Comincia da un ADR che risponde alle
-domande scritte là. La [9.1](#fase-91-ricevute-firmate-fatta), le ricevute firmate, e la
+**La [9.3](#fase-93-gateway-mcp), il gateway MCP:** la decisione
+([ADR-0064](adr/0064-gateway-mcp.md)) e i contratti ci sono, segue la crate del protocollo. La [9.1](#fase-91-ricevute-firmate-fatta), le ricevute firmate, e la
 [9.2](#fase-92-guardrail-fatta), i guardrail, sono fatte dal 2026-12-31.
 
 Scelte di Michele del 2026-12-30:
@@ -2142,8 +2142,10 @@ vietato non compare nell'elenco e non si può chiamare. Ogni chiamata è nel led
 **Passi,** una pull request ciascuno. Non si rilascia prima del passo 6: un nodo che chiama gli
 strumenti senza applicare i guardrail darebbe una sicurezza finta.
 
-1. contratti: specifica, OpenAPI, snapshot 0.13, evento, schema Cedar 0.3, casi di prova;
-2. la crate del protocollo, nuovo e vecchio, e le policy sugli strumenti;
+1. contratti: [specifica](spec/mcp.md), OpenAPI, snapshot 0.13, evento, implementazione di
+   riferimento e casi di prova. Fatto;
+2. la crate del protocollo, nuovo e vecchio, e le policy sugli strumenti, con lo schema Cedar
+   0.3: cambiarlo senza il doppio controllo renderebbe non valide policy già scritte;
 3. il piano di controllo: server, credenziali, catalogo, snapshot, ledger;
 4. la lettura del catalogo da un nodo;
 5. il nodo: elenchi e chiamate;
