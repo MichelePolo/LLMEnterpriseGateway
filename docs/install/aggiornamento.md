@@ -6,7 +6,7 @@ modelli rispondano come prima, e tornare indietro se serve.
 ## Prima di cominciare
 
 <!-- x-release-please-start-version -->
-- La persona ti ha indicato la versione nuova, nella forma `X.Y.Z`, per esempio `0.16.0`.
+- La persona ti ha indicato la versione nuova, nella forma `X.Y.Z`, per esempio `0.16.1`.
   Si aggiorna solo in avanti.
 - Hai letto le note del rilascio nuovo, sulla sua pagina GitHub: dicono se cambia
   qualcosa per chi installa. Se chiedono una scelta o un'azione della persona, chiedila
@@ -54,7 +54,7 @@ Prima scrivi la versione nuova fra le scelte, al posto di quella installata:
 <!-- x-release-please-start-version -->
 <!-- prova: versione -->
 ```sh
-sed -i 's/^LGW_VERSION=.*/LGW_VERSION=0.16.0/' ~/lgw-guida/scelte.env
+sed -i 's/^LGW_VERSION=.*/LGW_VERSION=0.16.1/' ~/lgw-guida/scelte.env
 ```
 <!-- x-release-please-end -->
 

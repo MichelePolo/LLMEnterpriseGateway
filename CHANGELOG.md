@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.16.1](https://github.com/MichelePolo/LLMEnterpriseGateway/compare/v0.16.0...v0.16.1) (2026-12-31)
+
+
+### Correzioni
+
+* Codex non ripete una risposta fermata da un guardrail ([#220](https://github.com/MichelePolo/LLMEnterpriseGateway/issues/220)) ([02da538](https://github.com/MichelePolo/LLMEnterpriseGateway/commit/02da53874d43e89b1783ba6fb2d72491d92c2ca7))
+
 ## [0.16.0](https://github.com/MichelePolo/LLMEnterpriseGateway/compare/v0.15.0...v0.16.0) (2026-12-31)
 
 
