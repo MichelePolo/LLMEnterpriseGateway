@@ -1,0 +1,28 @@
+{
+  "id": "chatcmpl-ds-14",
+  "object": "chat.completion",
+  "created": 1767139200,
+  "model": "DeepSeek-V4-Pro",
+  "choices": [
+    {
+      "index": 0,
+      "message": {
+        "role": "assistant",
+        "content": "La versione è 0.14.0.",
+        "reasoning_content": "Il file dice version = \"0.14.0\"."
+      },
+      "finish_reason": "stop"
+    }
+  ],
+  "usage": {
+    "prompt_tokens": 120,
+    "completion_tokens": 30,
+    "total_tokens": 150,
+    "prompt_tokens_details": {
+      "cached_tokens": 64
+    },
+    "completion_tokens_details": {
+      "reasoning_tokens": 18
+    }
+  }
+}

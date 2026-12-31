@@ -222,7 +222,7 @@ pub mod chat {
     /// What each family takes on Chat Completions, beyond the deployment's capabilities
     /// (docs/spec/bifrost.md, rules 11 and 12).
     fn target(d: &Deployment, family: ProviderFamily) -> Target {
-        use ProviderFamily::{Google, Openai, Xai};
+        use ProviderFamily::{Google, Openai, OpenaiCompatible, Xai};
         Target {
             reasoning: d.hints.reasoning,
             // Gemini 3.5 refuses `candidateCount`; where it does not, Bifrost returns one.
@@ -234,6 +234,8 @@ pub mod chat {
             no_stop_with_reasoning: family == Xai,
             no_seed_or_parallel: family == Google,
             verbosity_and_cache_key: family == Openai,
+            // The servers of this adapter, not the Bifrost routes (ADR-0062).
+            reasoning_history: family == OpenaiCompatible,
             // Bifrost's unified route, the one of xAI and Google, drops them.
             logprobs: d.hints.logprobs && !matches!(family, Xai | Google),
         }

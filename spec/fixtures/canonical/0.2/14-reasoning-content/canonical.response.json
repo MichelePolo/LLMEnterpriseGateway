@@ -1,0 +1,36 @@
+{
+  "id": "resp_14",
+  "provider_response_id": "chatcmpl-ds-14",
+  "model": "deepseek-pro",
+  "deployment": {
+    "family": "openai_compatible",
+    "deployment": "dep_foundry_deepseek",
+    "model": "DeepSeek-V4-Pro"
+  },
+  "choices": [
+    {
+      "index": 0,
+      "output": {
+        "role": "assistant",
+        "content": [
+          {
+            "type": "reasoning",
+            "text": "Il file dice version = \"0.14.0\"."
+          },
+          {
+            "type": "text",
+            "text": "La versione è 0.14.0."
+          }
+        ]
+      },
+      "stop_reason": "end_turn"
+    }
+  ],
+  "usage": {
+    "input_tokens": 56,
+    "cache_read_tokens": 64,
+    "output_tokens": 30,
+    "reasoning_tokens": 18,
+    "source": "provider"
+  }
+}

@@ -58,7 +58,7 @@ Tre campi di questa tabella hanno una regola propria, dalla correzione del 2026-
 | `user` | `user` = | `user` = | `message` con ruolo `user` = |
 | `assistant` con blocchi `text` | `assistant.content` = | `assistant` = | `message` con ruolo `assistant` = |
 | `assistant` con `tool_use` | `assistant.tool_calls[]` = | blocco `tool_use` = | elemento `function_call` o `custom_tool_call` separato = |
-| `assistant` con `reasoning` | `reasoning_content` (solo alcuni backend compatibili) ~ | blocco `thinking` (+ `signature`) = | elemento `reasoning` (+ `encrypted_content`) = |
+| `assistant` con `reasoning` | `reasoning_content`, solo il ragionamento leggibile ([sotto](#ragionamento-su-chat-completions)) ~ | blocco `thinking` (+ `signature`) = | elemento `reasoning` (+ `encrypted_content`) = |
 | `tool` con `tool_result` | un messaggio `tool` per risultato (`tool_call_id`) = | blocchi `tool_result` in un messaggio `user` = | elemento `function_call_output` o `custom_tool_call_output` = |
 
 Regole di raggruppamento:
@@ -86,7 +86,7 @@ Regole di raggruppamento:
 | `tool_use` (`kind = json`) | `tool_calls[].function.arguments` (stringa) = | `tool_use.input` (oggetto) ~ ricostruzione di `raw` | `function_call.arguments` (stringa) = |
 | `tool_use` (`kind = text`) | funzione con parametro `input` ~ | strumento con parametro `input` ~ | `custom_tool_call.input` = |
 | `tool_result` | `tool` message `content` = | `tool_result` (+ `is_error`) = | `*_call_output.output` (testo o elementi) = |
-| `reasoning` | ✗ (scartato verso Chat) | `thinking` = | `reasoning` (`summary`, `content`) = |
+| `reasoning` | `reasoning_content` ~ (solo il testo; firma e parte cifrata ✗) | `thinking` = | `reasoning` (`summary`, `content`) = |
 | `redacted_reasoning` | ✗ | `redacted_thinking` = | ✗ (scartato) |
 | `hosted_tool_call` / `_result` | ✗ | `server_tool_use`, risultati dei tool server = | `web_search_call`, `tool_search_call`, `local_shell_call` = |
 | `refusal` | `refusal` = | testo + `stop_reason: refusal` ~ | parte `refusal` = |
@@ -115,9 +115,9 @@ cache dei prompt di Anthropic non dipende dalla forma testuale, quindi non ci so
 | `text_delta` | `delta.content` | `content_block_delta` `text_delta` | `response.output_text.delta` |
 | `block_start` strumento | primo `delta.tool_calls[i]` con `id` e `name` | `content_block_start` `tool_use` | `response.output_item.added` (`function_call` / `custom_tool_call`) |
 | `tool_input_delta` | `delta.tool_calls[i].function.arguments` | `content_block_delta` `input_json_delta` | `response.function_call_arguments.delta` / `response.custom_tool_call_input.delta` |
-| `block_start` ragionamento | - | `content_block_start` `thinking` | `response.output_item.added` (`reasoning`) |
-| `reasoning_delta` | - | `content_block_delta` `thinking_delta` | `response.reasoning_text.delta` |
-| `reasoning_summary_delta` | - | - | `response.reasoning_summary_part.added`, `response.reasoning_summary_text.delta` |
+| `block_start` ragionamento | (implicito) | `content_block_start` `thinking` | `response.output_item.added` (`reasoning`) |
+| `reasoning_delta` | `delta.reasoning_content` | `content_block_delta` `thinking_delta` | `response.reasoning_text.delta` |
+| `reasoning_summary_delta` | `delta.reasoning_content` | - | `response.reasoning_summary_part.added`, `response.reasoning_summary_text.delta` |
 | `opaque_delta` | - | `content_block_delta` `signature_delta` | (dentro l'elemento finale) |
 | `block_end` | (implicito) | `content_block_stop` | `response.*.done` + **`response.output_item.done` con l'elemento completo** |
 | `usage` | chunk finale con `usage` (se `include_usage`) | `message_start.usage`, `message_delta.usage` | `response.completed.usage` |
@@ -153,6 +153,27 @@ Completions `response_format`, Responses `text.format`, Messages `output_config.
   provider. `json_object`, JSON senza schema, in Messages non ha un equivalente e risponde
   `unsupported_feature`.
 - **In inoltro fedele** il campo arriva ad Anthropic intatto.
+
+## Ragionamento su Chat Completions
+
+Chat Completions di OpenAI non ha un campo per il ragionamento. Il nodo usa
+`reasoning_content`, la forma dei server compatibili (DeepSeek, Kimi, vLLM, llama.cpp), nei
+due sensi ([ADR-0062](../adr/0062-ragionamento-leggibile-su-chat-completions.md)):
+
+- **Verso il client.** `message.reasoning_content` porta il testo dei blocchi `reasoning`
+  della scelta (`text` o, se manca, le parti di `summary`); nello stream lo portano i
+  `delta.reasoning_content` di `reasoning_delta` e `reasoning_summary_delta`. Il testo di
+  un ragionamento firmato di Anthropic va al client, la firma no.
+- **Dal client.** Sui messaggi `assistant` una stringa non vuota diventa un blocco
+  `reasoning` senza parte opaca, primo del messaggio. `""` e `null` non lasciano blocchi;
+  un altro tipo dà 400 con il campo.
+- **Verso il provider.** Il messaggio `assistant` riporta `reasoning_content` con il
+  ragionamento senza parte opaca solo dall'adattatore OpenAI-compatibile e solo verso un
+  deployment con la capacità `reasoning`. Le rotte di Bifrost non lo portano, senza
+  avviso. Il ragionamento cifrato o firmato si scarta con `opaque_reasoning_dropped`, come
+  prima.
+- **Messages e Responses tradotti** non cambiano: il ragionamento di un'altra famiglia non
+  arriva al client (sezioni sotto).
 
 ## Messages servito da un'altra famiglia
 
@@ -252,7 +273,7 @@ pagina, con queste regole proprie:
 - **Ragionamento.** Si chiede con `reasoning.effort` (più `summary` se il client lo chiede).
   Il ragionamento cifrato (`include`) non si chiede mai: il client di una risposta tradotta
   non lo vede e non potrebbe rimandarlo. Il ragionamento nella cronologia resta fuori,
-  come verso Chat Completions: quello firmato da un altro provider con l'avviso
+  come sulle rotte Chat Completions di Bifrost: quello firmato da un altro provider con l'avviso
   `opaque_reasoning_dropped`, quello leggibile senza avviso. Nella risposta un riassunto
   diventa un blocco `reasoning`; un elemento di ragionamento vuoto non lascia blocchi.
 - **Strumenti.** `strict` è sempre esplicito, `false` se il client non lo dice: Responses lo

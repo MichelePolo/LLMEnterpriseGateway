@@ -60,6 +60,7 @@ fn ingress_requests_match_the_canonical_form() {
         ),
         ("11-multiple-choices", "canonical.request.json"),
         ("13-logprobs", "canonical.request.json"),
+        ("14-reasoning-content", "canonical.request.json"),
     ] {
         let want: CanonicalRequest = serde_json::from_value(json(name, expected)).unwrap();
         let (got, opts) = ingress::parse_request(
@@ -91,7 +92,7 @@ fn ingress_reports_unknown_fields() {
 
 #[test]
 fn ingress_renders_the_response() {
-    for name in ["01-text-simple", "13-logprobs"] {
+    for name in ["01-text-simple", "13-logprobs", "14-reasoning-content"] {
         let resp: CanonicalResponse =
             serde_json::from_value(json(name, "canonical.response.json")).unwrap();
         assert_eq!(
@@ -201,7 +202,12 @@ fn logprobs_wait_for_the_next_chunk_of_their_choice() {
 
 #[test]
 fn ingress_renders_streams() {
-    for name in ["02-text-streaming", "11-multiple-choices", "13-logprobs"] {
+    for name in [
+        "02-text-streaming",
+        "11-multiple-choices",
+        "13-logprobs",
+        "14-reasoning-content",
+    ] {
         let events: Vec<StreamEvent> =
             serde_json::from_value(json(name, "canonical.stream.json")).unwrap();
         let mut r = ingress::StreamRenderer::new(events_model(&events), 0, true);
@@ -637,5 +643,134 @@ fn egress_sends_verbosity_and_the_cache_key_to_openai_and_never_the_service_tier
     assert_eq!(
         dropped(&out.warnings),
         ["generation.service_tier", "generation.verbosity"]
+    );
+}
+
+fn reasoning_client() -> lgw_canonical::ClientContext {
+    let want: CanonicalRequest =
+        serde_json::from_value(json("14-reasoning-content", "canonical.request.json")).unwrap();
+    want.client
+}
+
+#[test]
+fn ingress_reads_reasoning_content_only_when_it_has_text() {
+    let mut body = json("14-reasoning-content", "chat_completions.request.json");
+    for empty in [Value::String(String::new()), Value::Null] {
+        body["messages"][1]["reasoning_content"] = empty;
+        let (got, _) = ingress::parse_request(&body, "r".into(), reasoning_client()).unwrap();
+        assert!(
+            !got.messages[1]
+                .content
+                .iter()
+                .any(|b| matches!(b, ContentBlock::Reasoning { .. }))
+        );
+    }
+    body["messages"][1]["reasoning_content"] = serde_json::json!(["no"]);
+    let err = ingress::parse_request(&body, "r".into(), reasoning_client()).unwrap_err();
+    assert_eq!(err.category, lgw_canonical::ErrorCategory::InvalidRequest);
+    assert_eq!(err.field.as_deref(), Some("messages[1].reasoning_content"));
+}
+
+#[test]
+fn egress_sends_reasoning_back_only_where_it_is_taken() {
+    let req: CanonicalRequest =
+        serde_json::from_value(json("14-reasoning-content", "canonical.request.json")).unwrap();
+    let compatible = Target {
+        reasoning: true,
+        reasoning_history: true,
+        ..Target::default()
+    };
+    let out = egress::build_request(&req, "DeepSeek-V4-Pro", compatible).unwrap();
+    assert_eq!(
+        out.body,
+        json(
+            "14-reasoning-content",
+            "chat_completions.provider-request.json"
+        )
+    );
+    assert!(out.warnings.is_empty(), "{:?}", out.warnings);
+
+    // A deployment that does not reason, or a Bifrost route: no reasoning, no warning.
+    for target in [
+        Target {
+            reasoning_history: true,
+            ..Target::default()
+        },
+        Target {
+            reasoning: true,
+            ..Target::default()
+        },
+    ] {
+        let out = egress::build_request(&req, "m", target).unwrap();
+        assert!(
+            out.body["messages"][1].get("reasoning_content").is_none(),
+            "{target:?}"
+        );
+        assert!(
+            !out.warnings
+                .iter()
+                .any(|w| w.field.as_deref() == Some("messages[1].content[0]")),
+            "{:?}",
+            out.warnings
+        );
+    }
+}
+
+#[test]
+fn egress_parses_the_reasoning_of_the_response() {
+    let want: CanonicalResponse =
+        serde_json::from_value(json("14-reasoning-content", "canonical.response.json")).unwrap();
+    let got = egress::parse_response(
+        &json(
+            "14-reasoning-content",
+            "chat_completions.provider-response.json",
+        ),
+        want.id.clone(),
+        want.model.clone(),
+        want.deployment.clone().unwrap(),
+        &HashSet::new(),
+        &[],
+    )
+    .unwrap();
+    assert_eq!(got, want);
+}
+
+#[test]
+fn signed_reasoning_reaches_the_client_but_never_a_compatible_server() {
+    let signed = ContentBlock::Reasoning {
+        text: Some("penso".into()),
+        summary: None,
+        opaque: Some(lgw_canonical::OpaqueReasoning {
+            origin: serde_json::from_value(serde_json::json!({
+                "family": "anthropic", "deployment": "dep_claude", "model": "claude"
+            }))
+            .unwrap(),
+            signature: Some("sig".into()),
+            encrypted: None,
+            item_id: None,
+        }),
+        ext: None,
+    };
+    let mut resp: CanonicalResponse =
+        serde_json::from_value(json("14-reasoning-content", "canonical.response.json")).unwrap();
+    resp.choices[0].output.content[0] = signed.clone();
+    assert_eq!(
+        ingress::render_response(&resp, 0)["choices"][0]["message"]["reasoning_content"],
+        "penso"
+    );
+
+    let mut req: CanonicalRequest =
+        serde_json::from_value(json("14-reasoning-content", "canonical.request.json")).unwrap();
+    req.messages[1].content[0] = signed;
+    let compatible = Target {
+        reasoning: true,
+        reasoning_history: true,
+        ..Target::default()
+    };
+    let out = egress::build_request(&req, "m", compatible).unwrap();
+    assert!(out.body["messages"][1].get("reasoning_content").is_none());
+    assert_eq!(
+        out.warnings[0].code,
+        lgw_canonical::WarningCode::OpaqueReasoningDropped
     );
 }
