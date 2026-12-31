@@ -34,7 +34,7 @@ use std::sync::{Arc, RwLock};
 use std::time::Duration;
 
 use axum::extract::{DefaultBodyLimit, Path, State};
-use axum::http::{HeaderMap, StatusCode, header};
+use axum::http::{HeaderMap, Method, StatusCode, Uri, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
@@ -218,7 +218,6 @@ fn app(state: Arc<AppState>) -> Router {
             )),
         )
         .route("/v1/models/{model}", get(get_model))
-        .fallback(not_implemented)
         .layer(DefaultBodyLimit::max(browser::MAX_BODY_BYTES))
         .layer(axum::middleware::from_fn(browser::too_large))
         // Outside the 413 rewrite, so its answer gets the header too.
@@ -229,6 +228,8 @@ fn app(state: Arc<AppState>) -> Router {
         // purpose, which the trace would log as a failed request.
         .route("/healthz", get(|| async { "ok" }))
         .route("/readyz", get(readyz))
+        // Outside the trace too: its line would not say which path, this one does.
+        .fallback(no_such_path)
         .with_state(state)
 }
 
@@ -355,8 +356,12 @@ async fn get_model(
     }
 }
 
-/// Placeholder for the parts of the Inference API not built yet, in the OpenAI error shape.
-async fn not_implemented() -> Response {
+/// Any path this node does not have, in the OpenAI error shape. The log line names it, so
+/// that whoever runs the node finds the client to fix; without the query, where some clients
+/// put a key, and cut short, because the path is written by whoever calls.
+async fn no_such_path(method: Method, uri: Uri) -> Response {
+    let path: String = uri.path().chars().take(200).collect();
+    tracing::warn!(%method, ?path, "no such path: a client called an address this gateway does not have");
     let body = json!({"error": {
         "message": "not implemented yet",
         "type": "invalid_request_error",

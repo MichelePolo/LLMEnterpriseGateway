@@ -273,14 +273,16 @@ database e cancella i token emessi. Le chiavi dei provider stanno nel database: 
 
 ### Righe 501 nel log del nodo
 
-`lgw-local logs gateway` può mostrare righe `501 Not Implemented`: un programma chiama un
+`lgw-local logs gateway` può mostrare righe `no such path`, o `501 Not Implemented`
+fino alla 0.14.0: un programma chiama un
 indirizzo che il gateway non ha. Come trovarlo è in
 [diagnosi.md](install/diagnosi.md#errori-501-nel-log-del-nodo); qui la porta del nodo è 9088.
 
 Il caso trovato il 2026-12-31: una riga ogni 30 secondi, da un'applicazione di Michele che a
 ogni aggiornamento dell'elenco dei modelli chiede `GET /api/tags`, per sapere se il server è
-Ollama, e dopo il 501 legge `GET /v1/models`. L'applicazione funziona e il gateway non ha
-niente da correggere: basta che ricordi la prima risposta.
+Ollama, e dopo il 501 legge `GET /v1/models`. L'applicazione funzionava. La correzione è lì:
+ricorda la prima risposta finché l'elenco viene dal gateway. Il caso ha portato anche a
+scrivere l'indirizzo nella riga del log.
 
 ### Console dal piano di controllo (7.3)
 

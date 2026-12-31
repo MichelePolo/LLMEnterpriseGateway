@@ -462,6 +462,29 @@ async fn readiness_probes_are_not_logged_as_failed_requests() {
 }
 
 #[tokio::test]
+async fn an_unknown_path_is_named_in_one_log_line() {
+    let (logs, _guard) = capture_logs();
+    let state = Arc::new(AppState::new(None, Metering::start("/t".into(), vec![])));
+    let long = format!("/{}", "a".repeat(5000));
+    for uri in ["/api/tags?key=lgw_secret", long.as_str()] {
+        let resp = app(state.clone())
+            .oneshot(Request::get(uri).body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::NOT_IMPLEMENTED, "{uri}");
+    }
+    let text = logs.text();
+    let lines: Vec<&str> = text.lines().collect();
+    assert_eq!(lines.len(), 2, "{text}");
+    assert!(
+        lines[0].contains("WARN") && lines[0].contains(r#"method=GET path="/api/tags""#),
+        "{text}"
+    );
+    assert!(!text.contains("lgw_secret"), "{text}");
+    assert!(lines[1].len() < 500, "{text}");
+}
+
+#[tokio::test]
 async fn readiness_ends_with_the_retirement() {
     let (state, _) = node(&fake_ollama().await).await;
     let status = |uri: &'static str| {
