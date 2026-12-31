@@ -2099,7 +2099,7 @@ viola una regola si interrompe con un errore leggibile nei tre dialetti.
 2. la crate con regole e riconoscitori, e la SPI `Filter` corretta. Fatto;
 3. il piano di controllo: risorsa `guardrails`, snapshot, ledger. Fatto. **Fino al passo 5 non si
    rilascia:** un nodo che riceve le regole e non le applica darebbe una sicurezza finta;
-4. il nodo, sulle richieste: tradotte, fedeli, embedding, `count_tokens` e anteprima;
+4. il nodo, sulle richieste: tradotte, fedeli, embedding, `count_tokens` e anteprima. Fatto;
 5. il nodo, sulle risposte: intere e in stream, nei tre dialetti;
 6. console e guida;
 7. la prova in CI del criterio di uscita, e la misura dei tempi sul codice finito.

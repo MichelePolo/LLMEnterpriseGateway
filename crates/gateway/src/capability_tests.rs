@@ -541,6 +541,7 @@ impl<'a> Runner<'a> {
             constraints: None,
             warnings,
             receipt: None,
+            guardrails: Default::default(),
             capability_test: Some((self.job.id.clone(), probe.name.as_str())),
         };
         let cost = record

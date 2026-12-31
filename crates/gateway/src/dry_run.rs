@@ -1,5 +1,5 @@
 //! The dry run (ADR-0054, docs/spec/inference-api.md#anteprima): with `x-gateway-dry-run:
-//! ?1` a request goes through authentication, admission, capabilities, policies,
+//! ?1` a request goes through authentication, admission, content rules, capabilities, policies,
 //! constraints and the translation towards every destination, and stops before calling
 //! any provider. The answer is the plan document of `spec/schemas/plan/0.1`, the same in
 //! every dialect. No provider call, no tokens, no cost, no usage event, and no signature:
@@ -65,7 +65,7 @@ pub async fn answer(
     body: &Bytes,
     limited: bool,
 ) -> Response {
-    let (model, routed) = match pipeline::route(runtime, key, request, &mut record) {
+    let (model, routed) = match pipeline::route(ctx, runtime, key, request, &mut record).await {
         Ok(r) => r,
         Err(e) => return refuse(ctx, &record, &e),
     };
@@ -150,6 +150,9 @@ fn document(
             "message": e.message,
         })),
     });
+    if !record.guardrails.is_empty() {
+        doc["guardrails"] = serde_json::to_value(&record.guardrails).unwrap_or(Value::Null);
+    }
     if let Some(c) = constraints {
         doc["constraints"] = serde_json::to_value(c).unwrap_or(Value::Null);
     }

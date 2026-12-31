@@ -14,6 +14,8 @@ use tower::ServiceExt;
 
 use super::*;
 
+mod guardrails;
+
 const KEY: &str = "lgw_test_key_value";
 
 /// Key of the fixture's first node, which opens the fixture's `secrets` (ADR-0032).
@@ -311,6 +313,8 @@ async fn snapshot_with(ollama_url: &str, edit: impl FnOnce(&mut Value)) -> Snaps
     model["name"] = json!("codex-fast");
     model["route"]["targets"][0]["deployment_id"] = json!("dep_gpt54nano");
     doc["models"].as_array_mut().unwrap().push(model);
+    // The tests of the content rules bring their own.
+    doc.as_object_mut().unwrap().remove("guardrails");
     edit(&mut doc);
     Snapshot::from_json(doc.to_string().as_bytes()).unwrap()
 }

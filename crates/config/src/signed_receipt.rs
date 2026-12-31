@@ -61,6 +61,12 @@ pub struct Claims {
     /// How many warnings are not listed; absent when they all are.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub warnings_omitted: Option<usize>,
+    /// The content rules that matched the request and what they could not read, as the
+    /// receipt lists them.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub guardrails: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub guardrails_omitted: Option<usize>,
     pub config: u64,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub deployment: Option<String>,
@@ -570,6 +576,8 @@ mod tests {
                 .map(|i| format!("parameter_dropped:unknown_field_with_a_long_name_{i:02}"))
                 .collect(),
             warnings_omitted: None,
+            guardrails: None,
+            guardrails_omitted: None,
             config: 57,
             deployment: None,
             constraints: None,

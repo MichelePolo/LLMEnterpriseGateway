@@ -105,7 +105,8 @@ pub async fn chat_completions(
         let request = RouteRequest::Chat(&request);
         return crate::dry_run::answer(&ctx, &runtime, &key, request, record, &body, true).await;
     }
-    let (targets, fallback_on) = match admit(&runtime, &key, &request, &mut record) {
+    let route = RouteRequest::Chat(&request);
+    let (targets, fallback_on) = match admit(&ctx, &runtime, &key, route, &mut record).await {
         Ok(t) => match limit(&state, &runtime, &key, &mut record, &body).await {
             Ok(()) => t,
             Err(e) => return ctx.fail(record, &e),
