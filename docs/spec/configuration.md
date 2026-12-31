@@ -527,7 +527,7 @@ nodo, con l'adattatore vero: il piano di controllo non le fa mai.
 
 ### Lettura dei cataloghi MCP dai nodi
 
-Distribuzione 0.9.0, da realizzare nella fase 9.3 ([ADR-0064](../adr/0064-gateway-mcp.md)). La
+Distribuzione 0.9.0, fase 9.3 ([ADR-0064](../adr/0064-gateway-mcp.md)). La
 lettura di un catalogo segue la strada delle [prove di connessione](#prove-di-connessione-dai-nodi):
 stesso long poll, stessa scelta del nodo, stesso ripiego sul piano di controllo dopo 5 secondi.
 
@@ -541,8 +541,9 @@ stesso long poll, stessa scelta del nodo, stesso ripiego sul piano di controllo 
   di approvarlo.
 - Una lettura per volta per nodo, al massimo 30 secondi, 1000 elementi e 4 MiB.
 
-Il piano di controllo la lancia anche da solo una volta al giorno per ogni server acceso, una
-volta sola anche con più repliche.
+Il piano di controllo la lancia anche da solo per ogni server acceso, un giorno dopo l'ultima
+lettura e una alla volta: `read_due_at` nel database dice quando, e chi comincia lo sposta prima
+di leggere, così più repliche leggono un server una volta sola.
 
 ### Snapshot compilato
 

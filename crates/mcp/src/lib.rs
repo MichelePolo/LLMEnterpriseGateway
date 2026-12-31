@@ -21,10 +21,10 @@ pub use catalog::{
     valid_server_name,
 };
 pub use header::{decode, encode, may_carry_credential, parameter_headers};
-pub use outbound::{Outbound, call_params, outbound};
+pub use outbound::{Outbound, call_params, initialize, outbound, own_request};
 
 /// Prefix of the `_meta` members reserved by the protocol.
-pub(crate) const META: &str = "io.modelcontextprotocol/";
+pub const META: &str = "io.modelcontextprotocol/";
 
 /// The name the gateway gives as an MCP client.
 pub const CLIENT_NAME: &str = "llm-enterprise-gateway";

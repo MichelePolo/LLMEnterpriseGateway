@@ -31,6 +31,9 @@ pub const MAX_CREDENTIAL_CHARS: usize = 8192;
 /// The snapshot `secrets` carry no `typ`: each kind opens only as itself.
 pub const PROVIDER_TEST_TYP: &str = "lgw-provider-test";
 
+/// The same for the reading of the catalog of an MCP server (ADR-0064).
+pub const MCP_READ_TYP: &str = "lgw-mcp-read";
+
 const SALT: &[u8] = b"lgw-node-secrets-v1";
 const INFO: &[u8] = b"A256KW";
 const ALG: &str = "A256KW";
@@ -176,11 +179,11 @@ pub struct Opened {
 #[derive(Debug, thiserror::Error)]
 pub enum SecretsError {
     #[error(
-        "this node is not a recipient of the snapshot secrets: it was revoked, it was \
-         registered before snapshot 0.7, or GATEWAY_NODE_TOKEN is not its token"
+        "this node is not a recipient: it was revoked, it was registered before snapshot 0.7, or \
+         GATEWAY_NODE_TOKEN is not its token"
     )]
     NotRecipient,
-    #[error("snapshot secrets are malformed: {0}")]
+    #[error("malformed: {0}")]
     Malformed(String),
 }
 
@@ -255,11 +258,22 @@ impl Jwe {
     /// Opens the snapshot `secrets` with the key of a node, trying each recipient, and
     /// checks the content against its schema.
     pub fn open(&self, key: &NodeKey) -> Result<Opened, SecretsError> {
-        let (kid, plain) = self.open_bytes(key, None)?;
+        let (kid, content) = self.open_as(key, None, SECRETS_SCHEMA)?;
+        Ok(Opened { kid, content })
+    }
+
+    /// Opens the JWE like [`Jwe::open_bytes`] and checks the content against `schema`.
+    pub fn open_as<T: serde::de::DeserializeOwned>(
+        &self,
+        key: &NodeKey,
+        typ: Option<&str>,
+        schema: &str,
+    ) -> Result<(String, T), SecretsError> {
+        let (kid, plain) = self.open_bytes(key, typ)?;
         let value: serde_json::Value = serde_json::from_slice(&plain)
             .map_err(|e| SecretsError::Malformed(format!("content: {e}")))?;
         let schema: serde_json::Value =
-            serde_json::from_str(SECRETS_SCHEMA).expect("embedded schema is valid JSON");
+            serde_json::from_str(schema).expect("embedded schema is valid JSON");
         let validator = jsonschema::validator_for(&schema)
             .map_err(|e| SecretsError::Malformed(format!("embedded schema: {e}")))?;
         if let Some(e) = validator.iter_errors(&value).next() {
@@ -271,7 +285,7 @@ impl Jwe {
         }
         let content = serde_json::from_value(value)
             .map_err(|e| SecretsError::Malformed(format!("content: {e}")))?;
-        Ok(Opened { kid, content })
+        Ok((kid, content))
     }
 
     /// Opens the JWE with the key of a node, trying each recipient: the id of the matching

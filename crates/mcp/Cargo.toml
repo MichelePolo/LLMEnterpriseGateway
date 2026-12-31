@@ -11,7 +11,8 @@ publish.workspace = true
 base64.workspace = true
 regex.workspace = true
 serde.workspace = true
-serde_json.workspace = true
+# The model reads the members of a definition in the order the server wrote them.
+serde_json = { workspace = true, features = ["preserve_order"] }
 
 [lints]
 workspace = true

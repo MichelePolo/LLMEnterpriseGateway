@@ -7,6 +7,8 @@
 //! it knows. One of them runs in a task of its own, for up to 15 minutes; meanwhile the
 //! node asks for connection tests only, with a short wait, so that it asks for the next
 //! capability test soon after this one ends.
+//!
+//! It also brings the readings of MCP catalogs (ADR-0064), run like a connection test.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -14,12 +16,14 @@ use std::time::Duration;
 
 use lgw_config::Secret;
 use lgw_config::secrets::{Jwe, NodeKey};
+use lgw_mcp_client::read::ErrorCode;
+use lgw_mcp_client::{Outcome, ReadRequest};
 use lgw_provider_probe::probe::not_started;
 use lgw_provider_probe::{ProviderTestRequest, Runner};
 use reqwest::StatusCode;
 use reqwest::header::AUTHORIZATION;
 use serde::Deserialize;
-use serde_json::Value;
+use serde_json::{Value, json};
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 
@@ -44,7 +48,47 @@ pub struct Channel {
     pub key: NodeKey,
 }
 
-/// `ProviderTestJob` of distribution.yaml.
+/// The jobs whose request is encrypted for this node, run one at a time in the poll itself.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Errand {
+    /// `ProviderTestJob` of distribution.yaml.
+    Connection,
+    /// `McpReadJob`.
+    McpRead,
+}
+
+impl Errand {
+    fn id_prefix(self) -> &'static str {
+        match self {
+            Self::Connection => "ptest_",
+            Self::McpRead => "mread_",
+        }
+    }
+
+    fn path(self) -> &'static str {
+        match self {
+            Self::Connection => "provider-tests",
+            Self::McpRead => "mcp-reads",
+        }
+    }
+
+    /// The result of a job that did not run, in our own words.
+    fn not_run(self, timeout: bool, message: &str) -> Value {
+        match self {
+            Self::Connection if timeout => not_started("timeout", message),
+            Self::Connection => not_started("unexpected_response", message),
+            Self::McpRead => {
+                let code = match timeout {
+                    true => ErrorCode::Timeout,
+                    false => ErrorCode::UnexpectedResponse,
+                };
+                json!(Outcome::failed(code, message))
+            }
+        }
+    }
+}
+
+/// The members that the two jobs share.
 #[derive(Deserialize)]
 struct Job {
     id: String,
@@ -53,7 +97,7 @@ struct Job {
 }
 
 enum Poll {
-    /// A connection test, or a capability test with `"kind": "capability"`.
+    /// A connection test, or what its `kind` says.
     Job(Value),
     Idle,
     /// `404`: the control plane is older than ADR-0035.
@@ -81,10 +125,10 @@ pub async fn run(state: Arc<AppState>, channel: Channel) {
         channel.base.trim_end_matches('/')
     );
     let with_suite = format!(
-        "{endpoint}?wait={WAIT_FREE}&capability_suite={}",
+        "{endpoint}?wait={WAIT_FREE}&mcp=true&capability_suite={}",
         lgw_capability_tests::Suite::get().version()
     );
-    let without_suite = format!("{endpoint}?wait={WAIT_NOT_FREE}");
+    let without_suite = format!("{endpoint}?wait={WAIT_NOT_FREE}&mcp=true");
     let busy = Arc::new(AtomicBool::new(false));
     let mut backoff = Duration::from_secs(1);
     let mut told_old = false;
@@ -99,8 +143,12 @@ pub async fn run(state: Arc<AppState>, channel: Channel) {
             }
             Ok(Poll::Job(job)) => {
                 backoff = Duration::from_secs(1);
+                let errand = match job["kind"].as_str() {
+                    Some("mcp_read") => Errand::McpRead,
+                    _ => Errand::Connection,
+                };
                 match serde_json::from_value::<Job>(job) {
-                    Ok(job) => handle(&state, &client, &channel, job).await,
+                    Ok(job) => handle(&state, &client, &channel, errand, job).await,
                     Err(e) => {
                         tracing::warn!(error = %e, "connection test not as the contract says: dropped")
                     }
@@ -223,8 +271,8 @@ async fn hand_back_capability(
 }
 
 /// The test id goes into a URL path: only the shape distribution.yaml allows.
-fn valid_id(id: &str) -> bool {
-    id.strip_prefix("ptest_").is_some_and(|rest| {
+fn valid_id(errand: Errand, id: &str) -> bool {
+    id.strip_prefix(errand.id_prefix()).is_some_and(|rest| {
         (8..=40).contains(&rest.len()) && rest.bytes().all(|b| b.is_ascii_alphanumeric())
     })
 }
@@ -235,8 +283,14 @@ fn expired(expires_at: &str, now: OffsetDateTime) -> bool {
     OffsetDateTime::parse(expires_at, &Rfc3339).map_or(true, |t| t <= now)
 }
 
-async fn handle(state: &AppState, client: &reqwest::Client, channel: &Channel, job: Job) {
-    if !valid_id(&job.id) {
+async fn handle(
+    state: &AppState,
+    client: &reqwest::Client,
+    channel: &Channel,
+    errand: Errand,
+    job: Job,
+) {
+    if !valid_id(errand, &job.id) {
         tracing::warn!("connection test with a malformed id: dropped");
         return;
     }
@@ -244,14 +298,17 @@ async fn handle(state: &AppState, client: &reqwest::Client, channel: &Channel, j
         // Not run; answered at once, so that a control plane still waiting (a clock of
         // this node ahead of its own) does not wait in vain. A late answer gets 404.
         tracing::warn!(test = %job.id, "connection test already expired by this node's clock: not run");
-        not_started(
-            "timeout",
+        errand.not_run(
+            true,
             "The test expired before the node could run it: check that the clocks of the node and the control plane agree.",
         )
     } else {
-        run_test(state, channel, &job).await
+        match errand {
+            Errand::Connection => run_test(state, channel, &job).await,
+            Errand::McpRead => read_catalog(channel, &job).await,
+        }
     };
-    if let Err(e) = hand_back(client, channel, &job.id, &outcome).await {
+    if let Err(e) = hand_back(client, channel, errand, &job.id, &outcome).await {
         tracing::warn!(test = %job.id, error = %e, "cannot hand back the connection test result");
     }
 }
@@ -268,10 +325,21 @@ async fn run_test(state: &AppState, channel: &Channel, job: &Job) -> Value {
         }
         Err(e) => {
             tracing::warn!(test = %job.id, error = %e, "connection test request refused");
-            not_started(
-                "unexpected_response",
-                "The node could not open the test request.",
-            )
+            Errand::Connection.not_run(false, "The node could not open the test request.")
+        }
+    }
+}
+
+/// Opens the request and reads the catalog of the MCP server.
+async fn read_catalog(channel: &Channel, job: &Job) -> Value {
+    match ReadRequest::open(&job.request, &channel.key) {
+        Ok(request) => {
+            tracing::info!(read = %job.id, server = %request.server_id, "reading an MCP catalog for the control plane");
+            json!(request.run().await)
+        }
+        Err(e) => {
+            tracing::warn!(read = %job.id, error = %e, "request to read an MCP catalog refused");
+            Errand::McpRead.not_run(false, "The node could not open the request.")
         }
     }
 }
@@ -279,12 +347,14 @@ async fn run_test(state: &AppState, channel: &Channel, job: &Job) -> Value {
 async fn hand_back(
     client: &reqwest::Client,
     channel: &Channel,
+    errand: Errand,
     id: &str,
     outcome: &Value,
 ) -> anyhow::Result<()> {
     let url = format!(
-        "{}/distribution/v1/provider-tests/{id}/result",
-        channel.base.trim_end_matches('/')
+        "{}/distribution/v1/{}/{id}/result",
+        channel.base.trim_end_matches('/'),
+        errand.path()
     );
     let res = client
         .post(url)
@@ -309,7 +379,9 @@ mod tests {
 
     #[test]
     fn only_test_ids_of_the_contract_go_into_the_url() {
-        assert!(valid_id("ptest_0190f3a2b4c5d6e7"));
+        assert!(valid_id(Errand::Connection, "ptest_0190f3a2b4c5d6e7"));
+        assert!(valid_id(Errand::McpRead, "mread_0190f3a2b4c5d6e7"));
+        assert!(!valid_id(Errand::McpRead, "ptest_0190f3a2b4c5d6e7"));
         for bad in [
             "ptest_short",
             "ptest_../../snapshot",
@@ -317,7 +389,7 @@ mod tests {
             "node_0190f3a2b4c5d6e7",
             &format!("ptest_{}", "a".repeat(41)),
         ] {
-            assert!(!valid_id(bad), "{bad}");
+            assert!(!valid_id(Errand::Connection, bad), "{bad}");
         }
     }
 

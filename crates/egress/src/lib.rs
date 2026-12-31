@@ -223,6 +223,27 @@ pub fn decide(
     }
 }
 
+/// An allowlist entry that applies to the organization of a request sent to one node
+/// (ADR-0035), so without the organizations.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AllowRule {
+    pub cidr_or_host: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ports: Vec<u16>,
+}
+
+impl From<&AllowRule> for AllowEntry {
+    fn from(rule: &AllowRule) -> Self {
+        Self {
+            cidr_or_host: rule.cidr_or_host.clone(),
+            ports: rule.ports.clone(),
+            organization_ids: Vec::new(),
+            note: None,
+        }
+    }
+}
+
 /// Why a destination cannot be reached.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Refusal {

@@ -1,0 +1,24 @@
+[package]
+name = "lgw-mcp-client"
+description = "MCP client over Streamable HTTP, and the reading of the catalog of a server, shared by the nodes and the control plane (ADR-0064)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+lgw-adapter-common.workspace = true
+lgw-config.workspace = true
+lgw-egress.workspace = true
+lgw-mcp.workspace = true
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+
+[dev-dependencies]
+axum.workspace = true
+
+[lints]
+workspace = true

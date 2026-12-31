@@ -7,7 +7,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use axum::Json;
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use axum::http::HeaderMap;
 use axum::response::{IntoResponse, Response};
 use lgw_mcp::{Kind, MAX_APPROVED, MAX_APPROVED_BYTES, Problem, keep, problem};
@@ -22,9 +22,11 @@ use crate::audit::{self, Change, Event};
 use crate::auth::{OrgRole, Principal};
 use crate::error::{ApiError, ApiResult};
 use crate::http::{CONFIG_VERSION_HEADER, change_reason, parse_body, ts};
+use crate::mcp_reads;
 use crate::state::AppState;
 
 use super::mcp_servers::fetch;
+use super::providers::TestQuery;
 
 /// Most elements in one approval or withdrawal.
 const MAX_ITEMS: usize = 200;
@@ -184,6 +186,29 @@ pub async fn get(
     Path((org_id, server_id)): Path<(String, String)>,
 ) -> ApiResult<Json<Value>> {
     who.require_org(&state, &org_id, OrgRole::Admin).await?;
+    let mut conn = state.pool.acquire().await?;
+    Ok(Json(catalog(&mut conn, &org_id, &server_id).await?))
+}
+
+/// `POST .../catalog/read`: reads the catalog from the server now, a failure included.
+pub async fn read(
+    State(state): State<Arc<AppState>>,
+    who: Principal,
+    Path((org_id, server_id)): Path<(String, String)>,
+    Query(q): Query<TestQuery>,
+) -> ApiResult<Json<Value>> {
+    who.require_org(&state, &org_id, OrgRole::Admin).await?;
+    if q.node_id.is_some() {
+        who.require_installation_admin()?;
+    }
+    mcp_reads::read(
+        &state,
+        Some(&who),
+        &org_id,
+        &server_id,
+        q.node_id.as_deref(),
+    )
+    .await?;
     let mut conn = state.pool.acquire().await?;
     Ok(Json(catalog(&mut conn, &org_id, &server_id).await?))
 }

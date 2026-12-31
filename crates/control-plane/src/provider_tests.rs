@@ -5,8 +5,9 @@
 //! version. Without a suitable node, or when the node does not take the test within 5
 //! seconds, the control plane runs it itself.
 //!
-//! The same long poll carries the capability tests (ADR-0056, [`crate::capability_tests`]),
-//! only to the polls of a node that declares the suite of this control plane.
+//! The same long poll carries the capability tests (ADR-0056, [`crate::capability_tests`])
+//! and the readings of MCP catalogs (ADR-0064, [`crate::mcp_reads`]), each only to the polls
+//! of a node that says it can do them.
 
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -17,7 +18,7 @@ use axum::body::Bytes;
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
-use lgw_config::secrets::NodeKey;
+use lgw_config::secrets::{Jwe, NodeKey};
 use lgw_provider_probe::{ProviderTestRequest, Runner};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
@@ -43,6 +44,32 @@ const PICKUP: Duration = Duration::from_secs(5);
 const DEADLINE: Duration = Duration::from_secs(45);
 /// Longest wait of one long poll, in seconds.
 const MAX_WAIT_S: u64 = 30;
+
+/// What a node can be asked to do.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Kind {
+    /// Every node that asks can run it.
+    Connection,
+    Capability,
+    McpRead,
+}
+
+/// What a long poll says the node can do, besides the connection tests.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+struct Accepts {
+    capability: bool,
+    mcp: bool,
+}
+
+impl Accepts {
+    fn takes(self, kind: Kind) -> bool {
+        match kind {
+            Kind::Connection => true,
+            Kind::Capability => self.capability,
+            Kind::McpRead => self.mcp,
+        }
+    }
+}
 
 /// The tests waiting for nodes, and the nodes that ask for them.
 #[derive(Default)]
@@ -71,34 +98,42 @@ struct Inner {
     running: HashMap<String, Running>,
 }
 
-/// What the hub knows about one node.
-struct Slot {
-    /// Long polls open now.
+/// The long polls of one node that take one kind of test.
+#[derive(Clone, Copy, Default)]
+struct Asking {
+    /// Open now.
     polls: usize,
-    /// When the node last opened or closed a long poll.
-    heard: Instant,
+    /// When one was last opened or closed.
+    heard: Option<Instant>,
+}
+
+/// What the hub knows about one node.
+#[derive(Default)]
+struct Slot {
+    /// By [`Kind`].
+    asking: [Asking; 3],
     /// Number of the newest long poll. A node keeps one open at a time, so an older one
     /// is left behind by a node that restarted: it must not take tests, whose answer
     /// would reach nobody.
     latest: u64,
-    /// Long polls open now that declare the capability suite of this control plane.
-    capable_polls: usize,
-    /// When such a poll was last open.
-    capable_heard: Option<Instant>,
     queue: VecDeque<Queued>,
     notify: Arc<Notify>,
 }
 
 impl Slot {
-    fn new() -> Self {
-        Self {
-            polls: 0,
-            heard: Instant::now(),
-            latest: 0,
-            capable_polls: 0,
-            capable_heard: None,
-            queue: VecDeque::new(),
-            notify: Arc::new(Notify::new()),
+    /// A long poll that takes `accepts` opens or closes.
+    fn heard(&mut self, accepts: Accepts, opens: bool) {
+        let now = Instant::now();
+        for kind in [Kind::Connection, Kind::Capability, Kind::McpRead] {
+            if accepts.takes(kind) {
+                let asking = &mut self.asking[kind as usize];
+                asking.heard = Some(now);
+                asking.polls = if opens {
+                    asking.polls + 1
+                } else {
+                    asking.polls.saturating_sub(1)
+                };
+            }
         }
     }
 }
@@ -106,8 +141,7 @@ impl Slot {
 struct Queued {
     id: String,
     job: Value,
-    /// A capability test: only for a poll that declares the suite.
-    capability: bool,
+    kind: Kind,
     taken: oneshot::Sender<()>,
 }
 
@@ -121,7 +155,8 @@ enum Found {
 
 struct Running {
     node_id: String,
-    reply: oneshot::Sender<Outcome>,
+    kind: Kind,
+    reply: oneshot::Sender<Value>,
 }
 
 /// A test offered to a node. Dropping it takes the test back, whatever happened: the
@@ -131,7 +166,7 @@ pub struct Offer<'a> {
     node_id: String,
     id: String,
     taken: oneshot::Receiver<()>,
-    reply: oneshot::Receiver<Outcome>,
+    reply: oneshot::Receiver<Value>,
 }
 
 impl Offer<'_> {
@@ -152,19 +187,30 @@ impl Drop for Offer<'_> {
 struct PollGuard<'a> {
     hub: &'a TestHub,
     node_id: &'a str,
-    capable: bool,
+    accepts: Accepts,
 }
 
 impl Drop for PollGuard<'_> {
     fn drop(&mut self) {
         if let Some(slot) = self.hub.lock().nodes.get_mut(self.node_id) {
-            slot.polls = slot.polls.saturating_sub(1);
-            slot.heard = Instant::now();
-            if self.capable {
-                slot.capable_polls = slot.capable_polls.saturating_sub(1);
-                slot.capable_heard = Some(slot.heard);
-            }
+            slot.heard(self.accepts, false);
         }
+    }
+}
+
+impl Inner {
+    fn queue(&mut self, node_id: &str, id: &str, kind: Kind, job: Value) -> oneshot::Receiver<()> {
+        let (taken_tx, taken) = oneshot::channel();
+        let slot = self.nodes.entry(node_id.to_string()).or_default();
+        slot.queue.push_back(Queued {
+            id: id.to_string(),
+            job,
+            kind,
+            taken: taken_tx,
+        });
+        // Every waiting poll looks; only the newest takes it.
+        slot.notify.notify_waiters();
+        taken
     }
 }
 
@@ -173,42 +219,19 @@ impl TestHub {
         self.inner.lock().expect("test hub lock poisoned")
     }
 
-    /// The nodes that asked for tests within the last 35 seconds, with when each was last
-    /// heard from: now for a node that is waiting.
-    fn recent(&self) -> Vec<(String, Instant)> {
+    /// The nodes that asked for this kind of test within the last 35 seconds, with when each
+    /// was last heard from: now for a node that is waiting.
+    pub(crate) fn recent(&self, kind: Kind) -> Vec<(String, Instant)> {
         let now = Instant::now();
         self.lock()
             .nodes
             .iter()
             .filter_map(|(id, slot)| {
-                let heard = if slot.polls > 0 { now } else { slot.heard };
+                let asking = slot.asking[kind as usize];
+                let heard = if asking.polls > 0 { now } else { asking.heard? };
                 (now.duration_since(heard) <= RECENT).then(|| (id.clone(), heard))
             })
             .collect()
-    }
-
-    /// The nodes that asked for capability tests, with the suite of this control plane,
-    /// within the last 35 seconds, with when each was last heard from: now for a node that
-    /// is waiting.
-    pub(crate) fn recent_capable(&self) -> Vec<(String, Instant)> {
-        let now = Instant::now();
-        self.lock()
-            .nodes
-            .iter()
-            .filter_map(|(id, slot)| {
-                let heard = if slot.capable_polls > 0 {
-                    Some(now)
-                } else {
-                    slot.capable_heard
-                }?;
-                (now.duration_since(heard) <= RECENT).then(|| (id.clone(), heard))
-            })
-            .collect()
-    }
-
-    /// The nodes that asked for any test within the last 35 seconds.
-    pub(crate) fn connected(&self) -> Vec<(String, Instant)> {
-        self.recent()
     }
 
     /// Queues capability test `id` for `node_id` and wakes its long poll. The receiver
@@ -219,46 +242,22 @@ impl TestHub {
         id: &str,
         job: Value,
     ) -> oneshot::Receiver<()> {
-        let (taken_tx, taken) = oneshot::channel();
-        let mut inner = self.lock();
-        let slot = inner
-            .nodes
-            .entry(node_id.to_string())
-            .or_insert_with(Slot::new);
-        slot.queue.push_back(Queued {
-            id: id.to_string(),
-            job,
-            capability: true,
-            taken: taken_tx,
-        });
-        slot.notify.notify_waiters();
-        taken
+        self.lock().queue(node_id, id, Kind::Capability, job)
     }
 
-    /// Queues test `id` for `node_id` and wakes its long poll.
-    fn offer(&self, node_id: &str, id: &str, job: Value) -> Offer<'_> {
-        let (taken_tx, taken) = oneshot::channel();
+    /// Queues test `id`, whose result comes back here, for `node_id` and wakes its long poll.
+    fn offer(&self, node_id: &str, id: &str, kind: Kind, job: Value) -> Offer<'_> {
         let (reply_tx, reply) = oneshot::channel();
         let mut inner = self.lock();
         inner.running.insert(
             id.to_string(),
             Running {
                 node_id: node_id.to_string(),
+                kind,
                 reply: reply_tx,
             },
         );
-        let slot = inner
-            .nodes
-            .entry(node_id.to_string())
-            .or_insert_with(Slot::new);
-        slot.queue.push_back(Queued {
-            id: id.to_string(),
-            job,
-            capability: false,
-            taken: taken_tx,
-        });
-        // Every waiting poll looks; only the newest takes it.
-        slot.notify.notify_waiters();
+        let taken = inner.queue(node_id, id, kind, job);
         Offer {
             hub: self,
             node_id: node_id.to_string(),
@@ -283,9 +282,8 @@ impl TestHub {
     }
 
     /// For long poll number `poll`: the first queued test whose caller still waits,
-    /// marked as taken. A poll that is not `capable` leaves the capability tests where
-    /// they are.
-    fn take(&self, node_id: &str, poll: u64, capable: bool) -> Found {
+    /// marked as taken. What the poll does not accept stays where it is.
+    fn take(&self, node_id: &str, poll: u64, accepts: Accepts) -> Found {
         let mut inner = self.lock();
         let Some(slot) = inner.nodes.get_mut(node_id) else {
             return Found::Nothing;
@@ -295,7 +293,7 @@ impl TestHub {
         }
         let mut i = 0;
         while i < slot.queue.len() {
-            if slot.queue[i].capability && !capable {
+            if !accepts.takes(slot.queue[i].kind) {
                 i += 1;
                 continue;
             }
@@ -308,40 +306,31 @@ impl TestHub {
     }
 
     /// The long poll of `node_id`: its next test, or `None` after `wait` or when the
-    /// control plane stops. A `capable` poll declares the capability suite of this control
-    /// plane, and also takes capability tests.
+    /// control plane stops.
     async fn next(
         &self,
         node_id: &str,
         wait: Duration,
-        capable: bool,
+        accepts: Accepts,
         stopping: impl Future<Output = ()>,
     ) -> Option<Value> {
         let (poll, notify) = {
             let mut inner = self.lock();
-            let slot = inner
-                .nodes
-                .entry(node_id.to_string())
-                .or_insert_with(Slot::new);
-            slot.polls += 1;
-            slot.heard = Instant::now();
+            let slot = inner.nodes.entry(node_id.to_string()).or_default();
+            slot.heard(accepts, true);
             slot.latest += 1;
-            if capable {
-                slot.capable_polls += 1;
-                slot.capable_heard = Some(slot.heard);
-            }
             // A poll left behind ends now instead of at its deadline.
             slot.notify.notify_waiters();
             (slot.latest, slot.notify.clone())
         };
-        if capable {
+        if accepts.capability {
             // A node free for a capability test: the dispatcher may have one for it.
             self.work.notify_one();
         }
         let _open = PollGuard {
             hub: self,
             node_id,
-            capable,
+            accepts,
         };
         let deadline = Instant::now() + wait;
         tokio::pin!(stopping);
@@ -351,7 +340,7 @@ impl TestHub {
             let notified = notify.notified();
             tokio::pin!(notified);
             notified.as_mut().enable();
-            match self.take(node_id, poll, capable) {
+            match self.take(node_id, poll, accepts) {
                 Found::Job(job) => return Some(job),
                 Found::Superseded => return None,
                 Found::Nothing => {}
@@ -364,11 +353,12 @@ impl TestHub {
         }
     }
 
-    /// Hands the result of test `id` to its caller; false when no caller waits for that
-    /// test from that node.
-    fn deliver(&self, node_id: &str, id: &str, outcome: Outcome) -> bool {
+    /// Hands the result of test `id` to its caller; false when no caller waits for a test
+    /// of that kind from that node.
+    pub(crate) fn deliver(&self, node_id: &str, id: &str, kind: Kind, outcome: Value) -> bool {
         let mut inner = self.lock();
-        if inner.running.get(id).is_none_or(|r| r.node_id != node_id) {
+        let waited = |r: &Running| r.node_id == node_id && r.kind == kind;
+        if !inner.running.get(id).is_some_and(waited) {
             return false;
         }
         let running = inner.running.remove(id).expect("checked above");
@@ -483,17 +473,6 @@ fn on_node(who: &Principal, node: &Chosen) -> Value {
     }
 }
 
-/// The node that runs a test: among the nodes that asked for tests in the last 35 seconds
-/// and read credentials (not revoked, with a key that opens), the one heard from most
-/// recently. `only` restricts the choice to one node.
-async fn choose(state: &AppState, only: Option<&str>) -> ApiResult<Option<Chosen>> {
-    let mut recent = state.tests.recent();
-    if let Some(id) = only {
-        recent.retain(|(node, _)| node == id);
-    }
-    Ok(readers(state, recent).await?.into_iter().next())
-}
-
 /// Among `recent`, the nodes that read credentials (not revoked, with a key that opens),
 /// heard from most recently first.
 pub(crate) async fn readers(
@@ -543,6 +522,74 @@ async fn on_control_plane(state: &AppState, request: &ProviderTestRequest) -> Va
     with_origin(result, json!({"kind": "control_plane"}))
 }
 
+/// What became of a test offered to a node.
+pub(crate) enum Handed {
+    /// No node can run it.
+    NoNode,
+    /// The node did not take it within 5 seconds.
+    NotTaken(Chosen),
+    /// Its result, `None` when it did not come in time.
+    Answered(Chosen, Option<Value>),
+}
+
+/// Offers a test to the node that ADR-0035 says: among those that asked for this `kind` in the
+/// last 35 seconds and read credentials (not revoked, with a key that opens), the one heard
+/// from most recently. `only` asks for one node, and is an error when that one cannot.
+/// `request` is the test encrypted for the node chosen.
+pub(crate) async fn hand_to_a_node(
+    state: &AppState,
+    kind: Kind,
+    only: Option<&str>,
+    request: impl FnOnce(&str, &NodeKey) -> Jwe,
+) -> ApiResult<Handed> {
+    let mut recent = state.tests.recent(kind);
+    if let Some(id) = only {
+        recent.retain(|(node, _)| node == id);
+    }
+    let Some(chosen) = readers(state, recent).await?.into_iter().next() else {
+        return match only {
+            None => Ok(Handed::NoNode),
+            // The same answer for an id that is not a node: the parameter does not tell
+            // which ids exist.
+            Some(_) => Err(ApiError::conflict(
+                "node_not_connected",
+                "The node does not read credentials, or has not asked for tests in the last 35 seconds.",
+            )),
+        };
+    };
+    let started = Instant::now();
+    let id = new_id(match kind {
+        Kind::McpRead => "mread",
+        _ => "ptest",
+    });
+    let mut job = json!({
+        "id": id,
+        "expires_at": ts(time::OffsetDateTime::now_utc() + DEADLINE),
+        "request": request(&chosen.id, &chosen.key),
+    });
+    if kind == Kind::McpRead {
+        job["kind"] = "mcp_read".into();
+    }
+    let mut offer = state.tests.offer(&chosen.id, &id, kind, job);
+    let taken = tokio::time::timeout(PICKUP, &mut offer.taken)
+        .await
+        .is_ok_and(|r| r.is_ok());
+    if !taken && offer.withdraw() {
+        return Ok(Handed::NotTaken(chosen));
+    }
+    let answer = tokio::select! {
+        r = tokio::time::timeout_at(started + DEADLINE, &mut offer.reply) => r.ok().and_then(Result::ok),
+        () = state.stopping() => None,
+    };
+    drop(offer);
+    Ok(Handed::Answered(chosen, answer))
+}
+
+/// Our words for a node that was asked for by name and did not take the test.
+pub(crate) const NOT_TAKEN: &str = "The node did not take the test within 5 seconds.";
+/// Our words for a node that took the test and did not answer.
+pub(crate) const NO_ANSWER: &str = "The node did not answer in time.";
+
 /// Runs a connection test where ADR-0035 says: on a connected node, or on the control
 /// plane when no node can. `node_id` (installation admin only) asks for one node, with no
 /// fallback. The result is a `ProviderTestResult` with `tested_from`.
@@ -555,59 +602,36 @@ pub async fn run(
     if node_id.is_some() {
         who.require_installation_admin()?;
     }
-    let chosen = match (choose(state, node_id).await?, node_id) {
-        (Some(chosen), _) => chosen,
-        // The same answer for an id that is not a node: the parameter does not tell
-        // which ids exist.
-        (None, Some(_)) => {
-            return Err(ApiError::conflict(
-                "node_not_connected",
-                "The node does not read credentials, or has not asked for tests in the last 35 seconds.",
-            ));
+    let seal = |id: &str, key: &NodeKey| request.seal(id, key);
+    let late = |message| json!(Outcome::failed(ErrorCode::Timeout, message));
+    match hand_to_a_node(state, Kind::Connection, node_id, seal).await? {
+        Handed::Answered(node, outcome) => Ok(with_origin(
+            outcome.unwrap_or_else(|| late(NO_ANSWER)),
+            on_node(who, &node),
+        )),
+        Handed::NotTaken(node) if node_id.is_some() => {
+            Ok(with_origin(late(NOT_TAKEN), on_node(who, &node)))
         }
-        (None, None) => return Ok(on_control_plane(state, &request).await),
-    };
-    let started = Instant::now();
-    let id = new_id("ptest");
-    let job = json!({
-        "id": id,
-        "expires_at": ts(time::OffsetDateTime::now_utc() + DEADLINE),
-        "request": request.seal(&chosen.id, &chosen.key),
-    });
-    let tested_from = on_node(who, &chosen);
-    let mut offer = state.tests.offer(&chosen.id, &id, job);
-    let taken = tokio::time::timeout(PICKUP, &mut offer.taken)
-        .await
-        .is_ok_and(|r| r.is_ok());
-    if !taken && offer.withdraw() {
-        if node_id.is_some() {
-            let late = Outcome::failed(
-                ErrorCode::Timeout,
-                "The node did not take the test within 5 seconds.",
-            );
-            return Ok(with_origin(json!(late), tested_from));
+        Handed::NotTaken(node) => {
+            tracing::warn!(node = %node.id, "node did not take a connection test within 5 seconds: the control plane runs it");
+            Ok(on_control_plane(state, &request).await)
         }
-        tracing::warn!(node = %chosen.id, "node did not take a connection test within 5 seconds: the control plane runs it");
-        return Ok(on_control_plane(state, &request).await);
+        Handed::NoNode => Ok(on_control_plane(state, &request).await),
     }
-    let answer = tokio::select! {
-        r = tokio::time::timeout_at(started + DEADLINE, &mut offer.reply) => r.ok().and_then(Result::ok),
-        () = state.stopping() => None,
-    };
-    let outcome = answer
-        .unwrap_or_else(|| Outcome::failed(ErrorCode::Timeout, "The node did not answer in time."));
-    Ok(with_origin(json!(outcome), tested_from))
 }
 
 #[derive(Deserialize)]
 pub struct WaitQuery {
     wait: Option<u64>,
     capability_suite: Option<String>,
+    #[serde(default)]
+    mcp: bool,
 }
 
 /// `GET /distribution/v1/provider-tests`: the next test for this node, or `204` after the
 /// wait. A node that declares the capability suite of this control plane also receives
-/// capability tests, which become `running` before the node has them.
+/// capability tests, which become `running` before the node has them; one that says it can
+/// read MCP catalogs receives those readings.
 pub async fn next_test(
     State(state): State<Arc<AppState>>,
     headers: HeaderMap,
@@ -618,7 +642,7 @@ pub async fn next_test(
     if wait > MAX_WAIT_S {
         return Err(ApiError::validation("/wait", "between 0 and 30 seconds"));
     }
-    let capable = match q.capability_suite.as_deref() {
+    let capability = match q.capability_suite.as_deref() {
         None => false,
         Some(v) if crate::capability_tests::valid_suite(v) => {
             v == crate::capability_tests::suite_version()
@@ -635,7 +659,10 @@ pub async fn next_test(
         .next(
             &node_id,
             Duration::from_secs(wait),
-            capable,
+            Accepts {
+                capability,
+                mcp: q.mcp,
+            },
             state.stopping(),
         )
         .await;
@@ -671,7 +698,10 @@ pub async fn post_result(
     };
     let outcome: Outcome = serde_json::from_slice(&body).map_err(|_| invalid(""))?;
     outcome.check().map_err(invalid)?;
-    if state.tests.deliver(&node_id, &test_id, outcome) {
+    if state
+        .tests
+        .deliver(&node_id, &test_id, Kind::Connection, json!(outcome))
+    {
         Ok(StatusCode::NO_CONTENT)
     } else {
         Err(ApiError::not_found())
@@ -682,9 +712,18 @@ pub async fn post_result(
 mod tests {
     use super::*;
 
-    fn outcome() -> Outcome {
-        serde_json::from_value(json!({"ok": true, "models": ["m"], "catalog": [{"id": "m"}]}))
-            .unwrap()
+    /// What a poll accepts when it says nothing.
+    const PLAIN: Accepts = Accepts {
+        capability: false,
+        mcp: false,
+    };
+
+    fn outcome() -> Value {
+        json!({"ok": true, "models": ["m"]})
+    }
+
+    fn connection<'a>(hub: &'a TestHub, id: &str, job: Value) -> Offer<'a> {
+        hub.offer("node_a", id, Kind::Connection, job)
     }
 
     #[tokio::test(start_paused = true)]
@@ -693,7 +732,7 @@ mod tests {
         let poll = hub.next(
             "node_a",
             Duration::from_secs(30),
-            false,
+            PLAIN,
             std::future::pending(),
         );
         tokio::pin!(poll);
@@ -702,53 +741,79 @@ mod tests {
             _ = &mut poll => panic!("no test yet"),
             () = tokio::time::sleep(Duration::from_secs(1)) => {}
         }
-        assert_eq!(hub.recent().len(), 1);
-        let mut offer = hub.offer("node_a", "ptest_1", json!({"id": "ptest_1"}));
+        assert_eq!(hub.recent(Kind::Connection).len(), 1);
+        let mut offer = connection(&hub, "ptest_1", json!({"id": "ptest_1"}));
         assert_eq!(poll.await, Some(json!({"id": "ptest_1"})));
         assert!((&mut offer.taken).await.is_ok());
         assert!(!offer.withdraw(), "taken: it cannot be withdrawn");
         // Only the node it was handed to can answer it, once.
-        assert!(!hub.deliver("node_b", "ptest_1", outcome()));
-        assert!(hub.deliver("node_a", "ptest_1", outcome()));
-        assert!((&mut offer.reply).await.unwrap().ok);
-        assert!(!hub.deliver("node_a", "ptest_1", outcome()));
+        assert!(!hub.deliver("node_b", "ptest_1", Kind::Connection, outcome()));
+        assert!(hub.deliver("node_a", "ptest_1", Kind::Connection, outcome()));
+        assert!((&mut offer.reply).await.unwrap()["ok"] == true);
+        assert!(!hub.deliver("node_a", "ptest_1", Kind::Connection, outcome()));
     }
 
     #[tokio::test(start_paused = true)]
     async fn capability_tests_go_only_to_polls_that_declare_the_suite() {
         let hub = TestHub::default();
         let pending = std::future::pending::<()>;
+        let capable = Accepts {
+            capability: true,
+            mcp: false,
+        };
         let taken = hub.offer_capability("node_a", "ctest_1", json!({"kind": "capability"}));
-        let _connection = hub.offer("node_a", "ptest_1", json!({"id": "ptest_1"}));
+        let _connection = connection(&hub, "ptest_1", json!({"id": "ptest_1"}));
         // A busy node asks without the suite: it takes the connection test queued behind
         // the capability test, and does not count as asking with the suite.
         let job = hub
-            .next("node_a", Duration::from_secs(1), false, pending())
+            .next("node_a", Duration::from_secs(1), PLAIN, pending())
             .await;
         assert_eq!(job, Some(json!({"id": "ptest_1"})));
         assert!(
-            hub.next("node_a", Duration::from_secs(1), false, pending())
+            hub.next("node_a", Duration::from_secs(1), PLAIN, pending())
                 .await
                 .is_none()
         );
-        assert!(hub.recent_capable().is_empty());
-        assert_eq!(hub.connected().len(), 1);
+        assert!(hub.recent(Kind::Capability).is_empty());
+        assert_eq!(hub.recent(Kind::Connection).len(), 1);
         // Free again, it asks with the suite and takes the capability test.
         let job = hub
-            .next("node_a", Duration::from_secs(1), true, pending())
+            .next("node_a", Duration::from_secs(1), capable, pending())
             .await;
         assert_eq!(job, Some(json!({"kind": "capability"})));
         assert!(taken.await.is_ok());
-        assert_eq!(hub.recent_capable().len(), 1);
+        assert_eq!(hub.recent(Kind::Capability).len(), 1);
         tokio::time::sleep(RECENT + Duration::from_secs(1)).await;
-        assert!(hub.recent_capable().is_empty());
+        assert!(hub.recent(Kind::Capability).is_empty());
         // A capability test whose dispatcher gave up reaches no poll.
         drop(hub.offer_capability("node_a", "ctest_2", json!({"kind": "capability"})));
         assert!(
-            hub.next("node_a", Duration::from_secs(1), true, pending())
+            hub.next("node_a", Duration::from_secs(1), capable, pending())
                 .await
                 .is_none()
         );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_reading_goes_only_to_a_node_that_can_and_is_answered_as_such() {
+        let hub = TestHub::default();
+        let pending = std::future::pending::<()>;
+        let second = Duration::from_secs(1);
+        let mut offer = hub.offer("node_a", "mread_1", Kind::McpRead, json!(1));
+        assert_eq!(hub.next("node_a", second, PLAIN, pending()).await, None);
+        assert!(hub.recent(Kind::McpRead).is_empty());
+        let reads = Accepts {
+            capability: false,
+            mcp: true,
+        };
+        let job = hub.next("node_a", second, reads, pending()).await;
+        assert_eq!(job, Some(json!(1)));
+        assert_eq!(hub.recent(Kind::McpRead).len(), 1);
+        assert!(hub.recent(Kind::Capability).is_empty());
+        // The result of another kind of test is not the result of this one.
+        assert!(!hub.deliver("node_a", "mread_1", Kind::Connection, outcome()));
+        assert!(hub.deliver("node_a", "mread_1", Kind::McpRead, outcome()));
+        assert!((&mut offer.reply).await.is_ok());
     }
 
     #[tokio::test(start_paused = true)]
@@ -758,7 +823,7 @@ mod tests {
             hub.next(
                 "node_a",
                 Duration::from_secs(30),
-                false,
+                PLAIN,
                 std::future::pending(),
             )
         };
@@ -777,7 +842,7 @@ mod tests {
         }
         assert_eq!(old.await, None);
         // ...and the test goes to the poll that can answer it.
-        let mut offer = hub.offer("node_a", "ptest_1", json!(1));
+        let mut offer = connection(&hub, "ptest_1", json!(1));
         assert_eq!(new.await, Some(json!(1)));
         assert!((&mut offer.taken).await.is_ok());
     }
@@ -785,12 +850,12 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn a_test_queued_before_the_poll_is_not_lost() {
         let hub = TestHub::default();
-        let _offer = hub.offer("node_a", "ptest_1", json!(1));
+        let _offer = connection(&hub, "ptest_1", json!(1));
         let job = hub
             .next(
                 "node_a",
                 Duration::from_secs(30),
-                false,
+                PLAIN,
                 std::future::pending(),
             )
             .await;
@@ -800,41 +865,41 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn a_test_withdrawn_or_abandoned_never_reaches_the_node() {
         let hub = TestHub::default();
-        let offer = hub.offer("node_a", "ptest_1", json!(1));
+        let offer = connection(&hub, "ptest_1", json!(1));
         assert!(offer.withdraw());
         drop(offer);
         // The caller went away (dropped): the queue is clean and a late result is refused.
-        drop(hub.offer("node_a", "ptest_2", json!(2)));
+        drop(connection(&hub, "ptest_2", json!(2)));
         let job = hub
             .next(
                 "node_a",
                 Duration::from_secs(1),
-                false,
+                PLAIN,
                 std::future::pending(),
             )
             .await;
         assert_eq!(job, None);
-        assert!(!hub.deliver("node_a", "ptest_2", outcome()));
+        assert!(!hub.deliver("node_a", "ptest_2", Kind::Connection, outcome()));
         assert!(hub.lock().running.is_empty());
     }
 
     #[tokio::test(start_paused = true)]
     async fn a_node_counts_as_connected_for_35_seconds_after_its_last_poll() {
         let hub = TestHub::default();
-        assert!(hub.recent().is_empty());
+        assert!(hub.recent(Kind::Connection).is_empty());
         let job = hub
             .next(
                 "node_a",
                 Duration::from_secs(30),
-                false,
+                PLAIN,
                 std::future::pending(),
             )
             .await;
         assert_eq!(job, None, "204 after the wait");
         tokio::time::advance(Duration::from_secs(35)).await;
-        assert_eq!(hub.recent().len(), 1);
+        assert_eq!(hub.recent(Kind::Connection).len(), 1);
         tokio::time::advance(Duration::from_secs(1)).await;
-        assert!(hub.recent().is_empty());
+        assert!(hub.recent(Kind::Connection).is_empty());
     }
 
     #[tokio::test(start_paused = true)]
@@ -844,12 +909,12 @@ mod tests {
             .next(
                 "node_a",
                 Duration::from_secs(30),
-                false,
+                PLAIN,
                 std::future::ready(()),
             )
             .await;
         assert_eq!(job, None);
-        assert_eq!(hub.lock().nodes["node_a"].polls, 0);
+        assert_eq!(hub.lock().nodes["node_a"].asking[0].polls, 0);
     }
 
     #[test]

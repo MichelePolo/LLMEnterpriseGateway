@@ -32,7 +32,7 @@ use crate::auth::Principal;
 use crate::distribution::authenticate_node;
 use crate::error::{ApiError, ApiResult};
 use crate::http::{ts, ts_opt};
-use crate::provider_tests::{Chosen, readers};
+use crate::provider_tests::{Chosen, Kind, readers};
 use crate::state::AppState;
 
 /// Largest result a node may hand back: five probes of numbers and codes.
@@ -82,14 +82,14 @@ pub fn valid_suite(v: &str) -> bool {
 /// running one of its tests (a busy node asks without the suite) that still ask for
 /// connection tests. Among them, only those that read credentials.
 pub(crate) async fn nodes(state: &AppState) -> ApiResult<Vec<Chosen>> {
-    let mut recent = state.tests.recent_capable();
+    let mut recent = state.tests.recent(Kind::Capability);
     let busy: Vec<String> = sqlx::query_scalar(
         "SELECT DISTINCT node_id FROM capability_tests
          WHERE state = 'running' AND node_id IS NOT NULL",
     )
     .fetch_all(&state.pool)
     .await?;
-    for (id, heard) in state.tests.connected() {
+    for (id, heard) in state.tests.recent(Kind::Connection) {
         if busy.contains(&id) && !recent.iter().any(|(r, _)| *r == id) {
             recent.push((id, heard));
         }

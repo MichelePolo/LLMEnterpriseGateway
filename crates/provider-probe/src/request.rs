@@ -10,7 +10,7 @@ use lgw_config::secrets::{Jwe, NodeKey, PROVIDER_TEST_TYP, SecretsError};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::egress::AllowEntry;
+use crate::egress::{AllowEntry, AllowRule};
 use crate::probe::{self, Runner, Target, Via};
 
 /// JSON Schema of the plaintext, checked after every opening.
@@ -20,15 +20,6 @@ pub const REQUEST_SCHEMA: &str =
 /// Self-hosted families are reached at their `base_url`; vendor families through Bifrost.
 pub fn self_hosted(family: &str) -> bool {
     matches!(family, "openai_compatible" | "ollama" | "vllm" | "lmstudio")
-}
-
-/// One entry of the allowlist that applies to the organization of the test.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct AllowRule {
-    pub cidr_or_host: String,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub ports: Vec<u16>,
 }
 
 /// The plaintext of `ProviderTestJob.request`. `Debug` never prints the credential.
@@ -69,15 +60,6 @@ impl fmt::Debug for ProviderTestRequest {
     }
 }
 
-/// Why a node could not open a request.
-#[derive(Debug, thiserror::Error)]
-pub enum OpenError {
-    #[error(transparent)]
-    Jwe(#[from] SecretsError),
-    #[error("test request is malformed: {0}")]
-    Malformed(String),
-}
-
 impl ProviderTestRequest {
     /// The JWE for node `node_id` only, with `"typ":"lgw-provider-test"`.
     pub fn seal(&self, node_id: &str, key: &NodeKey) -> Jwe {
@@ -86,22 +68,9 @@ impl ProviderTestRequest {
     }
 
     /// Opens a request with the key of this node and checks it against its schema.
-    pub fn open(jwe: &Jwe, key: &NodeKey) -> Result<Self, OpenError> {
-        let (_, plain) = jwe.open_bytes(key, Some(PROVIDER_TEST_TYP))?;
-        let value: Value = serde_json::from_slice(&plain)
-            .map_err(|e| OpenError::Malformed(format!("content: {e}")))?;
-        let schema: Value =
-            serde_json::from_str(REQUEST_SCHEMA).expect("embedded schema is valid JSON");
-        let validator = jsonschema::validator_for(&schema)
-            .map_err(|e| OpenError::Malformed(format!("embedded schema: {e}")))?;
-        if let Some(e) = validator.iter_errors(&value).next() {
-            // The message would quote the offending value, possibly the credential.
-            return Err(OpenError::Malformed(format!(
-                "content does not match the schema at {}",
-                e.instance_path()
-            )));
-        }
-        serde_json::from_value(value).map_err(|e| OpenError::Malformed(format!("content: {e}")))
+    pub fn open(jwe: &Jwe, key: &NodeKey) -> Result<Self, SecretsError> {
+        let (_, request) = jwe.open_as(key, Some(PROVIDER_TEST_TYP), REQUEST_SCHEMA)?;
+        Ok(request)
     }
 
     /// Runs the test. `bifrost` is the address of Bifrost for the vendor families: the
@@ -128,16 +97,7 @@ impl ProviderTestRequest {
                 }
             }
         };
-        let allowlist: Vec<AllowEntry> = self
-            .egress_allowlist
-            .iter()
-            .map(|r| AllowEntry {
-                cidr_or_host: r.cidr_or_host.clone(),
-                ports: r.ports.clone(),
-                organization_ids: Vec::new(),
-                note: None,
-            })
-            .collect();
+        let allowlist: Vec<AllowEntry> = self.egress_allowlist.iter().map(Into::into).collect();
         let target = Target {
             runner,
             org_id: &self.organization_id,
@@ -200,10 +160,7 @@ mod tests {
         );
         // Encrypted for that node only.
         let other = ProviderTestRequest::open(&jwe, &NodeKey::from_token("lgw_node_other"));
-        assert!(matches!(
-            other,
-            Err(OpenError::Jwe(SecretsError::NotRecipient))
-        ));
+        assert!(matches!(other, Err(SecretsError::NotRecipient)));
     }
 
     #[test]
@@ -220,7 +177,7 @@ mod tests {
         let mut bad = request();
         bad.base_url = None; // a self-hosted family needs an address
         let err = ProviderTestRequest::open(&bad.seal("node_a0000001", &key), &key).unwrap_err();
-        assert!(matches!(err, OpenError::Malformed(_)), "{err}");
+        assert!(matches!(err, SecretsError::Malformed(_)), "{err}");
         let mut bad = request();
         bad.connect_ms = 1;
         bad.credential = Some("secret-in-error".into());

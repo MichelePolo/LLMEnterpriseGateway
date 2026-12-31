@@ -312,7 +312,7 @@ pub async fn create(
 }
 
 /// The row of a server, locked when `lock`: who changes a server or its catalog holds it.
-pub(super) async fn fetch(
+pub(crate) async fn fetch(
     conn: &mut PgConnection,
     org_id: &str,
     server_id: &str,

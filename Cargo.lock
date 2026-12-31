@@ -2162,6 +2162,7 @@ dependencies = [
  "lgw-dialect-chat",
  "lgw-guardrails",
  "lgw-mcp",
+ "lgw-mcp-client",
  "lgw-policy",
  "lgw-provider-probe",
  "lgw-spi",
@@ -2277,6 +2278,7 @@ dependencies = [
  "lgw-dialect-responses",
  "lgw-egress",
  "lgw-guardrails",
+ "lgw-mcp-client",
  "lgw-policy",
  "lgw-provider-probe",
  "lgw-spi",
@@ -2328,6 +2330,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "lgw-mcp-client"
+version = "0.16.1"
+dependencies = [
+ "axum",
+ "lgw-adapter-common",
+ "lgw-config",
+ "lgw-egress",
+ "lgw-mcp",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
 name = "lgw-policy"
 version = "0.16.1"
 dependencies = [
@@ -2343,14 +2360,12 @@ name = "lgw-provider-probe"
 version = "0.16.1"
 dependencies = [
  "axum",
- "jsonschema",
  "lgw-adapter-bifrost",
  "lgw-config",
  "lgw-egress",
  "reqwest",
  "serde",
  "serde_json",
- "thiserror 2.0.21",
  "tokio",
  "url",
 ]

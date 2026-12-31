@@ -1779,7 +1779,9 @@ paths:
         connection test of a provider (ADR-0035); it also runs by itself once a day. The call
         waits at most 45 seconds. A failed reading is a `200` with `last_read.ok: false` and
         leaves the elements as they were. A reading creates no configuration version, unless
-        the protocol of the server changed.
+        the protocol of the server changed: then the audit event is
+        `mcp_server.protocol_changed`. `409 mcp_server_changed` when the address or the
+        credential changed during the reading, which is then dropped.
       x-required-role: org_admin
       parameters:
         - $ref: '#/components/parameters/TestNodeId'
@@ -6498,7 +6500,7 @@ components:
         actor: {$ref: '#/components/schemas/Actor'}
         action:
           type: string
-          examples: [key.created, key.revoked, provider.updated, payload.read, mcp_server.approved, mcp.denied, member.payload_reader_granted, login.succeeded, config.rolled_back, capability_test.launched, deployment.capabilities_applied]
+          examples: [key.created, key.revoked, provider.updated, payload.read, mcp_server.approved, mcp_server.protocol_changed, mcp.denied, member.payload_reader_granted, login.succeeded, config.rolled_back, capability_test.launched, deployment.capabilities_applied]
         resource:
           type: object
           required: [type]
