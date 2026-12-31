@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.17.0](https://github.com/MichelePolo/LLMEnterpriseGateway/compare/v0.16.1...v0.17.0) (2026-12-31)
+
+
+### Novità
+
+* chiamate ai server MCP dal nodo (fase 9.3) ([#228](https://github.com/MichelePolo/LLMEnterpriseGateway/issues/228)) ([86e5093](https://github.com/MichelePolo/LLMEnterpriseGateway/commit/86e50931e3bfe2d19276f4fd3d7a4b2dda9ac593))
+* console, guida e lgw client per i server MCP (fase 9.3) ([#231](https://github.com/MichelePolo/LLMEnterpriseGateway/issues/231)) ([4f389e9](https://github.com/MichelePolo/LLMEnterpriseGateway/commit/4f389e9932150b7d30ddaf1cde8f61de8e1c56d8))
+* guardrail, limiti ed eventi sulle chiamate MCP (fase 9.3) ([#230](https://github.com/MichelePolo/LLMEnterpriseGateway/issues/230)) ([ad1db36](https://github.com/MichelePolo/LLMEnterpriseGateway/commit/ad1db361d4169252a538d3d6687b21215fe457da))
+* lettura dei cataloghi MCP da un nodo (fase 9.3) ([#227](https://github.com/MichelePolo/LLMEnterpriseGateway/issues/227)) ([a0b744a](https://github.com/MichelePolo/LLMEnterpriseGateway/commit/a0b744abb1314558d937a61349cb23bc7f067c99))
+* regole del gateway MCP e policy sugli strumenti (fase 9.3) ([#224](https://github.com/MichelePolo/LLMEnterpriseGateway/issues/224)) ([e52858b](https://github.com/MichelePolo/LLMEnterpriseGateway/commit/e52858b5a17a309598ab7b736ee3accfbc5e5074))
+* server MCP, catalogo e consumi nel piano di controllo (fase 9.3) ([#226](https://github.com/MichelePolo/LLMEnterpriseGateway/issues/226)) ([3f9b282](https://github.com/MichelePolo/LLMEnterpriseGateway/commit/3f9b28217fae36b680a97b7f2e50f9eb3621218e))
+
+
+### Correzioni
+
+* strumenti in un namespace verso i provider che non lo conoscono ([#229](https://github.com/MichelePolo/LLMEnterpriseGateway/issues/229)) ([290351b](https://github.com/MichelePolo/LLMEnterpriseGateway/commit/290351b4b0988cc50ce87b416d9f068b016d9399))
+
 ## [0.16.1](https://github.com/MichelePolo/LLMEnterpriseGateway/compare/v0.16.0...v0.16.1) (2026-12-31)
 
 
