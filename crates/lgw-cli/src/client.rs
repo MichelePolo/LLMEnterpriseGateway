@@ -120,6 +120,8 @@ pub struct Setup<'a> {
     pub key_file: &'a Path,
     pub models: &'a [Model],
     pub default: &'a Model,
+    /// Names of the MCP servers of the gateway to give to the CLI.
+    pub mcp_servers: &'a [String],
     /// The folder of this CLI's files: `<config-dir>/<cli>`.
     pub folder: &'a Path,
     /// Absolute path of the launcher.
@@ -151,12 +153,20 @@ pub fn render(s: &Setup) -> (Vec<Planned>, Vec<PathBuf>) {
             let settings = s.folder.join("settings.json");
             let home = s.folder.join("home");
             config("settings.json", pretty(&claude_settings(s)));
+            // Written even without servers: a later run must find a file of its own.
+            let mcp = s.folder.join("mcp.json");
+            config("mcp.json", pretty(&claude_mcp(s)));
+            let mcp = if s.mcp_servers.is_empty() {
+                String::new()
+            } else {
+                format!("--mcp-config {} ", sh(&mcp.display().to_string()))
+            };
             dirs.push(home.clone());
             format!(
                 "unset ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN CLAUDE_CODE_OAUTH_TOKEN\n\
                  CLAUDE_CONFIG_DIR={}\n\
                  export CLAUDE_CONFIG_DIR\n\
-                 exec claude --settings {} \"$@\"\n",
+                 exec claude {mcp}--settings {} \"$@\"\n",
                 sh(&home.display().to_string()),
                 sh(&settings.display().to_string()),
             )
@@ -350,6 +360,28 @@ fn claude_settings(s: &Setup) -> Value {
     })
 }
 
+/// The MCP servers of the gateway. The key comes from its file at every connection, so it
+/// is neither here nor in the environment.
+fn claude_mcp(s: &Setup) -> Value {
+    let headers = format!(
+        r#"printf '{{"Authorization":"Bearer %s"}}' "$(cat {})""#,
+        sh(&s.key_file.display().to_string())
+    );
+    let servers = s.mcp_servers.iter().map(|name| {
+        let server = json!({
+            "type": "http",
+            "url": mcp_url(s.url, name),
+            "headersHelper": headers,
+        });
+        (name.clone(), server)
+    });
+    json!({ "mcpServers": servers.collect::<Map<_, _>>() })
+}
+
+fn mcp_url(url: &str, name: &str) -> String {
+    format!("{url}/mcp/{name}")
+}
+
 fn codex_body(s: &Setup) -> String {
     let provider = format!(
         "model_providers.lgw={{name={}, base_url={}, env_key=\"LGW_CLIENT_KEY\", wire_api=\"responses\"}}",
@@ -366,6 +398,12 @@ fn codex_body(s: &Setup) -> String {
         overrides.push(format!(
             "model_auto_compact_token_limit={}",
             u64::from(n) * 9 / 10
+        ));
+    }
+    for name in s.mcp_servers {
+        overrides.push(format!(
+            "mcp_servers.{name}={{url={}, bearer_token_env_var=\"LGW_CLIENT_KEY\"}}",
+            toml_str(&mcp_url(s.url, name)),
         ));
     }
     // The person's saved ChatGPT login is not even read.
@@ -743,22 +781,101 @@ fn base_url(raw: &str, suffix: &str, remedy: &str) -> Result<(String, bool), Fai
     Ok((text, url.scheme() == "http" && !local))
 }
 
-/// `GET <url>/v1/models` with the key.
-pub fn fetch_models(url: &str, key: &Secret) -> Result<Vec<Model>, Failure> {
-    let unreachable = |why: String| {
-        Failure::new(
-            Code::ClientUnreachable,
-            format!("Il gateway {url} {why}."),
-            "Controlla l'URL del gateway e che sia in servizio.",
-        )
-        .with_details(json!({ "url": url }))
-    };
-    let client = Client::builder()
+fn unreachable(url: &str, why: impl std::fmt::Display) -> Failure {
+    Failure::new(
+        Code::ClientUnreachable,
+        format!("Il gateway {url} {why}."),
+        "Controlla l'URL del gateway e che sia in servizio.",
+    )
+    .with_details(json!({ "url": url }))
+}
+
+fn unauthorized(url: &str, status: u16) -> Failure {
+    Failure::new(
+        Code::ClientUnauthorized,
+        format!("Il gateway {url} rifiuta la chiave ({status})."),
+        "La chiave è sbagliata, revocata o scaduta: creane un'altra e scrivila nel file.",
+    )
+}
+
+fn http() -> Result<Client, Failure> {
+    Client::builder()
         .timeout(Duration::from_secs(30))
         .redirect(Policy::none())
         .user_agent(concat!("lgw/", env!("CARGO_PKG_VERSION")))
         .build()
-        .map_err(Failure::internal)?;
+        .map_err(Failure::internal)
+}
+
+/// The rule of the Admin API for the names (`McpServerName` in spec/openapi/admin.yaml).
+/// The name goes into an address, a TOML key and a JSON file.
+fn valid_mcp_name(name: &str) -> bool {
+    let word = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit();
+    name.len() <= 63
+        && name.starts_with(word)
+        && name.ends_with(word)
+        && name.chars().all(|c| word(c) || c == '-' || c == '_')
+        && !name.contains("__")
+}
+
+/// The MCP servers to give to the CLI, each one tried with the key: the gateway answers
+/// `initialize` by itself, without calling the server.
+fn check_mcp_servers(url: &str, key: &Secret, wanted: &[String]) -> Result<Vec<String>, Failure> {
+    if wanted.is_empty() {
+        return Ok(Vec::new());
+    }
+    let client = http()?;
+    let mut servers: Vec<String> = Vec::new();
+    for name in wanted {
+        if servers.contains(name) {
+            continue;
+        }
+        let unknown = || {
+            Failure::new(
+                Code::ClientMcpServerUnknown,
+                format!("Il gateway non ha un server MCP {name} per questa chiave."),
+                "Controlla il nome nella pagina Server MCP della console, che il server sia attivo e assegnato al progetto della chiave. Un gateway senza quella pagina va aggiornato.",
+            )
+            .with_details(json!({ "server": name }))
+        };
+        if !valid_mcp_name(name) {
+            return Err(unknown());
+        }
+        let resp = client
+            .post(mcp_url(url, name))
+            .header(ACCEPT, "application/json, text/event-stream")
+            .bearer_auth(key.expose())
+            .json(
+                &json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
+                    "protocolVersion": "2025-11-25",
+                    "capabilities": {},
+                    "clientInfo": {"name": "lgw", "version": env!("CARGO_PKG_VERSION")},
+                }}),
+            )
+            .send()
+            .map_err(|e| unreachable(url, format!("non risponde ({})", e.without_url())))?;
+        let ours = match resp.status().as_u16() {
+            status @ (401 | 403) => return Err(unauthorized(url, status)),
+            // A gateway older than the MCP servers does not have the address at all.
+            404 | 501 => return Err(unknown()),
+            200 => resp
+                .json::<Value>()
+                .is_ok_and(|v| v["result"]["serverInfo"]["name"] == *name),
+            _ => false,
+        };
+        if !ours {
+            let why = format!("non risponde come previsto a POST /mcp/{name}");
+            return Err(unreachable(url, why));
+        }
+        servers.push(name.clone());
+    }
+    Ok(servers)
+}
+
+/// `GET <url>/v1/models` with the key.
+pub fn fetch_models(url: &str, key: &Secret) -> Result<Vec<Model>, Failure> {
+    let unreachable = |why: String| unreachable(url, why);
+    let client = http()?;
     let resp = client
         .get(format!("{url}/v1/models"))
         .header(ACCEPT, "application/json")
@@ -767,11 +884,7 @@ pub fn fetch_models(url: &str, key: &Secret) -> Result<Vec<Model>, Failure> {
         .map_err(|e| unreachable(format!("non risponde ({})", e.without_url())))?;
     let status = resp.status().as_u16();
     if status == 401 || status == 403 {
-        return Err(Failure::new(
-            Code::ClientUnauthorized,
-            format!("Il gateway {url} rifiuta la chiave ({status})."),
-            "La chiave è sbagliata, revocata o scaduta: creane un'altra e scrivila nel file.",
-        ));
+        return Err(unauthorized(url, status));
     }
     if !resp.status().is_success() {
         return Err(unreachable(format!("risponde {status} a GET /v1/models")));
@@ -897,6 +1010,15 @@ fn configure(
         .map(PathBuf::from)
         .filter(|h| h.is_absolute())
         .ok_or_else(|| Failure::internal("HOME is not set to an absolute path"))?;
+    if !args.mcp_servers.is_empty()
+        && !matches!(args.cli, ClientKind::ClaudeCode | ClientKind::Codex)
+    {
+        return Err(Failure::new(
+            Code::UsageInvalid,
+            format!("--mcp-server non vale per {}.", args.cli.title()),
+            "Toglilo: lgw client configura i server MCP solo per claude-code e codex.",
+        ));
+    }
     let raw_url = match &args.url {
         Some(url) => url.clone(),
         None if dir.has_state() => dir.load_state()?.options.public_url,
@@ -922,6 +1044,7 @@ fn configure(
     }
     let all = fetch_models(&url, &key)?;
     let (models, default) = choose(&all, &args.models, args.default_model.as_deref())?;
+    let mcp_servers = check_mcp_servers(&url, &key, &args.mcp_servers)?;
     for m in &models {
         let message = match m.context_window {
             Some(n) if n >= SMALL_CONTEXT => continue,
@@ -959,6 +1082,7 @@ fn configure(
         key_file: &key_path,
         models: &models,
         default: &default,
+        mcp_servers: &mcp_servers,
         folder: &folder,
         launcher: &launcher_path,
     };
@@ -1019,7 +1143,7 @@ fn configure(
         });
         launcher_path.display().to_string()
     };
-    let result = json!({
+    let mut result = json!({
         "cli": kind.name(),
         "url": url,
         "launcher": launcher_path.display().to_string(),
@@ -1030,6 +1154,9 @@ fn configure(
         "run": run,
         "cli_found": cli_found,
     });
+    if !mcp_servers.is_empty() {
+        result["mcp_servers"] = json!(mcp_servers);
+    }
     let text = format!(
         "{} attraverso il gateway {url}: lancia {run}. Modello di partenza {}, modelli: {}.",
         kind.title(),
@@ -1060,12 +1187,21 @@ mod tests {
     }
 
     fn rendered(kind: ClientKind, models: &[Model]) -> (Vec<Planned>, Vec<PathBuf>) {
+        rendered_with(kind, models, &[])
+    }
+
+    fn rendered_with(
+        kind: ClientKind,
+        models: &[Model],
+        mcp_servers: &[String],
+    ) -> (Vec<Planned>, Vec<PathBuf>) {
         let setup = Setup {
             kind,
             url: "http://127.0.0.1:18080",
             key_file: Path::new("/home/p/lgw-input/key it's"),
             models,
             default: &models[0],
+            mcp_servers,
             folder: Path::new("/home/p/.config/lgw/clients/x"),
             launcher: Path::new("/home/p/.local/bin/x-lgw"),
         };
@@ -1166,6 +1302,64 @@ mod tests {
                 .contains("unset ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN CLAUDE_CODE_OAUTH_TOKEN")
         );
         assert!(launcher.contains("CLAUDE_CONFIG_DIR='/home/p/.config/lgw/clients/x/home'"));
+    }
+
+    #[test]
+    fn mcp_servers_reach_claude_code_and_codex_without_the_key() {
+        let models = [model("big", Some(262_144), true)];
+        let servers = ["github".to_string(), "wiki_2".to_string()];
+        let (files, _) = rendered_with(ClientKind::ClaudeCode, &models, &servers);
+        let mcp: Value = serde_json::from_str(file(&files, "mcp.json")).unwrap();
+        assert_eq!(mcp["mcpServers"].as_object().unwrap().len(), 2);
+        let github = &mcp["mcpServers"]["github"];
+        assert_eq!(github["type"], "http");
+        assert_eq!(github["url"], "http://127.0.0.1:18080/mcp/github");
+        assert_eq!(
+            github["headersHelper"],
+            r#"printf '{"Authorization":"Bearer %s"}' "$(cat '/home/p/lgw-input/key it'\''s')""#
+        );
+        // --mcp-config takes every word up to the next option: never right before "$@".
+        let launcher = &files.last().unwrap().text;
+        assert!(
+            launcher.contains(
+                "exec claude --mcp-config '/home/p/.config/lgw/clients/x/mcp.json' --settings '"
+            ),
+            "{launcher}"
+        );
+
+        let (files, _) = rendered_with(ClientKind::Codex, &models, &servers);
+        let launcher = &files.last().unwrap().text;
+        assert!(launcher.contains(
+            r#"-c 'mcp_servers.wiki_2={url="http://127.0.0.1:18080/mcp/wiki_2", bearer_token_env_var="LGW_CLIENT_KEY"}'"#
+        ), "{launcher}");
+
+        // Without servers the launcher does not mention them.
+        let (files, _) = rendered(ClientKind::ClaudeCode, &models);
+        assert!(!files.last().unwrap().text.contains("mcp"));
+        assert_eq!(
+            serde_json::from_str::<Value>(file(&files, "mcp.json")).unwrap(),
+            json!({"mcpServers": {}})
+        );
+    }
+
+    #[test]
+    fn mcp_server_names_follow_the_rule_of_the_admin_api() {
+        for ok in ["a", "github", "wiki_2", "a-b", &"x".repeat(63)] {
+            assert!(valid_mcp_name(ok), "{ok}");
+        }
+        for bad in [
+            "",
+            "-a",
+            "a_",
+            "a__b",
+            "A",
+            "a/b",
+            "a.b",
+            "a b",
+            &"x".repeat(64),
+        ] {
+            assert!(!valid_mcp_name(bad), "{bad}");
+        }
     }
 
     #[test]
@@ -1342,6 +1536,7 @@ mod tests {
             key_file: &key,
             models: &models,
             default: &models[0],
+            mcp_servers: &[],
             folder: &folder,
             launcher: &launcher,
         };

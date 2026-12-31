@@ -27,6 +27,9 @@ export type PriceList = Schemas['PriceList']
 export type UsageReport = Schemas['UsageReport']
 export type ClientAccess = Schemas['ClientAccess']
 export type CapabilityTest = Schemas['CapabilityTest']
+export type McpServer = Schemas['McpServer']
+export type McpCatalog = Schemas['McpCatalog']
+export type McpElement = Schemas['McpElement']
 
 export const keys = {
   organizations: ['organizations'] as const,
@@ -37,6 +40,8 @@ export const keys = {
   capabilityTests: (org: string, provider: string) => ['org', org, 'capability-tests', provider] as const,
   upstreamModels: (org: string, provider: string) => ['org', org, 'upstream-models', provider] as const,
   models: (org: string) => ['org', org, 'models'] as const,
+  mcpServers: (org: string) => ['org', org, 'mcp-servers'] as const,
+  mcpCatalog: (org: string, server: string) => ['org', org, 'mcp-servers', server, 'catalog'] as const,
   apiKeys: (org: string, project: string) => ['org', org, 'keys', project] as const,
   members: (org: string) => ['org', org, 'members'] as const,
   invitations: (org: string) => ['org', org, 'invitations'] as const,
@@ -102,6 +107,22 @@ export function useProviders(org: string) {
       fetchAll<Provider>((cursor) =>
         call(
           adminApi.GET('/organizations/{org_id}/providers', {
+            params: { path: { org_id: org }, query: { limit: PAGE, cursor } },
+          }),
+        ),
+      ),
+  })
+}
+
+/** The MCP servers of the organization; only its administrators may read them. */
+export function useMcpServers(org: string, enabled = true) {
+  return useQuery({
+    queryKey: keys.mcpServers(org),
+    enabled,
+    queryFn: () =>
+      fetchAll<McpServer>((cursor) =>
+        call(
+          adminApi.GET('/organizations/{org_id}/mcp-servers', {
             params: { path: { org_id: org }, query: { limit: PAGE, cursor } },
           }),
         ),

@@ -40,6 +40,7 @@ from install_check import ADMIN, ROOT, Check, free_port  # noqa: E402
 REPO = "MichelePolo/LLMEnterpriseGateway"
 PROVIDER_KEY = "lgw-guide-check-provider-key-0123456789"
 OIDC_SECRET = "lgw-guide-check-oidc-client-secret-0123456789"
+MCP_KEY = "lgw-guide-check-mcp-credential-0123456789"
 MODEL = "guide-model"
 # A model without tools and without its own context, loaded with the server default.
 CHAT_MODEL = "guide-chat"
@@ -53,9 +54,10 @@ MAX_CONTEXT = 131072
 # to the provider.
 PAGES = ["installazione.md", "primo-avvio.md", "provider.md", "in-locale.md",
          "chiavi-e-client.md", "cli.md", "accesso.md", "listini-e-budget.md", "guardrail.md",
-         "url-pubblico-e-tls.md", "aggiornamento.md", "diagnosi.md", "backup-e-ripristino.md", "disinstallazione.md"]
+         "mcp.md", "url-pubblico-e-tls.md", "aggiornamento.md", "diagnosi.md", "backup-e-ripristino.md", "disinstallazione.md"]
 # The markers whose block the script replaces with its own values.
-REPLACED = {"scelte", "ollama", "provider", "prezzi", "versione", "nuove-scelte", "cli"}
+REPLACED = {"scelte", "ollama", "provider", "prezzi", "versione", "nuove-scelte", "cli",
+            "mcp", "approvati"}
 
 
 class Releases(http.server.ThreadingHTTPServer):
@@ -177,6 +179,26 @@ class ProviderHandler(http.server.BaseHTTPRequestHandler):
                      "usage": {"prompt_tokens": 5, "completion_tokens": 1, "total_tokens": 6}})
 
 
+class McpHandler(ProviderHandler):
+    """An MCP server of the 2026-07-28 protocol with two tools; it wants its credential."""
+
+    def do_POST(self):
+        body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
+        self.server.seen.append(body.get("method"))  # type: ignore[attr-defined]
+        if self.headers.get("Authorization") != f"Bearer {MCP_KEY}":
+            return self.answer({"error": "unauthorized"}, 401)
+        result = {
+            "server/discover": {"supportedVersions": ["2026-07-28"], "capabilities": {"tools": {}}},
+            "tools/list": {"tools": [
+                {"name": name, "description": f"Prova: {name}.", "inputSchema": {"type": "object"},
+                 "annotations": {"readOnlyHint": name == "leggi"}} for name in ("cancella", "leggi")]},
+        }.get(body.get("method"))
+        reply = {"jsonrpc": "2.0", "id": body.get("id")}
+        if result is None:
+            return self.answer({**reply, "error": {"code": -32601, "message": "Method not found"}}, 404)
+        self.answer({**reply, "result": {**result, "resultType": "complete"}})
+
+
 def blocks(page: pathlib.Path) -> list[tuple[str | None, str]]:
     """The `sh` blocks of a page, each with the name of its `<!-- prova: ... -->` marker."""
     found, marker, lines, inside = [], None, [], False
@@ -201,7 +223,9 @@ class Guide(Check):
         super().__init__(cp_image, gw_image)
         self.releases = Releases()
         self.provider = Provider()
-        for server in (self.releases, self.provider):
+        self.mcp = http.server.ThreadingHTTPServer(("127.0.0.1", 0), McpHandler)
+        self.mcp.seen = []  # type: ignore[attr-defined]
+        for server in (self.releases, self.provider, self.mcp):
             threading.Thread(target=server.serve_forever, daemon=True).start()
         self.home = self.tmp / "home"
         self.target = "guide-check"
@@ -233,6 +257,13 @@ class Guide(Check):
                     'PROVIDER="finto"\nFAMILY="ollama"\nNAME="Ollama finto"\n'
                     f'BASE_URL="http://127.0.0.1:{port}"\nON_PREMISES=""\n'
                     f'ALLOW_HOST="127.0.0.1"\nALLOW_PORT="{port}"\nMODELS="{MODEL}"\nEOF\n')
+        if marker == "mcp":
+            port = self.mcp.server_address[1]
+            return ("cat > ~/lgw-guida/mcp.env <<'EOF'\n"
+                    f'MCP_NAME="attrezzi"\nMCP_URL="http://127.0.0.1:{port}/mcp"\n'
+                    f'MCP_ON_PREMISES="true"\nMCP_ALLOW_HOST="127.0.0.1"\nMCP_ALLOW_PORT="{port}"\nEOF\n')
+        if marker == "approvati":
+            return "echo 'tool leggi' > ~/lgw-guida/mcp-approvati.txt\n"
         if marker == "prezzi":
             return f"cat > ~/lgw-guida/prezzi.txt <<'EOF'\n{MODEL}  1.5  6\nEOF\n"
         if marker == "nuove-scelte":
@@ -478,6 +509,14 @@ class Guide(Check):
         self.check([m["rule"] for m in json.loads(preview)["guardrails"]["matches"]]
                    == ["iban-e-carte"],
                    "guardrail.md: l'anteprima mostra la regola che scatta")
+        catalog = self.named.get("catalogo", "")
+        self.check('"ok":true' in catalog and "tool leggi (new)" in catalog
+                   and "tool cancella (new)" in catalog and '"readOnlyHint":true' in catalog,
+                   "mcp.md: il catalogo del server, con la definizione di ogni strumento")
+        listed, _, status = self.named.get("strumenti", "").strip().rpartition("\n")
+        names = [t["name"] for t in json.loads(listed)["result"]["tools"]] if status == "HTTP 200" else []
+        self.check(names == ["leggi"] and "tools/call" not in self.mcp.seen,
+                   f"mcp.md: dall'URL pubblico si vede solo lo strumento approvato ({status}, {names})")
         reload = json.loads(self.named.get("ricarica") or "{}")
         self.check(reload.get("ok") is True
                    and reload.get("result") == {"certificate_changed": False},
@@ -532,7 +571,7 @@ class Guide(Check):
         while self.new_port == self.port:
             self.new_port = free_port()
         (self.home / "lgw-input").mkdir(parents=True, mode=0o700)
-        for name, value in (("finto-key", PROVIDER_KEY),
+        for name, value in (("finto-key", PROVIDER_KEY), ("mcp-attrezzi-key", MCP_KEY),
                             ("oidc-client-secret", OIDC_SECRET)):
             path = self.home / "lgw-input" / name
             path.write_text(value + "\n")
@@ -564,7 +603,8 @@ class Guide(Check):
                    "prima i dati restano, poi la conferma toglie tutto")
         self.check(self.dir.is_dir() and not any(self.dir.iterdir()),
                    "la cartella dell'installazione resta, vuota")
-        for name, value in (("del provider", PROVIDER_KEY), ("del client OIDC", OIDC_SECRET)):
+        for name, value in (("del provider", PROVIDER_KEY), ("del client OIDC", OIDC_SECRET),
+                            ("del server MCP", MCP_KEY)):
             self.check(not any(value in o for o in self.outputs),
                        f"il segreto {name} non è mai nelle uscite dei comandi della guida")
         return not self.failures
@@ -572,6 +612,7 @@ class Guide(Check):
     def close(self):
         self.releases.shutdown()
         self.provider.shutdown()
+        self.mcp.shutdown()
         super().close()
 
 

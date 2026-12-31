@@ -24,6 +24,8 @@ const EndpointsPage = lazy(() => import('@/pages/endpoints-page').then((m) => ({
 const ChatPage = lazy(() => import('@/pages/chat/chat-page').then((m) => ({ default: m.ChatPage })))
 const AuditPage = lazy(() => import('@/pages/audit-page').then((m) => ({ default: m.AuditPage })))
 const KeysPage = lazy(() => import('@/pages/keys/keys-page').then((m) => ({ default: m.KeysPage })))
+const McpServerDetailPage = lazy(() => import('@/pages/mcp/mcp-server-detail-page').then((m) => ({ default: m.McpServerDetailPage })))
+const McpServersPage = lazy(() => import('@/pages/mcp/mcp-servers-page').then((m) => ({ default: m.McpServersPage })))
 const ModelsPage = lazy(() => import('@/pages/models/models-page').then((m) => ({ default: m.ModelsPage })))
 const OrganizationsPage = lazy(() => import('@/pages/organizations/organizations-page').then((m) => ({ default: m.OrganizationsPage })))
 const PoliciesPage = lazy(() => import('@/pages/policies/policies-page').then((m) => ({ default: m.PoliciesPage })))
@@ -50,6 +52,8 @@ export function AppRoutes() {
             <Route path="providers" element={<ProvidersPage />} />
             <Route path="providers/:providerId" element={<ProviderDetailPage />} />
             <Route path="models" element={<ModelsPage />} />
+            <Route path="mcp-servers" element={<McpServersPage />} />
+            <Route path="mcp-servers/:serverId" element={<McpServerDetailPage />} />
             <Route path="keys" element={<KeysPage />} />
             <Route path="endpoints" element={<EndpointsPage />} />
             <Route path="observability" element={<ObservabilityPage />} />

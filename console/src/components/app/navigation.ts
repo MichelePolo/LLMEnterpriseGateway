@@ -12,10 +12,11 @@ import {
   Settings,
   ShieldCheck,
   Users,
+  Wrench,
   type LucideIcon,
 } from 'lucide-react'
 
-/** Navigation keys double as i18n keys under `nav.` and as route paths. */
+/** Navigation keys double as i18n keys under `nav.`. */
 export type NavKey =
   | 'overview'
   | 'chat'
@@ -25,6 +26,7 @@ export type NavKey =
   | 'endpoints'
   | 'providers'
   | 'models'
+  | 'mcpServers'
   | 'policies'
   | 'usage'
   | 'observability'
@@ -54,6 +56,7 @@ export const NAV_SECTIONS: { key: 'gateway' | 'governance'; items: NavItem[] }[]
       { key: 'chat', path: '/chat', icon: MessagesSquare, requires: 'chat' },
       { key: 'providers', path: '/providers', icon: Server, requires: 'orgAdmin' },
       { key: 'models', path: '/models', icon: Boxes, requires: 'reader' },
+      { key: 'mcpServers', path: '/mcp-servers', icon: Wrench, requires: 'orgAdmin' },
       { key: 'keys', path: '/keys', icon: KeyRound, requires: 'reader' },
       { key: 'endpoints', path: '/endpoints', icon: Plug },
       { key: 'usage', path: '/usage', icon: ChartColumn, requires: 'reader' },

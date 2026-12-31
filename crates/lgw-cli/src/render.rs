@@ -280,8 +280,9 @@ fn scalar(value: &Value) -> String {
     value.to_string()
 }
 
-/// The Caddyfile. `/v1/*`, the inference API, goes to the node of a ready slot; the rest
-/// (console, Admin API, distribution) to the control plane.
+/// The Caddyfile. `/v1/*`, the inference API, and `/mcp/*`, the MCP servers (ADR-0064), go
+/// to the node of a ready slot; the rest (console, Admin API, distribution) to the control
+/// plane.
 ///
 /// Caddy does not decide whom to trust (ADR-0047): it puts the address that connects to
 /// it at the end of `X-Forwarded-For` and of `Forwarded`, and the control plane reads the
@@ -329,7 +330,8 @@ pub fn caddyfile(state: &State) -> String {
          \trequest_header @caller_v4 +Forwarded \"for={{remote_host}}\"\n\
          \t@caller_v6 remote_ip ::/0\n\
          \trequest_header @caller_v6 +Forwarded `for=\"[{{remote_host}}]\"`\n\
-         \thandle /v1/* {{\n\
+         \t@node path /v1/* /mcp/*\n\
+         \thandle @node {{\n\
          \t\t# Both slots: only the ready one gets requests (ADR-0043).\n\
          \t\treverse_proxy {gw_a} {gw_b} {{\n\
          \t\t\tlb_policy first\n\
@@ -537,6 +539,9 @@ mod tests {
         assert!(off.contains("\nhttp://:47080 {\n"), "{off}");
         assert!(off.contains("reverse_proxy 127.0.0.1:47082 127.0.0.1:47083 {"));
         assert!(off.contains("\t\treverse_proxy 127.0.0.1:47081\n"));
+        // Both APIs of the clients go to the node: without its line, `/mcp/{name}` would
+        // answer from the control plane.
+        assert!(off.contains("\t@node path /v1/* /mcp/*\n\thandle @node {\n"));
         assert!(
             off.contains("\tadmin unix//run/caddy-admin.sock\n"),
             "{off}"
@@ -580,7 +585,7 @@ mod tests {
         }
         let site = caddy.find("\nhttp://:47080 {").unwrap();
         let header = caddy.find("\trequest_header -X-Forwarded-Host").unwrap();
-        assert!(site < header && header < caddy.find("\thandle /v1/*").unwrap());
+        assert!(site < header && header < caddy.find("\thandle @node").unwrap());
     }
 
     #[test]

@@ -46,6 +46,10 @@ const TEMPLATES = {
     '// Al massimo 8192 token in uscita per richiesta\nforbid (principal, action, resource)\n  when { context has max_output_tokens && context.max_output_tokens > 8192 };',
   localLogprobs:
     '// I logprobs solo verso i modelli ospitati in casa\nforbid (principal, action == Lgw::Action::"infer", resource)\n  when { context.extra_fields.contains("logprobs") && !resource.local };',
+  mcpTool:
+    '// Il progetto non può usare questo strumento\nforbid (principal in Lgw::Project::"{project}", action == Lgw::Action::"call_tool", resource)\n  when { resource.server == "github" && resource.name == "delete_repository" };',
+  mcpRemote:
+    '// Nessuno strumento dei server MCP fuori casa\nforbid (principal, action == Lgw::Action::"call_tool", resource)\n  unless { resource.local };',
 } as const
 type Template = keyof typeof TEMPLATES
 
@@ -112,6 +116,9 @@ function PolicyForm({ orgId, policy, names, onDone }: { orgId: string; policy?: 
         )
       ).data,
   })
+
+  const targets = validation.data?.applies_to ?? []
+  const applies = targets.length > 1 ? 'both' : targets[0]
 
   const insert = (template: Template) => {
     const text = TEMPLATES[template].replaceAll('{project}', project)
@@ -212,6 +219,7 @@ function PolicyForm({ orgId, policy, names, onDone }: { orgId: string; policy?: 
               <p className="text-success-subtle-foreground flex items-center gap-1.5">
                 <CircleCheck aria-hidden className="size-3.5" />
                 {t('policies.editor.valid', { count: validation.data.rules })}
+                {applies && <span className="text-muted-foreground">{t(`policies.editor.appliesTo.${applies}`)}</span>}
               </p>
             ) : (
               <p className="text-muted-foreground">{t('policies.editor.checking')}</p>

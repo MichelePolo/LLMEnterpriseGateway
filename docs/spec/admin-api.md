@@ -79,8 +79,7 @@ Il piano di controllo implementa tutto il contratto tranne queste operazioni, ch
 
 - diff e rollback delle versioni (`config/versions/{version}/diff`, `.../rollback`), della
   [fase 10.1](../roadmap.md#fase-101-versioni-e-rollback-della-configurazione);
-- export e import (`config/export`, `config/import`), senza ancora una fase;
-- server MCP e chiamate MCP, della [fase 9.3](../roadmap.md#fase-93-gateway-mcp), in corso.
+- export e import (`config/export`, `config/import`), senza ancora una fase.
 
 Note sull'implementazione:
 

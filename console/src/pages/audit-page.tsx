@@ -15,6 +15,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { NativeSelect } from '@/components/ui/native-select'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import { definitionText, visible } from '@/lib/definition'
 import { useFormat } from '@/lib/format'
 import { RESOURCE_TYPES, useResourceName } from '@/lib/resources'
 
@@ -141,6 +142,12 @@ export function AuditPage() {
                       <TableCell className="font-mono text-xs">
                         {e.action}
                         {e.reason && <div className="text-muted-foreground font-sans italic">{e.reason}</div>}
+                        {e.details && Object.keys(e.details).length > 0 && (
+                          <details className="mt-1 max-w-md">
+                            <summary className="text-muted-foreground cursor-pointer font-sans">{t('audit.details')}</summary>
+                            <pre className="mt-1 max-h-64 overflow-auto whitespace-pre-wrap wrap-anywhere">{visible(definitionText(e.details))}</pre>
+                          </details>
+                        )}
                       </TableCell>
                       <TableCell className="text-xs">
                         <div>{resourceName(e.resource.type)}</div>

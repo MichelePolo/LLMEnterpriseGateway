@@ -15,7 +15,7 @@ pubblico, chi lo implementa è sostituibile.
 | Configurazione | JSON Schema; export/import YAML/JSON previsti nell'Admin API, non ancora nel codice | Diff, rollback, copia tra ambienti |
 | Storage | SQL standard (PostgreSQL) dietro le interfacce del ledger e dei payload | Database intercambiabile; l'object storage S3-compatibile verrà se servirà |
 | Segreti | Interfaccia astratta verso secret manager | Oggi cifrati nel database con una chiave derivata dalla chiave master; Vault, KMS cloud o secret Kubernetes dopo |
-| Strumenti per agent | MCP, versione 2026-07-28 e tre precedenti ([mcp.md](../spec/mcp.md), in corso nella [fase 9.3](../roadmap.md#fase-93-gateway-mcp)) | Il gateway può diventare anche gateway di tool |
+| Strumenti per agent | MCP, versione 2026-07-28 e tre precedenti ([mcp.md](../spec/mcp.md)) | Il gateway è anche gateway di strumenti |
 | Deploy | Immagini OCI, manifest dichiarativi | Compose oggi, scritto da `lgw`; le stesse immagini girano su Kubernetes o in cloud |
 
 ## I quattro punti di estensione

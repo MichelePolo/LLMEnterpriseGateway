@@ -469,6 +469,13 @@ pub struct ClientArgs {
     pub default_model: Option<String>,
 
     #[arg(
+        long = "mcp-server",
+        value_name = "NOME",
+        help = "Un server MCP del gateway da dare alla CLI (ripetibile); solo per claude-code e codex"
+    )]
+    pub mcp_servers: Vec<String>,
+
+    #[arg(
         long,
         value_name = "CARTELLA",
         help = "Dove scrivere il lanciatore; predefinita ~/.local/bin"

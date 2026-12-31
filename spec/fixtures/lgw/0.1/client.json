@@ -1,5 +1,5 @@
 {
-  "schema_version": "0.1.2",
+  "schema_version": "0.1.7",
   "ok": true,
   "command": "client",
   "lgw_version": "0.4.0",
@@ -15,8 +15,10 @@
       {"name": "qwen4:64k", "context_window": 65536, "tools": true, "reasoning": true, "vision": true},
       {"name": "agility:latest", "context_window": 262144, "tools": true, "reasoning": true, "vision": false}
     ],
+    "mcp_servers": ["github"],
     "files": [
       {"path": "/home/persona/.config/lgw/clients/claude-code/settings.json", "changed": true},
+      {"path": "/home/persona/.config/lgw/clients/claude-code/mcp.json", "changed": true},
       {"path": "/home/persona/.config/lgw/clients/claude-code/.lgw-client", "changed": true},
       {"path": "/home/persona/.local/bin/claude-lgw", "changed": true}
     ],

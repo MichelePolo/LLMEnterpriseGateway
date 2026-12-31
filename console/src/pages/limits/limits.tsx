@@ -30,7 +30,7 @@ type Metric = RateLimit['metric']
 type Period = Schemas['Budget']['period']
 type Effective = Schemas['EffectiveSettings']
 
-const METRICS: Metric[] = ['requests', 'input_tokens', 'output_tokens', 'total_tokens', 'concurrent_requests']
+const METRICS: Metric[] = ['requests', 'input_tokens', 'output_tokens', 'total_tokens', 'concurrent_requests', 'mcp_calls']
 const PERIODS: Period[] = ['day', 'week', 'month']
 const WINDOWS = [1, 60, 3600, 86400]
 const DECIMAL = '[0-9]+(\\.[0-9]{1,10})?'
