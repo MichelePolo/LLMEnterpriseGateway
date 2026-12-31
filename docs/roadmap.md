@@ -2119,7 +2119,8 @@ La 9.3 mette i server MCP dietro lo stesso punto d'accesso.
 **Si parte da:** identità, chiavi, policy Cedar, audit, ledger e credenziali cifrate per
 nodo. Sono tutti pensati per i modelli e vanno estesi agli strumenti.
 
-**Domande per l'ADR:**
+**Domande per l'ADR,** a cui risponde
+l'[ADR-0064](adr/0064-gateway-mcp.md):
 
 - **Il perimetro.** Quale versione del protocollo e quali trasporti; solo strumenti, o anche
   risorse e prompt. L'esecuzione dell'agente resta fuori ([vision.md](vision.md#perimetro)).
@@ -2137,6 +2138,18 @@ nodo. Sono tutti pensati per i modelli e vanno estesi agli strumenti.
 **Criterio di uscita:** Claude Code e Codex usano lo strumento di un server MCP attraverso
 il gateway, con la loro chiave e senza vedere la credenziale del server. Uno strumento
 vietato non compare nell'elenco e non si può chiamare. Ogni chiamata è nel ledger.
+
+**Passi,** una pull request ciascuno. Non si rilascia prima del passo 6: un nodo che chiama gli
+strumenti senza applicare i guardrail darebbe una sicurezza finta.
+
+1. contratti: specifica, OpenAPI, snapshot 0.13, evento, schema Cedar 0.3, casi di prova;
+2. la crate del protocollo, nuovo e vecchio, e le policy sugli strumenti;
+3. il piano di controllo: server, credenziali, catalogo, snapshot, ledger;
+4. la lettura del catalogo da un nodo;
+5. il nodo: elenchi e chiamate;
+6. il nodo: guardrail, limiti ed eventi;
+7. console, guida e `lgw client`;
+8. la prova del criterio di uscita: in CI con un server finto, e con Claude Code e Codex veri.
 
 ## Fase 10: azienda
 
