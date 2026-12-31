@@ -75,7 +75,7 @@ uscire l'elemento dagli elenchi al prossimo snapshot.
 | `invalid_name` | Nome di strumento o prompt fuori da `^[A-Za-z0-9_.-]{1,128}$` |
 | `invalid_schema` | `inputSchema` non è uno schema di tipo `object` |
 | `invalid_parameter_header` | Un `x-mcp-header` che non segue le regole della specifica |
-| `invalid_uri` | Indirizzo senza schema, con spazi o caratteri di controllo, o oltre 2048 caratteri |
+| `invalid_uri` | Indirizzo senza schema, con spazi o caratteri di controllo, codificato male o due volte, o oltre 2048 caratteri |
 | `unsupported_template` | Modello con operatori diversi da `{x}` e `{+x}`, con due variabili attaccate, con la stessa variabile due volte o senza uno schema scritto per intero |
 | `too_large` | Definizione oltre 64 KiB |
 | `duplicate` | Chiave ripetuta nello stesso elenco |
@@ -100,6 +100,10 @@ una volta, e si rifiuta se:
 - dopo la decodifica c'è ancora una coppia: codificato due volte (`%252F`), non si sa quale
   lettura farà il server;
 - ha caratteri di controllo, `\`, oppure un segmento `.` o `..`.
+
+Un valore di `{+x}` non ha segmenti vuoti: né `a//b`, né `/a`, né `a/`. Unire `/etc/passwd` a una
+cartella porta spesso fuori dalla cartella. Due eccezioni: può cominciare con `schema://`, e con
+una barra se nel modello lo precede solo lo schema (`file://{+path}`).
 
 Il server riceve l'indirizzo come l'ha scritto il client. Il controllo limita che cosa si può
 chiedere, non sostituisce quello del server: se per il server `SEGRETA.md` e `segreta.md` sono
@@ -239,9 +243,10 @@ Azioni `call_tool`, `read_resource` e `get_prompt` dello
 Ognuna sta dentro un `McpServer`. Il contesto ha `hour` e `weekday`. Per un modello di indirizzo
 `uri` è il modello negli elenchi e l'indirizzo vero nella lettura.
 
-Un indirizzo si può scrivere in più modi: `segreta.md` e `segret%61.md` sono lo stesso. Le regole
-si valutano sull'indirizzo com'è arrivato e su quello decodificato, e un divieto su uno dei due
-basta. Una risorsa vietata non si legge nemmeno attraverso un modello che la comprende.
+Un indirizzo si può scrivere in più modi: `segreta.md` e `segret%61.md` sono lo stesso. `uri` è
+sempre quello decodificato, e nelle regole si scrive così: `a b.md`. Una regola su `uri` con
+`a%20b.md` non fermerebbe nulla, quindi non è valida. Una risorsa vietata non si legge nemmeno
+attraverso un modello che la comprende.
 
 Una regola si controlla con lo schema completo e poi, se non passa, con la sola parte dei
 modelli: in quel caso è valida e vale solo per i modelli. `applies_to` dell'Admin API lo dice.

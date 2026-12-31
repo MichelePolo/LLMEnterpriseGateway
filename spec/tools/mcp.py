@@ -13,7 +13,7 @@ spec/fixtures/mcp/0.1/vectors.json, which spec/tools/validate_documents.py repla
   outbound(server, body)             -> what the node sends to a server of the new protocol
 
 `server` is an entry of `mcp_servers` of the snapshot; `forbidden` holds the names and the
-addresses that the policies and the guardrails take away from the key.
+decoded addresses that the policies and the guardrails take away from the key.
 """
 import base64
 import json
@@ -77,11 +77,6 @@ def readable(uri):
     return None if re.search(r"%[0-9A-Fa-f]{2}", text) else text
 
 
-def forms(uri):
-    """The writings of an address the policies look at: as it came and decoded."""
-    return {uri, readable(uri) or uri}
-
-
 def matches(template, uri):
     parts = parse_template(template)
     text = readable(uri)
@@ -92,15 +87,25 @@ def matches(template, uri):
         return False
     if any(s in (".", "..") for s in re.split(r"[/?#]", text)):
         return False
-    pattern = ""
-    for part in parts:
+    pattern, paths = "", []
+    for n, part in enumerate(parts):
         if isinstance(part, str):
             pattern += re.escape(part)
         elif part[0] == "+":
-            pattern += r"[^?#]+"
+            pattern += r"([^?#]+)"
+            # Only after a bare `scheme://` a value may start with `/`.
+            paths.append(re.fullmatch(r"[A-Za-z][A-Za-z0-9+.-]*://", parts[n - 1]) is not None)
         else:
             pattern += r"(?:(?!%2[Ff])[^/?#])+"
-    return re.fullmatch(pattern, uri) is not None
+    m = re.fullmatch(pattern, uri)
+    return m is not None and all(solid(readable(v), rooted) for v, rooted in zip(m.groups(), paths))
+
+
+def solid(path, rooted):
+    """No empty segment: `a//b`, `/a` and `a/` are other writings of `a/b` and `a`, and joining
+    `/a` to a folder leaves the folder. An address may start with its `scheme://`."""
+    path = re.sub(r"^[A-Za-z][A-Za-z0-9+.-]*://", "", path)
+    return all((path.removeprefix("/") if rooted else path).split("/"))
 
 
 # ----------------------------------------------------------------------- header values
@@ -190,11 +195,11 @@ def problem(kind, definition):
             return "invalid_parameter_header"
     if kind == "resource":
         uri = definition.get("uri", "")
-        if not well_formed(uri) or not re.match(r"[A-Za-z][A-Za-z0-9+.-]*:", uri):
+        if not well_formed(uri) or readable(uri) is None or not re.match(r"[A-Za-z][A-Za-z0-9+.-]*:", uri):
             return "invalid_uri"
     if kind == "resource_template":
         template = definition.get("uriTemplate", "")
-        if not well_formed(template):
+        if not well_formed(template) or readable(template) is None:
             return "invalid_uri"
         if parse_template(template) is None:
             return "unsupported_template"
@@ -238,7 +243,7 @@ def find(server, method, params):
 
 def visible(server, forbidden):
     """The server without the elements the key may not use."""
-    return {**server, **{member: [i for i in server.get(member, []) if not forms(i[key]) & forbidden]
+    return {**server, **{member: [i for i in server.get(member, []) if readable(i[key]) not in forbidden]
                          for member, _, key in LISTS.values()}}
 
 
@@ -268,7 +273,7 @@ def answer(server, http_method, headers, body, forbidden=()):
     # What is forbidden stays forbidden under another writing and through a template.
     key = params.get(CALLS.get(method))
     allowed = visible(server, forbidden)
-    if isinstance(key, str) and forms(key) & forbidden:
+    if isinstance(key, str) and readable(key) in forbidden:
         allowed = {**allowed, "tools": [], "prompts": [], "resources": [], "resource_templates": []}
     server = allowed
     if META + "protocolVersion" in meta or version == MODERN:

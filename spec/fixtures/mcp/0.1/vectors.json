@@ -544,6 +544,33 @@
     "name": "è"
    },
    "problem": "invalid_name"
+  },
+  {
+   "name": "risorsa codificata due volte",
+   "kind": "resource",
+   "definition": {
+    "uri": "file:///docs/a%2520b",
+    "name": "a"
+   },
+   "problem": "invalid_uri"
+  },
+  {
+   "name": "risorsa con una codifica rotta",
+   "kind": "resource",
+   "definition": {
+    "uri": "file:///docs/100%",
+    "name": "a"
+   },
+   "problem": "invalid_uri"
+  },
+  {
+   "name": "modello codificato due volte",
+   "kind": "resource_template",
+   "definition": {
+    "uriTemplate": "file:///a%252Fb/{x}",
+    "name": "a"
+   },
+   "problem": "invalid_uri"
   }
  ],
  "addresses": [
@@ -597,7 +624,8 @@
    "admitted": [
     "file:///docs/a",
     "file:///docs/a/b/c.md",
-    "file:///docs/a%2Fb"
+    "file:///docs/a%2Fb",
+    "file:///docs/https://x.example.com/a"
    ],
    "refused": [
     "file:///docs/",
@@ -608,7 +636,15 @@
     "file:///docs/a%252Fb",
     "file:///docs/a%5C..%5Cb",
     "file:///docs/a%3Fx=1",
-    "file:///docs/a%23x"
+    "file:///docs/a%23x",
+    "file:///docs//etc/passwd",
+    "file:///docs/%2Fetc/passwd",
+    "file:///docs/a//b",
+    "file:///docs/a%2F/b",
+    "file:///docs/a/",
+    "file:///docs/a%2F",
+    "file:///docs/https:///a",
+    "file:///docs/https://x.example.com//a"
    ]
   },
   {
@@ -630,6 +666,19 @@
    "refused": [
     "https://xaexample.com/v1.0/7",
     "https://x.example.com/v1a0/7"
+   ]
+  },
+  {
+   "template": "file://{+path}",
+   "admitted": [
+    "file:///home/a.md",
+    "file://server/a.md"
+   ],
+   "refused": [
+    "file:///",
+    "file:////etc/passwd",
+    "file:///home//a.md",
+    "file:///home/"
    ]
   }
  ],
@@ -2809,24 +2858,24 @@
    }
   },
   {
-   "name": "vietato: la regola scritta come l'indirizzo codificato",
+   "name": "vietato: l'indirizzo decodificato vale per ogni scrittura",
    "server": "github",
    "forbidden": [
-    "file:///docs/a%20b.md"
+    "file:///docs/a b.md"
    ],
    "request": {
     "method": "POST",
     "headers": {
      "MCP-Protocol-Version": "2026-07-28",
      "Mcp-Method": "resources/read",
-     "Mcp-Name": "file:///docs/a%20b.md"
+     "Mcp-Name": "file:///docs/%61%20b.md"
     },
     "body": {
      "jsonrpc": "2.0",
      "id": 1,
      "method": "resources/read",
      "params": {
-      "uri": "file:///docs/a%20b.md",
+      "uri": "file:///docs/%61%20b.md",
       "_meta": {
        "io.modelcontextprotocol/protocolVersion": "2026-07-28",
        "io.modelcontextprotocol/clientCapabilities": {}

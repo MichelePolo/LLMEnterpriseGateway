@@ -132,7 +132,7 @@
             "type": "string"
           },
           "forbidden": {
-            "description": "Nomi e indirizzi che policy e guardrail tolgono alla chiave.",
+            "description": "Nomi e indirizzi, decodificati, che policy e guardrail tolgono alla chiave.",
             "type": "array",
             "items": {
               "type": "string"
