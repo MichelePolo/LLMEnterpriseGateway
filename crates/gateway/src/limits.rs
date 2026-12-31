@@ -432,11 +432,20 @@ fn win_key(scope: &Scope, metric: RateMetric, window: u64, now: i64) -> WinKey {
     }
 }
 
-/// The rate limits an inference request is checked against: calls to MCP servers have
-/// their own (ADR-0064).
-fn of_inference(set: &LimitSet) -> impl Iterator<Item = &RateLimit> {
-    let limits = set.rate_limits.iter();
-    limits.filter(|r| r.metric != RateMetric::McpCalls)
+/// What an admission counts. Calls to MCP servers have a limit of their own and are in no
+/// other (ADR-0064).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Counted {
+    Inference,
+    McpCall,
+}
+
+impl Counted {
+    /// The rate limits it is checked against.
+    fn limits(self, set: &LimitSet) -> impl Iterator<Item = &RateLimit> {
+        let limits = set.rate_limits.iter();
+        limits.filter(move |r| (r.metric == RateMetric::McpCalls) == (self == Self::McpCall))
+    }
 }
 
 /// The rate limits of the chain as checks for the store, each with its level and limit.
@@ -446,11 +455,12 @@ fn to_ask(
     inner: &mut Inner,
     sets: &[(Scope, &LimitSet)],
     now: i64,
+    what: Counted,
 ) -> Vec<(Check, Scope, RateLimit)> {
     let mut needed = false;
     let mut asked = Vec::new();
     for (scope, set) in sets {
-        for r in of_inference(set) {
+        for r in what.limits(set) {
             let key = || window_key(&win_key(scope, r.metric, r.window_seconds, now));
             let check = match r.metric {
                 RateMetric::ConcurrentRequests => {
@@ -460,7 +470,7 @@ fn to_ask(
                         limit: r.limit,
                     }
                 }
-                RateMetric::Requests => {
+                RateMetric::Requests | RateMetric::McpCalls => {
                     needed = true;
                     Check::Requests {
                         key: key(),
@@ -682,12 +692,36 @@ impl Limiter {
         key: &ApiKey,
         now: i64,
     ) -> Result<Arc<Admission>, CanonicalError> {
+        self.count(snapshot, key, now, Counted::Inference).await
+    }
+
+    /// Checks the `mcp_calls` limits of the key's chain and counts a call to an MCP server.
+    /// The store has its part as in [`Limiter::admit`]; the budgets do not look at calls.
+    pub async fn admit_mcp_call(
+        self: &Arc<Self>,
+        snapshot: &Snapshot,
+        key: &ApiKey,
+        now: i64,
+    ) -> Result<(), CanonicalError> {
+        let counted = self.count(snapshot, key, now, Counted::McpCall).await;
+        counted.map(|_| ())
+    }
+
+    async fn count(
+        self: &Arc<Self>,
+        snapshot: &Snapshot,
+        key: &ApiKey,
+        now: i64,
+        what: Counted,
+    ) -> Result<Arc<Admission>, CanonicalError> {
+        let budgets = what == Counted::Inference;
+        let spend = chain(key).into_iter().filter(|_| budgets);
         let mut admission = Admission {
             limiter: self.clone(),
             concurrent: Vec::new(),
             lease: None,
             token_windows: Vec::new(),
-            spend: chain(key).into_iter().map(|scope| (scope, None)).collect(),
+            spend: spend.map(|scope| (scope, None)).collect(),
             observed: AtomicBool::new(false),
         };
         let sets: Vec<(Scope, &LimitSet)> = chain(key)
@@ -702,15 +736,15 @@ impl Limiter {
         // the node knows is the whole decision.
         let (store, asked) = {
             let mut inner = self.lock();
-            self.check(&mut inner, &sets, &mut admission.spend, now, true)?;
+            self.check(&mut inner, &sets, &mut admission.spend, now, what, budgets)?;
             let asked = self
                 .asking(now)
-                .map(|store| (store, to_ask(&mut inner, &sets, now)))
+                .map(|store| (store, to_ask(&mut inner, &sets, now, what)))
                 .filter(|(_, asked)| !asked.is_empty());
             match asked {
                 Some(a) => a,
                 None => {
-                    self.take(&mut inner, &sets, &mut admission, now, None);
+                    self.take(&mut inner, &sets, &mut admission, now, what, None);
                     return Ok(Arc::new(admission));
                 }
             }
@@ -751,8 +785,8 @@ impl Limiter {
             // The node decides with its own counts, as without a store. Other requests
             // may have been admitted meanwhile: check again. The lease asked for is
             // removed from the store, in case the call ran there.
-            self.check(&mut inner, &sets, &mut admission.spend, now, false)?;
-            self.take(&mut inner, &sets, &mut admission, now, None);
+            self.check(&mut inner, &sets, &mut admission.spend, now, what, false)?;
+            self.take(&mut inner, &sets, &mut admission, now, what, None);
             return Ok(Arc::new(admission));
         };
         // Admitted: the lease now belongs to the admission. Refused: none was taken.
@@ -767,7 +801,7 @@ impl Limiter {
         if let Some((_, scope, r)) = verdict.refused.and_then(|i| asked.get(i)) {
             return Err(over(scope, r, now));
         }
-        self.take(&mut inner, &sets, &mut admission, now, Some(seq));
+        self.take(&mut inner, &sets, &mut admission, now, what, Some(seq));
         Ok(Arc::new(admission))
     }
 
@@ -817,6 +851,7 @@ impl Limiter {
         sets: &[(Scope, &LimitSet)],
         spend: &mut [(Scope, Option<String>)],
         now: i64,
+        what: Counted,
         budgets: bool,
     ) -> Result<(), CanonicalError> {
         let store_ok = self.store_ok.load(Ordering::Relaxed);
@@ -824,7 +859,7 @@ impl Limiter {
             if let Some(b) = set.budget.as_ref().filter(|_| budgets) {
                 check_budget(inner, scope, b, spend, now, store_ok)?;
             }
-            for r in of_inference(set) {
+            for r in what.limits(set) {
                 let full = if r.metric == RateMetric::ConcurrentRequests {
                     inner.concurrent.get(scope).copied().unwrap_or(0) >= r.limit
                 } else {
@@ -835,7 +870,7 @@ impl Limiter {
                         .window(scope, r.metric, r.window_seconds, now)
                         .count(store_ok);
                     match r.metric {
-                        RateMetric::Requests => count + 1 > r.limit,
+                        RateMetric::Requests | RateMetric::McpCalls => count + 1 > r.limit,
                         _ => count >= r.limit,
                     }
                 };
@@ -857,17 +892,18 @@ impl Limiter {
         sets: &[(Scope, &LimitSet)],
         admission: &mut Admission,
         now: i64,
+        what: Counted,
         lease: Option<u64>,
     ) {
         let has_store = self.store.get().is_some();
         for (scope, set) in sets {
-            for r in of_inference(set) {
+            for r in what.limits(set) {
                 match r.metric {
                     RateMetric::ConcurrentRequests => {
                         *inner.concurrent.entry(scope.clone()).or_default() += 1;
                         admission.concurrent.push(scope.clone());
                     }
-                    RateMetric::Requests => {
+                    RateMetric::Requests | RateMetric::McpCalls => {
                         let w = inner.window(scope, r.metric, r.window_seconds, now);
                         w.local += 1;
                         if has_store && lease.is_none() {
@@ -1259,6 +1295,43 @@ mod tests {
             units: None,
             source: lgw_canonical::UsageSource::Provider,
         }
+    }
+
+    #[tokio::test]
+    async fn calls_to_mcp_servers_have_a_limit_of_their_own() {
+        let limit = |metric: &str, n: u64| serde_json::json!({"metric": metric, "limit": n, "window_seconds": 60});
+        let snap = snapshot(serde_json::json!([
+            {"level": "key", "id": "key_example0001", "organization_id": "org_default01",
+             "rate_limits": [limit("requests", 1), limit("mcp_calls", 2)]},
+            {"level": "project", "id": "prj_default01", "organization_id": "org_default01",
+             "budget": {"amount": "0", "currency": "USD", "period": "day", "on_exhausted": "block", "alert_thresholds": []}},
+        ]));
+        let k = key(&snap);
+        let alone = [Arc::new(Limiter::new())];
+        let (n1, n2) = nodes(&Arc::new(Memory::default()));
+        for limiters in [&alone[..], &[n1, n2][..]] {
+            let mut turns = limiters.iter().cycle();
+            for _ in 0..2 {
+                // The budget is exhausted, and nobody looks at it.
+                let limiter = turns.next().unwrap();
+                limiter.admit_mcp_call(&snap, &k, NOW).await.unwrap();
+            }
+            let limiter = turns.next().unwrap();
+            let e = limiter.admit_mcp_call(&snap, &k, NOW).await.unwrap_err();
+            assert_eq!(e.category, ErrorCategory::RateLimited);
+            assert!(e.message.contains("2 chiamate MCP"), "{}", e.message);
+            assert!((1..=60).contains(&e.retry_after.unwrap()));
+            let next = limiter.admit_mcp_call(&snap, &k, NOW + 60).await;
+            assert!(next.is_ok());
+        }
+        let snap = snapshot(serde_json::json!([
+            {"level": "key", "id": "key_example0001", "organization_id": "org_default01",
+             "rate_limits": [limit("requests", 1), limit("mcp_calls", 1)]},
+        ]));
+        let limiter = Arc::new(Limiter::new());
+        limiter.admit_mcp_call(&snap, &k, NOW).await.unwrap();
+        assert!(limiter.admit(&snap, &k, NOW).await.is_ok());
+        assert!(limiter.admit(&snap, &k, NOW).await.is_err());
     }
 
     /// Two nodes sharing one store.

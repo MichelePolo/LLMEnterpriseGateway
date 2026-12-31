@@ -3,10 +3,10 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
-use crate::META;
 use crate::address::{admits, readable};
 use crate::catalog::{Element, Kind, Protocol, Server};
 use crate::header::{annotations, decode, parameter_headers};
+use crate::{META, json_size};
 
 /// How long a client may keep a list, in milliseconds.
 const LIST_TTL_MS: u64 = 60_000;
@@ -36,6 +36,14 @@ pub enum Operation {
 }
 
 impl Operation {
+    /// The member of `params` with what the client gives.
+    fn measured(self) -> &'static str {
+        match self {
+            Self::ReadResource => "uri",
+            _ => "arguments",
+        }
+    }
+
     fn of(method: &str) -> Option<Self> {
         match method {
             "tools/call" => Some(Self::CallTool),
@@ -81,6 +89,16 @@ pub struct Call {
     pub progress_token: Option<Value>,
 }
 
+impl Call {
+    /// Bytes of the arguments, or of the address, in JSON.
+    pub fn request_bytes(&self) -> Option<usize> {
+        match self.operation {
+            Operation::ReadResource => Some(json_size(&self.target)),
+            _ => self.arguments.as_ref().map(json_size),
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum Answer {
     /// A status without a body.
@@ -96,6 +114,8 @@ pub enum Answer {
         operation: Operation,
         /// Key of the approved element, when there is one and `allow` refused it.
         hidden: Option<String>,
+        /// See [`Call::request_bytes`].
+        request_bytes: Option<usize>,
     },
     Call(Box<Call>),
 }
@@ -399,6 +419,7 @@ impl<'a> Request<'a> {
                 era,
                 operation,
                 hidden: hidden.map(str::to_string),
+                request_bytes: self.params.get(operation.measured()).map(json_size),
             };
         };
         let bad = if modern { 400 } else { 200 };

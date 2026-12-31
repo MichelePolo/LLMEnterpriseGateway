@@ -7,6 +7,9 @@
 //! On a response, before the client has it: [`check`] leaves in the record the rules that
 //! look at responses; a complete one goes through [`check_response`], a stream through the
 //! interceptor its [`crate::pipeline::StreamMeter`] opens.
+//!
+//! On a call to an MCP server, [`check_mcp`]: its parameters before it leaves, its result
+//! before the client has it.
 
 use std::sync::LazyLock;
 
@@ -99,6 +102,27 @@ pub async fn check_response(
         ResponseDecision::Continue => Ok(response),
         ResponseDecision::Abort(e) => Err(e),
     }
+}
+
+/// Runs `check` on what goes to an MCP server or comes back, about `bytes` bytes, and gives
+/// it back with what was found. Without a rule on the text of that side nobody reads it.
+/// `Err`: the check could not be made, and the call must not go on.
+pub async fn check_mcp<T: Send + 'static>(
+    rules: &Guardrails,
+    side: FindingSide,
+    bytes: usize,
+    value: T,
+    check: fn(&Guardrails, &T) -> Findings,
+) -> Result<(T, Findings), CanonicalError> {
+    if !rules.reads_text(side) {
+        return Ok((value, Findings::default()));
+    }
+    let rules = rules.clone();
+    let work = async move {
+        let findings = check(&rules, &value);
+        (value, findings)
+    };
+    read(bytes, work).await
 }
 
 /// What the rules want for a request.

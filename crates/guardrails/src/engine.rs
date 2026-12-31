@@ -15,6 +15,7 @@ use lgw_spi::{
     RequestContext, RequestDecision, ResponseDecision, RouteRequest, StreamInterceptor,
 };
 use regex::Regex;
+use serde_json::{Map, Value};
 
 use crate::rule::{self, Check, MAX_RULES, Reason, Rule, RuleError};
 use crate::{Detector, detectors, text};
@@ -133,12 +134,61 @@ impl Guardrails {
         self.rules(side).next().is_some()
     }
 
+    /// Whether a rule looks for something in the text of a side.
+    pub fn reads_text(&self, side: FindingSide) -> bool {
+        self.rules(side).any(|(_, r)| r.check.reads_text())
+    }
+
+    /// What the rules on tools say of a tool of an MCP server, whatever their `on`: the
+    /// gateway runs the call. `name` is the flattened one, `mcp__server__tool`.
+    pub fn check_mcp_tool(&self, name: &str) -> Vec<Finding> {
+        let tool = Tool::new(name, None, None);
+        let every = self.levels.iter();
+        let every = every.flat_map(|l| l.rules.iter().map(|r| (l.level, r)));
+        every
+            .filter(|(_, rule)| tool.forbidden(&rule.check))
+            .map(|(level, rule)| rule.finding(level, FindingSide::Request, 1))
+            .collect()
+    }
+
+    /// What the rules on requests find in the `params` for an MCP server: names and addresses
+    /// as they are, so the caller decodes the address.
+    pub fn check_mcp_request(&self, params: &Map<String, Value>) -> Vec<Finding> {
+        if !self.reads_text(FindingSide::Request) {
+            return Vec::new();
+        }
+        self.count_texts(FindingSide::Request, &text::of_params(params))
+    }
+
+    /// What the rules on responses find in a result of an MCP server, in its error or in a
+    /// notification of progress.
+    pub fn check_mcp_result(&self, result: &Map<String, Value>) -> Findings {
+        if !self.reads_text(FindingSide::Response) {
+            return Findings::default();
+        }
+        let texts = text::of_mcp_result(result);
+        Findings {
+            matches: self.count_texts(FindingSide::Response, &texts.found),
+            unread: texts.unread.into_iter().collect(),
+        }
+    }
+
+    /// The findings of the rules on text of a side.
+    fn count_texts(&self, side: FindingSide, texts: &[text::Text<'_>]) -> Vec<Finding> {
+        let mut counter = Counter::new(texts);
+        let mut findings = Vec::new();
+        for (level, rule) in self.rules(side) {
+            let n = counter.count(&rule.check);
+            if n > 0 {
+                findings.push(rule.finding(level, side, n));
+            }
+        }
+        findings
+    }
+
     /// What the rules on requests find.
     pub fn check_request(&self, request: FilterRequest<'_>) -> Findings {
-        let reads_text = self
-            .rules(FindingSide::Request)
-            .any(|(_, r)| matches!(r.check, Compiled::Detectors(_) | Compiled::Pattern(_)));
-        let texts = if reads_text {
+        let texts = if self.reads_text(FindingSide::Request) {
             text::read(request.dialect, request.body)
         } else {
             text::Texts::default()
@@ -147,22 +197,11 @@ impl Guardrails {
             RouteRequest::Chat(r) => declared_tools(r),
             RouteRequest::Embeddings(_) => Vec::new(),
         };
-        // Two levels often ask for the same detector: it runs once.
-        let mut detected: HashMap<Detector, u64> = HashMap::new();
-        let mut count = |d: Detector| {
-            *detected.entry(d).or_insert_with(|| {
-                let count = |t: &str| detectors::of(d).map(|s| s.find(t).len()).sum();
-                texts.found.iter().map(|t| t.matches(count)).sum()
-            })
-        };
+        let mut counter = Counter::new(&texts.found);
         let mut matches = Vec::new();
         for (level, rule) in self.rules(FindingSide::Request) {
             let n = match &rule.check {
-                Compiled::Detectors(list) => list.iter().map(|d| count(*d)).sum(),
-                Compiled::Pattern(re) => {
-                    let count = |t: &str| re.find_iter(t).count();
-                    texts.found.iter().map(|t| t.matches(count)).sum()
-                }
+                check if check.reads_text() => counter.count(check),
                 check => tools.iter().filter(|t| t.forbidden(check)).count() as u64,
             };
             if n > 0 {
@@ -193,6 +232,45 @@ impl Guardrails {
         self.looks_at(FindingSide::Response)
             .then(|| GuardrailStream::new(self))
     }
+}
+
+/// Counts the matches in some texts. Two levels often ask for the same detector: it runs
+/// once.
+struct Counter<'t> {
+    texts: &'t [text::Text<'t>],
+    detected: HashMap<Detector, u64>,
+}
+
+impl<'t> Counter<'t> {
+    fn new(texts: &'t [text::Text<'t>]) -> Self {
+        let detected = HashMap::new();
+        Self { texts, detected }
+    }
+
+    /// None for a check on tools, which does not look at the text.
+    fn count(&mut self, check: &Compiled) -> u64 {
+        let texts = self.texts;
+        let mut detect = |d: &Detector| {
+            *self.detected.entry(*d).or_insert_with(|| {
+                let count = |t: &str| detectors::of(*d).map(|s| s.find(t).len()).sum();
+                texts.iter().map(|t| t.matches(count)).sum()
+            })
+        };
+        match check {
+            Compiled::Detectors(list) => list.iter().map(&mut detect).sum(),
+            Compiled::Pattern(re) => {
+                let count = |t: &str| re.find_iter(t).count();
+                texts.iter().map(|t| t.matches(count)).sum()
+            }
+            Compiled::Allow(_) | Compiled::Deny(_) => 0,
+        }
+    }
+}
+
+/// The finding that stops a call to an MCP server, the most severe first: a `block`, or a
+/// `local` when the server is not on premises.
+pub fn stops(findings: &[Finding], on_premises: bool) -> Option<&Finding> {
+    worst(findings).filter(|f| f.action == FindingAction::Block || !on_premises)
 }
 
 /// The error of a blocked request or response. It names the rule, never the text.
@@ -237,6 +315,12 @@ fn worst(findings: &[Finding]) -> Option<&Finding> {
         .rev()
         .max_by_key(|f| f.action)
         .filter(|f| f.action > FindingAction::Flag)
+}
+
+impl Compiled {
+    fn reads_text(&self) -> bool {
+        matches!(self, Self::Detectors(_) | Self::Pattern(_))
+    }
 }
 
 impl CompiledRule {
@@ -357,7 +441,7 @@ fn tool_input(kind: InputKind, raw: &str) -> Part<'_> {
 
 /// What a tool of the provider got or gave back. Part 0 is for the arguments of a call that
 /// come in fragments.
-fn payload_parts(payload: &serde_json::Value) -> impl Iterator<Item = (u32, Part<'_>)> {
+fn payload_parts(payload: &Value) -> impl Iterator<Item = (u32, Part<'_>)> {
     let texts = text::of_payload(payload).into_iter();
     (1..).zip(texts.map(|t| Part::Text(t.raw)))
 }

@@ -1,7 +1,7 @@
 # Specifica: gateway MCP
 
-**Stato: contratto 0.1 (fase 9.3), in corso: il nodo serve elenchi e chiamate; guardrail, limiti
-ed eventi arrivano con il passo 6**
+**Stato: contratto 0.1 (fase 9.3), in corso: piano di controllo e nodo sono fatti; mancano console,
+guida e `lgw client`**
 ([ADR-0064](../adr/0064-gateway-mcp.md),
 [definizioni](../../spec/schemas/mcp/0.1/vectors.schema.json),
 [implementazione di riferimento](../../spec/tools/mcp.py),
@@ -311,25 +311,36 @@ Le [regole](guardrails.md) di organizzazione, progetto e chiave valgono anche qu
 
 | | Che cosa leggono |
 | --- | --- |
-| `request` | Ogni stringa e ogni intero di `params` che parte verso il server |
+| `request` | Ogni stringa e ogni intero di `params` che parte verso il server. L'indirizzo di una risorsa si legge decodificato, come nelle policy |
 | `response` | Ogni stringa e ogni intero del risultato, dell'errore del server e delle notifiche di avanzamento |
 
 - `flag` prosegue. `block` ferma. `local` ferma se il server non è `on_premises`.
 - `tools` confronta `mcp__{server}__{strumento}` alla chiamata, qualunque sia il suo `on`. Con
-  `block`, o con `local` e un server fuori casa, lo strumento non compare nell'elenco.
-- Un blocco sul risultato ne ferma tutto. L'azione sul server è già avvenuta.
+  `block`, o con `local` e un server fuori casa, lo strumento non compare nell'elenco, e chiamarlo
+  dà la risposta di uno strumento che non esiste.
+- Un blocco sul risultato ne ferma tutto. L'azione sul server è già avvenuta, e il testo lo dice.
+- Ogni notifica di avanzamento si legge da sola, prima di mandarla. Se una regola la blocca, la
+  chiamata finisce lì e il nodo la annulla.
 - Il contenuto binario si dichiara in `unread`: `image` per le immagini, `document` per audio e
-  `blob`.
+  `blob`. Vale solo dove il protocollo mette i contenuti (`content`, `contents`, `messages`): in
+  `arguments` e in `structuredContent` si legge tutto.
+- Come per i modelli, i nomi dei campi non si leggono, e un testo con una `\` si legge anche con
+  gli escape decodificati.
+- Se il controllo non si può fare, la chiamata non parte o il risultato non arriva:
+  `guardrail_blocked`.
 
 ## Che cosa resta scritto
 
 Un evento `lgw.mcp.called` per ogni chiamata a un server assegnato al progetto
 ([schema](../../spec/schemas/events/0.1/mcp-call.schema.json)), anche rifiutata. Gli elenchi non
-producono eventi.
+producono eventi, e nemmeno una richiesta che non segue il protocollo.
 
 - `item` c'è solo se l'elemento è nel catalogo approvato: un nome inventato può contenere
   qualunque testo. Per una risorsa letta con un modello è il **modello**.
 - Mai argomenti, risultati, indirizzi letti o messaggi del server.
+- Uno strumento tolto dall'elenco da un guardrail o da una policy ha `guardrail_blocked` o
+  `policy`, anche se il client legge che non esiste.
+- `client_aborted` vuol dire che il client se n'è andato: l'azione può essere avvenuta lo stesso.
 - Per ogni policy che ha vietato la chiamata il piano di controllo scrive una voce di audit
   `mcp.denied`, con la chiave come attore.
 

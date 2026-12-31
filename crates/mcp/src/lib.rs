@@ -22,11 +22,31 @@ pub use catalog::{
     valid_server_name,
 };
 pub use header::{decode, encode, may_carry_credential, parameter_headers};
-pub use outbound::{Outbound, call_params, initialize, legacy_request, outbound, own_request};
+pub use outbound::{
+    Outbound, call_params, initialize, legacy_request, outbound, own_request, params_to_check,
+};
 pub use reply::{Delivery, Stop, deliver};
 
 /// Prefix of the `_meta` members reserved by the protocol.
 pub const META: &str = "io.modelcontextprotocol/";
+
+/// The bytes of a value written as JSON.
+pub fn json_size(value: &impl serde::Serialize) -> usize {
+    struct Count(usize);
+    impl std::io::Write for Count {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            self.0 += bytes.len();
+            Ok(bytes.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    let mut count = Count(0);
+    // Counting does not fail.
+    let _ = serde_json::to_writer(&mut count, value);
+    count.0
+}
 
 /// The name the gateway gives as an MCP client.
 pub const CLIENT_NAME: &str = "llm-enterprise-gateway";

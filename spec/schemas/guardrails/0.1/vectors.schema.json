@@ -8,7 +8,9 @@
   "required": [
     "schema_version",
     "requests",
-    "streams"
+    "streams",
+    "mcp_requests",
+    "mcp_results"
   ],
   "additionalProperties": false,
   "properties": {
@@ -201,6 +203,159 @@
               "null"
             ],
             "minimum": 0
+          }
+        }
+      }
+    },
+    "mcp_requests": {
+      "description": "Una chiamata a un server MCP e quello che le regole ci trovano prima che parta (ADR-0064).",
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": [
+          "name",
+          "server",
+          "on_premises",
+          "params",
+          "levels",
+          "matches",
+          "stopped_by",
+          "listed"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "server": {
+            "description": "Il nome registrato.",
+            "type": "string"
+          },
+          "on_premises": {
+            "type": "boolean"
+          },
+          "tool": {
+            "description": "Lo strumento chiamato; assente per risorse e prompt.",
+            "type": "string"
+          },
+          "params": {
+            "description": "Quello che parte verso il server, senza _meta.",
+            "type": "object"
+          },
+          "levels": {
+            "type": "array",
+            "maxItems": 3,
+            "items": {
+              "type": "object",
+              "required": [
+                "level",
+                "rules"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "level": {
+                  "enum": [
+                    "organization",
+                    "project",
+                    "key"
+                  ]
+                },
+                "rules": {
+                  "type": "array",
+                  "maxItems": 32,
+                  "items": {
+                    "$ref": "#/$defs/GuardrailRule"
+                  }
+                }
+              }
+            }
+          },
+          "matches": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/GuardrailMatch"
+            }
+          },
+          "stopped_by": {
+            "description": "Livello e nome della regola che ferma la chiamata, o null.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "listed": {
+            "description": "Falso se una regola tools toglie lo strumento dall'elenco.",
+            "type": "boolean"
+          }
+        }
+      }
+    },
+    "mcp_results": {
+      "description": "Un risultato di un server MCP, o l'errore o l'avanzamento che manda, e quello che le regole ci trovano.",
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": [
+          "name",
+          "result",
+          "levels",
+          "matches",
+          "unread",
+          "stopped_by"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "result": {
+            "type": "object"
+          },
+          "levels": {
+            "type": "array",
+            "maxItems": 3,
+            "items": {
+              "type": "object",
+              "required": [
+                "level",
+                "rules"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "level": {
+                  "enum": [
+                    "organization",
+                    "project",
+                    "key"
+                  ]
+                },
+                "rules": {
+                  "type": "array",
+                  "maxItems": 32,
+                  "items": {
+                    "$ref": "#/$defs/GuardrailRule"
+                  }
+                }
+              }
+            }
+          },
+          "matches": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/GuardrailMatch"
+            }
+          },
+          "unread": {
+            "$ref": "#/$defs/GuardrailUnread"
+          },
+          "stopped_by": {
+            "description": "Livello e nome della regola che ferma la chiamata, o null.",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         }
       }

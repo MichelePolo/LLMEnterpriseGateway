@@ -2,6 +2,7 @@
 
 use serde_json::{Map, Value, json};
 
+use crate::address::readable;
 use crate::answer::{Call, Operation};
 use crate::catalog::{Protocol, Server};
 use crate::header::{encode, parameter_headers};
@@ -24,6 +25,35 @@ pub fn call_params(call: &Call) -> Map<String, Value> {
         && call.operation != Operation::ReadResource
     {
         params.insert("arguments".into(), arguments.clone().into());
+    }
+    params
+}
+
+/// Every member of `params` that may reach the server: with the answers of the person, when
+/// questions to the person are possible.
+fn all_params(server: &Server, call: &Call) -> Map<String, Value> {
+    let mut params = call_params(call);
+    if elicitation(server, call).is_some() {
+        for (name, value) in [
+            ("inputResponses", &call.input_responses),
+            ("requestState", &call.request_state),
+        ] {
+            if let Some(value) = value {
+                params.insert(name.into(), value.clone());
+            }
+        }
+    }
+    params
+}
+
+/// What the content rules read of a call before it leaves: the address of a resource is
+/// decoded, as for the policies.
+pub fn params_to_check(server: &Server, call: &Call) -> Map<String, Value> {
+    let mut params = all_params(server, call);
+    if call.operation == Operation::ReadResource
+        && let Some(address) = readable(&call.target)
+    {
+        params.insert(call.operation.key().into(), address.into());
     }
     params
 }
@@ -73,18 +103,10 @@ pub fn initialize(version: &str) -> Value {
 /// The request for a server of the new protocol. `version` is the version of the gateway.
 pub fn outbound(server: &Server, call: &Call, version: &str) -> Outbound {
     let protocol = Protocol::V2026_07_28.as_str();
-    let mut params = call_params(call);
+    let mut params = all_params(server, call);
     let mut capabilities = Map::new();
     if let Some(declared) = elicitation(server, call) {
         capabilities.insert("elicitation".into(), declared.clone());
-        for (name, value) in [
-            ("inputResponses", &call.input_responses),
-            ("requestState", &call.request_state),
-        ] {
-            if let Some(value) = value {
-                params.insert(name.into(), value.clone());
-            }
-        }
     }
     let mut meta = own_meta(capabilities, version);
     if call.progress_token.is_some() {

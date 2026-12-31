@@ -14,6 +14,7 @@ mod faithful;
 mod guardrails;
 mod limits;
 mod mcp;
+mod mcp_record;
 mod messages;
 mod metering;
 mod metrics;

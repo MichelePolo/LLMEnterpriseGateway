@@ -8,10 +8,12 @@ use lgw_canonical::{
     CanonicalRequest, ClientContext, Dialect, EmbeddingRequest, ProviderFamily, ProviderOrigin,
     StreamEvent, Tenant,
 };
-use lgw_guardrails::{Check, Guardrails, Level, Patterns, Reason, Rule, receipt_labels};
+use lgw_guardrails::{
+    Check, Guardrails, Level, Patterns, Reason, Rule, label, receipt_labels, stops,
+};
 use lgw_spi::{
-    Filter, FilterRequest, FindingAction, FindingLevel, FindingSide, Findings, RequestContext,
-    RequestDecision, ResponseDecision, RouteRequest, StreamInterceptor,
+    Filter, FilterRequest, Finding, FindingAction, FindingLevel, FindingSide, Findings,
+    RequestContext, RequestDecision, ResponseDecision, RouteRequest, StreamInterceptor,
 };
 use serde_json::{Value, json};
 
@@ -129,6 +131,48 @@ fn every_request_vector_gives_the_reference_answer() {
             Some("local") => assert_eq!(decision, RequestDecision::KeepLocal, "{name}"),
             _ => assert_eq!(decision, RequestDecision::Continue, "{name}"),
         }
+    }
+}
+
+fn stopped_by(findings: &[Finding], on_premises: bool) -> Value {
+    stops(findings, on_premises).map(label).into()
+}
+
+#[test]
+fn every_mcp_request_vector_gives_the_reference_answer() {
+    for v in vectors("mcp_requests") {
+        let name = v["name"].as_str().unwrap();
+        let rules = guardrails(&v["levels"]);
+        let server = v["server"].as_str().unwrap();
+        let on_premises = v["on_premises"].as_bool().unwrap();
+        let tool = v["tool"].as_str().map(|t| format!("mcp__{server}__{t}"));
+        let of_the_name = tool.map_or(Vec::new(), |t| rules.check_mcp_tool(&t));
+        let listed = stops(&of_the_name, on_premises).is_none();
+        assert_eq!(json!(listed), v["listed"], "{name}");
+
+        let mut params = v["params"].as_object().unwrap().clone();
+        if let Some(uri) = params.get_mut("uri") {
+            // The node decodes it with the reading of the policies.
+            *uri = uri.as_str().unwrap().replace("%40", "@").into();
+        }
+        let mut found = rules.check_mcp_request(&params);
+        found.extend(of_the_name);
+        // In the order of the levels, as the reference gives them.
+        found.sort_by_key(|f| f.level);
+        assert_eq!(json!(found), v["matches"], "{name}");
+        assert_eq!(stopped_by(&found, on_premises), v["stopped_by"], "{name}");
+    }
+}
+
+#[test]
+fn every_mcp_result_vector_gives_the_reference_answer() {
+    for v in vectors("mcp_results") {
+        let name = v["name"].as_str().unwrap();
+        let rules = guardrails(&v["levels"]);
+        let found = rules.check_mcp_result(v["result"].as_object().unwrap());
+        assert_eq!(json!(found.matches), v["matches"], "{name}");
+        assert_eq!(json!(found.unread), v["unread"], "{name}");
+        assert_eq!(stopped_by(&found.matches, true), v["stopped_by"], "{name}");
     }
 }
 

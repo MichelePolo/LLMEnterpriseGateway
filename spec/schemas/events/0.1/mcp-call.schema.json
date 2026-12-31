@@ -135,7 +135,7 @@
           ]
         },
         "server_protocol": {
-          "description": "Versione parlata con il server. Assente se non è stato chiamato.",
+          "description": "Versione parlata con il server. Assente se non è stato chiamato, o se il client ha chiuso prima della risposta.",
           "enum": [
             "2026-07-28",
             "2025-11-25",
@@ -234,12 +234,12 @@
           "minimum": 0
         },
         "response_bytes": {
-          "description": "Dimensione del risultato del server. Assente se non è arrivato.",
+          "description": "Dimensione in JSON del risultato del server, anche se poi una regola lo ferma. Assente se non è arrivato o non segue il protocollo.",
           "type": "integer",
           "minimum": 0
         },
         "guardrails": {
-          "description": "Le regole scattate sulla richiesta e sulla risposta, senza il testo trovato.",
+          "description": "Le regole scattate sulla richiesta e sulla risposta, senza il testo trovato. In unread il contenuto binario del risultato.",
           "$ref": "#/$defs/GuardrailReport"
         },
         "timing": {

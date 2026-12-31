@@ -438,6 +438,11 @@ def guardrail_vectors():
                 (v["matches"], v["unread"], v["outcome"], v["labels"], v["labels_omitted"]))
     for v in doc["streams"]:
         compare(v["name"], guardrails.stream(v["events"], v["levels"]), (v["matches"], v["stopped_at"]))
+    for v in doc["mcp_requests"]:
+        got = guardrails.mcp_request(v["server"], v["on_premises"], v.get("tool"), v["params"], v["levels"])
+        compare(v["name"], got, (v["matches"], v["stopped_by"], v["listed"]))
+    for v in doc["mcp_results"]:
+        compare(v["name"], guardrails.mcp_result(v["result"], v["levels"]), (v["matches"], v["unread"], v["stopped_by"]))
     missing = {"flag", "local", "block", None} - {v["outcome"] for v in doc["requests"]}
     if missing:
         errors += 1

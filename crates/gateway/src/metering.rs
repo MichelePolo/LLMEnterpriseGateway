@@ -210,17 +210,28 @@ impl UsageRecord {
         if let Some((test_id, probe)) = &self.capability_test {
             data["capability_test"] = json!({"test_id": test_id, "probe": probe});
         }
-        CloudEvent {
-            specversion: "1.0".into(),
-            id: format!("evt_{}", uuid::Uuid::now_v7().simple()),
-            source: source.to_string(),
-            kind: EVENT_TYPE.into(),
-            subject: Some(self.request_id.clone()),
-            time: Some(now_rfc3339()),
-            datacontenttype: Some("application/json".into()),
-            dataschema: Some(DATA_SCHEMA.into()),
-            data,
-        }
+        envelope(source, EVENT_TYPE, DATA_SCHEMA, &self.request_id, data)
+    }
+}
+
+/// The CloudEvent of one request.
+pub(crate) fn envelope(
+    source: &str,
+    kind: &str,
+    schema: &str,
+    request_id: &str,
+    data: Value,
+) -> CloudEvent {
+    CloudEvent {
+        specversion: "1.0".into(),
+        id: format!("evt_{}", uuid::Uuid::now_v7().simple()),
+        source: source.to_string(),
+        kind: kind.into(),
+        subject: Some(request_id.to_string()),
+        time: Some(now_rfc3339()),
+        datacontenttype: Some("application/json".into()),
+        dataschema: Some(schema.into()),
+        data,
     }
 }
 
@@ -384,12 +395,17 @@ impl Metering {
                 crate::unix_now_i64(),
             );
         }
-        if self
-            .tx
-            .try_send(Queued::Item(record.to_event(&self.source)))
-            .is_err()
-        {
-            tracing::warn!(request_id = %record.request_id, "usage event queue full: event dropped");
+        self.queue(&record.request_id, record.to_event(&self.source));
+    }
+
+    /// Queues the event of a call to an MCP server; never waits.
+    pub fn record_mcp(&self, record: &crate::mcp_record::McpRecord) {
+        self.queue(&record.request_id, record.to_event(&self.source));
+    }
+
+    fn queue(&self, request_id: &str, event: CloudEvent) {
+        if self.tx.try_send(Queued::Item(event)).is_err() {
+            tracing::warn!(%request_id, "usage event queue full: event dropped");
         }
     }
 }
