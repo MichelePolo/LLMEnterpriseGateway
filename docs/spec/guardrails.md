@@ -1,7 +1,7 @@
 # Specifica: guardrail
 
-**Stato: fase 9.2 in corso. Le regole si configurano dall'Admin API e i nodi le applicano
-alle richieste e alle risposte; mancano la console e la guida**
+**Stato: fase 9.2 in corso. Le regole si configurano dall'Admin API e dalla console,
+e i nodi le applicano alle richieste e alle risposte**
 ([ADR-0063](../adr/0063-guardrail-sul-contenuto.md),
 [schema](../../spec/schemas/guardrails/0.1/vectors.schema.json),
 [valutatore di riferimento](../../spec/tools/guardrails.py),

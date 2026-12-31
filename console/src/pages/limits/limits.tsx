@@ -21,6 +21,7 @@ import { describedBy } from '@/lib/field'
 import { useFormat } from '@/lib/format'
 import { useProblemMessage } from '@/lib/problems'
 import { useSaveFeedback } from '@/lib/save-feedback'
+import { EffectiveGuardrailsTable } from '@/pages/limits/guardrails'
 import { EffectiveLoggingTable } from '@/pages/limits/logging'
 
 export type Limits = Schemas['Limits']
@@ -480,6 +481,7 @@ export function EffectiveSettingsDialog({
                   </Table>
                 )}
               <EffectiveLoggingTable logging={e.logging} />
+              {e.guardrails && <EffectiveGuardrailsTable title={t('guardrails.title')} rules={e.guardrails} />}
               <p className="text-muted-foreground text-xs">{t('limits.effective.note')}</p>
             </div>
           )}

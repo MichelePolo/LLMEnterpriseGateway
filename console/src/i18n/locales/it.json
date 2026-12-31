@@ -984,6 +984,7 @@
       "policy_widens_parent": "Un livello inferiore può solo restringere la politica di logging del livello sopra.",
       "parameter_locked": "L'organizzazione ha bloccato questo parametro per i livelli sotto.",
       "policy_invalid": "Le regole non compilano con lo schema Cedar del gateway: correggi gli errori indicati.",
+      "guardrail_invalid": "Una regola non è valida: correggi gli errori indicati.",
       "chat_disabled": "La chat della console è spenta per questa organizzazione."
     }
   },
@@ -1337,6 +1338,79 @@
       "since": "Dal {{date}}",
       "source": "Livello",
       "note": "La spesa viene dal ledger: le richieste degli ultimi secondi possono mancare. Periodi in UTC."
+    }
+  },
+  "guardrails": {
+    "title": "Guardrail",
+    "edit": "Guardrail",
+    "saved": "Guardrail salvati",
+    "none": "Nessuna regola",
+    "add": "Aggiungi una regola",
+    "remove": "Togli la regola {{number}}",
+    "rule": "Regola {{number}}",
+    "inherited": "Regole dei livelli sopra, valgono anche qui",
+    "field": {
+      "name": "Nome",
+      "kind": "Che cosa cerca",
+      "check": "Cerca",
+      "on": "Dove guarda",
+      "action": "Se trova"
+    },
+    "kind": {
+      "detectors": "Dati personali e segreti",
+      "pattern": "Un'espressione regolare",
+      "deny": "Strumenti vietati",
+      "allow": "Soli strumenti ammessi"
+    },
+    "detector": {
+      "secret": "Chiavi e segreti",
+      "email": "Email",
+      "iban": "IBAN",
+      "card": "Carte di pagamento",
+      "phone": "Telefoni"
+    },
+    "on": {
+      "request": "richiesta",
+      "response": "risposta"
+    },
+    "action": {
+      "flag": "Segnala",
+      "local": "Tieni in casa",
+      "block": "Blocca"
+    },
+    "actionHint": {
+      "flag": "La richiesta prosegue e il fatto resta registrato.",
+      "local": "Solo modelli ospitati in casa. Vale per le sole richieste.",
+      "block": "Il client riceve un errore. Uno stream si interrompe."
+    },
+    "summary": {
+      "deny": "Vietati: {{tools}}",
+      "allow": "Ammessi solo: {{tools}}"
+    },
+    "form": {
+      "detectors": "Riconoscitori",
+      "nameHint": "Minuscole, cifre e trattini. Lo legge chi riceve l'errore: niente dati riservati.",
+      "patternHint": "Sintassi della crate regex di Rust, al massimo 512 caratteri. Resta in chiaro nella configurazione.",
+      "toolsHint": "Uno per riga. Un nome può finire con *, per esempio mcp__github__*."
+    },
+    "dialog": {
+      "title": "Guardrail di {{name}}",
+      "description": {
+        "organization": "Regole sul contenuto di richieste e risposte, per tutta l'organizzazione. Progetti e chiavi possono solo aggiungerne.",
+        "project": "Valgono per le chiavi del progetto, insieme a quelle dell'organizzazione.",
+        "key": "Valgono solo per questa chiave, insieme a quelle del progetto e dell'organizzazione."
+      },
+      "note": "Se scattano più regole vale l'azione più severa. Conviene cominciare con «Segnala», guardare che cosa scatta in Osservabilità e poi passare a «Blocca»: email e telefoni compaiono spesso nel codice sorgente, e un testo che blocca resta nella conversazione."
+    },
+    "report": {
+      "match": "{{action}}: {{rule}} · {{side}} · {{count}}",
+      "unread": "Non letti: {{what}}"
+    },
+    "unread": {
+      "document": "documenti",
+      "encrypted": "contenuto cifrato",
+      "image": "immagini",
+      "tokens": "token"
     }
   },
   "logging": {

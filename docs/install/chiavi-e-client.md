@@ -78,6 +78,7 @@ dallo stato ([inference-api.md](../spec/inference-api.md)):
 | `401` | La chiave non è ancora arrivata ai nodi: ripeti l'attesa sopra. Se resta, il file della chiave non è quello creato sopra, o la chiave è revocata |
 | `404` | Il modello non c'è: la configurazione non è ancora arrivata ai nodi, e basta riprovare dopo qualche secondo. Se resta, il nome non è quello di un modello logico ([provider.md](provider.md#i-modelli)) |
 | `403` | Il modello non è consentito a questa chiave |
+| `400` con `guardrail_blocked` | Una regola sul contenuto ha fermato la richiesta ([guardrail.md](guardrail.md)) |
 | `429` | Un budget o un rate limit è esaurito ([listini-e-budget.md](listini-e-budget.md)) |
 | `504` con `timeout` | Il provider non ha cominciato a rispondere entro il suo tempo, 60 secondi se nessuno l'ha cambiato. Con un server in casa succede di solito quando il modello si carica a freddo: [diagnosi.md](diagnosi.md#richieste-lente) |
 | `502`, `503`, altri `504` | La richiesta è arrivata al provider, che ha risposto con un errore o non ha risposto: torna alla [prova di connessione](provider.md#la-prova-di-connessione) |
@@ -110,5 +111,6 @@ lgw api GET "/usage?organization_id=$(cat ~/lgw-guida/org)&from=$(date -u +%Y-%m
 
 Il gateway è pronto. Per una CLI di coding: [cli.md](cli.md). Le altre pagine si aprono
 quando servono: [accesso.md](accesso.md),
-[listini-e-budget.md](listini-e-budget.md), [aggiornamento.md](aggiornamento.md),
+[listini-e-budget.md](listini-e-budget.md), [guardrail.md](guardrail.md),
+[aggiornamento.md](aggiornamento.md),
 [backup-e-ripristino.md](backup-e-ripristino.md).

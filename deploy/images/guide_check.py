@@ -52,8 +52,8 @@ MAX_CONTEXT = 131072
 # in-locale.md comes after provider.md: its check of Ollama runs whenever, its context goes
 # to the provider.
 PAGES = ["installazione.md", "primo-avvio.md", "provider.md", "in-locale.md",
-         "chiavi-e-client.md", "cli.md", "accesso.md", "listini-e-budget.md", "url-pubblico-e-tls.md", "aggiornamento.md",
-         "diagnosi.md", "backup-e-ripristino.md", "disinstallazione.md"]
+         "chiavi-e-client.md", "cli.md", "accesso.md", "listini-e-budget.md", "guardrail.md",
+         "url-pubblico-e-tls.md", "aggiornamento.md", "diagnosi.md", "backup-e-ripristino.md", "disinstallazione.md"]
 # The markers whose block the script replaces with its own values.
 REPLACED = {"scelte", "ollama", "provider", "prezzi", "versione", "nuove-scelte", "cli"}
 
@@ -471,6 +471,13 @@ class Guide(Check):
                    and '"input_per_mtok":"1.5"' in prices
                    and re.search(r'"amount":"50(\.0+)?","currency":"EUR"', prices) is not None,
                    "listino del modello in EUR e budget dell'organizzazione")
+        blocked, preview = out["guardrail.md"][-2:]
+        self.check("HTTP 400" in blocked and '"guardrail_blocked"' in blocked
+                   and "org/segreti" in blocked,
+                   "guardrail.md: la richiesta con un segreto si ferma, e dice quale regola")
+        self.check([m["rule"] for m in json.loads(preview)["guardrails"]["matches"]]
+                   == ["iban-e-carte"],
+                   "guardrail.md: l'anteprima mostra la regola che scatta")
         reload = json.loads(self.named.get("ricarica") or "{}")
         self.check(reload.get("ok") is True
                    and reload.get("result") == {"certificate_changed": False},

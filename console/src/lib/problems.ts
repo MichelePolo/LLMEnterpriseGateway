@@ -45,6 +45,7 @@ export const KNOWN_CODES = [
   'policy_widens_parent',
   'parameter_locked',
   'policy_invalid',
+  'guardrail_invalid',
   'last_identity_provider',
   'already_member',
   'invitation_pending',

@@ -25,6 +25,16 @@ Budgets and rate limits cascade over organization, project and key: every reques
 respect all three. When a limit is exceeded the gateway answers `429` with the
 `Retry-After` header, always in whole seconds.
 
+## Content rules
+
+Organization, project and key can have rules on what goes through: personal data, secrets,
+texts, tools. A rule can flag, keep the request on models hosted on premises, or block it. The
+error names the rule, never the text it found. A stream that has already started ends with an
+error event with the same code.
+
+Sending the request again does not help. In a conversation the forbidden text stays in the
+history the client sends back: start a new one.
+
 ## Errors
 
 Errors take the format of the called dialect (the OpenAI or Anthropic `error` object). The
@@ -37,6 +47,7 @@ gateway's code, when there is one, is in `error.code`.
 | Unknown logical model | 404 |
 | Invalid body, unsupported feature (`unsupported_feature`) | 400 |
 | Invalid constraints (`constraints_invalid`) or constraints that leave no destination (`constraints_unsatisfiable`) | 400 |
+| A content rule stopped the request or the response (`guardrail_blocked`) | 400 |
 | Quota or rate limit exceeded | 429, with `Retry-After` |
 | Every deployment of the model failed | 502 or 503 |
 | Provider timeout | 504 |
