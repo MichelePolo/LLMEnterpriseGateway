@@ -273,8 +273,7 @@ La versione 0.13 ([ADR-0064](../adr/0064-gateway-mcp.md)) aggiunge, facoltativi:
 - la metrica `mcp_calls` dei limiti.
 
 Assenti valgono il comportamento della 0.12: nessun server MCP, `/mcp/{nome}` risponde sempre
-`404`, e nessun limite di chiamate. Il nodo serve già `/mcp/{nome}`; conta `mcp_calls` solo con i
-prossimi passi della [fase 9.3](../roadmap.md#fase-93-gateway-mcp).
+`404`, e nessun limite di chiamate.
 
 Un server con un indirizzo che le regole di uscita non ammettono più resta fuori dallo snapshot,
 come un provider.

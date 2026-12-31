@@ -148,10 +148,12 @@ evento che non è JSON) non passa: `provider_error`.
 
 ## Le chiamate MCP
 
-Con la [fase 9.3](../roadmap.md#fase-93-gateway-mcp) le stesse regole valgono sulle chiamate ai
-server MCP registrati: `request` legge gli argomenti, `response` il risultato, `local` ammette
-solo i server in casa e `tools` ferma la chiamata a uno strumento
-([mcp.md](mcp.md#guardrail)). Da realizzare.
+Le stesse regole valgono sulle chiamate ai server MCP registrati
+([fase 9.3](../roadmap.md#fase-93-gateway-mcp)): `request` legge gli argomenti, `response` il
+risultato, `local` ammette solo i server in casa e `tools` toglie uno strumento dall'elenco e ne
+ferma la chiamata ([mcp.md](mcp.md#guardrail)). Una regola `tools` con `on: ["response"]`, quella
+adatta alle CLI, vale quindi due volte: quando il modello chiede lo strumento e quando la CLI lo
+chiama.
 
 ## Che cosa resta scritto
 

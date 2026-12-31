@@ -23,7 +23,7 @@ lavoro esplorativo dichiarato.
 ## Prossimo passo consigliato
 
 **La [9.3](#fase-93-gateway-mcp), il gateway MCP:** la decisione
-([ADR-0064](adr/0064-gateway-mcp.md)) e i contratti ci sono, segue la crate del protocollo. La [9.1](#fase-91-ricevute-firmate-fatta), le ricevute firmate, e la
+([ADR-0064](adr/0064-gateway-mcp.md)) e il codice di piano di controllo e nodo ci sono; seguono console, guida e `lgw client`. La [9.1](#fase-91-ricevute-firmate-fatta), le ricevute firmate, e la
 [9.2](#fase-92-guardrail-fatta), i guardrail, sono fatte dal 2026-12-31.
 
 Scelte di Michele del 2026-12-30:
@@ -2149,7 +2149,7 @@ strumenti senza applicare i guardrail darebbe una sicurezza finta.
 3. il piano di controllo: server, credenziali, catalogo, snapshot, ledger. Fatto;
 4. la lettura del catalogo da un nodo, su richiesta e una volta al giorno. Fatto;
 5. il nodo: elenchi e chiamate. Fatto;
-6. il nodo: guardrail, limiti ed eventi;
+6. il nodo: guardrail, limiti ed eventi. Fatto;
 7. console, guida e `lgw client`;
 8. la prova del criterio di uscita: in CI con un server finto, e con Claude Code e Codex veri.
 

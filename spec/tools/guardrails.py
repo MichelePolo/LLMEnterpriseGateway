@@ -6,6 +6,8 @@ spec/tools/validate_documents.py replays.
 
   request(dialect, body, levels)  -> what the rules on requests find in the body as received
   stream(events, levels)          -> what the rules on responses find, event by event
+  mcp_request(...)                -> what every rule finds in a call to an MCP server
+  mcp_result(result, levels)      -> what the rules on responses find in what the server gave
   labels(matches, unread)         -> the `guardrails` member of the receipt
 
 `levels` is the list of rule sets of the chain, as in the snapshot: organization, project,
@@ -18,6 +20,7 @@ Usage:
 import random
 import re
 import sys
+from urllib.parse import unquote
 
 LEVELS = ("organization", "project", "key")
 LABEL_LEVEL = {"organization": "org", "project": "project", "key": "key"}
@@ -348,6 +351,101 @@ def stream(events, levels):
     else:
         index = None
     return [match(lv, r, "response", c) for (lv, r), c in zip(active, counts) if c], index
+
+
+# ------------------------------------------------------------------- calls to MCP servers
+def data(node):
+    """Every string and whole number of a value, whatever its fields are called."""
+    if isinstance(node, str):
+        return [node]
+    if isinstance(node, int) and not isinstance(node, bool):
+        return [str(node)]
+    values = node.values() if isinstance(node, dict) else node if isinstance(node, list) else ()
+    return [text for value in values for text in data(value)]
+
+
+def content(node):
+    """The texts of a block of content, or of the contents of a resource, and what is binary."""
+    if not isinstance(node, dict):
+        return data(node), set()
+    found, unread = [], set()
+    binary = {"image": "image", "audio": "document"}.get(node.get("type") if isinstance(node.get("type"), str) else None)
+    for key, value in node.items():
+        if key == "data" and binary and isinstance(value, str):
+            unread.add(binary)
+        elif key == "blob" and isinstance(value, str):
+            unread.add("document")
+        elif key == "resource":
+            texts_, unread_ = content(value)
+            found, unread = found + texts_, unread | unread_
+        else:
+            found += data(value)
+    return found, unread
+
+
+def result_texts(result):
+    found, unread = [], set()
+    for key, value in result.items():
+        # Words of the gateway: a rule on "private" must not stop every resource.
+        if key in ("resultType", "cacheScope"):
+            continue
+        blocks = value if key in ("content", "contents", "messages") and isinstance(value, list) else None
+        if blocks is None:
+            found += data(value)
+            continue
+        for block in blocks:
+            if key == "messages" and isinstance(block, dict):
+                found += data({k: v for k, v in block.items() if k != "content"})
+                inner = block.get("content")
+                parts = inner if isinstance(inner, list) else [inner]
+            else:
+                parts = [block]
+            for part in parts:
+                texts_, unread_ = content(part)
+                found, unread = found + texts_, unread | unread_
+    return found, unread
+
+
+def stopper(matches, on_premises):
+    """The label of the rule that stops the call, or None. `local` stops the calls that leave."""
+    stops = [m for m in matches if m["action"] == "block" or m["action"] == "local" and not on_premises]
+    if not stops:
+        return None
+    first = max(stops, key=lambda m: SEVERITY[m["action"]])
+    return f"{LABEL_LEVEL[first['level']]}/{first['rule']}"
+
+
+def mcp_request(server, on_premises, tool, params, levels):
+    """The matches of a call, the rule that stops it and whether a list shows the tool.
+
+    The name of a tool is checked here by every rule on tools, whatever its `on`: the gateway
+    runs the call. The address of a resource is read decoded, like the policies do."""
+    if "uri" in params:
+        params = {**params, "uri": unquote(params["uri"])}
+    found = data(params)
+    name = f"mcp__{server}__{tool}"
+    out, of_the_name = [], []
+    ordered = sorted(levels, key=lambda s: LEVELS.index(s["level"]))
+    for level, rule in [(s["level"], r) for s in ordered for r in s["rules"]]:
+        check = rule["check"]
+        if check["type"] == "tools":
+            n = int(tool is not None and forbidden(check, name))
+        else:
+            n = sum(count(check, text) for text in found) if "request" in rule["on"] else 0
+        if n:
+            out.append(match(level, rule, "request", n))
+            if check["type"] == "tools":
+                of_the_name.append(out[-1])
+    return out, stopper(out, on_premises), stopper(of_the_name, on_premises) is None
+
+
+def mcp_result(result, levels):
+    """The matches, what no rule can read and the rule that stops the result. Every result,
+    error or notification of the server is read on its own."""
+    active = [(level, r) for level, r in rules(levels, "response") if r["check"]["type"] != "tools"]
+    found, unread = result_texts(result)
+    out = [match(level, r, "response", n) for level, r in active if (n := sum(count(r["check"], t) for t in found))]
+    return out, sorted(unread) if active else [], stopper(out, True)
 
 
 def outcome(matches):

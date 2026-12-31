@@ -2,24 +2,32 @@
 //! come from the approved catalog in the snapshot, the calls go to the server. The rules of
 //! the protocol are in `lgw-mcp`, the calls in `lgw-mcp-client`.
 
+use std::borrow::Cow;
 use std::convert::Infallible;
-use std::pin::Pin;
+use std::pin::{Pin, pin};
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use axum::body::Body;
 use axum::extract::{Path, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use bytes::Bytes;
-use lgw_mcp::{Answer, Call, Delivery, Element, Server, Stop, answer};
-use lgw_mcp_client::Called;
+use lgw_canonical::CanonicalError;
+use lgw_config::ApiKey;
+use lgw_guardrails::{Guardrails, label, stops};
+use lgw_mcp::{
+    Answer, Call, Delivery, Element, Kind, Operation, Server, Stop, answer, json_size,
+    params_to_check,
+};
 use lgw_policy::Principal;
-use serde_json::{Value, json};
+use lgw_spi::{Finding, FindingAction, FindingSide, Findings};
+use serde_json::{Map, Value, json};
 use tokio::sync::mpsc;
 
 use crate::chat::sse_response;
-use crate::pipeline::wire_name;
+use crate::guardrails::check_mcp;
+use crate::mcp_record::{McpRecord, Outcome, Recorder};
 use crate::runtime::Runtime;
 use crate::{AppState, REQUEST_ID_HEADER, authenticate, unix_now_i64};
 
@@ -106,77 +114,131 @@ pub async fn mcp(
         project_id: &key.project_id,
         api_key_id: &key.id,
     };
+    let rules = runtime
+        .snapshot
+        .guardrails(&key.organization_id, &key.project_id, Some(&key.id));
     let now = unix_now_i64();
+    let mut denial = None;
     let mut allow = |element: Element<'_>, name: &str| {
-        let denied = runtime.mcp_forbidden_by(who, server, element.kind(), name, now);
-        denied.is_empty()
+        let kind = element.kind();
+        let policies = runtime.mcp_forbidden_by(who, server, kind, name, now);
+        let why = if !policies.is_empty() {
+            Denial::Policy(policies)
+        } else if kind == Kind::Tool {
+            let found = rules.check_mcp_tool(&flat_name(server, name));
+            if stops(&found, server.on_premises).is_none() {
+                return true;
+            }
+            Denial::Guardrail(found)
+        } else {
+            return true;
+        };
+        denial.get_or_insert(why);
+        false
     };
     let header = |name: &str| {
         let value = headers.get(name)?.to_str().ok()?;
         Some(value.to_string())
     };
     let answered = answer(server, &mut allow, &header, VERSION, &body);
-    let call = match answered {
+    let recorder = |era, operation| {
+        let (metering, id) = (state.metering.clone(), request_id.clone());
+        Recorder::new(metering, id, &runtime, key, server, (era, operation))
+    };
+    match answered {
         Answer::Empty(status) => {
             let status = StatusCode::from_u16(status).unwrap_or(StatusCode::ACCEPTED);
-            return with_id(status.into_response(), &request_id);
+            with_id(status.into_response(), &request_id)
         }
         Answer::Json { status, body } => {
             let status = StatusCode::from_u16(status).unwrap_or(StatusCode::OK);
-            return message_response(&request_id, status, &body);
+            message_response(&request_id, status, &body)
         }
         Answer::Unknown {
-            body, operation, ..
+            body,
+            era,
+            operation,
+            hidden,
+            request_bytes,
         } => {
-            let operation = wire_name(operation);
-            // The name may be any text: it is not written.
-            tracing::info!(%request_id, server = %server.name, operation, "MCP element unknown or not allowed");
-            return message_response(&request_id, StatusCode::OK, &body);
+            let mut recorder = recorder(era, operation);
+            let record = &mut recorder.record;
+            record.request_bytes = request_bytes;
+            record.outcome = match denial.filter(|_| hidden.is_some()) {
+                Some(Denial::Policy(ids)) => Outcome::Policy(ids),
+                Some(Denial::Guardrail(matches)) => {
+                    record.guardrails.matches = matches;
+                    Outcome::Stopped(Stop::GuardrailBlocked)
+                }
+                None => Outcome::UnknownItem,
+            };
+            record.item = hidden;
+            message_response(&request_id, StatusCode::OK, &body)
         }
-        Answer::Call(call) => *call,
-    };
-    let running = Running {
-        request_id,
-        key_id: key.id.clone(),
-        server: server.clone(),
-        call,
-        runtime: runtime.clone(),
-        state: state.clone(),
-        started: Instant::now(),
-    };
-    running.respond().await
+        Answer::Call(call) => {
+            let mut recorder = recorder(call.era, call.operation);
+            recorder.record.item = Some(call.item.clone());
+            recorder.record.request_bytes = call.request_bytes();
+            let running = Running {
+                key: key.clone(),
+                server: server.clone(),
+                call: *call,
+                rules,
+                runtime: runtime.clone(),
+                state: state.clone(),
+                recorder,
+            };
+            running.respond(&request_id).await
+        }
+    }
+}
+
+/// Why an approved element is not there for a key.
+enum Denial {
+    Policy(Vec<String>),
+    Guardrail(Vec<Finding>),
+}
+
+/// The name of a tool as the coding CLIs give it to the model and the rules know it.
+fn flat_name(server: &Server, tool: &str) -> String {
+    format!("mcp__{}__{tool}", server.name)
 }
 
 /// A call on its way to the server.
 struct Running {
-    request_id: String,
-    key_id: String,
+    key: ApiKey,
     server: Server,
     call: Call,
+    rules: Guardrails,
     runtime: Arc<Runtime>,
     state: Arc<AppState>,
-    started: Instant,
+    recorder: Recorder,
+}
+
+/// Why the gateway stopped a call, and what the client reads of it.
+struct Halt(Stop, Cow<'static, str>);
+
+impl From<Stop> for Halt {
+    fn from(stop: Stop) -> Self {
+        Self(stop, reason(stop).into())
+    }
 }
 
 type Work = Pin<Box<dyn Future<Output = Value> + Send>>;
+/// Where the notifications of progress wait. Who does not read loses the next ones: they are
+/// only news.
+type Progress = mpsc::Sender<Value>;
 
 impl Running {
     /// A JSON answer or, for a client that wants the progress, a stream. The client that
     /// leaves drops the future or the body, and with it the call.
-    async fn respond(self) -> Response {
-        let request_id = self.request_id.clone();
-        if self.call.progress_token.is_none() {
-            let message = self.run(&mut |_| ()).await;
-            return message_response(&request_id, StatusCode::OK, &message);
-        }
+    async fn respond(self, request_id: &str) -> Response {
         let (tx, rx) = mpsc::channel(MAX_WAITING);
-        let work: Work = Box::pin(async move {
-            self.run(&mut |notification| {
-                // A client that does not read loses the next ones: they are only news.
-                let _ = tx.try_send(notification);
-            })
-            .await
-        });
+        if self.call.progress_token.is_none() {
+            let message = self.run(tx).await;
+            return message_response(request_id, StatusCode::OK, &message);
+        }
+        let work: Work = Box::pin(self.run(tx));
         let events = futures::stream::unfold(Some((work, rx)), |state| async move {
             let (mut work, mut rx) = state?;
             tokio::select! {
@@ -194,59 +256,164 @@ impl Running {
             }
         });
         let events = futures::StreamExt::map(events, Ok::<_, Infallible>);
-        sse_response(&request_id, Body::from_stream(events))
+        sse_response(request_id, Body::from_stream(events))
     }
 
     /// Makes the call: the message for the client.
-    async fn run(self, progress: &mut (dyn FnMut(Value) + Send)) -> Value {
-        let called = match self.runtime.mcp_upstream(&self.server) {
-            Ok(upstream) => {
-                self.state
-                    .mcp
-                    .call(&self.server, &self.key_id, &upstream, &self.call, progress)
-                    .await
-            }
-            Err(failure) => Called {
-                protocol: None,
-                outcome: Err(Stop::ServerUnavailable),
-                failure: Some(failure),
-            },
-        };
-        self.log(&called);
-        match called.outcome {
+    async fn run(mut self, client: Progress) -> Value {
+        let result = self.make(&client).await;
+        let outcome = result.as_ref().map_err(|halt| halt.0);
+        self.recorder.record.outcome = Outcome::of(outcome);
+        match result {
             Ok(delivery) => self.call.delivered(delivery),
-            Err(stop) => self.call.stopped(stop, reason(stop)),
+            Err(Halt(stop, text)) => self.call.stopped(stop, &text),
         }
     }
 
-    /// One line per call: never the arguments, the results or the address read.
-    fn log(&self, called: &Called) {
-        let outcome = match &called.outcome {
-            Ok(Delivery::Complete { tool_error, .. }) => match tool_error {
-                true => "tool_error".into(),
-                false => "success".into(),
-            },
-            Ok(Delivery::InputRequired(_)) => "input_required".into(),
-            Ok(Delivery::Error { .. }) => "server_error".into(),
-            Err(stop) => wire_name(*stop),
+    /// The steps of docs/spec/mcp.md, «Chiamate», after the element: rules on the request,
+    /// limit, server, rules on what it gives.
+    async fn make(&mut self, client: &Progress) -> Result<Delivery, Halt> {
+        let (server, call, rules) = (&self.server, &self.call, &self.rules);
+        let record = &mut self.recorder.record;
+        if call.operation == Operation::CallTool {
+            // Those that stop it are not here: the tool would be unknown.
+            let matches = rules.check_mcp_tool(&flat_name(server, &call.item));
+            let unread = Vec::new();
+            record.found(Findings { matches, unread });
+        }
+        if rules.reads_text(FindingSide::Request) {
+            let params = params_to_check(server, call);
+            let size = json_size(&params);
+            let read = |rules: &Guardrails, params: &Map<String, Value>| Findings {
+                matches: rules.check_mcp_request(params),
+                unread: Vec::new(),
+            };
+            let checked = check_mcp(rules, FindingSide::Request, size, params, read).await;
+            let (_, findings) = checked.map_err(not_checked)?;
+            let blocked = stops(&findings.matches, server.on_premises).map(|f| {
+                let rule = label(f);
+                match f.action {
+                    FindingAction::Local => {
+                        format!("The guardrail {rule} keeps this content on premises, and the MCP server is not.")
+                    }
+                    _ => format!("The guardrail {rule} stopped the call."),
+                }
+            });
+            record.found(findings);
+            if let Some(text) = blocked {
+                return Err(Halt(Stop::GuardrailBlocked, text.into()));
+            }
+        }
+
+        let (limiter, snapshot) = (&self.state.limiter, &self.runtime.snapshot);
+        let admitted = limiter.admit_mcp_call(snapshot, &self.key, unix_now_i64());
+        admitted.await.map_err(|e| {
+            let wait = e.retry_after.unwrap_or(1);
+            let text = format!("Too many calls: try again in {wait} seconds.");
+            Halt(Stop::RateLimited, text.into())
+        })?;
+
+        let upstream = self.runtime.mcp_upstream(server).map_err(|failure| {
+            tracing::warn!(request_id = %record.request_id, ?failure, "MCP server not callable");
+            Halt::from(Stop::ServerUnavailable)
+        })?;
+        let (tx, mut rx) = mpsc::channel(MAX_WAITING);
+        let mut progress = |notification| {
+            let _ = tx.try_send(notification);
         };
-        tracing::info!(
-            request_id = %self.request_id,
-            server = %self.server.name,
-            operation = %wire_name(self.call.operation),
-            item = %self.call.item,
-            outcome,
-            failure = called.failure.as_ref().map(tracing::field::debug),
-            duration_ms = self.started.elapsed().as_millis() as u64,
-            "MCP call"
-        );
+        let caller = &self.state.mcp;
+        let mut work = pin!(caller.call(server, &self.key.id, &upstream, call, &mut progress));
+        let called = loop {
+            tokio::select! {
+                biased;
+                // Leaving here drops the call, which cancels it.
+                Some(notification) = rx.recv() => forward(rules, record, notification, client).await?,
+                called = &mut work => break called,
+            }
+        };
+        record.server_protocol = called.protocol;
+        if let Some(failure) = &called.failure {
+            tracing::warn!(request_id = %record.request_id, ?failure, "MCP call failed");
+        }
+        while let Ok(notification) = rx.try_recv() {
+            forward(rules, record, notification, client).await?;
+        }
+        let delivery = called.outcome?;
+        let size = match &delivery {
+            Delivery::Complete { result, .. } | Delivery::InputRequired(result) => {
+                let size = json_size(result);
+                record.response_bytes = Some(size);
+                size
+            }
+            Delivery::Error { message, .. } => message.len(),
+        };
+        let read = |rules: &Guardrails, delivery: &Delivery| match delivery {
+            Delivery::Complete { result, .. } | Delivery::InputRequired(result) => {
+                rules.check_mcp_result(result)
+            }
+            Delivery::Error { code, message } => {
+                let mut error = Map::new();
+                error.insert("code".into(), (*code).into());
+                error.insert("message".into(), message.as_str().into());
+                rules.check_mcp_result(&error)
+            }
+        };
+        let checked = check_mcp(rules, FindingSide::Response, size, delivery, read).await;
+        let (delivery, findings) = checked.map_err(not_checked)?;
+        hold(record, findings)?;
+        Ok(delivery)
     }
 }
 
-/// What the client reads of a stop. The details are for who runs the node.
+/// Gives a notification of progress to the client, if the rules let it.
+async fn forward(
+    rules: &Guardrails,
+    record: &mut McpRecord,
+    notification: Value,
+    client: &Progress,
+) -> Result<(), Halt> {
+    let size = notification["params"]["message"]
+        .as_str()
+        .map_or(0, str::len);
+    let read = |rules: &Guardrails, notification: &Value| {
+        let mut params = notification["params"].as_object().cloned();
+        if let Some(params) = &mut params {
+            // The client wrote it.
+            params.shift_remove("progressToken");
+        }
+        rules.check_mcp_result(&params.unwrap_or_default())
+    };
+    let checked = check_mcp(rules, FindingSide::Response, size, notification, read).await;
+    let (notification, findings) = checked.map_err(not_checked)?;
+    hold(record, findings)?;
+    let _ = client.try_send(notification);
+    Ok(())
+}
+
+/// Records what was found in something of the server, and stops it if a rule blocks it.
+fn hold(record: &mut McpRecord, findings: Findings) -> Result<(), Halt> {
+    // No rule on responses wants a destination on premises.
+    let blocked = stops(&findings.matches, true).map(|f| {
+        let rule = label(f);
+        format!("The guardrail {rule} stopped the answer of the MCP server. The action may have been carried out.")
+    });
+    record.found(findings);
+    match blocked {
+        Some(text) => Err(Halt(Stop::GuardrailBlocked, text.into())),
+        None => Ok(()),
+    }
+}
+
+fn not_checked(error: CanonicalError) -> Halt {
+    tracing::error!(error = %error.message, "MCP call stopped");
+    Halt::from(Stop::GuardrailBlocked)
+}
+
+/// What the client reads of a stop, when there is nothing more to say. The details are for
+/// who runs the node.
 fn reason(stop: Stop) -> &'static str {
     match stop {
-        Stop::GuardrailBlocked => "A content rule stopped the call.",
+        Stop::GuardrailBlocked => "The content rules could not be checked.",
         Stop::RateLimited => "Too many calls.",
         Stop::ServerUnavailable => "The MCP server does not answer.",
         Stop::ServerUnauthorized => {

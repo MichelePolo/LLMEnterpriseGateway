@@ -47,6 +47,33 @@ pub(crate) fn of_payload(payload: &Value) -> Vec<Text<'_>> {
     texts.found
 }
 
+/// The texts of what goes to an MCP server: data, whatever its fields are called.
+pub(crate) fn of_params(params: &Map<String, Value>) -> Vec<Text<'_>> {
+    let mut texts = Texts::default();
+    params.values().for_each(|v| texts.data(v));
+    texts.found
+}
+
+/// Reads a result of an MCP server, its error or a notification
+/// (docs/spec/mcp.md#guardrail).
+pub(crate) fn of_mcp_result(result: &Map<String, Value>) -> Texts<'_> {
+    let mut texts = Texts::default();
+    for (name, value) in result {
+        match (name.as_str(), value) {
+            // Words of the gateway: a rule on "private" must not stop every resource.
+            ("resultType" | "cacheScope", _) => {}
+            ("content" | "contents", Value::Array(blocks)) => {
+                blocks.iter().for_each(|b| texts.mcp_content(b));
+            }
+            ("messages", Value::Array(messages)) => {
+                messages.iter().for_each(|m| texts.mcp_message(m));
+            }
+            (_, value) => texts.data(value),
+        }
+    }
+    texts
+}
+
 /// Reads a body. The names of the fields are not text.
 pub(crate) fn read(dialect: Dialect, body: &Value) -> Texts<'_> {
     let mut texts = Texts::default();
@@ -164,6 +191,46 @@ impl<'a> Texts<'a> {
             Value::Array(a) => a.iter().for_each(|v| self.data(v)),
             Value::Object(o) => o.values().for_each(|v| self.data(v)),
             v => self.walk(v),
+        }
+    }
+
+    /// A block of content, or the contents of a resource: the bytes are declared, not read.
+    fn mcp_content(&mut self, node: &'a Value) {
+        let Value::Object(fields) = node else {
+            return self.data(node);
+        };
+        let binary = match text_field(fields, "type") {
+            Some("image") => Some(Unread::Image),
+            Some("audio") => Some(Unread::Document),
+            _ => None,
+        };
+        for (name, value) in fields {
+            match (name.as_str(), value, binary) {
+                ("data", Value::String(_), Some(kind)) => {
+                    self.unread.insert(kind);
+                }
+                ("blob", Value::String(_), _) => {
+                    self.unread.insert(Unread::Document);
+                }
+                ("resource", value, _) => self.mcp_content(value),
+                (_, value, _) => self.data(value),
+            }
+        }
+    }
+
+    /// A message of a prompt.
+    fn mcp_message(&mut self, node: &'a Value) {
+        let Value::Object(fields) = node else {
+            return self.data(node);
+        };
+        for (name, value) in fields {
+            match (name.as_str(), value) {
+                ("content", Value::Array(blocks)) => {
+                    blocks.iter().for_each(|b| self.mcp_content(b));
+                }
+                ("content", block) => self.mcp_content(block),
+                (_, value) => self.data(value),
+            }
         }
     }
 

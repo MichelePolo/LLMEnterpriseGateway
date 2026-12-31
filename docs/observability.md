@@ -209,11 +209,12 @@ eventi vanno come righe JSON su stdout.
 
 ### Chiamate MCP
 
-Con la [fase 9.3](roadmap.md#fase-93-gateway-mcp) ogni chiamata a un server MCP registrato
-produce un evento di tipo diverso, `lgw.mcp.called`
+Ogni chiamata a un server MCP registrato, anche rifiutata, produce un evento di tipo diverso,
+`lgw.mcp.called`
 ([schema](../spec/schemas/events/0.1/mcp-call.schema.json),
 [prosa](spec/mcp.md#che-cosa-resta-scritto)): server, elemento, esito, durata e dimensioni, mai
-argomenti o risultati. Non ha token né costo. Da realizzare.
+argomenti o risultati. Non ha token né costo. Passa dalla stessa coda, e una riga di log
+`MCP call` riassume la chiamata. Se il client se ne va, l'esito è `client_aborted`.
 
 ## Usage ledger
 

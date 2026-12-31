@@ -3793,5 +3793,1565 @@
       ],
       "stopped_at": 1
     }
+  ],
+  "mcp_requests": [
+    {
+      "name": "mcp: nessuna regola",
+      "server": "github",
+      "on_premises": false,
+      "tool": "search",
+      "params": {
+        "name": "search",
+        "arguments": {
+          "q": "IT60X0542811101000000123456"
+        }
+      },
+      "levels": [],
+      "matches": [],
+      "stopped_by": null,
+      "listed": true
+    },
+    {
+      "name": "mcp: un IBAN negli argomenti",
+      "server": "github",
+      "on_premises": false,
+      "tool": "search",
+      "params": {
+        "name": "search",
+        "arguments": {
+          "q": "IT60X0542811101000000123456"
+        }
+      },
+      "levels": [
+        {
+          "level": "organization",
+          "rules": [
+            {
+              "name": "iban",
+              "check": {
+                "type": "detectors",
+                "detectors": [
+                  "iban"
+                ]
+              },
+              "on": [
+                "request"
+              ],
+              "action": "block"
+            }
+          ]
+        }
+      ],
+      "matches": [
+        {
+          "level": "organization",
+          "rule": "iban",
+          "action": "block",
+          "on": "request",
+          "matches": 1
+        }
+      ],
+      "stopped_by": "org/iban",
+      "listed": true
+    },
+    {
+      "name": "mcp: annidato e dentro una stringa JSON",
+      "server": "github",
+      "on_premises": false,
+      "tool": "search",
+      "params": {
+        "name": "search",
+        "arguments": {
+          "rows": [
+            {
+              "note": "{\"n\":\"\\nIT60X0542811101000000123456\"}"
+            }
+          ]
+        }
+      },
+      "levels": [
+        {
+          "level": "organization",
+          "rules": [
+            {
+              "name": "iban",
+              "check": {
+                "type": "detectors",
+                "detectors": [
+                  "iban"
+                ]
+              },
+              "on": [
+                "request"
+              ],
+              "action": "block"
+            }
+          ]
+        }
+      ],
+      "matches": [
+        {
+          "level": "organization",
+          "rule": "iban",
+          "action": "block",
+          "on": "request",
+          "matches": 1
+        }
+      ],
+      "stopped_by": "org/iban",
+      "listed": true
+    },
+    {
+      "name": "mcp: un campo di nome tools o data si legge come gli altri",
+      "server": "github",
+      "on_premises": false,
+      "tool": "search",
+      "params": {
+        "name": "search",
+        "arguments": {
+          "type": "image",
+          "data": "IT60X0542811101000000123456",
+          "tools": {
+            "source": "IT60X0542811101000000123456"
+          }
+        }
+      },
+      "levels": [
+        {
+          "level": "organization",
+          "rules": [
+            {
+              "name": "iban",
+              "check": {
+                "type": "detectors",
+                "detectors": [
+                  "iban"
+                ]
+              },
+              "on": [
+                "request"
+              ],
+              "action": "flag"
+            }
+          ]
+        }
+      ],
+      "matches": [
+        {
+          "level": "organization",
+          "rule": "iban",
+          "action": "flag",
+          "on": "request",
+          "matches": 2
+        }
+      ],
+      "stopped_by": null,
+      "listed": true
+    },
+    {
+      "name": "mcp: una carta scritta come numero",
+      "server": "github",
+      "on_premises": false,
+      "tool": "search",
+      "params": {
+        "name": "search",
+        "arguments": {
+          "card": 4111111111111111
+        }
+      },
+      "levels": [
+        {
+          "level": "organization",
+          "rules": [
+            {
+              "name": "carte",
+              "check": {
+                "type": "detectors",
+                "detectors": [
+                  "card"
+                ]
+              },
+              "on": [
+                "request"
+              ],
+              "action": "block"
+            }
+          ]
+        }
+      ],
+      "matches": [
+        {
+          "level": "organization",
+          "rule": "carte",
+          "action": "block",
+          "on": "request",
+          "matches": 1
+        }
+      ],
+      "stopped_by": "org/carte",
+      "listed": true
+    },
+    {
+      "name": "mcp: i nomi dei campi non si leggono",
+      "server": "github",
+      "on_premises": false,
+      "tool": "search",
+      "params": {
+        "name": "search",
+        "arguments": {
+          "IT60X0542811101000000123456": true
+        }
+      },
+      "levels": [
+        {
+          "level": "organization",
+          "rules": [
+            {
+              "name": "iban",
+              "check": {
+                "type": "detectors",
+                "detectors": [
+                  "iban"
+                ]
+              },
+              "on": [
+                "request"
+              ],
+              "action": "block"
+            }
+          ]
+        }
+      ],
+      "matches": [],
+      "stopped_by": null,
+      "listed": true
+    },
+    {
+      "name": "mcp: una regola sulla risposta non guarda gli argomenti",
+      "server": "github",
+      "on_premises": false,
+      "tool": "search",
+      "params": {
+        "name": "search",
+        "arguments": {
+          "q": "IT60X0542811101000000123456"
+        }
+      },
+      "levels": [
+        {
+          "level": "organization",
+          "rules": [
+            {
+              "name": "iban",
+              "check": {
+                "type": "detectors",
+                "detectors": [
+                  "iban"
+                ]
+              },
+              "on": [
+                "response"
+              ],
+              "action": "block"
+            }
+          ]
+        }
+      ],
+      "matches": [],
+      "stopped_by": null,
+      "listed": true
+    },
+    {
+      "name": "mcp: local ferma con un server fuori casa",
+      "server": "github",
+      "on_premises": false,
+      "tool": "search",
+      "params": {
+        "name": "search",
+        "arguments": {
+          "q": "IT60X0542811101000000123456"
+        }
+      },
+      "levels": [
+        {
+          "level": "organization",
+          "rules": [
+            {
+              "name": "iban",
+              "check": {
+                "type": "detectors",
+                "detectors": [
+                  "iban"
+                ]
+              },
+              "on": [
+                "request"
+              ],
+              "action": "local"
+            }
+          ]
+        }
+      ],
+      "matches": [
+        {
+          "level": "organization",
+          "rule": "iban",
+          "action": "local",
+          "on": "request",
+          "matches": 1
+        }
+      ],
+      "stopped_by": "org/iban",
+      "listed": true
+    },
+    {
+      "name": "mcp: local passa con un server in casa",
+      "server": "github",
+      "on_premises": true,
+      "tool": "search",
+      "params": {
+        "name": "search",
+        "arguments": {
+          "q": "IT60X0542811101000000123456"
+        }
+      },
+      "levels": [
+        {
+          "level": "organization",
+          "rules": [
+            {
+              "name": "iban",
+              "check": {
+                "type": "detectors",
+                "detectors": [
+                  "iban"
+                ]
+              },
+              "on": [
+                "request"
+              ],
+              "action": "local"
+            }
+          ]
+        }
+      ],
+      "matches": [
+        {
+          "level": "organization",
+          "rule": "iban",
+          "action": "local",
+          "on": "request",
+          "matches": 1
+        }
+      ],
+      "stopped_by": null,
+      "listed": true
+    },
+    {
+      "name": "mcp: flag prosegue",
+      "server": "github",
+      "on_premises": false,
+      "tool": "search",
+      "params": {
+        "name": "search",
+        "arguments": {
+          "q": "IT60X0542811101000000123456"
+        }
+      },
+      "levels": [
+        {
+          "level": "organization",
+          "rules": [
+            {
+              "name": "iban",
+              "check": {
+                "type": "detectors",
+                "detectors": [
+                  "iban"
+                ]
+              },
+              "on": [
+                "request"
+              ],
+              "action": "flag"
+            }
+          ]
+        }
+      ],
+      "matches": [
+        {
+          "level": "organization",
+          "rule": "iban",
+          "action": "flag",
+          "on": "request",
+          "matches": 1
+        }
+      ],
+      "stopped_by": null,
+      "listed": true
+    },
+    {
+      "name": "mcp: strumento vietato da una regola sulla risposta",
+      "server": "github",
+      "on_premises": false,
+      "tool": "search",
+      "params": {
+        "name": "search"
+      },
+      "levels": [
+        {
+          "level": "organization",
+          "rules": [
+            {
+              "name": "niente-github",
+              "check": {
+                "type": "tools",
+                "deny": [
+                  "mcp__github__*"
+                ]
+              },
+              "on": [
+                "response"
+              ],
+              "action": "block"
+            }
+          ]
+        }
+      ],
+      "matches": [
+        {
+          "level": "organization",
+          "rule": "niente-github",
+          "action": "block",
+          "on": "request",
+          "matches": 1
+        }
+      ],
+      "stopped_by": "org/niente-github",
+      "listed": false
+    },
+    {
+      "name": "mcp: strumento vietato fuori casa",
+      "server": "github",
+      "on_premises": false,
+      "tool": "search",
+      "params": {
+        "name": "search"
+      },
+      "levels": [
+        {
+          "level": "organization",
+          "rules": [
+            {
+              "name": "in-casa",
+              "check": {
+                "type": "tools",
+                "deny": [
+                  "mcp__github__search"
+                ]
+              },
+              "on": [
+                "request"
+              ],
+              "action": "local"
+            }
+          ]
+        }
+      ],
+      "matches": [
+        {
+          "level": "organization",
+          "rule": "in-casa",
+          "action": "local",
+          "on": "request",
+          "matches": 1
+        }
+      ],
+      "stopped_by": "org/in-casa",
+      "listed": false
+    },
+    {
+      "name": "mcp: lo stesso strumento, in casa",
+      "server": "github",
+      "on_premises": true,
+      "tool": "search",
+      "params": {
+        "name": "search"
+      },
+      "levels": [
+        {
+          "level": "organization",
+          "rules": [
+            {
+              "name": "in-casa",
+              "check": {
+                "type": "tools",
+                "deny": [
+                  "mcp__github__search"
+                ]
+              },
+              "on": [
+                "request"
+              ],
+              "action": "local"
+            }
+          ]
+        }
+      ],
+      "matches": [
+        {
+          "level": "organization",
+          "rule": "in-casa",
+          "action": "local",
+          "on": "request",
+          "matches": 1
+        }
+      ],
+      "stopped_by": null,
+      "listed": true
+    },
+    {
+      "name": "mcp: strumento segnalato",
+      "server": "github",
+      "on_premises": false,
+      "tool": "search",
+      "params": {
+        "name": "search"
+      },
+      "levels": [
+        {
+          "level": "organization",
+          "rules": [
+            {
+              "name": "vista",
+              "check": {
+                "type": "tools",
+                "deny": [
+                  "mcp__github__search"
+                ]
+              },
+              "on": [
+                "response"
+              ],
+              "action": "flag"
+            }
+          ]
+        }
+      ],
+      "matches": [
+        {
+          "level": "organization",
+          "rule": "vista",
+          "action": "flag",
+          "on": "request",
+          "matches": 1
+        }
+      ],
+      "stopped_by": null,
+      "listed": true
+    },
+    {
+      "name": "mcp: fuori dall'elenco ammesso",
+      "server": "github",
+      "on_premises": false,
+      "tool": "search",
+      "params": {
+        "name": "search"
+      },
+      "levels": [
+        {
+          "level": "organization",
+          "rules": [
+            {
+              "name": "pochi",
+              "check": {
+                "type": "tools",
+                "allow": [
+                  "Read",
+                  "mcp__wiki__*"
+                ]
+              },
+              "on": [
+                "request"
+              ],
+              "action": "block"
+            }
+          ]
+        }
+      ],
+      "matches": [
+        {
+          "level": "organization",
+          "rule": "pochi",
+          "action": "block",
+          "on": "request",
+          "matches": 1
+        }
+      ],
+      "stopped_by": "org/pochi",
+      "listed": false
+    },
+    {
+      "name": "mcp: dentro l'elenco ammesso",
+      "server": "github",
+      "on_premises": false,
+      "tool": "search",
+      "params": {
+        "name": "search"
+      },
+      "levels": [
+        {
+          "level": "organization",
+          "rules": [
+            {
+              "name": "pochi",
+              "check": {
+                "type": "tools",
+                "allow": [
+                  "mcp__github__*"
+                ]
+              },
+              "on": [
+                "request"
+              ],
+              "action": "block"
+            }
+          ]
+        }
+      ],
+      "matches": [],
+      "stopped_by": null,
+      "listed": true
+    },
+    {
+      "name": "mcp: un divieto sul tipo mcp non è il nome di uno strumento",
+      "server": "github",
+      "on_premises": false,
+      "tool": "search",
+      "params": {
+        "name": "search"
+      },
+      "levels": [
+        {
+          "level": "organization",
+          "rules": [
+            {
+              "name": "remoti",
+              "check": {
+                "type": "tools",
+                "deny": [
+                  "mcp"
+                ]
+              },
+              "on": [
+                "request"
+              ],
+              "action": "block"
+            }
+          ]
+        }
+      ],
+      "matches": [],
+      "stopped_by": null,
+      "listed": true
+    },
+    {
+      "name": "mcp: una regola sugli strumenti non guarda i prompt",
+      "server": "github",
+      "on_premises": false,
+      "params": {
+        "name": "review",
+        "arguments": {
+          "a": "b"
+        }
+      },
+      "levels": [
+        {
+          "level": "organization",
+          "rules": [
+            {
+              "name": "pochi",
+              "check": {
+                "type": "tools",
+                "allow": [
+                  "Read"
+                ]
+              },
+              "on": [
+                "request"
+              ],
+              "action": "block"
+            }
+          ]
+        }
+      ],
+      "matches": [],
+      "stopped_by": null,
+      "listed": true
+    },
+    {
+      "name": "mcp: l'indirizzo di una risorsa si legge decodificato",
+      "server": "github",
+      "on_premises": false,
+      "params": {
+        "uri": "file:///utenti/anna%40example.com.md"
+      },
+      "levels": [
+        {
+          "level": "organization",
+          "rules": [
+            {
+              "name": "email",
+              "check": {
+                "type": "detectors",
+                "detectors": [
+                  "email"
+                ]
+              },
+              "on": [
+                "request"
+              ],
+              "action": "block"
+            }
+          ]
+        }
+      ],
+      "matches": [
+        {
+          "level": "organization",
+          "rule": "email",
+          "action": "block",
+          "on": "request",
+          "matches": 1
+        }
+      ],
+      "stopped_by": "org/email",
+      "listed": true
+    },
+    {
+      "name": "mcp: la risposta di una persona",
+      "server": "github",
+      "on_premises": false,
+      "tool": "search",
+      "params": {
+        "name": "search",
+        "arguments": {},
+        "inputResponses": {
+          "a": {
+            "action": "accept",
+            "content": {
+              "iban": "IT60X0542811101000000123456"
+            }
+          }
+        },
+        "requestState": "s1"
+      },
+      "levels": [
+        {
+          "level": "organization",
+          "rules": [
+            {
+              "name": "iban",
+              "check": {
+                "type": "detectors",
+                "detectors": [
+                  "iban"
+                ]
+              },
+              "on": [
+                "request"
+              ],
+              "action": "block"
+            }
+          ]
+        }
+      ],
+      "matches": [
+        {
+          "level": "organization",
+          "rule": "iban",
+          "action": "block",
+          "on": "request",
+          "matches": 1
+        }
+      ],
+      "stopped_by": "org/iban",
+      "listed": true
+    },
+    {
+      "name": "mcp: vince l'azione più severa",
+      "server": "github",
+      "on_premises": false,
+      "tool": "search",
+      "params": {
+        "name": "search",
+        "arguments": {
+          "q": "IT60X0542811101000000123456"
+        }
+      },
+      "levels": [
+        {
+          "level": "key",
+          "rules": [
+            {
+              "name": "blocca",
+              "check": {
+                "type": "detectors",
+                "detectors": [
+                  "iban"
+                ]
+              },
+              "on": [
+                "request"
+              ],
+              "action": "block"
+            }
+          ]
+        },
+        {
+          "level": "project",
+          "rules": [
+            {
+              "name": "in-casa",
+              "check": {
+                "type": "detectors",
+                "detectors": [
+                  "iban"
+                ]
+              },
+              "on": [
+                "request"
+              ],
+              "action": "local"
+            }
+          ]
+        },
+        {
+          "level": "organization",
+          "rules": [
+            {
+              "name": "iban",
+              "check": {
+                "type": "detectors",
+                "detectors": [
+                  "iban"
+                ]
+              },
+              "on": [
+                "request"
+              ],
+              "action": "flag"
+            }
+          ]
+        }
+      ],
+      "matches": [
+        {
+          "level": "organization",
+          "rule": "iban",
+          "action": "flag",
+          "on": "request",
+          "matches": 1
+        },
+        {
+          "level": "project",
+          "rule": "in-casa",
+          "action": "local",
+          "on": "request",
+          "matches": 1
+        },
+        {
+          "level": "key",
+          "rule": "blocca",
+          "action": "block",
+          "on": "request",
+          "matches": 1
+        }
+      ],
+      "stopped_by": "key/blocca",
+      "listed": true
+    }
+  ],
+  "mcp_results": [
+    {
+      "name": "mcp: risultato pulito",
+      "result": {
+        "content": [
+          {
+            "type": "text",
+            "text": "tutto bene"
+          }
+        ]
+      },
+      "levels": [
+        {
+          "level": "organization",
+          "rules": [
+            {
+              "name": "iban",
+              "check": {
+                "type": "detectors",
+                "detectors": [
+                  "iban"
+                ]
+              },
+              "on": [
+                "response"
+              ],
+              "action": "block"
+            }
+          ]
+        }
+      ],
+      "matches": [],
+      "unread": [],
+      "stopped_by": null
+    },
+    {
+      "name": "mcp: un IBAN nel testo",
+      "result": {
+        "content": [
+          {
+            "type": "text",
+            "text": "conto IT60X0542811101000000123456"
+          }
+        ]
+      },
+      "levels": [
+        {
+          "level": "organization",
+          "rules": [
+            {
+              "name": "iban",
+              "check": {
+                "type": "detectors",
+                "detectors": [
+                  "iban"
+                ]
+              },
+              "on": [
+                "response"
+              ],
+              "action": "block"
+            }
+          ]
+        }
+      ],
+      "matches": [
+        {
+          "level": "organization",
+          "rule": "iban",
+          "action": "block",
+          "on": "response",
+          "matches": 1
+        }
+      ],
+      "unread": [],
+      "stopped_by": "org/iban"
+    },
+    {
+      "name": "mcp: nel contenuto strutturato",
+      "result": {
+        "content": [],
+        "structuredContent": {
+          "type": "image",
+          "data": "IT60X0542811101000000123456"
+        }
+      },
+      "levels": [
+        {
+          "level": "organization",
+          "rules": [
+            {
+              "name": "iban",
+              "check": {
+                "type": "detectors",
+                "detectors": [
+                  "iban"
+                ]
+              },
+              "on": [
+                "response"
+              ],
+              "action": "block"
+            }
+          ]
+        }
+      ],
+      "matches": [
+        {
+          "level": "organization",
+          "rule": "iban",
+          "action": "block",
+          "on": "response",
+          "matches": 1
+        }
+      ],
+      "unread": [],
+      "stopped_by": "org/iban"
+    },
+    {
+      "name": "mcp: flag e due corrispondenze",
+      "result": {
+        "content": [
+          {
+            "type": "text",
+            "text": "IT60X0542811101000000123456"
+          },
+          {
+            "type": "text",
+            "text": "IT60X0542811101000000123456"
+          }
+        ]
+      },
+      "levels": [
+        {
+          "level": "organization",
+          "rules": [
+            {
+              "name": "iban",
+              "check": {
+                "type": "detectors",
+                "detectors": [
+                  "iban"
+                ]
+              },
+              "on": [
+                "response"
+              ],
+              "action": "flag"
+            }
+          ]
+        }
+      ],
+      "matches": [
+        {
+          "level": "organization",
+          "rule": "iban",
+          "action": "flag",
+          "on": "response",
+          "matches": 2
+        }
+      ],
+      "unread": [],
+      "stopped_by": null
+    },
+    {
+      "name": "mcp: immagine e audio non si leggono",
+      "result": {
+        "content": [
+          {
+            "type": "image",
+            "data": "iVBORw0KGgo=",
+            "mimeType": "image/png"
+          },
+          {
+            "type": "audio",
+            "data": "iVBORw0KGgo=",
+            "mimeType": "audio/wav"
+          }
+        ]
+      },
+      "levels": [
+        {
+          "level": "organization",
+          "rules": [
+            {
+              "name": "iban",
+              "check": {
+                "type": "detectors",
+                "detectors": [
+                  "iban"
+                ]
+              },
+              "on": [
+                "response"
+              ],
+              "action": "block"
+            }
+          ]
+        }
+      ],
+      "matches": [],
+      "unread": [
+        "document",
+        "image"
+      ],
+      "stopped_by": null
+    },
+    {
+      "name": "mcp: gli altri campi di un'immagine si leggono",
+      "result": {
+        "content": [
+          {
+            "type": "image",
+            "data": "iVBORw0KGgo=",
+            "mimeType": "image/png",
+            "title": "IT60X0542811101000000123456"
+          }
+        ]
+      },
+      "levels": [
+        {
+          "level": "organization",
+          "rules": [
+            {
+              "name": "iban",
+              "check": {
+                "type": "detectors",
+                "detectors": [
+                  "iban"
+                ]
+              },
+              "on": [
+                "response"
+              ],
+              "action": "block"
+            }
+          ]
+        }
+      ],
+      "matches": [
+        {
+          "level": "organization",
+          "rule": "iban",
+          "action": "block",
+          "on": "response",
+          "matches": 1
+        }
+      ],
+      "unread": [
+        "image"
+      ],
+      "stopped_by": "org/iban"
+    },
+    {
+      "name": "mcp: senza regole sul testo non c'è niente da dichiarare",
+      "result": {
+        "content": [
+          {
+            "type": "image",
+            "data": "iVBORw0KGgo=",
+            "mimeType": "image/png"
+          }
+        ]
+      },
+      "levels": [
+        {
+          "level": "organization",
+          "rules": [
+            {
+              "name": "t",
+              "check": {
+                "type": "tools",
+                "deny": [
+                  "x"
+                ]
+              },
+              "on": [
+                "response"
+              ],
+              "action": "block"
+            }
+          ]
+        }
+      ],
+      "matches": [],
+      "unread": [],
+      "stopped_by": null
+    },
+    {
+      "name": "mcp: risorsa incorporata",
+      "result": {
+        "content": [
+          {
+            "type": "resource",
+            "resource": {
+              "uri": "file:///a",
+              "blob": "iVBORw0KGgo="
+            }
+          },
+          {
+            "type": "resource",
+            "resource": {
+              "uri": "file:///b",
+              "text": "IT60X0542811101000000123456"
+            }
+          }
+        ]
+      },
+      "levels": [
+        {
+          "level": "organization",
+          "rules": [
+            {
+              "name": "iban",
+              "check": {
+                "type": "detectors",
+                "detectors": [
+                  "iban"
+                ]
+              },
+              "on": [
+                "response"
+              ],
+              "action": "block"
+            }
+          ]
+        }
+      ],
+      "matches": [
+        {
+          "level": "organization",
+          "rule": "iban",
+          "action": "block",
+          "on": "response",
+          "matches": 1
+        }
+      ],
+      "unread": [
+        "document"
+      ],
+      "stopped_by": "org/iban"
+    },
+    {
+      "name": "mcp: risorsa letta, testo e byte",
+      "result": {
+        "contents": [
+          {
+            "uri": "file:///a",
+            "blob": "iVBORw0KGgo="
+          },
+          {
+            "uri": "file:///b",
+            "text": "IT60X0542811101000000123456"
+          }
+        ],
+        "ttlMs": 0
+      },
+      "levels": [
+        {
+          "level": "organization",
+          "rules": [
+            {
+              "name": "iban",
+              "check": {
+                "type": "detectors",
+                "detectors": [
+                  "iban"
+                ]
+              },
+              "on": [
+                "response"
+              ],
+              "action": "block"
+            }
+          ]
+        }
+      ],
+      "matches": [
+        {
+          "level": "organization",
+          "rule": "iban",
+          "action": "block",
+          "on": "response",
+          "matches": 1
+        }
+      ],
+      "unread": [
+        "document"
+      ],
+      "stopped_by": "org/iban"
+    },
+    {
+      "name": "mcp: un byte che non è una stringa si legge",
+      "result": {
+        "contents": [
+          {
+            "uri": "file:///a",
+            "blob": [
+              "IT60X0542811101000000123456"
+            ]
+          }
+        ]
+      },
+      "levels": [
+        {
+          "level": "organization",
+          "rules": [
+            {
+              "name": "iban",
+              "check": {
+                "type": "detectors",
+                "detectors": [
+                  "iban"
+                ]
+              },
+              "on": [
+                "response"
+              ],
+              "action": "block"
+            }
+          ]
+        }
+      ],
+      "matches": [
+        {
+          "level": "organization",
+          "rule": "iban",
+          "action": "block",
+          "on": "response",
+          "matches": 1
+        }
+      ],
+      "unread": [],
+      "stopped_by": "org/iban"
+    },
+    {
+      "name": "mcp: messaggi di un prompt",
+      "result": {
+        "description": "d",
+        "messages": [
+          {
+            "role": "user",
+            "content": {
+              "type": "image",
+              "data": "iVBORw0KGgo=",
+              "mimeType": "image/png"
+            }
+          },
+          {
+            "role": "user",
+            "content": {
+              "type": "text",
+              "text": "IT60X0542811101000000123456"
+            }
+          }
+        ]
+      },
+      "levels": [
+        {
+          "level": "organization",
+          "rules": [
+            {
+              "name": "iban",
+              "check": {
+                "type": "detectors",
+                "detectors": [
+                  "iban"
+                ]
+              },
+              "on": [
+                "response"
+              ],
+              "action": "block"
+            }
+          ]
+        }
+      ],
+      "matches": [
+        {
+          "level": "organization",
+          "rule": "iban",
+          "action": "block",
+          "on": "response",
+          "matches": 1
+        }
+      ],
+      "unread": [
+        "image"
+      ],
+      "stopped_by": "org/iban"
+    },
+    {
+      "name": "mcp: le parole del gateway non sono del server",
+      "result": {
+        "contents": [
+          {
+            "uri": "file:///a",
+            "text": "x"
+          }
+        ],
+        "resultType": "complete",
+        "cacheScope": "private",
+        "ttlMs": 0
+      },
+      "levels": [
+        {
+          "level": "organization",
+          "rules": [
+            {
+              "name": "privato",
+              "check": {
+                "type": "pattern",
+                "pattern": "private|complete"
+              },
+              "on": [
+                "response"
+              ],
+              "action": "block"
+            }
+          ]
+        }
+      ],
+      "matches": [],
+      "unread": [],
+      "stopped_by": null
+    },
+    {
+      "name": "mcp: errore del server",
+      "result": {
+        "code": -32000,
+        "message": "no account IT60X0542811101000000123456"
+      },
+      "levels": [
+        {
+          "level": "organization",
+          "rules": [
+            {
+              "name": "iban",
+              "check": {
+                "type": "detectors",
+                "detectors": [
+                  "iban"
+                ]
+              },
+              "on": [
+                "response"
+              ],
+              "action": "block"
+            }
+          ]
+        }
+      ],
+      "matches": [
+        {
+          "level": "organization",
+          "rule": "iban",
+          "action": "block",
+          "on": "response",
+          "matches": 1
+        }
+      ],
+      "unread": [],
+      "stopped_by": "org/iban"
+    },
+    {
+      "name": "mcp: avanzamento",
+      "result": {
+        "progress": 1,
+        "message": "leggo IT60X0542811101000000123456"
+      },
+      "levels": [
+        {
+          "level": "organization",
+          "rules": [
+            {
+              "name": "iban",
+              "check": {
+                "type": "detectors",
+                "detectors": [
+                  "iban"
+                ]
+              },
+              "on": [
+                "response"
+              ],
+              "action": "block"
+            }
+          ]
+        }
+      ],
+      "matches": [
+        {
+          "level": "organization",
+          "rule": "iban",
+          "action": "block",
+          "on": "response",
+          "matches": 1
+        }
+      ],
+      "unread": [],
+      "stopped_by": "org/iban"
+    },
+    {
+      "name": "mcp: domanda alla persona",
+      "result": {
+        "resultType": "input_required",
+        "inputRequests": {
+          "a": {
+            "method": "elicitation/create",
+            "params": {
+              "message": "confermi IT60X0542811101000000123456?"
+            }
+          }
+        }
+      },
+      "levels": [
+        {
+          "level": "organization",
+          "rules": [
+            {
+              "name": "iban",
+              "check": {
+                "type": "detectors",
+                "detectors": [
+                  "iban"
+                ]
+              },
+              "on": [
+                "response"
+              ],
+              "action": "block"
+            }
+          ]
+        }
+      ],
+      "matches": [
+        {
+          "level": "organization",
+          "rule": "iban",
+          "action": "block",
+          "on": "response",
+          "matches": 1
+        }
+      ],
+      "unread": [],
+      "stopped_by": "org/iban"
+    },
+    {
+      "name": "mcp: una regola sulla richiesta non guarda il risultato",
+      "result": {
+        "content": [
+          {
+            "type": "text",
+            "text": "IT60X0542811101000000123456"
+          }
+        ]
+      },
+      "levels": [
+        {
+          "level": "organization",
+          "rules": [
+            {
+              "name": "iban",
+              "check": {
+                "type": "detectors",
+                "detectors": [
+                  "iban"
+                ]
+              },
+              "on": [
+                "request"
+              ],
+              "action": "block"
+            }
+          ]
+        }
+      ],
+      "matches": [],
+      "unread": [],
+      "stopped_by": null
+    }
   ]
 }
