@@ -1,6 +1,7 @@
 # Specifica: guardrail
 
-**Stato: contratto della fase 9.2, non ancora nei nodi**
+**Stato: contratto della fase 9.2; le regole sono nel crate `lgw-guardrails`, i nodi non le
+applicano ancora**
 ([ADR-0063](../adr/0063-guardrail-sul-contenuto.md),
 [schema](../../spec/schemas/guardrails/0.1/vectors.schema.json),
 [valutatore di riferimento](../../spec/tools/guardrails.py),

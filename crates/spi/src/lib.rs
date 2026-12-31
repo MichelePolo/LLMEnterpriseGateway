@@ -24,7 +24,7 @@ use serde::{Deserialize, Serialize};
 
 /// Version of the SPI. Bumped on any breaking change to these traits, so that a future
 /// WebAssembly host can declare which version it implements.
-pub const SPI_VERSION: &str = "0.6.0";
+pub const SPI_VERSION: &str = "0.7.0";
 
 /// Stream of canonical events returned by an adapter. Dropping it cancels the upstream
 /// request.
@@ -251,54 +251,132 @@ pub struct RawResponse {
 // Filter
 // ---------------------------------------------------------------------------
 
-/// What a filter decides before routing.
+/// What a filter sees of a request.
+#[derive(Debug, Clone, Copy)]
+pub struct FilterRequest<'a> {
+    pub request: RouteRequest<'a>,
+    pub dialect: Dialect,
+    /// The body as the client sent it. In faithful mode it reaches the provider as it is,
+    /// with the fields the canonical request does not know.
+    pub body: &'a serde_json::Value,
+}
+
+/// What a filter decides before routing. No decision changes the request: in faithful mode
+/// the provider gets the body of the client, so the change would be lost (ADR-0063).
 #[derive(Debug, Clone, PartialEq)]
 pub enum RequestDecision {
-    /// Go on, possibly with a modified request.
-    Continue(Box<CanonicalRequest>),
+    Continue,
+    /// Only destinations hosted on premises, like the constraint `local` (ADR-0054).
+    KeepLocal,
     /// Answer directly without calling a provider (e.g. cache hit).
     Respond(Box<CanonicalResponse>),
     /// Refuse the request.
     Reject(CanonicalError),
 }
 
-/// What a stream interceptor does with one event.
+/// What a filter decides about a response, whole or one event of a stream.
 #[derive(Debug, Clone, PartialEq)]
-pub enum ChunkDecision {
-    /// Emit these events in place of the input (empty = hold back for now).
-    Emit(Vec<StreamEvent>),
-    /// Stop the stream with an error.
+pub enum ResponseDecision {
+    Continue,
+    /// Do not send it. In a stream, the client gets this error in place of the event.
     Abort(CanonicalError),
+}
+
+/// Level of the configuration that has a rule.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FindingLevel {
+    Organization,
+    Project,
+    Key,
+}
+
+/// What a rule does when it matches, from the lightest to the most severe.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FindingAction {
+    Flag,
+    Local,
+    Block,
+}
+
+/// Where a rule matched.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FindingSide {
+    Request,
+    Response,
+}
+
+/// A rule that matched, without the text it found: receipts and usage events show it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Finding {
+    pub level: FindingLevel,
+    pub rule: String,
+    pub action: FindingAction,
+    pub on: FindingSide,
+    pub matches: u64,
+}
+
+/// Content of a request that no rule on text can read. In alphabetical order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Unread {
+    Document,
+    Encrypted,
+    Image,
+    Tokens,
+}
+
+/// What the filters found in a request and in its response.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Findings {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub matches: Vec<Finding>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unread: Vec<Unread>,
+}
+
+impl Findings {
+    pub fn is_empty(&self) -> bool {
+        self.matches.is_empty() && self.unread.is_empty()
+    }
 }
 
 /// Per-stream state of a filter, created when a stream opens.
 pub trait StreamInterceptor: Send {
-    /// Called for every event, in order.
-    fn on_event(&mut self, event: StreamEvent) -> ChunkDecision;
+    /// Called for every event, in order, before it goes to the client.
+    fn on_event(&mut self, event: &StreamEvent) -> ResponseDecision;
+
+    /// What it found so far; read when the stream ends, however it ends.
+    fn findings(&self) -> Findings;
 }
 
-/// Interceptor of the pipeline, ordered by priority and configurable per tenant.
+/// Interceptor of the pipeline, configurable per tenant. It looks and decides, and never
+/// changes a request or a response (since SPI 0.7).
 #[async_trait]
 pub trait Filter: Send + Sync {
-    /// Stable name used in the configuration.
+    /// Stable name of the filter.
     fn name(&self) -> &str;
 
     /// Before routing.
     async fn on_request(
         &self,
         _ctx: &RequestContext,
-        request: CanonicalRequest,
-    ) -> RequestDecision {
-        RequestDecision::Continue(Box::new(request))
+        _request: FilterRequest<'_>,
+    ) -> (RequestDecision, Findings) {
+        (RequestDecision::Continue, Findings::default())
     }
 
-    /// After a non-streaming response.
+    /// After a non-streaming response, before it goes to the client.
     async fn on_response(
         &self,
         _ctx: &RequestContext,
-        response: CanonicalResponse,
-    ) -> Result<CanonicalResponse, CanonicalError> {
-        Ok(response)
+        _response: &CanonicalResponse,
+    ) -> (ResponseDecision, Findings) {
+        (ResponseDecision::Continue, Findings::default())
     }
 
     /// Called once per stream; `None` means the filter does not look at streams.

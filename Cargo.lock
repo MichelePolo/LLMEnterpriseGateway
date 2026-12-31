@@ -2270,6 +2270,7 @@ dependencies = [
  "lgw-dialect-messages",
  "lgw-dialect-responses",
  "lgw-egress",
+ "lgw-guardrails",
  "lgw-policy",
  "lgw-provider-probe",
  "lgw-spi",
@@ -2277,7 +2278,6 @@ dependencies = [
  "opentelemetry-otlp",
  "opentelemetry_sdk",
  "redis",
- "regex",
  "reqwest",
  "serde",
  "serde_json",
@@ -2291,6 +2291,24 @@ dependencies = [
  "tracing-subscriber",
  "url",
  "uuid",
+]
+
+[[package]]
+name = "lgw-guardrails"
+version = "0.15.0"
+dependencies = [
+ "async-trait",
+ "futures",
+ "lgw-canonical",
+ "lgw-dialect-chat",
+ "lgw-dialect-embeddings",
+ "lgw-dialect-messages",
+ "lgw-dialect-responses",
+ "lgw-spi",
+ "regex",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
 ]
 
 [[package]]

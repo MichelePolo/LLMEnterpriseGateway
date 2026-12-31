@@ -6,153 +6,33 @@
 //! values are redacted, never keys.
 
 use std::collections::BTreeMap;
-use std::sync::LazyLock;
 
-use regex::{Captures, Regex};
+use lgw_guardrails::detectors::REDACTION;
 use serde_json::Value;
 
-/// Replacements per rule.
+/// Replacements per detector.
 pub type Counts = BTreeMap<&'static str, u64>;
-
-struct Rule {
-    name: &'static str,
-    re: Regex,
-    /// Returns the part of the match to replace (start, end within the match), or `None`
-    /// to keep the match as it is.
-    check: fn(&str) -> Option<(usize, usize)>,
-}
-
-fn whole(s: &str) -> Option<(usize, usize)> {
-    Some((0, s.len()))
-}
-
-fn luhn(digits: &[u32]) -> bool {
-    let sum: u32 = digits
-        .iter()
-        .rev()
-        .enumerate()
-        .map(|(i, d)| {
-            if i % 2 == 1 {
-                let x = d * 2;
-                if x > 9 { x - 9 } else { x }
-            } else {
-                *d
-            }
-        })
-        .sum();
-    sum.is_multiple_of(10)
-}
-
-fn card(s: &str) -> Option<(usize, usize)> {
-    let digits: Vec<u32> = s.chars().filter_map(|c| c.to_digit(10)).collect();
-    ((13..=19).contains(&digits.len()) && luhn(&digits)).then_some((0, s.len()))
-}
-
-fn iban_valid(compact: &str) -> bool {
-    if !(15..=34).contains(&compact.len()) {
-        return false;
-    }
-    let (head, tail) = compact.split_at(4);
-    let mut rem: u32 = 0;
-    for c in tail.chars().chain(head.chars()) {
-        let v = match c.to_digit(36) {
-            Some(v) => v,
-            None => return false,
-        };
-        // Letters count as two digits (A = 10 ... Z = 35).
-        rem = if v >= 10 {
-            (rem * 100 + v) % 97
-        } else {
-            (rem * 10 + v) % 97
-        };
-    }
-    rem == 1
-}
-
-/// The longest prefix of the match that is a valid IBAN: the pattern can run into the
-/// next word when it is in capitals.
-fn iban(s: &str) -> Option<(usize, usize)> {
-    let mut ends = Vec::new();
-    let mut compact = String::new();
-    for (i, c) in s.char_indices() {
-        if c.is_ascii_alphanumeric() {
-            compact.push(c);
-            ends.push(i + c.len_utf8());
-        }
-    }
-    (15..=compact.len())
-        .rev()
-        .find(|n| iban_valid(&compact[..*n]))
-        .map(|n| (0, ends[n - 1]))
-}
-
-fn phone(s: &str) -> Option<(usize, usize)> {
-    let digits = s.chars().filter(char::is_ascii_digit).count();
-    (8..=15).contains(&digits).then_some((0, s.len()))
-}
-
-static RULES: LazyLock<Vec<Rule>> = LazyLock::new(|| {
-    let rule = |name, pattern: &str, check| Rule {
-        name,
-        re: Regex::new(pattern).expect("static redaction pattern"),
-        check,
-    };
-    vec![
-        rule(
-            "secret",
-            r"-----BEGIN [A-Z ]*PRIVATE KEY-----(?s:.)*?-----END [A-Z ]*PRIVATE KEY-----",
-            whole,
-        ),
-        rule(
-            "secret",
-            r"\beyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}",
-            whole,
-        ),
-        rule("secret", r"(?i)\bbearer\s+[A-Za-z0-9._~+/=-]{16,}", whole),
-        rule(
-            "secret",
-            concat!(
-                r"\b(?:sk-(?:ant-|proj-)?[A-Za-z0-9_-]{20,}|lgw_[A-Za-z0-9_]{20,}",
-                r"|AKIA[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{40,}",
-                r"|xox[abprs]-[A-Za-z0-9-]{10,}|AIza[0-9A-Za-z_-]{35}|glpat-[A-Za-z0-9_-]{20,})"
-            ),
-            whole,
-        ),
-        rule(
-            "email",
-            r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}\b",
-            whole,
-        ),
-        rule("iban", r"\b[A-Z]{2}[0-9]{2}(?: ?[A-Z0-9]){11,30}\b", iban),
-        rule("card", r"\b(?:[0-9][ -]?){12,18}[0-9]\b", card),
-        rule(
-            "phone",
-            r"\+[0-9]{1,3}(?:[ .-]?\(?[0-9]{1,4}\)?){2,5}[0-9]",
-            phone,
-        ),
-    ]
-});
 
 /// `s` with every match replaced; `None` when nothing matched.
 pub fn redact_str(s: &str, counts: &mut Counts) -> Option<String> {
     let mut out: Option<String> = None;
-    for rule in RULES.iter() {
+    for search in REDACTION.iter() {
         let current = out.as_deref().unwrap_or(s);
-        let mut hits = 0;
-        let replaced = rule.re.replace_all(current, |c: &Captures| {
-            let m = &c[0];
-            match (rule.check)(m) {
-                Some((a, b)) => {
-                    hits += 1;
-                    format!("{}[REDACTED:{}]{}", &m[..a], rule.name, &m[b..])
-                }
-                None => m.to_string(),
-            }
-        });
-        if hits > 0 {
-            *counts.entry(rule.name).or_default() += hits;
-            out = Some(replaced.into_owned());
+        let found = search.find(current);
+        if found.is_empty() {
+            continue;
         }
+        let name = search.detector.as_str();
+        *counts.entry(name).or_default() += found.len() as u64;
+        let mut redacted = String::with_capacity(current.len());
+        let mut copied = 0;
+        for (start, end) in found {
+            redacted.push_str(&current[copied..start]);
+            redacted.push_str(&format!("[REDACTED:{name}]"));
+            copied = end;
+        }
+        redacted.push_str(&current[copied..]);
+        out = Some(redacted);
     }
     out
 }
@@ -191,6 +71,9 @@ mod tests {
         assert_eq!(out, "IBAN [REDACTED:iban] PER FAVORE");
         let (out, _) = r("carta 4111 1111 1111 1111 scade");
         assert_eq!(out, "carta [REDACTED:card] scade");
+        // The digits around a card do not hide it.
+        let (out, _) = r("4111 1111 1111 1111 12/25, pratica 123456 5500-0000-0000-0004");
+        assert_eq!(out, "[REDACTED:card] 12/25, pratica 123456 [REDACTED:card]");
     }
 
     #[test]

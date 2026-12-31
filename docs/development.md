@@ -22,6 +22,7 @@ Le scelte di fondo sono negli ADR [0002](adr/0002-rust-e-react.md),
 | `crates/capability-tests` | Prove di capacità: la suite 0.1 compilata dentro, le richieste canoniche delle prove, la valutazione, la stima del costo e il tetto, condivise da nodo e piano di controllo ([spec/capability-tests.md](spec/capability-tests.md)) |
 | `crates/provider-probe` | Prova di connessione di un provider, condivisa da nodo e piano di controllo; contenuto cifrato della richiesta per un nodo ([ADR-0035](adr/0035-prova-di-connessione-eseguita-da-un-nodo.md)) |
 | `crates/policy` | Policy Cedar: schema del gateway (`spec/cedar/`), validazione e valutazione, usate da nodo e piano di controllo ([ADR-0026](adr/0026-policy-cedar-sulle-destinazioni.md)) |
+| `crates/guardrails` | Regole sul contenuto e riconoscitori di dati personali e segreti: validazione, lettura del corpo, controllo di richieste, risposte e stream ([spec/guardrails.md](spec/guardrails.md)). Il nodo ne usa già i riconoscitori per la redazione dei payload |
 | `crates/gateway` | Binario `gateway`: nodo del piano dati (componenti 2-8): autenticazione, routing con fallback, metering, tracce, pull dello snapshot firmato |
 | `crates/control-plane` | Binario `control-plane`: Admin API su PostgreSQL (migrazioni in `migrations/`), compilazione e distribuzione dello snapshot (componenti 9-15) |
 | `crates/lgw-cli` | Binario `lgw`: installa e gestisce un'installazione su un host, per persone e agenti, prepara le CLI di coding con `lgw client` e controlla le ricevute firmate con `lgw receipt verify` ([sotto](#il-comando-lgw), [contratto](spec/lgw.md)) |
@@ -426,6 +427,10 @@ e alla fine del job stampa lo spazio rimasto.
 ogni caso contro lo JSON Schema, controlla che i tipi Rust lo rileggano e lo riscrivano
 identico e verifica le regole d'ordine degli stream. Se cambia lo schema, i tipi devono
 cambiare nello stesso commit.
+
+`crates/guardrails/tests/vectors.rs` fa lo stesso con i guardrail: legge ogni caso di
+`spec/fixtures/guardrails` con i parser dei dialetti, come il nodo, e vuole la risposta del
+[valutatore di riferimento](../spec/tools/guardrails.py). Una regola che cambia si cambia prima lì.
 
 ## Sicurezza di dipendenze e CI
 
