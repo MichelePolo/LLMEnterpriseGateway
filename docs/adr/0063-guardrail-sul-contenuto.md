@@ -142,7 +142,7 @@ Dettagli che servono perché funzioni:
 - Un numero di carta deve avere anche il prefisso e la lunghezza di un circuito. Oggi bastano
   da 13 a 19 cifre con la cifra di controllo giusta. In uno stream il numero cresce una cifra
   alla volta, e un codice qualsiasi di 16 cifre scatterebbe per caso una volta su tre; con il
-  prefisso e la lunghezza, 3 su 100. La redazione dei payload resta larga: lì un falso positivo non
+  prefisso e la lunghezza, 4 su 100. La redazione dei payload resta larga: lì un falso positivo non
   ferma niente.
 - Un elenco di strumenti sulla risposta guarda le **chiamate** che il modello fa. È utile con
   le CLI di coding, che dichiarano sempre tutti i loro strumenti: vietarne uno sulla richiesta
