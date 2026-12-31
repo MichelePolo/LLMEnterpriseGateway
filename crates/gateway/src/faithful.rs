@@ -44,6 +44,11 @@ pub trait SideParser: Send {
     fn on_event(&mut self, data: &Value) -> Vec<StreamEvent>;
     /// The provider stream ended; events still owed (an error if it ended early).
     fn finish(&mut self) -> Vec<StreamEvent>;
+    /// What the client gets instead of the last event when a content rule blocks it, if the
+    /// dialect has something better than its usual error event.
+    fn blocked(&self, _error: &CanonicalError) -> Option<Bytes> {
+        None
+    }
 }
 
 /// What a complete (non-streamed) provider body says about usage.
@@ -541,7 +546,8 @@ impl Relay {
                 said = self.side.on_event(&v);
             }
             if let Some(e) = said.iter().find_map(|c| self.meter.check(c)) {
-                out.extend_from_slice(&self.fail(e));
+                let told = self.side.blocked(&e);
+                out.extend_from_slice(&self.fail_with(e, told));
                 break;
             }
             self.meter.capture(&raw);
@@ -569,9 +575,13 @@ impl Relay {
     /// Ends the stream with `error`, told to the client in its dialect. The provider stops
     /// here too.
     fn fail(&mut self, error: CanonicalError) -> Bytes {
+        self.fail_with(error, None)
+    }
+
+    fn fail_with(&mut self, error: CanonicalError, told: Option<Bytes>) -> Bytes {
         self.done = true;
         self.inner = futures::stream::empty().boxed();
-        let bytes = (self.sse_error)(&error);
+        let bytes = told.unwrap_or_else(|| (self.sse_error)(&error));
         self.meter.capture(&bytes);
         self.meter.observe(&StreamEvent::Error { error });
         bytes

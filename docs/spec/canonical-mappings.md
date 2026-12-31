@@ -254,7 +254,8 @@ tra inoltro fedele e traduzione nei due sensi. Regole proprie della traduzione:
   ([clients.md](../clients.md#openai-codex-cli)). Se non resta nessuno strumento si tolgono
   anche `tool_choice` e `parallel_tool_calls`, che i provider rifiutano senza strumenti.
 - **Errori a stream iniziato.** Un errore dopo il primo byte chiude lo stream con
-  `response.failed`, che porta in `error` il codice del gateway e il messaggio; prima del
+  `response.failed`, che porta in `error` il codice del gateway (`invalid_prompt` per un
+  [guardrail](guardrails.md#la-risposta)) e il messaggio; prima del
   primo byte valgono gli errori HTTP di sempre.
 - **Avviso.** La risposta porta `x-gateway-translated: true`
   ([inference-api.md](inference-api.md#header-di-risposta)) e l'evento di consumo
@@ -374,7 +375,9 @@ I vincoli della richiesta hanno due codici propri, nella categoria `invalid_requ
 `code` dell'errore canonico, che vince su quello della categoria. Allo stesso modo un
 [guardrail](guardrails.md) che blocca (fase 9.2) dà `guardrail_blocked`, nella categoria
 `content_filter`, con `400` e non ritentabile. In uno stream già iniziato l'evento d'errore
-di ogni dialetto porta lo stesso `code`; quello di Messages, che nelle API di Anthropic non ha
+di ogni dialetto porta lo stesso `code`, tranne in Responses: lì un guardrail chiude con
+`response.failed` e il codice `invalid_prompt`, uno di quelli di OpenAI, anche nell'inoltro
+fedele ([perché](guardrails.md#la-risposta)). Quello di Messages, che nelle API di Anthropic non ha
 `code`, lo aggiunge solo per i codici propri del gateway.
 Alcuni codici seguono quelli di OpenAI (`rate_limit_exceeded`, `context_length_exceeded`),
 così i client OpenAI li riconoscono.

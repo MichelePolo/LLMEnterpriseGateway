@@ -65,7 +65,9 @@ info:
 
     Phase 9.2. Rules of the organization, the project and the key on
     the content of requests and responses. A rule that blocks answers
-    `400 guardrail_blocked`, or ends a stream with an error event with the same code; the
+    `400 guardrail_blocked`, or ends a stream with an error event with the same code; on
+    `/v1/responses` the event is `response.failed` and its code `invalid_prompt`, which
+    clients like Codex do not ask again. The message names the rule in every dialect. The
     receipt of a blocked request has `attempts=0`. The `guardrails` member of the receipt
     lists the rules that matched on the request, never the text. Meaning of the rules:
     `docs/spec/guardrails.md`.

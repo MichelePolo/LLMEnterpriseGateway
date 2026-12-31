@@ -237,7 +237,7 @@ Anthropic), con codici HTTP coerenti:
 | `store: true` o `previous_response_id` su `/v1/responses` | 400 | `unsupported_feature`, solo senza stato nel primo rilascio |
 | Header `x-gateway-constraints` che non si legge | 400 | `constraints_invalid`, con il motivo nel messaggio ([sotto](#vincoli-della-richiesta)) |
 | Nessuna destinazione rispetta i vincoli | 400 | `constraints_unsatisfiable`, non ritentabile ([sotto](#vincoli-della-richiesta)) |
-| Un [guardrail](guardrails.md) blocca la richiesta o la risposta, o vuole un modello in casa che non c'è (fase 9.2) | 400 | `guardrail_blocked`, non ritentabile; in uno stream già iniziato, l'ultimo evento |
+| Un [guardrail](guardrails.md) blocca la richiesta o la risposta, o vuole un modello in casa che non c'è (fase 9.2) | 400 | `guardrail_blocked`, non ritentabile; in uno stream già iniziato, l'ultimo evento (in Responses con il codice [`invalid_prompt`](guardrails.md#la-risposta)) |
 | `x-gateway-dry-run` con un valore diverso da `?1` e `?0` (fase 8.1) | 400 | `invalid_request` |
 
 Il codice del gateway (`unsupported_feature`, `model_not_found`...) sta in `error.code` in

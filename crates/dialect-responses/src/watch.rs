@@ -9,13 +9,14 @@
 use std::collections::{HashMap, HashSet};
 
 use lgw_canonical::{
-    BlockHeader, BlockKind, CanonicalResponse, Choice, ContentBlock, InputKind, Message,
-    ProviderOrigin, Role, StreamEvent,
+    BlockHeader, BlockKind, CanonicalError, CanonicalResponse, Choice, ContentBlock, InputKind,
+    Message, ProviderOrigin, Role, StreamEvent,
 };
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use crate::egress;
 use crate::observe::{StreamObserver, stop_reason, usage};
+use crate::render::failed_error;
 
 /// The type of an item that asks for the approval of a call to a remote MCP server.
 const MCP_APPROVAL: &str = "mcp_approval_request";
@@ -124,6 +125,10 @@ pub struct StreamWatcher {
     free_text: HashSet<u64>,
     /// The last content given out of the items of the provider's tools.
     payloads: HashMap<u64, Value>,
+    /// What identifies the response, from its first event.
+    response: Value,
+    /// The number of the last event read.
+    sequence: Option<u64>,
 }
 
 impl StreamWatcher {
@@ -136,7 +141,20 @@ impl StreamWatcher {
             named: HashSet::new(),
             free_text: HashSet::new(),
             payloads: HashMap::new(),
+            response: json!({"object": "response"}),
+            sequence: None,
         }
+    }
+
+    /// The `response.failed` that takes the place of the last event read, when the content
+    /// rules do not let it through: same response, same number.
+    pub fn failed(&self, error: &CanonicalError) -> Value {
+        let mut response = self.response.clone();
+        response["status"] = json!("failed");
+        response["output"] = json!([]);
+        response["error"] = failed_error(error);
+        json!({"type": "response.failed", "sequence_number": self.sequence.unwrap_or(0),
+            "response": response})
     }
 
     fn block(&mut self, item: u64, content: u64) -> u32 {
@@ -291,6 +309,14 @@ impl StreamWatcher {
 
     /// One SSE event's JSON data.
     pub fn on_event(&mut self, ev: &Value) -> Vec<StreamEvent> {
+        self.sequence = ev.get("sequence_number").and_then(Value::as_u64);
+        if str_of(ev, "type") == "response.created" {
+            for field in ["id", "created_at", "model"] {
+                if let Some(v) = ev.pointer(&format!("/response/{field}")) {
+                    self.response[field] = v.clone();
+                }
+            }
+        }
         let mut out = Vec::new();
         let n = |k: &str| ev.get(k).and_then(Value::as_u64).unwrap_or(0);
         let (item, content, summary) = (n("output_index"), n("content_index"), n("summary_index"));
