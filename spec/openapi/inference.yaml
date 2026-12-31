@@ -955,6 +955,8 @@ components:
               role:
                 type: string
                 enum: [system, developer, user, assistant, tool, function]
+              reasoning_content:
+                $ref: '#/components/schemas/ChatReasoningContent'
             additionalProperties: true
         stream:
           type: boolean
@@ -1038,6 +1040,9 @@ components:
                 type: integer
               message:
                 type: object
+                properties:
+                  reasoning_content:
+                    $ref: '#/components/schemas/ChatReasoningContent'
                 additionalProperties: true
               finish_reason:
                 type: [string, 'null']
@@ -1054,6 +1059,15 @@ components:
         destination that answered received the field (docs/spec/inference-api.md#campi-inoltrati).
       type: [object, 'null']
       additionalProperties: true
+    ChatReasoningContent:
+      description: |
+        Readable reasoning, in the field of the compatible servers (ADR-0062,
+        docs/spec/canonical-mappings.md#ragionamento-su-chat-completions). In a response or a
+        chunk it is the text of the model's reasoning, when there is any; signatures and
+        encrypted reasoning never appear. On an `assistant` message of the history the client
+        sends it back: a non-empty string reaches the deployments of the OpenAI-compatible
+        adapter that reason, and is left out elsewhere; an empty string or `null` is ignored.
+      type: [string, 'null']
     ChatCompletionChunk:
       type: object
       required: [id, object, created, model, choices]
@@ -1071,6 +1085,12 @@ components:
           items:
             type: object
             properties:
+              delta:
+                type: object
+                properties:
+                  reasoning_content:
+                    $ref: '#/components/schemas/ChatReasoningContent'
+                additionalProperties: true
               logprobs:
                 $ref: '#/components/schemas/ChatLogprobs'
             additionalProperties: true

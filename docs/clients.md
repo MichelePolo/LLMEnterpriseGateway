@@ -196,7 +196,10 @@ segnata nell'evento di consumo (fase 6.5c, il nome dell'header si fissa nel cont
 Aider, OpenCode, Pi e molte altre accettano un `base_url` e una chiave in stile OpenAI e
 usano Chat Completions in streaming con tool call. Requisiti: streaming SSE con chunk
 compatibili, `tool_calls` incrementali, `usage` nel chunk finale quando richiesto con
-`stream_options.include_usage`, `/v1/models` che elenca i modelli logici. La CLI di
+`stream_options.include_usage`, `/v1/models` che elenca i modelli logici. Il
+ragionamento leggibile arriva in `reasoning_content`, il campo che Pi e OpenCode leggono e
+rimandano nei turni successivi; il nodo lo riporta ai server compatibili che ragionano
+([ADR-0062](adr/0062-ragionamento-leggibile-su-chat-completions.md)). La CLI di
 riferimento è **Aider** (scelta di Michele, 2026-12-13): si configura con `OPENAI_API_BASE`
 e `OPENAI_API_KEY` e il modello `openai/<modello logico>`
 ([comando](development.md#claude-code-e-codex-verso-il-gateway)). Per Aider, OpenCode e Pi,

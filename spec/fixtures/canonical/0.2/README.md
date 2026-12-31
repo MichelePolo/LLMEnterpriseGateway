@@ -43,6 +43,7 @@ gateway: il confronto li ignora.
 | [11-multiple-choices](11-multiple-choices/case.json) | `n = 2` in streaming ed errore quando non consentito | Chat |
 | [12-embeddings](12-embeddings/case.json) | Due testi con vettori in base64 e `dimensions`, ingresso a token, modello logico senza deployment di embedding | Embeddings |
 | [13-logprobs](13-logprobs/case.json) | Campi inoltrati (dalla 0.2.2): `logprobs` e `top_logprobs` verso vLLM e `choices[].logprobs` di ritorno, anche nello stream | Chat |
+| [14-reasoning-content](14-reasoning-content/case.json) | Ragionamento leggibile in `reasoning_content` (ADR-0062): rimandato dal client e riportato a un server compatibile che ragiona, scritto nella risposta e nello stream | Chat |
 
 ## Cosa manca
 

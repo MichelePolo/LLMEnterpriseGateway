@@ -1,0 +1,23 @@
+{
+  "schema_version": "0.2.2",
+  "case": "14-reasoning-content",
+  "description": "Ragionamento leggibile su Chat Completions (ADR-0062): il client rimanda reasoning_content sul turno assistant con la chiamata allo strumento, il nodo lo riporta a un server OpenAI-compatibile che ragiona (DeepSeek su Azure AI Foundry) e scrive il ragionamento della risposta in reasoning_content, nella risposta intera e nello stream.",
+  "dialects": [
+    "chat_completions"
+  ],
+  "files": {
+    "chat_completions.request.json": "richiesta del client: turno assistant con reasoning_content e tool_calls, poi il risultato dello strumento",
+    "canonical.request.json": "forma canonica: reasoning_content diventa un blocco reasoning senza parte opaca, primo del messaggio",
+    "chat_completions.provider-request.json": "corpo verso il server compatibile con la capacità reasoning: il turno assistant riporta il ragionamento in reasoning_content e, con lo stesso testo, in reasoning, il nome che legge Ollama",
+    "chat_completions.provider-response.json": "risposta del server con reasoning_content",
+    "canonical.response.json": "risposta canonica: blocco reasoning prima del testo",
+    "chat_completions.response.json": "risposta verso il client, con message.reasoning_content",
+    "canonical.stream.json": "la stessa risposta in streaming: reasoning_delta prima del testo",
+    "chat_completions.stream.sse": "stream verso il client: delta.reasoning_content nei pezzi del ragionamento"
+  },
+  "expectations": [
+    "reasoning_content non entra in unknown_fields; una stringa vuota o null non lascia blocchi; un altro tipo dà 400 con il campo messages[1].reasoning_content.",
+    "Verso un deployment senza la capacità reasoning, o verso le rotte di Bifrost, il corpo non porta né reasoning_content né reasoning, e non ci sono avvisi.",
+    "Il ragionamento firmato di Anthropic va al client come testo, ma non torna mai a un server compatibile: verso Chat Completions si scarta con opaque_reasoning_dropped."
+  ]
+}

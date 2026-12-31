@@ -1,0 +1,28 @@
+{
+  "choices": [
+    {
+      "finish_reason": "stop",
+      "index": 0,
+      "message": {
+        "content": "La versione è 0.14.0.",
+        "reasoning_content": "Il file dice version = \"0.14.0\".",
+        "role": "assistant"
+      }
+    }
+  ],
+  "created": 1767139200,
+  "id": "resp_14",
+  "model": "deepseek-pro",
+  "object": "chat.completion",
+  "usage": {
+    "completion_tokens": 30,
+    "completion_tokens_details": {
+      "reasoning_tokens": 18
+    },
+    "prompt_tokens": 120,
+    "prompt_tokens_details": {
+      "cached_tokens": 64
+    },
+    "total_tokens": 150
+  }
+}

@@ -12,7 +12,7 @@ use lgw_canonical::{
 use serde_json::{Map, Value, json};
 
 use crate::forwarded::{self, Capability};
-use crate::ingress::tool_arguments;
+use crate::ingress::{readable_reasoning, tool_arguments};
 use crate::{blocks_to_content, stop_reason, text_block, usage_from_chat, zero_usage};
 
 /// What the target deployment can take, from its capabilities in the snapshot.
@@ -42,6 +42,11 @@ pub struct Target {
     /// with a warning, and the cache key without one, like cache markers: it changes
     /// what is cached, not the answer.
     pub verbosity_and_cache_key: bool,
+    /// Takes the readable reasoning of past assistant turns (ADR-0062): the servers of the
+    /// OpenAI-compatible adapter, whose models may expect it back. Written only when the
+    /// deployment also reasons, under both names in use: DeepSeek, Kimi and llama.cpp read
+    /// `reasoning_content`, Ollama only `reasoning`, vLLM either one.
+    pub reasoning_history: bool,
     /// Receives the forwarded fields that need the capability `logprobs` (ADR-0058): the
     /// deployment has it and the route carries them, which Bifrost's unified route does not.
     pub logprobs: bool,
@@ -276,6 +281,13 @@ pub fn build_request(
                     .collect();
                 if !calls.is_empty() {
                     msg.insert("tool_calls".into(), Value::Array(calls));
+                }
+                if target.reasoning_history
+                    && target.reasoning
+                    && let Some(r) = readable_reasoning(&m.content, false)
+                {
+                    msg.insert("reasoning".into(), Value::String(r.clone()));
+                    msg.insert("reasoning_content".into(), Value::String(r));
                 }
                 for (j, b) in m.content.iter().enumerate() {
                     if let ContentBlock::Reasoning {

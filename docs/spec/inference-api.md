@@ -756,6 +756,7 @@ che il suo dialetto non sa dire.
 | --- | --- | --- | --- |
 | Strumenti a testo libero | ✗ | ✗ | N (`custom`) |
 | Ragionamento cifrato o firmato da restituire | ✗ | N (`thinking` con firma) | N (`reasoning` con `encrypted_content`) |
+| Ragionamento leggibile, mostrato e restituito | N (`reasoning_content`, [ADR-0062](../adr/0062-ragionamento-leggibile-su-chat-completions.md)) | ✗ (da un'altra famiglia non si mostra) | ✗ (idem) |
 | Marcatori di caching esplicito | ✗ | N (`cache_control`) | ✗ (`prompt_cache_key` sì) |
 | Più risposte (`n > 1`) | N | ✗ | ✗ |
 | Logprobs e seed | N | ✗ | ✗ (logprobs tramite `include`, ?) |

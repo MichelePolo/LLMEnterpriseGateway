@@ -581,10 +581,9 @@ async fn streaming_through_ollama() {
     assert!(body.contains("\"content\":\"Ciao\""), "{body}");
     assert!(body.contains("\"prompt_tokens\":7"), "{body}");
     assert!(body.trim_end().ends_with("data: [DONE]"), "{body}");
-    assert!(
-        !body.contains("reasoning"),
-        "reasoning is not sent to Chat clients"
-    );
+    // Ollama's `reasoning` reaches a Chat client as `reasoning_content` (ADR-0062).
+    assert!(body.contains("\"reasoning_content\":\"hm\""), "{body}");
+    assert!(!body.contains("\"reasoning\":"), "{body}");
     let ev = events(&sink, 1).await;
     assert_eq!(ev[0].data["stream"], true);
     assert_eq!(ev[0].data["outcome"]["stop_reason"], "end_turn");

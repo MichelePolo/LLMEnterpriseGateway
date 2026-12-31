@@ -1,0 +1,14 @@
+data: {"choices":[{"delta":{"content":"","role":"assistant"},"finish_reason":null,"index":0}],"created":1767139200,"id":"resp_14","model":"deepseek-pro","object":"chat.completion.chunk"}
+
+data: {"choices":[{"delta":{"reasoning_content":"Il file dice "},"finish_reason":null,"index":0}],"created":1767139200,"id":"resp_14","model":"deepseek-pro","object":"chat.completion.chunk"}
+
+data: {"choices":[{"delta":{"reasoning_content":"version = \"0.14.0\"."},"finish_reason":null,"index":0}],"created":1767139200,"id":"resp_14","model":"deepseek-pro","object":"chat.completion.chunk"}
+
+data: {"choices":[{"delta":{"content":"La versione è 0.14.0."},"finish_reason":null,"index":0}],"created":1767139200,"id":"resp_14","model":"deepseek-pro","object":"chat.completion.chunk"}
+
+data: {"choices":[{"delta":{},"finish_reason":"stop","index":0}],"created":1767139200,"id":"resp_14","model":"deepseek-pro","object":"chat.completion.chunk"}
+
+data: {"choices":[],"created":1767139200,"id":"resp_14","model":"deepseek-pro","object":"chat.completion.chunk","usage":{"completion_tokens":30,"completion_tokens_details":{"reasoning_tokens":18},"prompt_tokens":120,"prompt_tokens_details":{"cached_tokens":64},"total_tokens":150}}
+
+data: [DONE]
+

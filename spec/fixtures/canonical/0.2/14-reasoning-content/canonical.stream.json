@@ -1,0 +1,71 @@
+[
+  {
+    "type": "response_start",
+    "id": "resp_14",
+    "model": "deepseek-pro",
+    "deployment": {
+      "family": "openai_compatible",
+      "deployment": "dep_foundry_deepseek",
+      "model": "DeepSeek-V4-Pro"
+    }
+  },
+  {
+    "type": "block_start",
+    "index": 0,
+    "block": {
+      "type": "reasoning"
+    }
+  },
+  {
+    "type": "reasoning_delta",
+    "index": 0,
+    "text": "Il file dice "
+  },
+  {
+    "type": "reasoning_delta",
+    "index": 0,
+    "text": "version = \"0.14.0\"."
+  },
+  {
+    "type": "block_end",
+    "index": 0,
+    "block": {
+      "type": "reasoning",
+      "text": "Il file dice version = \"0.14.0\"."
+    }
+  },
+  {
+    "type": "block_start",
+    "index": 1,
+    "block": {
+      "type": "text"
+    }
+  },
+  {
+    "type": "text_delta",
+    "index": 1,
+    "text": "La versione è 0.14.0."
+  },
+  {
+    "type": "block_end",
+    "index": 1,
+    "block": {
+      "type": "text",
+      "text": "La versione è 0.14.0."
+    }
+  },
+  {
+    "type": "choice_end",
+    "stop_reason": "end_turn"
+  },
+  {
+    "type": "response_end",
+    "usage": {
+      "input_tokens": 56,
+      "cache_read_tokens": 64,
+      "output_tokens": 30,
+      "reasoning_tokens": 18,
+      "source": "provider"
+    }
+  }
+]

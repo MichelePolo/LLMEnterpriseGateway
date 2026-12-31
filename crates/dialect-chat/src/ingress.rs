@@ -119,6 +119,48 @@ fn tool_call(tc: &Value, field: &str) -> Result<ContentBlock, CanonicalError> {
     })
 }
 
+/// The readable reasoning a client sends back on an assistant message, in
+/// `reasoning_content` (ADR-0062): a non-empty string becomes a `reasoning` block without
+/// an opaque part; an empty string or `null` leaves none.
+fn assistant_reasoning(m: &Value, field: &str) -> Result<Option<ContentBlock>, CanonicalError> {
+    match m.get("reasoning_content") {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(s)) if s.is_empty() => Ok(None),
+        Some(Value::String(s)) => Ok(Some(ContentBlock::Reasoning {
+            text: Some(s.clone()),
+            summary: None,
+            opaque: None,
+            ext: None,
+        })),
+        Some(_) => Err(invalid(
+            "reasoning_content must be a string",
+            &format!("{field}.reasoning_content"),
+        )),
+    }
+}
+
+/// The readable reasoning of `blocks`, as Chat Completions carries it in
+/// `reasoning_content` (ADR-0062): the text of the `reasoning` blocks or, when a block has
+/// no text, its summary parts. With `signed`, blocks with an opaque part (Anthropic's
+/// signed thinking) count too: their text goes to the client, never to a provider.
+/// `None` when there is no text.
+pub(crate) fn readable_reasoning(blocks: &[ContentBlock], signed: bool) -> Option<String> {
+    let text: String = blocks
+        .iter()
+        .filter_map(|b| match b {
+            ContentBlock::Reasoning {
+                opaque: Some(_), ..
+            } if !signed => None,
+            ContentBlock::Reasoning { text: Some(t), .. } => Some(t.clone()),
+            ContentBlock::Reasoning {
+                summary: Some(s), ..
+            } => Some(s.concat()),
+            _ => None,
+        })
+        .collect();
+    (!text.is_empty()).then_some(text)
+}
+
 fn messages(body: &Value) -> Result<(Option<Vec<TextBlock>>, Vec<Message>), CanonicalError> {
     let list = body
         .get("messages")
@@ -137,7 +179,10 @@ fn messages(body: &Value) -> Result<(Option<Vec<TextBlock>>, Vec<Message>), Cano
                 phase: None,
             }),
             Some("assistant") => {
-                let mut blocks = parts_to_blocks(content, &format!("{field}.content"))?;
+                let mut blocks = assistant_reasoning(m, &field)?
+                    .into_iter()
+                    .collect::<Vec<_>>();
+                blocks.extend(parts_to_blocks(content, &format!("{field}.content"))?);
                 if let Some(r) = m.get("refusal").and_then(Value::as_str) {
                     blocks.push(ContentBlock::Refusal {
                         text: r.to_string(),
@@ -477,6 +522,9 @@ pub fn render_response(resp: &CanonicalResponse, created: u64) -> Value {
                 })
                 .collect();
             let mut message = json!({"role": "assistant", "content": if text.is_empty() { Value::Null } else { Value::String(text) }});
+            if let Some(r) = readable_reasoning(&c.output.content, true) {
+                message["reasoning_content"] = Value::String(r);
+            }
             let calls = tool_calls_of(&c.output.content);
             if !calls.is_empty() {
                 message["tool_calls"] = Value::Array(calls);
@@ -619,6 +667,11 @@ impl StreamRenderer {
             StreamEvent::TextDelta { choice, text, .. } => {
                 vec![self.delta(choice.unwrap_or(0), json!({"content": text}))]
             }
+            // Readable reasoning (ADR-0062), in the field the compatible servers use.
+            StreamEvent::ReasoningDelta { choice, text, .. }
+            | StreamEvent::ReasoningSummaryDelta { choice, text, .. } => {
+                vec![self.delta(choice.unwrap_or(0), json!({"reasoning_content": text}))]
+            }
             StreamEvent::ToolInputDelta { choice, index, raw } => {
                 let c = choice.unwrap_or(0);
                 match self.tool_positions.get(&(c, *index)) {
@@ -666,7 +719,7 @@ impl StreamRenderer {
             }
             StreamEvent::Keepalive => vec![SseOut::Comment("keepalive")],
             StreamEvent::Error { error } => vec![SseOut::Data(render_error(error).1)],
-            // Reasoning has no place in Chat Completions (mappings: dropped towards Chat).
+            // Signatures and encrypted reasoning have no place in Chat Completions.
             _ => vec![],
         }
     }
