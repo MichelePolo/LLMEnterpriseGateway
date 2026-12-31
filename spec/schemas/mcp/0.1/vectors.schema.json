@@ -22,7 +22,7 @@
       }
     },
     "definitions": {
-      "description": "Definizioni lette da un server: problem è il motivo per cui non si possono approvare, o null.",
+      "description": "Definizioni come le dichiara un server. kept è quello che se ne tiene, se è diverso. problem è il motivo per cui non si possono approvare, o null.",
       "type": "array",
       "items": {
         "type": "object",
@@ -46,6 +46,9 @@
             ]
           },
           "definition": {
+            "type": "object"
+          },
+          "kept": {
             "type": "object"
           },
           "problem": {

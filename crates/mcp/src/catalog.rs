@@ -10,6 +10,9 @@ use crate::header::annotations;
 
 /// Largest definition that can be approved, as compact JSON.
 pub const MAX_DEFINITION: usize = 64 * 1024;
+/// Deepest one, itself included. JSON parsers stop at 128 levels: a definition that parses
+/// alone could otherwise make the whole snapshot, a few levels deeper, unreadable.
+pub const MAX_DEPTH: usize = 64;
 /// Most approved elements of a server, and their total size.
 pub const MAX_APPROVED: usize = 200;
 pub const MAX_APPROVED_BYTES: usize = 512 * 1024;
@@ -228,6 +231,45 @@ impl<'a> Element<'a> {
     }
 }
 
+/// What is kept of a definition a server declares: the members an administrator sees, in
+/// their order. An optional one of the wrong type is dropped, like an argument without a
+/// name; [`problem`] judges the others. A definition kept without a problem always parses as
+/// the type of its kind.
+pub fn keep(kind: Kind, declared: &Map<String, Value>) -> Map<String, Value> {
+    let members = declared.iter().filter_map(|(name, value)| {
+        let kept = match (kind, name.as_str()) {
+            (_, "name")
+            | (Kind::Tool, "inputSchema")
+            | (Kind::Resource, "uri")
+            | (Kind::ResourceTemplate, "uriTemplate") => true,
+            (_, "title" | "description")
+            | (Kind::Resource | Kind::ResourceTemplate, "mimeType") => value.is_string(),
+            (Kind::Tool, "outputSchema")
+            | (Kind::Tool | Kind::Resource | Kind::ResourceTemplate, "annotations") => {
+                value.is_object()
+            }
+            (Kind::Resource, "size") => value.is_u64(),
+            (Kind::Prompt, "arguments") => {
+                let arguments = value.as_array()?.iter().filter_map(argument);
+                return Some((name.clone(), arguments.collect()));
+            }
+            _ => false,
+        };
+        kept.then(|| (name.clone(), value.clone()))
+    });
+    members.collect()
+}
+
+fn argument(declared: &Value) -> Option<Value> {
+    let mut kept = declared.as_object()?.clone();
+    kept.retain(|name, value| match name.as_str() {
+        "name" | "title" | "description" => value.is_string(),
+        "required" => value.is_boolean(),
+        _ => false,
+    });
+    kept.contains_key("name").then_some(Value::Object(kept))
+}
+
 /// Why a definition cannot be approved.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -242,14 +284,27 @@ pub enum Problem {
     Duplicate,
 }
 
+/// Whether objects and lists nest more than `levels` deep.
+fn deeper_than(levels: usize, value: &Value) -> bool {
+    let inside = |v: &Value| deeper_than(levels - 1, v);
+    match value {
+        Value::Object(members) => levels == 0 || members.values().any(inside),
+        Value::Array(items) => levels == 0 || items.iter().any(inside),
+        _ => false,
+    }
+}
+
 /// Why a definition read from a server cannot be approved, `None` when it can.
 pub fn problem(kind: Kind, definition: &Value) -> Option<Problem> {
     let text = |name: &str| definition.get(name).and_then(Value::as_str).unwrap_or("");
-    if definition.to_string().len() > MAX_DEFINITION {
+    if deeper_than(MAX_DEPTH, definition) || definition.to_string().len() > MAX_DEFINITION {
         return Some(Problem::TooLarge);
     }
     match kind {
         Kind::Tool | Kind::Prompt if !ELEMENT_NAME.is_match(text("name")) => {
+            Some(Problem::InvalidName)
+        }
+        Kind::Resource | Kind::ResourceTemplate if !definition["name"].is_string() => {
             Some(Problem::InvalidName)
         }
         Kind::Tool => {

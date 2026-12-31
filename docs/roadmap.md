@@ -2146,7 +2146,7 @@ strumenti senza applicare i guardrail darebbe una sicurezza finta.
    riferimento e casi di prova. Fatto;
 2. la crate del protocollo, nuovo e vecchio, e le policy sugli strumenti, con lo schema Cedar
    0.3: cambiarlo senza il doppio controllo renderebbe non valide policy già scritte. Fatto;
-3. il piano di controllo: server, credenziali, catalogo, snapshot, ledger;
+3. il piano di controllo: server, credenziali, catalogo, snapshot, ledger. Fatto;
 4. la lettura del catalogo da un nodo;
 5. il nodo: elenchi e chiamate;
 6. il nodo: guardrail, limiti ed eventi;

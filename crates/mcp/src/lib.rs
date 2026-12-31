@@ -17,9 +17,10 @@ pub use address::{Template, admits};
 pub use answer::{Answer, Call, Era, Operation, answer};
 pub use catalog::{
     Element, Kind, MAX_APPROVED, MAX_APPROVED_BYTES, MAX_DEFINITION, Problem, Prompt,
-    PromptArgument, Protocol, Resource, ResourceTemplate, Server, Tool, problem, valid_server_name,
+    PromptArgument, Protocol, Resource, ResourceTemplate, Server, Tool, keep, problem,
+    valid_server_name,
 };
-pub use header::{decode, encode, parameter_headers};
+pub use header::{decode, encode, may_carry_credential, parameter_headers};
 pub use outbound::{Outbound, call_params, outbound};
 
 /// Prefix of the `_meta` members reserved by the protocol.

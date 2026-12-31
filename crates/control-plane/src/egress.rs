@@ -167,9 +167,19 @@ impl InstallationSettings {
 /// Resolves `base_url` and checks every address. Errors are `422 egress_denied` with a
 /// fixed message: never the remote content.
 pub async fn check(settings: &InstallationSettings, org_id: &str, base_url: &str) -> ApiResult<()> {
-    match resolve(&settings.egress_allowlist, org_id, base_url).await {
+    check_field(settings, org_id, base_url, "/base_url").await
+}
+
+/// [`check`] for an address that the request body has at `pointer`.
+pub async fn check_field(
+    settings: &InstallationSettings,
+    org_id: &str,
+    url: &str,
+    pointer: &str,
+) -> ApiResult<()> {
+    match resolve(&settings.egress_allowlist, org_id, url).await {
         Ok(_) => Ok(()),
-        Err(Refusal::Invalid(why)) => Err(ApiError::validation("/base_url", why)),
+        Err(Refusal::Invalid(why)) => Err(ApiError::validation(pointer, why)),
         Err(Refusal::Unresolved(why) | Refusal::Denied(why)) => {
             Err(ApiError::unprocessable("egress_denied", why))
         }

@@ -343,7 +343,7 @@ mod tests {
     /// The example snapshot at a version of choice.
     fn document(version: u64) -> Vec<u8> {
         let mut doc: serde_json::Value = serde_json::from_str(include_str!(
-            "../../../spec/fixtures/snapshot/0.12/example.json"
+            "../../../spec/fixtures/snapshot/0.13/example.json"
         ))
         .unwrap();
         doc["version"] = version.into();

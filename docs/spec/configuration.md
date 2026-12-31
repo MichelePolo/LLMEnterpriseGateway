@@ -1,10 +1,10 @@
 # Specifica: configurazione, snapshot e primo avvio
 
-**Stato: snapshot v0.12 e protocollo di distribuzione implementati; il nodo legge la v0.12 e,
-dalla sua copia su disco, la v0.11. Le prove di capacità della distribuzione 0.7 (fase 8.3)
+**Stato: snapshot v0.13 e protocollo di distribuzione implementati; il nodo legge la v0.13 e,
+dalla sua copia su disco, la v0.12. Le prove di capacità della distribuzione 0.7 (fase 8.3)
 le affida il piano di controllo e le esegue il nodo**
-([JSON Schema](../../spec/schemas/snapshot/0.12/snapshot.schema.json),
-[esempio](../../spec/fixtures/snapshot/0.12/example.json),
+([JSON Schema](../../spec/schemas/snapshot/0.13/snapshot.schema.json),
+[esempio](../../spec/fixtures/snapshot/0.13/example.json),
 [contratto della distribuzione](../../spec/openapi/distribution.yaml)). Da specificare:
 schema dell'export della configurazione.
 
@@ -264,9 +264,7 @@ Il piano di controllo controlla le regole prima di salvarle, con lo stesso codic
 una versione nuova non accettasse più una regola già salvata, il piano di controllo lascerebbe
 fuori dallo snapshot quel livello, con un errore nel log, senza fermare le altre modifiche.
 
-La versione 0.13, da realizzare nella [fase 9.3](../roadmap.md#fase-93-gateway-mcp)
-([ADR-0064](../adr/0064-gateway-mcp.md),
-[JSON Schema](../../spec/schemas/snapshot/0.13/snapshot.schema.json)), aggiunge, facoltativi:
+La versione 0.13 ([ADR-0064](../adr/0064-gateway-mcp.md)) aggiunge, facoltativi:
 
 - `mcp_servers`: i server MCP accesi, ognuno con le definizioni **approvate** dei suoi elementi
   ([mcp.md](mcp.md#il-catalogo)). Quello che è stato letto e non approvato non arriva ai nodi.
@@ -275,7 +273,12 @@ La versione 0.13, da realizzare nella [fase 9.3](../roadmap.md#fase-93-gateway-m
 - la metrica `mcp_calls` dei limiti.
 
 Assenti valgono il comportamento della 0.12: nessun server MCP, `/mcp/{nome}` risponde sempre
-`404`, e nessun limite di chiamate.
+`404`, e nessun limite di chiamate. Il piano di controllo la compila già; il nodo la legge, ma
+serve `/mcp/{nome}` e conta `mcp_calls` solo con i prossimi passi della
+[fase 9.3](../roadmap.md#fase-93-gateway-mcp).
+
+Un server con un indirizzo che le regole di uscita non ammettono più resta fuori dallo snapshot,
+come un provider.
 
 ### Compatibilità tra versioni
 

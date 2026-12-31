@@ -185,63 +185,120 @@ fn midnight(t: OffsetDateTime) -> bool {
     t.hour() == 0 && t.minute() == 0 && t.second() == 0 && t.nanosecond() == 0
 }
 
-pub async fn usage(
-    State(state): State<Arc<AppState>>,
-    who: Principal,
-    headers: HeaderMap,
-    Query(q): Query<UsageQuery>,
-) -> ApiResult<Response> {
+/// The `from`, `to` and `granularity` of a report on the aggregates, checked. Buckets are
+/// UTC; `from` is rounded down to `unit`.
+pub(crate) struct Period {
+    pub from: OffsetDateTime,
+    pub to: OffsetDateTime,
+    pub granularity: &'static str,
+    /// Read the daily aggregates, not the hourly ones.
+    pub daily: bool,
+    /// `hour` or `day`: the size of the buckets read.
+    pub unit: &'static str,
+    /// SQL of the start and end of each bucket returned; `$3` is `from` and `$4` is `to`.
+    pub start: &'static str,
+    pub end: &'static str,
+}
+
+impl Period {
+    pub fn parse(
+        from: Option<&str>,
+        to: Option<&str>,
+        granularity: Option<&str>,
+    ) -> ApiResult<Self> {
+        let (from, to) = window(from, to)?;
+        let (granularity, max) = match granularity.unwrap_or("day") {
+            "hour" => ("hour", 31),
+            "day" => ("day", 1100),
+            "month" => ("month", 1100),
+            "total" => ("total", 1100),
+            _ => {
+                return Err(ApiError::validation(
+                    "/granularity",
+                    "hour, day, month or total",
+                ));
+            }
+        };
+        if to - from > Duration::days(max) {
+            return Err(ApiError::unprocessable(
+                "range_too_large",
+                format!("With granularity {granularity} the range can span at most {max} days."),
+            ));
+        }
+        let daily = match granularity {
+            "hour" => false,
+            "total" => midnight(from) && midnight(to),
+            _ => true,
+        };
+        let (start, end) = match granularity {
+            "hour" => ("bucket", "bucket + interval '1 hour'"),
+            "day" => ("bucket", "bucket + interval '1 day'"),
+            "month" => (
+                "date_trunc('month', bucket, 'UTC')",
+                "date_trunc('month', bucket, 'UTC') + interval '1 month'",
+            ),
+            _ => ("$3::timestamptz", "$4::timestamptz"),
+        };
+        Ok(Self {
+            from,
+            to,
+            granularity,
+            daily,
+            unit: if daily { "day" } else { "hour" },
+            start,
+            end,
+        })
+    }
+}
+
+/// `from`, required, and `to`, now when absent.
+pub(crate) fn window(
+    from: Option<&str>,
+    to: Option<&str>,
+) -> ApiResult<(OffsetDateTime, OffsetDateTime)> {
     let from = parse_ts(
         "/from",
-        q.from
-            .as_deref()
-            .ok_or_else(|| ApiError::validation("/from", "required"))?,
+        from.ok_or_else(|| ApiError::validation("/from", "required"))?,
     )?;
-    let to = match q.to.as_deref() {
+    let to = match to {
         Some(t) => parse_ts("/to", t)?,
         None => OffsetDateTime::now_utc(),
     };
     if to <= from {
         return Err(ApiError::validation("/to", "must be after from"));
     }
-    let granularity = q.granularity.as_deref().unwrap_or("day");
-    let max = match granularity {
-        "hour" => Duration::days(31),
-        "day" | "month" | "total" => Duration::days(1100),
-        _ => {
-            return Err(ApiError::validation(
-                "/granularity",
-                "hour, day, month or total",
-            ));
-        }
-    };
-    if to - from > max {
-        return Err(ApiError::unprocessable(
-            "range_too_large",
-            format!(
-                "With granularity {granularity} the range can span at most {} days.",
-                max.whole_days()
-            ),
-        ));
-    }
-    let mut dims: Vec<&str> = Vec::new();
-    for raw in q
-        .group_by
-        .as_deref()
-        .unwrap_or("")
-        .split(',')
-        .filter(|s| !s.is_empty())
-    {
-        let Some((name, _)) = DIMENSIONS.iter().find(|(n, _)| *n == raw.trim()) else {
+    Ok((from, to))
+}
+
+/// The dimensions of `group_by`, with their columns, among those a report has.
+pub(crate) fn dimensions(
+    group_by: Option<&str>,
+    all: &[(&'static str, &'static str)],
+) -> ApiResult<Vec<(&'static str, &'static str)>> {
+    let mut dims = Vec::new();
+    for name in group_by.unwrap_or("").split(',').filter(|s| !s.is_empty()) {
+        let Some(dim) = all.iter().find(|(n, _)| *n == name.trim()) else {
+            let names: Vec<&str> = all.iter().map(|(n, _)| *n).collect();
             return Err(ApiError::validation(
                 "/group_by",
-                "project, key, model, deployment, provider or user",
+                format!("one or more of: {}", names.join(", ")),
             ));
         };
-        if !dims.contains(name) {
-            dims.push(name);
+        if !dims.contains(dim) {
+            dims.push(*dim);
         }
     }
+    Ok(dims)
+}
+
+pub async fn usage(
+    State(state): State<Arc<AppState>>,
+    who: Principal,
+    headers: HeaderMap,
+    Query(q): Query<UsageQuery>,
+) -> ApiResult<Response> {
+    let period = Period::parse(q.from.as_deref(), q.to.as_deref(), q.granularity.as_deref())?;
+    let dims = dimensions(q.group_by.as_deref(), &DIMENSIONS)?;
     let scope = scope(
         &state,
         &who,
@@ -250,38 +307,23 @@ pub async fn usage(
     )
     .await?;
 
-    let daily = match granularity {
-        "hour" => false,
-        "total" => midnight(from) && midnight(to),
-        _ => true,
-    };
-    let (table, unit) = if daily {
-        ("usage_daily", "day")
+    let table = if period.daily {
+        "usage_daily"
     } else {
-        ("usage_hourly", "hour")
+        "usage_hourly"
     };
-    let (start, end) = match granularity {
-        "hour" => (
-            "bucket".to_string(),
-            "bucket + interval '1 hour'".to_string(),
-        ),
-        "day" => (
-            "bucket".to_string(),
-            "bucket + interval '1 day'".to_string(),
-        ),
-        "month" => (
-            "date_trunc('month', bucket, 'UTC')".to_string(),
-            "date_trunc('month', bucket, 'UTC') + interval '1 month'".to_string(),
-        ),
-        _ => ("$3::timestamptz".to_string(), "$4::timestamptz".to_string()),
-    };
-    let cols: Vec<&str> = dims
-        .iter()
-        .map(|d| DIMENSIONS.iter().find(|(n, _)| n == d).expect("checked").1)
-        .collect();
+    let Period {
+        from,
+        to,
+        granularity,
+        unit,
+        start,
+        end,
+        ..
+    } = period;
     let mut select = format!("{start} AS start_at, {end} AS end_at, currency");
     let mut group = String::from("1, 2, currency");
-    for c in &cols {
+    for (_, c) in &dims {
         select.push_str(&format!(", {c}"));
         group.push_str(&format!(", {c}"));
     }
@@ -316,7 +358,7 @@ pub async fn usage(
     let mut buckets = Vec::with_capacity(rows.len());
     for r in &rows {
         let mut groups = Map::new();
-        for (d, c) in dims.iter().zip(&cols) {
+        for (d, c) in &dims {
             groups.insert((*d).to_string(), json!(r.try_get::<String, _>(*c)?));
         }
         let cost: String = r.try_get("cost")?;
@@ -344,6 +386,7 @@ pub async fn usage(
         .and_then(|v| v.to_str().ok())
         .is_some_and(|a| a.contains("text/csv"));
     if wants_csv {
+        let dims: Vec<&str> = dims.iter().map(|(d, _)| *d).collect();
         let mut res = (StatusCode::OK, csv(&buckets, &dims)).into_response();
         res.headers_mut().insert(
             header::CONTENT_TYPE,

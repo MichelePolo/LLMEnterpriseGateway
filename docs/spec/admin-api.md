@@ -229,7 +229,8 @@ Fase 9.3 ([ADR-0064](../adr/0064-gateway-mcp.md), [specifica](mcp.md)).
 - `catalog/approve` porta l'impronta di ogni definizione vista. Se una lettura l'ha cambiata nel
   frattempo, `409 mcp_definition_changed` e non si approva niente.
 - `catalog/revoke` toglie gli elementi agli elenchi dei client.
-- Approvazioni e ritiri creano una versione e una voce d'audit con elementi e impronte.
+- Approvazioni e ritiri creano una versione e una voce d'audit, con elementi e impronte in
+  `details`. Ritirare qualcosa che non è approvato non crea niente.
 - Nomi, descrizioni e schemi li scrive il server: si mostrano come testo, mai come HTML o
   Markdown.
 - `applies_to` di `/policies/validate` dice se le regole valgono per i modelli, per MCP o per

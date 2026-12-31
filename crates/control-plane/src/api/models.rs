@@ -103,6 +103,31 @@ fn valid_name(n: &str) -> bool {
         && c.all(|ch| ch.is_ascii_alphanumeric() || "._:/-".contains(ch))
 }
 
+/// Refuses `project_ids` with a project that is not of the organization.
+pub(crate) async fn known_projects(
+    conn: &mut PgConnection,
+    org_id: &str,
+    project_ids: &[String],
+) -> ApiResult<()> {
+    for (i, p) in project_ids.iter().enumerate() {
+        let ok: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM projects WHERE id = $1 AND organization_id = $2)",
+        )
+        .bind(p)
+        .bind(org_id)
+        .fetch_one(&mut *conn)
+        .await?;
+        if !ok {
+            return Err(ApiError::unprocessable(
+                "unknown_project",
+                format!("{p} is not a project of this organization"),
+            )
+            .field(format!("/project_ids/{i}"), "unknown project"));
+        }
+    }
+    Ok(())
+}
+
 impl ModelInput {
     /// Checks the input against the organization's deployments and projects.
     async fn validate(&self, conn: &mut PgConnection, org_id: &str) -> ApiResult<()> {
@@ -172,23 +197,7 @@ impl ModelInput {
                 ));
             }
         }
-        for (i, p) in self.project_ids.iter().enumerate() {
-            let ok: bool = sqlx::query_scalar(
-                "SELECT EXISTS (SELECT 1 FROM projects WHERE id = $1 AND organization_id = $2)",
-            )
-            .bind(p)
-            .bind(org_id)
-            .fetch_one(&mut *conn)
-            .await?;
-            if !ok {
-                return Err(ApiError::unprocessable(
-                    "unknown_project",
-                    format!("{p} is not a project of this organization"),
-                )
-                .field(format!("/project_ids/{i}"), "unknown project"));
-            }
-        }
-        Ok(())
+        known_projects(&mut *conn, org_id, &self.project_ids).await
     }
 
     fn body(&self) -> Value {

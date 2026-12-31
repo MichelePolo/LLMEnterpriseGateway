@@ -152,7 +152,7 @@ pub struct AuditQuery {
 }
 
 fn audit_json(r: &PgRow) -> ApiResult<Value> {
-    Ok(json!({
+    let mut event = json!({
         "id": r.try_get::<String, _>("id")?,
         "time": ts(r.try_get("time")?),
         "organization_id": r.try_get::<Option<String>, _>("organization_id")?,
@@ -170,7 +170,11 @@ fn audit_json(r: &PgRow) -> ApiResult<Value> {
         "config_version_before": r.try_get::<Option<i64>, _>("config_version_before")?,
         "config_version_after": r.try_get::<Option<i64>, _>("config_version_after")?,
         "reason": r.try_get::<Option<String>, _>("reason")?,
-    }))
+    });
+    if let Some(details) = r.try_get::<Option<Value>, _>("details")? {
+        event["details"] = details;
+    }
+    Ok(event)
 }
 
 /// An organization's events need org_admin or auditor there (ADR-0009: the installation

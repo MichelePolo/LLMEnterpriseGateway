@@ -4,10 +4,11 @@
 use std::collections::{BTreeMap, HashMap};
 
 use lgw_mcp::{
-    Answer, Call, Element, Kind, Server, admits, answer, decode, encode, outbound, problem,
+    Answer, Call, Element, Kind, Server, admits, answer, decode, encode, keep, outbound, problem,
 };
-use serde::Deserialize;
-use serde_json::{Value, json};
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value, json};
 
 /// The version of the gateway in the vectors.
 const VERSION: &str = "0.0.0";
@@ -26,7 +27,8 @@ struct Vectors {
 struct Definition {
     name: String,
     kind: Kind,
-    definition: Value,
+    definition: Map<String, Value>,
+    kept: Option<Map<String, Value>>,
     problem: Value,
 }
 
@@ -123,11 +125,31 @@ fn the_servers_survive_a_round_trip() {
     }
 }
 
+fn through_its_type(kind: Kind, definition: &Value) -> Value {
+    fn both<T: DeserializeOwned + Serialize>(v: &Value) -> Value {
+        serde_json::to_value(T::deserialize(v).unwrap()).unwrap()
+    }
+    match kind {
+        Kind::Tool => both::<lgw_mcp::Tool>(definition),
+        Kind::Resource => both::<lgw_mcp::Resource>(definition),
+        Kind::ResourceTemplate => both::<lgw_mcp::ResourceTemplate>(definition),
+        Kind::Prompt => both::<lgw_mcp::Prompt>(definition),
+    }
+}
+
 #[test]
 fn definitions() {
     for v in vectors().definitions {
-        let got = serde_json::to_value(problem(v.kind, &v.definition)).unwrap();
+        let kept = keep(v.kind, &v.definition);
+        assert_eq!(kept, v.kept.unwrap_or(v.definition), "{}", v.name);
+        let kept = Value::Object(kept);
+        let got = serde_json::to_value(problem(v.kind, &kept)).unwrap();
         assert_eq!(got, v.problem, "{}", v.name);
+        // What can be approved reaches the nodes: it has the types of the snapshot, and
+        // nothing is lost on the way.
+        if v.problem.is_null() {
+            assert_eq!(through_its_type(v.kind, &kept), kept, "{}", v.name);
+        }
     }
 }
 

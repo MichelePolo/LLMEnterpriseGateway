@@ -18,6 +18,9 @@ pub mod keys;
 pub mod limits;
 pub mod logging;
 pub mod login;
+pub mod mcp_catalog;
+pub mod mcp_servers;
+pub mod mcp_usage;
 pub mod me;
 pub mod members;
 pub mod models;
@@ -34,6 +37,7 @@ pub fn router() -> Router<Arc<AppState>> {
     let org = "/organizations/{org_id}";
     let project = "/organizations/{org_id}/projects/{project_id}";
     let provider = "/organizations/{org_id}/providers/{provider_id}";
+    let mcp_server = "/organizations/{org_id}/mcp-servers/{mcp_server_id}";
     Router::new()
         .route("/setup", get(setup::status).post(setup::complete))
         .route("/auth/identity-providers", get(login::providers))
@@ -270,9 +274,30 @@ pub fn router() -> Router<Arc<AppState>> {
                 .patch(access_policies::patch)
                 .delete(access_policies::delete),
         )
+        .route(
+            &format!("{org}/mcp-servers"),
+            get(mcp_servers::list).post(mcp_servers::create),
+        )
+        .route(
+            mcp_server,
+            get(mcp_servers::get)
+                .patch(mcp_servers::patch)
+                .delete(mcp_servers::delete),
+        )
+        .route(&format!("{mcp_server}/catalog"), get(mcp_catalog::get))
+        .route(
+            &format!("{mcp_server}/catalog/approve"),
+            post(mcp_catalog::approve),
+        )
+        .route(
+            &format!("{mcp_server}/catalog/revoke"),
+            post(mcp_catalog::revoke),
+        )
         .route(&format!("{org}/payloads"), get(payloads::list))
         .route("/payloads/{request_id}", get(payloads::read))
         .route("/audit-events", get(config::audit_events))
         .route("/usage", get(usage::usage))
         .route("/usage/receipts", get(receipts::list))
+        .route("/usage/mcp", get(mcp_usage::usage))
+        .route("/usage/mcp-calls", get(mcp_usage::calls))
 }

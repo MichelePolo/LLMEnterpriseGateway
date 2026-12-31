@@ -172,7 +172,7 @@ impl ProviderInput {
     }
 }
 
-fn yes() -> bool {
+pub(crate) fn yes() -> bool {
     true
 }
 
@@ -180,7 +180,7 @@ pub(crate) fn credential_context(provider_id: &str) -> String {
     format!("provider-credential:{provider_id}")
 }
 
-fn last_four(secret: &str) -> String {
+pub(crate) fn last_four(secret: &str) -> String {
     let chars: Vec<char> = secret.chars().collect();
     chars[chars.len().saturating_sub(4)..].iter().collect()
 }

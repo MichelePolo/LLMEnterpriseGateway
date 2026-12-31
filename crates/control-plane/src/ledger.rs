@@ -1,4 +1,5 @@
-//! Usage ledger (ADR-0012) and its intake from the nodes (ADR-0013).
+//! Usage ledger (ADR-0012), calls to MCP servers included (ADR-0064), and its intake from the
+//! nodes (ADR-0013).
 //!
 //! Nodes send their usage events in batches; one transaction stores the new ones, skips
 //! those already stored (at-least-once delivery), and updates the hourly and daily
@@ -50,13 +51,115 @@ pub const MAX_BATCH: usize = 1000;
 pub const MAX_BODY: usize = 8 * 1024 * 1024;
 const USAGE_TYPE: &str = "lgw.usage.recorded";
 const USAGE_SCHEMA: &str = include_str!("../../../spec/schemas/events/0.1/usage.schema.json");
+const MCP_TYPE: &str = "lgw.mcp.called";
+const MCP_SCHEMA: &str = include_str!("../../../spec/schemas/events/0.1/mcp-call.schema.json");
+/// The tables partitioned by month, one partition per month of events.
+const PARTITIONED: [&str; 2] = ["usage_events", "mcp_calls"];
+
+fn compiled(schema: &str) -> jsonschema::Validator {
+    let schema: Value = serde_json::from_str(schema).expect("embedded schema is JSON");
+    jsonschema::validator_for(&schema).expect("embedded schema compiles")
+}
 
 fn usage_validator() -> &'static jsonschema::Validator {
     static V: OnceLock<jsonschema::Validator> = OnceLock::new();
-    V.get_or_init(|| {
-        let schema: Value = serde_json::from_str(USAGE_SCHEMA).expect("embedded schema is JSON");
-        jsonschema::validator_for(&schema).expect("embedded schema compiles")
+    V.get_or_init(|| compiled(USAGE_SCHEMA))
+}
+
+fn mcp_validator() -> &'static jsonschema::Validator {
+    static V: OnceLock<jsonschema::Validator> = OnceLock::new();
+    V.get_or_init(|| compiled(MCP_SCHEMA))
+}
+
+fn check_schema(validator: &jsonschema::Validator, e: &Value) -> Result<(), String> {
+    let errors: Vec<String> = validator
+        .iter_errors(e)
+        .take(3)
+        .map(|err| format!("{err} at {}", err.instance_path()))
+        .collect();
+    if errors.is_empty() {
+        Ok(())
+    } else {
+        Err(errors.join("; "))
+    }
+}
+
+/// When an event happened. A node clock far off would create partitions years away: such an
+/// event is kept, at the time it reached us, like one older than the retention (`months`).
+fn occurred_at(e: &Value, now: OffsetDateTime, months: u16) -> Result<OffsetDateTime, String> {
+    let time = e["time"].as_str().unwrap_or_default();
+    let at = OffsetDateTime::parse(time, &time::format_description::well_known::Rfc3339)
+        .map_err(|_| "time is not RFC 3339".to_string())?;
+    if at > now + time::Duration::days(1) || at < now - time::Duration::days(i64::from(months) * 31)
+    {
+        tracing::warn!(event = %e["id"], time, "event time out of range: stored at the receive time");
+        return Ok(now);
+    }
+    Ok(at)
+}
+
+/// One call to an MCP server (ADR-0064).
+#[derive(Debug, Clone)]
+struct McpCall {
+    event_id: String,
+    occurred_at: OffsetDateTime,
+    source: String,
+    request_id: String,
+    config_version: i64,
+    organization_id: String,
+    project_id: String,
+    api_key_id: String,
+    server_id: String,
+    server: String,
+    local: bool,
+    operation: String,
+    item: Option<String>,
+    client_protocol: Option<String>,
+    server_protocol: Option<String>,
+    status: String,
+    code: Option<String>,
+    request_bytes: Option<i64>,
+    response_bytes: Option<i64>,
+    duration_ms: i64,
+    guardrails: Option<Value>,
+    policy_ids: Vec<String>,
+}
+
+fn parse_mcp_call(e: &Value, now: OffsetDateTime, months: u16) -> Result<McpCall, String> {
+    check_schema(mcp_validator(), e)?;
+    let d = &e["data"];
+    let (tenant, server, outcome) = (&d["tenant"], &d["server"], &d["outcome"]);
+    Ok(McpCall {
+        event_id: s(&e["id"]).unwrap_or_default(),
+        occurred_at: occurred_at(e, now, months)?,
+        source: s(&e["source"]).unwrap_or_default(),
+        request_id: s(&d["request_id"]).unwrap_or_default(),
+        config_version: n(&d["config_version"]),
+        organization_id: s(&tenant["organization_id"]).unwrap_or_default(),
+        project_id: s(&tenant["project_id"]).unwrap_or_default(),
+        api_key_id: s(&tenant["api_key_id"]).unwrap_or_default(),
+        server_id: s(&server["id"]).unwrap_or_default(),
+        server: s(&server["name"]).unwrap_or_default(),
+        local: server["local"].as_bool().unwrap_or(false),
+        operation: s(&d["operation"]).unwrap_or_default(),
+        item: s(&d["item"]),
+        client_protocol: s(&d["client_protocol"]),
+        server_protocol: s(&d["server_protocol"]),
+        status: s(&outcome["status"]).unwrap_or_default(),
+        code: s(&outcome["code"]),
+        request_bytes: d["request_bytes"].as_i64(),
+        response_bytes: d["response_bytes"].as_i64(),
+        duration_ms: n(&d["timing"]["duration_ms"]),
+        guardrails: d["guardrails"].is_object().then(|| d["guardrails"].clone()),
+        policy_ids: policy_ids(outcome),
     })
+}
+
+/// The access policies that refused, one audit event each.
+fn policy_ids(outcome: &Value) -> Vec<String> {
+    let ids = outcome["policy_ids"].as_array();
+    ids.map(|a| a.iter().filter_map(s).take(20).collect())
+        .unwrap_or_default()
 }
 
 /// One usage event, flattened for the ledger.
@@ -116,37 +219,17 @@ fn n(v: &Value) -> i64 {
     v.as_i64().unwrap_or(0)
 }
 
-/// Checks one event and flattens it. `Err` names the problem for the 422. An event older
-/// than the retention (`months`) is kept at the time it reached us.
+/// Checks one event and flattens it. `Err` names the problem for the 422.
 fn parse_event(e: &Value, now: OffsetDateTime, months: u16) -> Result<Row, String> {
     if e["type"] != USAGE_TYPE {
-        return Err(format!("type must be {USAGE_TYPE}"));
+        return Err(format!("type must be {USAGE_TYPE} or {MCP_TYPE}"));
     }
-    let errors: Vec<String> = usage_validator()
-        .iter_errors(e)
-        .take(3)
-        .map(|err| format!("{err} at {}", err.instance_path()))
-        .collect();
-    if !errors.is_empty() {
-        return Err(errors.join("; "));
-    }
+    check_schema(usage_validator(), e)?;
     let d = &e["data"];
-    let time = e["time"].as_str().unwrap_or_default();
-    let mut occurred_at =
-        OffsetDateTime::parse(time, &time::format_description::well_known::Rfc3339)
-            .map_err(|_| "time is not RFC 3339".to_string())?;
-    // A node clock far off would create partitions years away: keep the event, at the
-    // time it reached us.
-    if occurred_at > now + time::Duration::days(1)
-        || occurred_at < now - time::Duration::days(i64::from(months) * 31)
-    {
-        tracing::warn!(event = %e["id"], time, "usage event time out of range: stored at the receive time");
-        occurred_at = now;
-    }
     let u = &d["usage"];
     Ok(Row {
         event_id: s(&e["id"]).unwrap_or_default(),
-        occurred_at,
+        occurred_at: occurred_at(e, now, months)?,
         source: s(&e["source"]).unwrap_or_default(),
         request_id: s(&d["request_id"]).unwrap_or_default(),
         config_version: n(&d["config_version"]),
@@ -189,10 +272,7 @@ fn parse_event(e: &Value, now: OffsetDateTime, months: u16) -> Result<Row, Strin
         price_list_id: s(&d["cost"]["price_list_id"]),
         duration_ms: n(&d["timing"]["duration_ms"]),
         time_to_first_token_ms: d["timing"]["time_to_first_token_ms"].as_i64(),
-        policy_ids: d["outcome"]["policy_ids"]
-            .as_array()
-            .map(|a| a.iter().filter_map(s).take(20).collect())
-            .unwrap_or_default(),
+        policy_ids: policy_ids(&d["outcome"]),
     })
 }
 
@@ -226,17 +306,29 @@ fn add_months(t: OffsetDateTime, months: i32) -> OffsetDateTime {
         .assume_utc()
 }
 
-fn partition_name(start: OffsetDateTime) -> String {
-    format!(
-        "usage_events_{:04}{:02}",
-        start.year(),
-        u8::from(start.month())
-    )
+fn partition_name(table: &str, start: OffsetDateTime) -> String {
+    format!("{table}_{:04}{:02}", start.year(), u8::from(start.month()))
 }
 
-/// Creates the partition of the month that starts at `start` if it does not exist.
-async fn ensure_partition(conn: &mut PgConnection, start: OffsetDateTime) -> ApiResult<()> {
-    let name = partition_name(start);
+/// Creates the partitions of `table` for the months of `times` that do not exist.
+async fn ensure_partitions(
+    conn: &mut PgConnection,
+    table: &str,
+    times: impl Iterator<Item = OffsetDateTime>,
+) -> ApiResult<()> {
+    let months: BTreeSet<OffsetDateTime> = times.map(month_start).collect();
+    for start in months {
+        ensure_partition(&mut *conn, table, start).await?;
+    }
+    Ok(())
+}
+
+async fn ensure_partition(
+    conn: &mut PgConnection,
+    table: &str,
+    start: OffsetDateTime,
+) -> ApiResult<()> {
+    let name = partition_name(table, start);
     let exists: bool = sqlx::query_scalar("SELECT to_regclass($1) IS NOT NULL")
         .bind(&name)
         .fetch_one(&mut *conn)
@@ -251,7 +343,7 @@ async fn ensure_partition(conn: &mut PgConnection, start: OffsetDateTime) -> Api
     let ts = |t: OffsetDateTime| crate::http::ts(t);
     // The name and bounds come from a date, never from input text.
     let sql = format!(
-        "CREATE TABLE IF NOT EXISTS {name} PARTITION OF usage_events FOR VALUES FROM ('{}') TO ('{}')",
+        "CREATE TABLE IF NOT EXISTS {name} PARTITION OF {table} FOR VALUES FROM ('{}') TO ('{}')",
         ts(start),
         ts(add_months(start, 1))
     );
@@ -312,25 +404,147 @@ async fn upsert_aggregate(
     Ok(())
 }
 
-/// Stores the new events of a batch; returns (accepted, duplicates).
-async fn store(pool: &PgPool, rows: &[Row]) -> ApiResult<(usize, usize)> {
-    let mut tx = pool.begin().await?;
-    let months: BTreeSet<OffsetDateTime> =
-        rows.iter().map(|r| month_start(r.occurred_at)).collect();
-    for m in months {
-        ensure_partition(&mut tx, m).await?;
+/// Whether an event is seen for the first time: nodes deliver at least once.
+async fn first_time(conn: &mut PgConnection, event_id: &str) -> ApiResult<bool> {
+    let new: Option<String> = sqlx::query_scalar(
+        "INSERT INTO usage_event_ids (event_id) VALUES ($1) ON CONFLICT DO NOTHING RETURNING event_id",
+    )
+    .bind(event_id)
+    .fetch_optional(conn)
+    .await?;
+    Ok(new.is_some())
+}
+
+/// A refusal by an access policy is an audit fact (ADR-0026), written once: only for events
+/// seen for the first time.
+struct Denial<'a> {
+    action: &'a str,
+    policy_ids: &'a [String],
+    request_id: &'a str,
+    organization_id: &'a str,
+    project_id: &'a str,
+    api_key_id: &'a str,
+    /// What was asked, in words.
+    reason: String,
+}
+
+impl Denial<'_> {
+    async fn write(&self, conn: &mut PgConnection) -> ApiResult<()> {
+        for policy in self.policy_ids {
+            let meta = crate::auth::RequestMeta {
+                ip: None,
+                client: None,
+                user_agent: None,
+                request_id: self.request_id.to_string(),
+            };
+            crate::audit::write_with_meta(
+                &mut *conn,
+                &json!({"type": "api_key", "id": self.api_key_id, "email": null}),
+                Some(&meta),
+                crate::audit::Event::new(self.action, "access_policy")
+                    .resource(policy)
+                    .org(self.organization_id)
+                    .project(self.project_id)
+                    .outcome("denied")
+                    .reason(Some(&self.reason)),
+            )
+            .await?;
+        }
+        Ok(())
     }
+}
+
+async fn store_mcp_call(conn: &mut PgConnection, c: &McpCall) -> ApiResult<()> {
+    sqlx::query(
+        "INSERT INTO mcp_calls (event_id, request_id, occurred_at, source, config_version,
+            organization_id, project_id, api_key_id, server_id, server, local, operation, item,
+            client_protocol, server_protocol, status, code, request_bytes, response_bytes,
+            duration_ms, guardrails)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17,
+            $18, $19, $20, $21)",
+    )
+    .bind(&c.event_id)
+    .bind(&c.request_id)
+    .bind(c.occurred_at)
+    .bind(&c.source)
+    .bind(c.config_version)
+    .bind(&c.organization_id)
+    .bind(&c.project_id)
+    .bind(&c.api_key_id)
+    .bind(&c.server_id)
+    .bind(&c.server)
+    .bind(c.local)
+    .bind(&c.operation)
+    .bind(&c.item)
+    .bind(&c.client_protocol)
+    .bind(&c.server_protocol)
+    .bind(&c.status)
+    .bind(&c.code)
+    .bind(c.request_bytes)
+    .bind(c.response_bytes)
+    .bind(c.duration_ms)
+    .bind(&c.guardrails)
+    .execute(&mut *conn)
+    .await?;
+    let reached = c.server_protocol.is_some();
+    for (table, unit) in [("mcp_hourly", "hour"), ("mcp_daily", "day")] {
+        let sql = format!(
+            "INSERT INTO {table} (bucket, organization_id, project_id, api_key_id, server_id, item,
+                calls, errors, denied, reached, duration_ms)
+             VALUES (date_trunc('{unit}', $1, 'UTC'), $2, $3, $4, $5, $6, 1, $7, $8, $9, $10)
+             ON CONFLICT (bucket, organization_id, project_id, api_key_id, server_id, md5(item))
+             DO UPDATE SET
+                calls = {table}.calls + 1,
+                errors = {table}.errors + EXCLUDED.errors,
+                denied = {table}.denied + EXCLUDED.denied,
+                reached = {table}.reached + EXCLUDED.reached,
+                duration_ms = {table}.duration_ms + EXCLUDED.duration_ms"
+        );
+        sqlx::query(sqlx::AssertSqlSafe(sql))
+            .bind(c.occurred_at)
+            .bind(&c.organization_id)
+            .bind(&c.project_id)
+            .bind(&c.api_key_id)
+            .bind(&c.server_id)
+            .bind(c.item.as_deref().unwrap_or(""))
+            .bind(i64::from(matches!(
+                c.status.as_str(),
+                "error" | "tool_error"
+            )))
+            .bind(i64::from(c.status == "denied"))
+            .bind(i64::from(reached))
+            .bind(if reached { c.duration_ms } else { 0 })
+            .execute(&mut *conn)
+            .await?;
+    }
+    let denial = Denial {
+        action: "mcp.denied",
+        policy_ids: &c.policy_ids,
+        request_id: &c.request_id,
+        organization_id: &c.organization_id,
+        project_id: &c.project_id,
+        api_key_id: &c.api_key_id,
+        reason: format!(
+            "{} {} ({}, {})",
+            c.server,
+            c.item.as_deref().unwrap_or("?"),
+            c.operation,
+            c.source
+        ),
+    };
+    denial.write(conn).await
+}
+
+/// Stores the new events of a batch; returns (accepted, duplicates).
+async fn store(pool: &PgPool, rows: &[Row], calls: &[McpCall]) -> ApiResult<(usize, usize)> {
+    let mut tx = pool.begin().await?;
+    ensure_partitions(&mut tx, "usage_events", rows.iter().map(|r| r.occurred_at)).await?;
+    ensure_partitions(&mut tx, "mcp_calls", calls.iter().map(|c| c.occurred_at)).await?;
     let mut currencies: HashMap<String, String> = HashMap::new();
     let mut last_used: HashMap<&str, OffsetDateTime> = HashMap::new();
     let (mut accepted, mut duplicates) = (0, 0);
     for r in rows {
-        let new: Option<String> = sqlx::query_scalar(
-            "INSERT INTO usage_event_ids (event_id) VALUES ($1) ON CONFLICT DO NOTHING RETURNING event_id",
-        )
-        .bind(&r.event_id)
-        .fetch_optional(&mut *tx)
-        .await?;
-        if new.is_none() {
+        if !first_time(&mut tx, &r.event_id).await? {
             duplicates += 1;
             continue;
         }
@@ -404,33 +618,30 @@ async fn store(pool: &PgPool, rows: &[Row]) -> ApiResult<(usize, usize)> {
         .bind(&r.guardrails)
         .execute(&mut *tx)
         .await?;
-        // A refusal by an access policy is an audit fact (ADR-0026), written once: only
-        // for events seen for the first time.
-        for policy in &r.policy_ids {
-            let meta = crate::auth::RequestMeta {
-                ip: None,
-                client: None,
-                user_agent: None,
-                request_id: r.request_id.clone(),
-            };
-            let reason = format!("{} ({}, {})", r.model, r.dialect, r.source);
-            crate::audit::write_with_meta(
-                &mut tx,
-                &json!({"type": "api_key", "id": r.api_key_id, "email": null}),
-                Some(&meta),
-                crate::audit::Event::new("inference.denied", "access_policy")
-                    .resource(policy)
-                    .org(&r.organization_id)
-                    .project(&r.project_id)
-                    .outcome("denied")
-                    .reason(Some(&reason)),
-            )
-            .await?;
-        }
+        let denial = Denial {
+            action: "inference.denied",
+            policy_ids: &r.policy_ids,
+            request_id: &r.request_id,
+            organization_id: &r.organization_id,
+            project_id: &r.project_id,
+            api_key_id: &r.api_key_id,
+            reason: format!("{} ({}, {})", r.model, r.dialect, r.source),
+        };
+        denial.write(&mut tx).await?;
         upsert_aggregate(&mut tx, "usage_hourly", "hour", r, &currency).await?;
         upsert_aggregate(&mut tx, "usage_daily", "day", r, &currency).await?;
         let e = last_used.entry(&r.api_key_id).or_insert(r.occurred_at);
         *e = (*e).max(r.occurred_at);
+    }
+    for c in calls {
+        if !first_time(&mut tx, &c.event_id).await? {
+            duplicates += 1;
+            continue;
+        }
+        accepted += 1;
+        store_mcp_call(&mut tx, c).await?;
+        let e = last_used.entry(&c.api_key_id).or_insert(c.occurred_at);
+        *e = (*e).max(c.occurred_at);
     }
     // «Last used» of the keys, shown by the console.
     for (key, at) in last_used {
@@ -469,15 +680,20 @@ pub async fn ingest(
     let now = OffsetDateTime::now_utc();
     let months = state.retention.months();
     let mut rows = Vec::with_capacity(batch.len());
+    let mut calls = Vec::new();
     for (i, e) in batch.iter().enumerate() {
-        let row = parse_event(e, now, months).map_err(|why| {
+        let parsed = if e["type"] == MCP_TYPE {
+            parse_mcp_call(e, now, months).map(|c| calls.push(c))
+        } else {
+            parse_event(e, now, months).map(|r| rows.push(r))
+        };
+        parsed.map_err(|why| {
             ApiError::unprocessable("event_invalid", format!("Event {i} is not valid: {why}"))
                 .field(format!("/{i}"), why)
         })?;
-        rows.push(row);
     }
-    let (accepted, duplicates) = store(&state.pool, &rows).await?;
-    tracing::debug!(node, accepted, duplicates, "usage events stored");
+    let (accepted, duplicates) = store(&state.pool, &rows, &calls).await?;
+    tracing::debug!(node, accepted, duplicates, "events stored");
     Ok(Json(
         json!({"accepted": accepted, "duplicates": duplicates}),
     ))
@@ -504,27 +720,32 @@ pub async fn retention(state: &AppState, now: OffsetDateTime) -> anyhow::Result<
     state.retention.set(months);
     let pool = &state.pool;
     let cutoff = add_months(month_start(now), -i32::from(months));
-    let parts: Vec<String> = sqlx::query_scalar(
-        "SELECT c.relname::text FROM pg_inherits i
-         JOIN pg_class c ON c.oid = i.inhrelid JOIN pg_class p ON p.oid = i.inhparent
-         WHERE p.relname = 'usage_events'",
-    )
-    .fetch_all(pool)
-    .await?;
-    let keep_from = partition_name(cutoff);
-    for p in parts {
-        // Names are usage_events_YYYYMM: text order is time order.
-        if p.len() == keep_from.len() && p < keep_from {
-            sqlx::query(sqlx::AssertSqlSafe(format!("DROP TABLE IF EXISTS {p}")))
-                .execute(pool)
-                .await?;
-            tracing::info!(partition = %p, "usage partition past retention dropped");
+    for table in PARTITIONED {
+        let parts: Vec<String> = sqlx::query_scalar(
+            "SELECT c.relname::text FROM pg_inherits i
+             JOIN pg_class c ON c.oid = i.inhrelid JOIN pg_class p ON p.oid = i.inhparent
+             WHERE p.relname = $1",
+        )
+        .bind(table)
+        .fetch_all(pool)
+        .await?;
+        let keep_from = partition_name(table, cutoff);
+        for p in parts {
+            // Names are {table}_YYYYMM: text order is time order.
+            if p.len() == keep_from.len() && p < keep_from {
+                sqlx::query(sqlx::AssertSqlSafe(format!("DROP TABLE IF EXISTS {p}")))
+                    .execute(pool)
+                    .await?;
+                tracing::info!(partition = %p, "partition past retention dropped");
+            }
         }
     }
-    sqlx::query("DELETE FROM usage_hourly WHERE bucket < $1")
-        .bind(cutoff)
-        .execute(pool)
-        .await?;
+    for hourly in [
+        "DELETE FROM usage_hourly WHERE bucket < $1",
+        "DELETE FROM mcp_hourly WHERE bucket < $1",
+    ] {
+        sqlx::query(hourly).bind(cutoff).execute(pool).await?;
+    }
     sqlx::query(
         "DELETE FROM usage_event_ids WHERE received_at < now() - make_interval(days => $1)",
     )
@@ -548,7 +769,10 @@ mod tests {
         assert_eq!(month_start(t), at("2026-12-01T00:00:00Z"));
         assert_eq!(add_months(month_start(t), 1), at("2027-01-01T00:00:00Z"));
         assert_eq!(add_months(month_start(t), -13), at("2025-11-01T00:00:00Z"));
-        assert_eq!(partition_name(month_start(t)), "usage_events_202612");
+        assert_eq!(
+            partition_name("usage_events", month_start(t)),
+            "usage_events_202612"
+        );
     }
 
     #[test]

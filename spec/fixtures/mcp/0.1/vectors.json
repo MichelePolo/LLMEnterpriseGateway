@@ -387,6 +387,280 @@
    "problem": "too_large"
   },
   {
+   "name": "definizione con 64 livelli",
+   "kind": "tool",
+   "definition": {
+    "name": "t",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "x": {
+       "items": {
+        "items": {
+         "items": {
+          "items": {
+           "items": {
+            "items": {
+             "items": {
+              "items": {
+               "items": {
+                "items": {
+                 "items": {
+                  "items": {
+                   "items": {
+                    "items": {
+                     "items": {
+                      "items": {
+                       "items": {
+                        "items": {
+                         "items": {
+                          "items": {
+                           "items": {
+                            "items": {
+                             "items": {
+                              "items": {
+                               "items": {
+                                "items": {
+                                 "items": {
+                                  "items": {
+                                   "items": {
+                                    "items": {
+                                     "items": {
+                                      "items": {
+                                       "items": {
+                                        "items": {
+                                         "items": {
+                                          "items": {
+                                           "items": {
+                                            "items": {
+                                             "items": {
+                                              "items": {
+                                               "items": {
+                                                "items": {
+                                                 "items": {
+                                                  "items": {
+                                                   "items": {
+                                                    "items": {
+                                                     "items": {
+                                                      "items": {
+                                                       "items": {
+                                                        "items": {
+                                                         "items": {
+                                                          "items": {
+                                                           "items": {
+                                                            "items": {
+                                                             "items": {
+                                                              "items": {
+                                                               "items": {
+                                                                "items": {
+                                                                 "items": {
+                                                                  "items": {
+                                                                   "type": "string"
+                                                                  }
+                                                                 }
+                                                                }
+                                                               }
+                                                              }
+                                                             }
+                                                            }
+                                                           }
+                                                          }
+                                                         }
+                                                        }
+                                                       }
+                                                      }
+                                                     }
+                                                    }
+                                                   }
+                                                  }
+                                                 }
+                                                }
+                                               }
+                                              }
+                                             }
+                                            }
+                                           }
+                                          }
+                                         }
+                                        }
+                                       }
+                                      }
+                                     }
+                                    }
+                                   }
+                                  }
+                                 }
+                                }
+                               }
+                              }
+                             }
+                            }
+                           }
+                          }
+                         }
+                        }
+                       }
+                      }
+                     }
+                    }
+                   }
+                  }
+                 }
+                }
+               }
+              }
+             }
+            }
+           }
+          }
+         }
+        }
+       }
+      }
+     }
+    }
+   },
+   "problem": null
+  },
+  {
+   "name": "definizione con 65 livelli",
+   "kind": "tool",
+   "definition": {
+    "name": "t",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "x": {
+       "items": {
+        "items": {
+         "items": {
+          "items": {
+           "items": {
+            "items": {
+             "items": {
+              "items": {
+               "items": {
+                "items": {
+                 "items": {
+                  "items": {
+                   "items": {
+                    "items": {
+                     "items": {
+                      "items": {
+                       "items": {
+                        "items": {
+                         "items": {
+                          "items": {
+                           "items": {
+                            "items": {
+                             "items": {
+                              "items": {
+                               "items": {
+                                "items": {
+                                 "items": {
+                                  "items": {
+                                   "items": {
+                                    "items": {
+                                     "items": {
+                                      "items": {
+                                       "items": {
+                                        "items": {
+                                         "items": {
+                                          "items": {
+                                           "items": {
+                                            "items": {
+                                             "items": {
+                                              "items": {
+                                               "items": {
+                                                "items": {
+                                                 "items": {
+                                                  "items": {
+                                                   "items": {
+                                                    "items": {
+                                                     "items": {
+                                                      "items": {
+                                                       "items": {
+                                                        "items": {
+                                                         "items": {
+                                                          "items": {
+                                                           "items": {
+                                                            "items": {
+                                                             "items": {
+                                                              "items": {
+                                                               "items": {
+                                                                "items": {
+                                                                 "items": {
+                                                                  "items": {
+                                                                   "items": {
+                                                                    "type": "string"
+                                                                   }
+                                                                  }
+                                                                 }
+                                                                }
+                                                               }
+                                                              }
+                                                             }
+                                                            }
+                                                           }
+                                                          }
+                                                         }
+                                                        }
+                                                       }
+                                                      }
+                                                     }
+                                                    }
+                                                   }
+                                                  }
+                                                 }
+                                                }
+                                               }
+                                              }
+                                             }
+                                            }
+                                           }
+                                          }
+                                         }
+                                        }
+                                       }
+                                      }
+                                     }
+                                    }
+                                   }
+                                  }
+                                 }
+                                }
+                               }
+                              }
+                             }
+                            }
+                           }
+                          }
+                         }
+                        }
+                       }
+                      }
+                     }
+                    }
+                   }
+                  }
+                 }
+                }
+               }
+              }
+             }
+            }
+           }
+          }
+         }
+        }
+       }
+      }
+     }
+    }
+   },
+   "problem": "too_large"
+  },
+  {
    "name": "risorsa",
    "kind": "resource",
    "definition": {
@@ -571,6 +845,186 @@
     "name": "a"
    },
    "problem": "invalid_uri"
+  },
+  {
+   "name": "strumento con membri che l'admin non vede",
+   "kind": "tool",
+   "definition": {
+    "name": "a",
+    "icons": [
+     {
+      "src": "https://x.example.com/i.png"
+     }
+    ],
+    "_meta": {
+     "nota": "testo per il modello"
+    },
+    "inputSchema": {
+     "type": "object",
+     "properties": {}
+    },
+    "title": "A"
+   },
+   "kept": {
+    "name": "a",
+    "inputSchema": {
+     "type": "object",
+     "properties": {}
+    },
+    "title": "A"
+   },
+   "problem": null
+  },
+  {
+   "name": "membri facoltativi del tipo sbagliato",
+   "kind": "tool",
+   "definition": {
+    "name": "a",
+    "title": 5,
+    "description": null,
+    "inputSchema": {
+     "type": "object",
+     "properties": {}
+    },
+    "outputSchema": true,
+    "annotations": []
+   },
+   "kept": {
+    "name": "a",
+    "inputSchema": {
+     "type": "object",
+     "properties": {}
+    }
+   },
+   "problem": null
+  },
+  {
+   "name": "un null dentro lo schema resta",
+   "kind": "tool",
+   "definition": {
+    "name": "a",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "x": {
+       "type": [
+        "string",
+        "null"
+       ],
+       "default": null
+      }
+     }
+    }
+   },
+   "problem": null
+  },
+  {
+   "name": "strumento con il nome che non è un testo",
+   "kind": "tool",
+   "definition": {
+    "name": 7,
+    "inputSchema": {
+     "type": "object",
+     "properties": {}
+    }
+   },
+   "problem": "invalid_name"
+  },
+  {
+   "name": "risorsa con membri non validi",
+   "kind": "resource",
+   "definition": {
+    "uri": "file:///a",
+    "name": "a",
+    "mimeType": [],
+    "size": -1,
+    "annotations": {
+     "priority": 1
+    }
+   },
+   "kept": {
+    "uri": "file:///a",
+    "name": "a",
+    "annotations": {
+     "priority": 1
+    }
+   },
+   "problem": null
+  },
+  {
+   "name": "risorsa con la dimensione",
+   "kind": "resource",
+   "definition": {
+    "uri": "file:///a",
+    "name": "a",
+    "size": 12
+   },
+   "problem": null
+  },
+  {
+   "name": "risorsa senza nome",
+   "kind": "resource",
+   "definition": {
+    "uri": "file:///a"
+   },
+   "problem": "invalid_name"
+  },
+  {
+   "name": "modello senza nome",
+   "kind": "resource_template",
+   "definition": {
+    "uriTemplate": "file:///{a}"
+   },
+   "problem": "invalid_name"
+  },
+  {
+   "name": "argomenti di un prompt",
+   "kind": "prompt",
+   "definition": {
+    "name": "review",
+    "arguments": [
+     {
+      "name": "diff",
+      "required": "sì",
+      "_meta": {}
+     },
+     "testo",
+     {
+      "title": "senza nome"
+     },
+     {
+      "name": "stile",
+      "required": true
+     }
+    ]
+   },
+   "kept": {
+    "name": "review",
+    "arguments": [
+     {
+      "name": "diff"
+     },
+     {
+      "name": "stile",
+      "required": true
+     }
+    ]
+   },
+   "problem": null
+  },
+  {
+   "name": "argomenti che non sono un elenco",
+   "kind": "prompt",
+   "definition": {
+    "name": "review",
+    "arguments": {
+     "diff": 1
+    }
+   },
+   "kept": {
+    "name": "review"
+   },
+   "problem": null
   }
  ],
  "addresses": [

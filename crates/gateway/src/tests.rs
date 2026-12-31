@@ -285,7 +285,7 @@ async fn node_with(
 
 /// The example snapshot pointed at the fake providers, changed by `edit`.
 async fn snapshot_with(ollama_url: &str, edit: impl FnOnce(&mut Value)) -> Snapshot {
-    let raw = include_str!("../../../spec/fixtures/snapshot/0.12/example.json")
+    let raw = include_str!("../../../spec/fixtures/snapshot/0.13/example.json")
         .replace(
             "sha256:0000000000000000000000000000000000000000000000000000000000000000",
             &lgw_config::hash_api_key(KEY),
@@ -833,7 +833,7 @@ async fn the_node_calls_its_own_bifrost_over_the_snapshots() {
 
 #[test]
 fn a_snapshot_without_bifrost_stays_without() {
-    let raw = include_str!("../../../spec/fixtures/snapshot/0.12/example.json");
+    let raw = include_str!("../../../spec/fixtures/snapshot/0.13/example.json");
     let mut doc: Value = serde_json::from_str(raw).unwrap();
     doc["sidecars"] = json!({});
     doc["providers"]

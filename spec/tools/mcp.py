@@ -25,6 +25,8 @@ META = "io.modelcontextprotocol/"
 FORWARD = "forward"
 CLIENT_INFO = {"name": "llm-enterprise-gateway", "version": "0.0.0"}
 MAX_DEFINITION = 64 * 1024
+# Deeper, a definition that parses alone could make the whole snapshot unreadable.
+MAX_DEPTH = 64
 MAX_URI = 2048
 SAFE_INTEGER = 2**53 - 1
 # (list method, member of the snapshot and of the answer, key of the element)
@@ -208,10 +210,63 @@ def parameter_headers(schema, arguments):
 
 
 # ------------------------------------------------------------------------- definitions
+def is_text(value):
+    return isinstance(value, str)
+
+
+def is_object(value):
+    return isinstance(value, dict)
+
+
+def is_size(value):
+    return isinstance(value, int) and not isinstance(value, bool) and 0 <= value < 2**64
+
+
+TEXTS = {"title": is_text, "description": is_text}
+# The members kept of a definition: None for those whose value `problem` judges, otherwise
+# what an optional member has to be.
+MEMBERS = {
+    "tool": {"name": None, **TEXTS, "inputSchema": None, "outputSchema": is_object, "annotations": is_object},
+    "resource": {"uri": None, "name": None, **TEXTS, "mimeType": is_text, "size": is_size, "annotations": is_object},
+    "resource_template": {"uriTemplate": None, "name": None, **TEXTS, "mimeType": is_text, "annotations": is_object},
+    "prompt": {"name": None, **TEXTS, "arguments": lambda v: isinstance(v, list)},
+}
+ARGUMENT = {"name": is_text, **TEXTS, "required": lambda v: isinstance(v, bool)}
+
+
+def keep(kind, declared):
+    """What is kept of a definition a server declares: the members an administrator sees. An
+    optional one of the wrong type is dropped, like an argument without a name."""
+    def members(value, wanted):
+        return {k: v for k, v in value.items() if k in wanted and (wanted[k] is None or wanted[k](v))}
+
+    kept = members(declared, MEMBERS[kind])
+    if "arguments" in kept:
+        arguments = [members(a, ARGUMENT) for a in kept["arguments"] if is_object(a)]
+        kept["arguments"] = [a for a in arguments if "name" in a]
+    return kept
+
+
+def text_of(definition, name):
+    value = definition.get(name)
+    return value if is_text(value) else ""
+
+
+def depth(value):
+    """Objects and lists one inside the other, the outermost included."""
+    if isinstance(value, dict):
+        value = list(value.values())
+    return 1 + max(map(depth, value), default=0) if isinstance(value, list) else 0
+
+
 def problem(kind, definition):
+    if depth(definition) > MAX_DEPTH:
+        return "too_large"
     if len(json.dumps(definition, ensure_ascii=False, separators=(",", ":")).encode()) > MAX_DEFINITION:
         return "too_large"
-    if kind in ("tool", "prompt") and not re.fullmatch(r"[A-Za-z0-9_.-]{1,128}", definition.get("name", "")):
+    if kind in ("tool", "prompt") and not re.fullmatch(r"[A-Za-z0-9_.-]{1,128}", text_of(definition, "name")):
+        return "invalid_name"
+    if kind in ("resource", "resource_template") and not is_text(definition.get("name")):
         return "invalid_name"
     if kind == "tool":
         schema = definition.get("inputSchema")
@@ -220,11 +275,11 @@ def problem(kind, definition):
         if annotated(schema) is None:
             return "invalid_parameter_header"
     if kind == "resource":
-        uri = definition.get("uri", "")
+        uri = text_of(definition, "uri")
         if not well_formed(uri) or readable(uri) is None or not re.match(r"[A-Za-z][A-Za-z0-9+.-]*:", uri):
             return "invalid_uri"
     if kind == "resource_template":
-        template = definition.get("uriTemplate", "")
+        template = text_of(definition, "uriTemplate")
         if not well_formed(template) or readable(template) is None:
             return "invalid_uri"
         if parse_template(template) is None:
@@ -428,7 +483,9 @@ def replay(document):
             found.append(f"{group} «{name}»: il riferimento dice {got!r}, il vettore {expected!r}")
 
     for v in document["definitions"]:
-        compare("definitions", v["name"], problem(v["kind"], v["definition"]), v["problem"])
+        kept = keep(v["kind"], v["definition"])
+        compare("definitions", v["name"], kept, v.get("kept", v["definition"]))
+        compare("definitions", v["name"], problem(v["kind"], kept), v["problem"])
     for v in document["addresses"]:
         for uri in v["admitted"]:
             compare("addresses", f"{v['template']} {uri}", matches(v["template"], uri), True)

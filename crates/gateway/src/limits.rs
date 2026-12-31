@@ -180,6 +180,7 @@ fn metric_name(m: RateMetric) -> &'static str {
         RateMetric::OutputTokens => "output_tokens",
         RateMetric::TotalTokens => "total_tokens",
         RateMetric::ConcurrentRequests => "concurrent_requests",
+        RateMetric::McpCalls => "mcp_calls",
     }
 }
 
@@ -190,6 +191,7 @@ fn metric_it(m: RateMetric) -> &'static str {
         RateMetric::OutputTokens => "token in uscita",
         RateMetric::TotalTokens => "token",
         RateMetric::ConcurrentRequests => "richieste contemporanee",
+        RateMetric::McpCalls => "chiamate MCP",
     }
 }
 
@@ -430,6 +432,13 @@ fn win_key(scope: &Scope, metric: RateMetric, window: u64, now: i64) -> WinKey {
     }
 }
 
+/// The rate limits an inference request is checked against: calls to MCP servers have
+/// their own (ADR-0064).
+fn of_inference(set: &LimitSet) -> impl Iterator<Item = &RateLimit> {
+    let limits = set.rate_limits.iter();
+    limits.filter(|r| r.metric != RateMetric::McpCalls)
+}
+
 /// The rate limits of the chain as checks for the store, each with its level and limit.
 /// Empty when there is nothing to ask: no request to count, no slot to take, and no window
 /// of tokens whose total this node does not know yet.
@@ -441,7 +450,7 @@ fn to_ask(
     let mut needed = false;
     let mut asked = Vec::new();
     for (scope, set) in sets {
-        for r in &set.rate_limits {
+        for r in of_inference(set) {
             let key = || window_key(&win_key(scope, r.metric, r.window_seconds, now));
             let check = match r.metric {
                 RateMetric::ConcurrentRequests => {
@@ -815,7 +824,7 @@ impl Limiter {
             if let Some(b) = set.budget.as_ref().filter(|_| budgets) {
                 check_budget(inner, scope, b, spend, now, store_ok)?;
             }
-            for r in &set.rate_limits {
+            for r in of_inference(set) {
                 let full = if r.metric == RateMetric::ConcurrentRequests {
                     inner.concurrent.get(scope).copied().unwrap_or(0) >= r.limit
                 } else {
@@ -852,7 +861,7 @@ impl Limiter {
     ) {
         let has_store = self.store.get().is_some();
         for (scope, set) in sets {
-            for r in &set.rate_limits {
+            for r in of_inference(set) {
                 match r.metric {
                     RateMetric::ConcurrentRequests => {
                         *inner.concurrent.entry(scope.clone()).or_default() += 1;
@@ -1226,7 +1235,7 @@ mod tests {
 
     fn snapshot(limits: serde_json::Value) -> Snapshot {
         let mut doc: serde_json::Value = serde_json::from_str(include_str!(
-            "../../../spec/fixtures/snapshot/0.12/example.json"
+            "../../../spec/fixtures/snapshot/0.13/example.json"
         ))
         .unwrap();
         doc["limits"] = limits;
@@ -1279,6 +1288,22 @@ mod tests {
         assert_eq!(e.retry_after, Some(58));
         // A new window starts from zero.
         assert!(l.admit(&snap, &k, NOW + 60).await.is_ok());
+    }
+
+    #[tokio::test]
+    async fn a_limit_on_mcp_calls_leaves_inference_alone() {
+        let snap = snapshot(serde_json::json!([{
+            "level": "key", "id": "key_example0001", "organization_id": "org_default01",
+            "rate_limits": [{"metric": "mcp_calls", "limit": 1, "window_seconds": 60}]
+        }]));
+        let k = key(&snap);
+        let store = Arc::new(Memory::default());
+        let (l, _) = nodes(&store);
+        for i in 0..3 {
+            let a = l.admit(&snap, &k, NOW + i).await.unwrap();
+            a.observe(Some(&usage(700, 400)), None, NOW + i);
+        }
+        assert_eq!(asked(&store), 0, "nothing to ask the store");
     }
 
     #[tokio::test]

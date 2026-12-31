@@ -1,4 +1,4 @@
-//! Configuration snapshot of the data plane (schema `spec/schemas/snapshot/0.12`).
+//! Configuration snapshot of the data plane (schema `spec/schemas/snapshot/0.13`).
 //!
 //! A node keeps one [`Snapshot`] in memory and serves every request from it, without
 //! touching a database (invariant 4). Loading validates the document against the JSON
@@ -16,15 +16,15 @@ use time::OffsetDateTime;
 /// JSON Schema of the snapshot, compiled into the binary so that a node never accepts a
 /// document the control plane could not have produced.
 pub const SNAPSHOT_SCHEMA: &str =
-    include_str!("../../../spec/schemas/snapshot/0.12/snapshot.schema.json");
+    include_str!("../../../spec/schemas/snapshot/0.13/snapshot.schema.json");
 
 /// The `schema_version` this release reads from the control plane and compiles.
-pub const SNAPSHOT_SCHEMA_VERSION: &str = "0.12.0";
+pub const SNAPSHOT_SCHEMA_VERSION: &str = "0.13.0";
 
 /// The previous minor version, read only from a node's own disk copy (ADR-0031): a minor
 /// version only adds optional fields whose absence means the previous behaviour, so the
 /// current schema accepts it once `schema_version` is replaced.
-pub const PREVIOUS_SNAPSHOT_SCHEMA_VERSION: &str = "0.11.0";
+pub const PREVIOUS_SNAPSHOT_SCHEMA_VERSION: &str = "0.12.0";
 
 /// Why a snapshot was refused.
 #[derive(Debug, thiserror::Error)]
@@ -505,6 +505,8 @@ pub enum RateMetric {
     OutputTokens,
     TotalTokens,
     ConcurrentRequests,
+    /// Calls to MCP servers (0.13, ADR-0064), which are not in `Requests`.
+    McpCalls,
 }
 
 /// A rate limit of one level.
@@ -646,6 +648,9 @@ pub struct SnapshotDocument {
     /// Content rules, one entry for each level that has any (0.12).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub guardrails: Vec<GuardrailSet>,
+    /// Enabled MCP servers with their approved elements (0.13, ADR-0064).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub mcp_servers: Vec<lgw_mcp::Server>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub organizations: Vec<Organization>,
 }
@@ -665,15 +670,17 @@ pub struct Snapshot {
     limits: HashMap<(LimitLevel, String), usize>,
     /// Content rules, compiled once for every request.
     guardrails: HashMap<(LimitLevel, String), Arc<Level>>,
+    mcp_servers: HashMap<String, usize>,
     organizations: HashMap<String, usize>,
     projects: HashMap<String, usize>,
 }
 
-/// Hash format of client keys in the snapshot.
-fn model_key(organization_id: &str, name: &str) -> String {
+/// A name that is unique within its organization, not across the installation.
+fn name_key(organization_id: &str, name: &str) -> String {
     format!("{organization_id}\u{0}{name}")
 }
 
+/// Hash format of client keys in the snapshot.
 pub fn hash_api_key(key: &str) -> String {
     format!("sha256:{}", hex::encode(Sha256::digest(key.as_bytes())))
 }
@@ -743,13 +750,19 @@ impl Snapshot {
     fn index(document: SnapshotDocument, hash: String) -> Result<Self, SnapshotError> {
         let providers = index(&document.providers, |p| &p.id, "provider")?;
         let deployments = index(&document.deployments, |d| &d.id, "deployment")?;
-        // A model name is unique within its organization, not across the installation.
         let model_keys: Vec<String> = document
             .models
             .iter()
-            .map(|m| model_key(&m.organization_id, &m.name))
+            .map(|m| name_key(&m.organization_id, &m.name))
             .collect();
         let models = index(&model_keys, |k| k, "model")?;
+        index(&document.mcp_servers, |s| &s.id, "MCP server")?;
+        let mcp_names: Vec<String> = document
+            .mcp_servers
+            .iter()
+            .map(|s| name_key(&s.organization_id, &s.name))
+            .collect();
+        let mcp_servers = index(&mcp_names, |k| k, "MCP server name")?;
         index(&document.keys, |k| &k.id, "key")?;
         let organizations = index(&document.organizations, |o| &o.id, "organization")?;
         let projects = index(&document.projects, |p| &p.id, "project")?;
@@ -853,6 +866,7 @@ impl Snapshot {
             prices,
             limits,
             guardrails,
+            mcp_servers,
             organizations,
             projects,
         })
@@ -881,8 +895,15 @@ impl Snapshot {
     /// Logical model of an organization, by name.
     pub fn model(&self, organization_id: &str, name: &str) -> Option<&LogicalModel> {
         self.models
-            .get(&model_key(organization_id, name))
+            .get(&name_key(organization_id, name))
             .map(|&i| &self.document.models[i])
+    }
+
+    /// MCP server of an organization, by the name in its address `/mcp/{name}`.
+    pub fn mcp_server(&self, organization_id: &str, name: &str) -> Option<&lgw_mcp::Server> {
+        self.mcp_servers
+            .get(&name_key(organization_id, name))
+            .map(|&i| &self.document.mcp_servers[i])
     }
 
     /// Deployment by id.
@@ -979,6 +1000,7 @@ impl Snapshot {
             ("limits", self.document.limits.len()),
             ("policies", self.document.policies.len()),
             ("guardrails", self.document.guardrails.len()),
+            ("mcp_servers", self.document.mcp_servers.len()),
             ("organizations", self.document.organizations.len()),
             ("projects", self.document.projects.len()),
         ])
@@ -990,8 +1012,8 @@ mod tests {
     use super::*;
     use lgw_spi::FindingSide;
 
-    const EXAMPLE: &str = include_str!("../../../spec/fixtures/snapshot/0.12/example.json");
-    const PREVIOUS: &str = include_str!("../../../spec/fixtures/snapshot/0.11/example.json");
+    const EXAMPLE: &str = include_str!("../../../spec/fixtures/snapshot/0.13/example.json");
+    const PREVIOUS: &str = include_str!("../../../spec/fixtures/snapshot/0.12/example.json");
     /// Two minors back: only its content, read as the current version, for the rules of
     /// the fields it lacks.
     const OLDER: &str = include_str!("../../../spec/fixtures/snapshot/0.8/example.json");
@@ -1009,19 +1031,17 @@ mod tests {
     fn the_previous_minor_is_read_only_from_the_disk_copy() {
         let from_cp = Snapshot::from_json(PREVIOUS.as_bytes()).unwrap_err();
         assert!(
-            matches!(&from_cp, SnapshotError::Version { found, .. } if found == "0.11.0"),
+            matches!(&from_cp, SnapshotError::Version { found, .. } if found == "0.12.0"),
             "{from_cp}"
         );
         let disk = Snapshot::from_disk_copy(PREVIOUS.as_bytes()).unwrap();
-        assert_eq!(disk.document.schema_version, "0.11.0");
+        assert_eq!(disk.document.schema_version, "0.12.0");
         assert!(
-            !disk
-                .guardrails("org_default01", "prj_default01", Some("key_example0001"))
-                .looks_at(FindingSide::Request),
-            "0.11 has no guardrails: nothing is checked"
+            disk.document.mcp_servers.is_empty(),
+            "0.12 has no MCP servers"
         );
 
-        let older = PREVIOUS.replace("\"0.11.0\"", "\"0.10.0\"");
+        let older = PREVIOUS.replace("\"0.12.0\"", "\"0.11.0\"");
         let err = Snapshot::from_disk_copy(older.as_bytes()).unwrap_err();
         assert!(matches!(err, SnapshotError::Version { .. }), "{err}");
     }
@@ -1072,7 +1092,7 @@ mod tests {
         );
         // 0.8 has neither field: the family rule.
         assert_eq!(
-            local_of(&OLDER.replace("\"0.8.0\"", "\"0.12.0\"")),
+            local_of(&OLDER.replace("\"0.8.0\"", "\"0.13.0\"")),
             pairs(&[("dep_claudehaiku", false), ("dep_ollamanimble", true)])
         );
         // A provider that is not in house stays outside whatever its deployments say.
@@ -1175,7 +1195,7 @@ mod tests {
                 .unwrap()
                 .rate_limits
                 .len(),
-            2
+            3
         );
         doc["prices"][0]["deployment_id"] = "dep_missing".into();
         assert!(Snapshot::from_json(&serde_json::to_vec(&doc).unwrap()).is_err());
@@ -1230,6 +1250,22 @@ mod tests {
         doc["guardrails"][1] = doc["guardrails"][0].clone();
         let err = Snapshot::from_json(doc.to_string().as_bytes()).unwrap_err();
         assert!(err.to_string().contains("two entries"), "{err}");
+    }
+
+    #[test]
+    fn mcp_servers_are_found_by_name_in_their_organization() {
+        let snap = Snapshot::from_json(EXAMPLE.as_bytes()).unwrap();
+        let first = snap.document.mcp_servers[0].clone();
+        let found = snap.mcp_server(&first.organization_id, &first.name);
+        assert_eq!(found, Some(&first));
+        assert!(snap.mcp_server("org_second0001", &first.name).is_none());
+
+        let mut doc: serde_json::Value = serde_json::from_str(EXAMPLE).unwrap();
+        let mut twin = doc["mcp_servers"][0].clone();
+        twin["id"] = "mcp_twin0000001".into();
+        doc["mcp_servers"].as_array_mut().unwrap().push(twin);
+        let err = Snapshot::from_json(doc.to_string().as_bytes()).unwrap_err();
+        assert!(err.to_string().contains("duplicate MCP server"), "{err}");
     }
 
     #[test]
