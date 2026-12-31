@@ -1,0 +1,61 @@
+// Schema Cedar del gateway, versione 0.3: la parte dei server MCP (ADR-0064). Si somma a
+// `gateway.cedarschema`, che definisce organizzazioni, progetti, chiavi e modelli.
+//
+// Le due parti stanno in due file perché una regola senza azione, come
+// `forbid (principal, action, resource) when { resource.provider == "openai" }`, è valida per i
+// modelli e non per gli strumenti, che non hanno `provider`. Il gateway controlla una regola con
+// le due parti insieme e poi, se non passa, con la sola parte dei modelli: in quel caso è valida
+// e vale solo per loro.
+//
+// Una richiesta si valuta sull'elemento che nomina. Un elemento vietato non compare negli
+// elenchi, e chiamarlo dà la stessa risposta di uno che non esiste.
+
+namespace Lgw {
+  // Un server registrato: `resource in Lgw::McpServer::"mcp_..."` vale per tutto ciò che offre.
+  entity McpServer;
+
+  entity McpTool, McpPrompt in [McpServer] = {
+    // Nome con cui il server è registrato, quello dell'indirizzo `/mcp/{nome}`.
+    "server": String,
+    // Nome dello strumento o del prompt.
+    "name": String,
+    // Vero per i server in casa (`on_premises`).
+    "local": Bool,
+  };
+
+  entity McpResource in [McpServer] = {
+    "server": String,
+    // Indirizzo decodificato: `file:///docs/a b.md`, mai `a%20b.md`. Quando si elencano i
+    // modelli di indirizzo è il modello, in lettura è l'indirizzo richiesto.
+    "uri": String,
+    "local": Bool,
+  };
+
+  action call_tool appliesTo {
+    principal: [ApiKey],
+    resource: [McpTool],
+    context: {
+      // Ora e giorno della settimana in UTC: 0-23 e 1 (lunedì) - 7 (domenica).
+      "hour": Long,
+      "weekday": Long,
+    },
+  };
+
+  action get_prompt appliesTo {
+    principal: [ApiKey],
+    resource: [McpPrompt],
+    context: {
+      "hour": Long,
+      "weekday": Long,
+    },
+  };
+
+  action read_resource appliesTo {
+    principal: [ApiKey],
+    resource: [McpResource],
+    context: {
+      "hour": Long,
+      "weekday": Long,
+    },
+  };
+}

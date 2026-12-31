@@ -2782,6 +2782,44 @@
    }
   },
   {
+   "name": "vietato: un modello non ammette nessun indirizzo",
+   "server": "github",
+   "forbidden": [
+    "file:///docs/{page}"
+   ],
+   "request": {
+    "method": "POST",
+    "headers": {
+     "MCP-Protocol-Version": "2026-07-28",
+     "Mcp-Method": "resources/read",
+     "Mcp-Name": "file:///docs/segreta.md"
+    },
+    "body": {
+     "jsonrpc": "2.0",
+     "id": 1,
+     "method": "resources/read",
+     "params": {
+      "uri": "file:///docs/segreta.md",
+      "_meta": {
+       "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+       "io.modelcontextprotocol/clientCapabilities": {}
+      }
+     }
+    }
+   },
+   "response": {
+    "status": 200,
+    "body": {
+     "jsonrpc": "2.0",
+     "id": 1,
+     "error": {
+      "code": -32602,
+      "message": "Unknown resource"
+     }
+    }
+   }
+  },
+  {
    "name": "vietato: un indirizzo del modello",
    "server": "github",
    "forbidden": [

@@ -108,6 +108,20 @@ async fn access_policies_validate_evaluate_and_reach_the_snapshot() {
     assert_eq!(r.status, 200);
     assert_eq!(r.body["valid"], false);
     assert_eq!(r.body["diagnostics"][0]["line"], 2, "{}", r.body);
+    assert_eq!(r.body["applies_to"], json!([]));
+    // What the rules can forbid: only the models have a provider.
+    for (when, applies_to) in [
+        ("!resource.local", json!(["models", "mcp"])),
+        ("resource.provider == \"openai\"", json!(["models"])),
+    ] {
+        let source = format!("forbid (principal, action, resource) when {{ {when} }};");
+        let r = post(
+            format!("{base}/policies/validate"),
+            json!({"source": source}),
+        )
+        .await;
+        assert_eq!(r.body["applies_to"], applies_to, "{}", r.body);
+    }
 
     // Saving checks the source too: a permit, then a schema error, then a valid policy.
     let r = post(

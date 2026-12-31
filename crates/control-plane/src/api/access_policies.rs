@@ -96,7 +96,7 @@ fn input_of(r: &PgRow) -> ApiResult<PolicyInput> {
 
 fn policy_json(r: &PgRow) -> ApiResult<Value> {
     let input = input_of(r)?;
-    let rules = lgw_policy::validate(&input.source).ok();
+    let rules = lgw_policy::validate(&input.source).ok().map(|r| r.len());
     let mut v = serde_json::to_value(&input).map_err(|_| ApiError::internal())?;
     let o = v.as_object_mut().expect("object");
     o.insert("id".into(), json!(r.try_get::<String, _>("id")?));
@@ -338,8 +338,13 @@ pub async fn validate(
     who.require_org(&state, &org_id, OrgRole::Admin).await?;
     let input: ValidateInput = parse_body(body)?;
     Ok(Json(match lgw_policy::validate(&input.source) {
-        Ok(rules) => json!({"valid": true, "rules": rules, "diagnostics": []}),
-        Err(d) => json!({"valid": false, "rules": 0, "diagnostics": d}),
+        Ok(rules) => json!({
+            "valid": true,
+            "rules": rules.len(),
+            "diagnostics": [],
+            "applies_to": rules.applies_to(),
+        }),
+        Err(d) => json!({"valid": false, "rules": 0, "diagnostics": d, "applies_to": []}),
     }))
 }
 

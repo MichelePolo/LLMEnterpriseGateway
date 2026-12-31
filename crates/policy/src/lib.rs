@@ -2,39 +2,121 @@
 //!
 //! Policies can only restrict: the engine adds an implicit base `permit` and accepts only
 //! `forbid` rules. An inference request is checked once per target of the model's route;
-//! the targets a rule forbids leave the routing plan.
+//! the targets a rule forbids leave the routing plan. An element of an MCP server (ADR-0064)
+//! is checked when it is listed and when it is called.
 
 use std::collections::{HashMap, HashSet};
+use std::ops::Range;
 use std::str::FromStr;
 use std::sync::LazyLock;
 
 use cedar_policy::{
-    Authorizer, Context, Decision, Effect, Entities, Entity, EntityUid, PolicyId, PolicySet,
-    Request, RestrictedExpression, Schema, ValidationMode, Validator,
+    ActionConstraint, Authorizer, Context, Decision, Effect, Entities, Entity, EntityUid, PolicyId,
+    PolicySet, Request, ResourceConstraint, RestrictedExpression, Schema, SchemaFragment,
+    ValidationMode, ValidationResult, ValidationWarning, Validator,
 };
 use lgw_config::{Policy, ProviderFamily};
 use serde::Serialize;
 
-/// The gateway Cedar schema, a versioned contract kept in `spec/cedar/`.
+/// The gateway Cedar schema, a versioned contract kept in `spec/cedar/`: tenants and models.
 pub const SCHEMA_SOURCE: &str = include_str!("../../../spec/cedar/gateway.cedarschema");
+/// The part of the MCP servers, which adds to [`SCHEMA_SOURCE`].
+pub const MCP_SCHEMA_SOURCE: &str = include_str!("../../../spec/cedar/mcp.cedarschema");
 
 /// Most rules a single policy may hold.
 pub const MAX_RULES: usize = 100;
 /// Longest policy source accepted, in bytes.
 pub const MAX_SOURCE: usize = 64 * 1024;
 
-static SCHEMA: LazyLock<Schema> = LazyLock::new(|| {
-    Schema::from_cedarschema_str(SCHEMA_SOURCE)
-        .map(|(s, _)| s)
-        .expect("the gateway Cedar schema is valid")
-});
+static SCHEMA: LazyLock<Schema> = LazyLock::new(|| parse(&[SCHEMA_SOURCE, MCP_SCHEMA_SOURCE]));
+static WHOLE: LazyLock<Validator> = LazyLock::new(|| Validator::new(schema().clone()));
+static MODELS_ONLY: LazyLock<Validator> = LazyLock::new(|| Validator::new(parse(&[SCHEMA_SOURCE])));
 
-static INFER: LazyLock<EntityUid> =
-    LazyLock::new(|| EntityUid::from_str(r#"Lgw::Action::"infer""#).expect("valid action"));
+static INFER: LazyLock<EntityUid> = LazyLock::new(|| uid("Action", "infer"));
 
-/// The gateway schema, parsed.
+fn parse(parts: &[&str]) -> Schema {
+    let parts = parts.iter().map(|part| {
+        SchemaFragment::from_cedarschema_str(part)
+            .map(|(fragment, _)| fragment)
+            .expect("the gateway Cedar schema is valid")
+    });
+    Schema::from_schema_fragments(parts).expect("the gateway Cedar schema is valid")
+}
+
+/// The whole gateway schema, parsed.
 pub fn schema() -> &'static Schema {
     &SCHEMA
+}
+
+/// What a rule can forbid.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Scope {
+    Models,
+    Mcp,
+}
+
+/// The rules of one or more policies, by what they can forbid. A rule may be in both sets.
+#[derive(Debug, Clone, Default)]
+pub struct Rules {
+    models: PolicySet,
+    mcp: PolicySet,
+}
+
+impl Rules {
+    fn set(&self, scope: Scope) -> &PolicySet {
+        match scope {
+            Scope::Models => &self.models,
+            Scope::Mcp => &self.mcp,
+        }
+    }
+
+    /// Number of distinct rules.
+    pub fn len(&self) -> usize {
+        let mut ids: HashSet<_> = self.models.policies().map(|p| p.id()).collect();
+        ids.extend(self.mcp.policies().map(|p| p.id()));
+        ids.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.models.is_empty() && self.mcp.is_empty()
+    }
+
+    pub fn applies_to(&self) -> Vec<Scope> {
+        [Scope::Models, Scope::Mcp]
+            .into_iter()
+            .filter(|scope| !self.set(*scope).is_empty())
+            .collect()
+    }
+
+    /// Adds the rules of another policy.
+    fn add(&mut self, other: &Self) -> Result<(), Box<cedar_policy::PolicySetError>> {
+        for (to, from) in [
+            (&mut self.models, &other.models),
+            (&mut self.mcp, &other.mcp),
+        ] {
+            for rule in from.policies() {
+                to.add(rule.clone())?;
+            }
+        }
+        Ok(())
+    }
+
+    /// The rules without those of a policy.
+    fn without(&self, id: &str) -> Self {
+        let prefix = format!("{id}#");
+        let keep = |set: &PolicySet| {
+            let kept = set
+                .policies()
+                .filter(|r| !r.id().to_string().starts_with(&prefix))
+                .cloned();
+            PolicySet::from_policies(kept).expect("ids stay distinct")
+        };
+        Self {
+            models: keep(&self.models),
+            mcp: keep(&self.mcp),
+        }
+    }
 }
 
 /// One problem found in a policy source, with its position when known (1-based).
@@ -93,7 +175,11 @@ impl Diagnostic {
 
 /// Parses a policy source into its rules, named `{id}#{n}`, and checks it against the
 /// gateway schema: only `forbid` rules, no templates, at most [`MAX_RULES`].
-pub fn compile(id: &str, source: &str) -> Result<PolicySet, Vec<Diagnostic>> {
+///
+/// A rule is checked against the whole schema and then, when it does not pass, against the
+/// part of the models alone: `resource.provider == "openai"` without an action is valid there,
+/// and applies only to them.
+pub fn compile(id: &str, source: &str) -> Result<Rules, Vec<Diagnostic>> {
     if source.len() > MAX_SOURCE {
         return Err(vec![Diagnostic::plain(format!(
             "La policy supera {} KiB",
@@ -111,7 +197,7 @@ pub fn compile(id: &str, source: &str) -> Result<PolicySet, Vec<Diagnostic>> {
         )]);
     }
     let mut problems = Vec::new();
-    let mut set = PolicySet::new();
+    let mut out = Rules::default();
     let mut rules: Vec<_> = parsed.policies().collect();
     // Cedar names the rules policy0, policy1... in the order of the source: keep it, so
     // that the names follow the text.
@@ -140,23 +226,132 @@ pub fn compile(id: &str, source: &str) -> Result<PolicySet, Vec<Diagnostic>> {
             ));
             continue;
         }
-        let renamed = rule.new_id(PolicyId::new(format!("{id}#{n}")));
-        if let Err(e) = set.add(renamed) {
-            problems.push(Diagnostic::plain(e.to_string()));
+        let start = starts.get(n).copied();
+        let end = starts.get(n + 1).copied().unwrap_or(source.len());
+        let rule = rule.new_id(PolicyId::new(format!("{id}#{n}")));
+        match scopes(source, start.unwrap_or(0)..end, &rule) {
+            Err(found) => problems.extend(found),
+            Ok(scopes) if scopes.is_empty() => problems.push(Diagnostic::at(
+                source,
+                "La regola non vale per nessuna richiesta: l'azione e la risorsa non vanno insieme"
+                    .into(),
+                start,
+            )),
+            Ok(scopes) => {
+                for scope in scopes {
+                    let set = match scope {
+                        Scope::Models => &mut out.models,
+                        Scope::Mcp => &mut out.mcp,
+                    };
+                    if let Err(e) = set.add(rule.clone()) {
+                        problems.push(Diagnostic::plain(e.to_string()));
+                    }
+                }
+            }
         }
     }
-    if !problems.is_empty() {
-        return Err(problems);
+    if problems.is_empty() {
+        Ok(out)
+    } else {
+        Err(problems)
     }
-    let result = Validator::new(schema().clone()).validate(&set, ValidationMode::Strict);
-    let errors: Vec<_> = result
-        .validation_errors()
-        .map(|e| Diagnostic::from_miette(source, e, e.to_string()))
+}
+
+/// What a rule can forbid, nothing when it can never match, or why it is not valid.
+fn scopes(
+    source: &str,
+    at: Range<usize>,
+    rule: &cedar_policy::Policy,
+) -> Result<Vec<Scope>, Vec<Diagnostic>> {
+    let set = PolicySet::from_policies([rule.clone()]).expect("one rule");
+    let errors = |result: &ValidationResult| -> Vec<_> {
+        result
+            .validation_errors()
+            .map(|e| Diagnostic::from_miette(source, e, e.to_string()))
+            .collect()
+    };
+    let result = WHOLE.validate(&set, ValidationMode::Strict);
+    let whole = errors(&result);
+    if !whole.is_empty() {
+        let models = errors(&MODELS_ONLY.validate(&set, ValidationMode::Strict));
+        if models.is_empty() {
+            return Ok(vec![Scope::Models]);
+        }
+        // Without an MCP action the author is writing about models: say what is wrong there.
+        return Err(if reaches(rule, Scope::Models) {
+            models
+        } else {
+            whole
+        });
+    }
+    let found: Vec<_> = [Scope::Models, Scope::Mcp]
+        .into_iter()
+        .filter(|scope| reaches(rule, *scope))
         .collect();
-    if !errors.is_empty() {
-        return Err(errors);
+    // A rule for models that can never match stays valid, as it was before the MCP part.
+    let impossible = result
+        .validation_warnings()
+        .any(|w| matches!(w, ValidationWarning::ImpossiblePolicy(_)));
+    if impossible && !found.contains(&Scope::Models) {
+        return Ok(Vec::new());
     }
-    Ok(set)
+    let text = &source[at.clone()];
+    if found.contains(&Scope::Mcp)
+        && (text.contains("uri") || text.contains("McpResource"))
+        && let Some(offset) = encoded_pair(text)
+    {
+        return Err(vec![Diagnostic::at(
+            source,
+            "Gli indirizzi si confrontano decodificati: scrivi `a b.md`, non `a%20b.md`".into(),
+            Some(at.start + offset),
+        )]);
+    }
+    Ok(found)
+}
+
+/// Whether the head of a rule admits a request of a scope.
+fn reaches(rule: &cedar_policy::Policy, scope: Scope) -> bool {
+    let models = scope == Scope::Models;
+    let action = |uid: &EntityUid| (*uid == *INFER) == models;
+    let resource = |kind: &str| (kind == "Deployment") == models;
+    let by_action = match rule.action_constraint() {
+        ActionConstraint::Any => true,
+        ActionConstraint::Eq(uid) => action(&uid),
+        ActionConstraint::In(uids) => uids.iter().any(action),
+    };
+    let by_resource = match rule.resource_constraint() {
+        ResourceConstraint::Any => true,
+        ResourceConstraint::Eq(uid) | ResourceConstraint::In(uid) => {
+            resource(uid.type_name().basename())
+        }
+        ResourceConstraint::Is(kind) | ResourceConstraint::IsIn(kind, _) => {
+            resource(kind.basename())
+        }
+    };
+    by_action && by_resource
+}
+
+/// Offset of the first `%20`-like pair inside a string literal, comments skipped.
+fn encoded_pair(text: &str) -> Option<usize> {
+    let b = text.as_bytes();
+    let (mut i, mut inside) = (0, false);
+    while i < b.len() {
+        match b[i] {
+            b'"' => inside = !inside,
+            b'\\' if inside => i += 1,
+            b'/' if !inside && b.get(i + 1) == Some(&b'/') => {
+                while i < b.len() && b[i] != b'\n' {
+                    i += 1;
+                }
+            }
+            b'%' if inside && b.get(i + 1..i + 3)?.iter().all(u8::is_ascii_hexdigit) => {
+                return Some(i);
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    None
 }
 
 /// Offsets where the rules of a source start (`permit` or `forbid`, maybe after
@@ -199,9 +394,9 @@ fn rule_starts(source: &str) -> Vec<usize> {
     out
 }
 
-/// Checks a policy source; returns the number of rules.
-pub fn validate(source: &str) -> Result<usize, Vec<Diagnostic>> {
-    compile("draft", source).map(|s| s.policies().count())
+/// Checks a policy source.
+pub fn validate(source: &str) -> Result<Rules, Vec<Diagnostic>> {
+    compile("draft", source)
 }
 
 /// The request attributes the rules can read (the `context` of the schema).
@@ -224,10 +419,7 @@ pub struct RequestContext {
 impl RequestContext {
     /// Fills hour and weekday from a Unix time in seconds.
     pub fn at_unix(mut self, unix: i64) -> Self {
-        let days = unix.div_euclid(86_400);
-        self.hour = (unix.rem_euclid(86_400) / 3600) as u8;
-        // 1970-01-01 was a Thursday (ISO 4).
-        self.weekday = ((days + 3).rem_euclid(7) + 1) as u8;
+        (self.hour, self.weekday) = hour_and_weekday(unix);
         self
     }
 
@@ -267,6 +459,15 @@ impl RequestContext {
     }
 }
 
+/// Hour (0-23) and ISO weekday (1-7) in UTC of a Unix time in seconds.
+fn hour_and_weekday(unix: i64) -> (u8, u8) {
+    let days = unix.div_euclid(86_400);
+    let hour = (unix.rem_euclid(86_400) / 3600) as u8;
+    // 1970-01-01 was a Thursday (ISO 4).
+    let weekday = ((days + 3).rem_euclid(7) + 1) as u8;
+    (hour, weekday)
+}
+
 /// The key that sends the request.
 #[derive(Debug, Clone, Copy)]
 pub struct Principal<'a> {
@@ -287,6 +488,25 @@ pub struct Target<'a> {
     pub local: bool,
 }
 
+/// An element of an MCP server.
+#[derive(Debug, Clone, Copy)]
+pub struct McpTarget<'a> {
+    pub server_id: &'a str,
+    /// The registered name, `/mcp/{name}`.
+    pub server: &'a str,
+    /// `resource.local`: the server is hosted in house.
+    pub local: bool,
+    pub element: McpElement<'a>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum McpElement<'a> {
+    Tool(&'a str),
+    Prompt(&'a str),
+    /// The decoded address, or the template when templates are listed.
+    Resource(&'a str),
+}
+
 /// Outcome for one target.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Verdict {
@@ -299,6 +519,17 @@ pub struct Verdict {
     pub errors: Vec<String>,
 }
 
+impl Default for Verdict {
+    /// What nothing forbids is allowed.
+    fn default() -> Self {
+        Self {
+            allowed: true,
+            policy_ids: Vec::new(),
+            errors: Vec::new(),
+        }
+    }
+}
+
 fn uid(kind: &str, id: &str) -> EntityUid {
     EntityUid::from_type_name_and_id(
         format!("Lgw::{kind}").parse().expect("valid entity type"),
@@ -309,7 +540,7 @@ fn uid(kind: &str, id: &str) -> EntityUid {
 /// The enabled policies of every organization, ready to evaluate.
 #[derive(Default)]
 pub struct Engine {
-    by_org: HashMap<String, PolicySet>,
+    by_org: HashMap<String, Rules>,
 }
 
 impl std::fmt::Debug for Engine {
@@ -332,9 +563,9 @@ impl Engine {
     /// Compiles the policies of a snapshot. The control plane validated them already, so a
     /// failure means a schema mismatch between the two and the snapshot must be refused.
     pub fn build(policies: &[Policy]) -> Result<Self, EngineError> {
-        let mut by_org: HashMap<String, PolicySet> = HashMap::new();
+        let mut by_org: HashMap<String, Rules> = HashMap::new();
         for p in policies {
-            let set = compile(&p.id, &p.source).map_err(|d| EngineError {
+            let rules = compile(&p.id, &p.source).map_err(|d| EngineError {
                 id: p.id.clone(),
                 detail: d
                     .into_iter()
@@ -343,12 +574,10 @@ impl Engine {
                     .join("; "),
             })?;
             let org = by_org.entry(p.organization_id.clone()).or_default();
-            for rule in set.policies() {
-                org.add(rule.clone()).map_err(|e| EngineError {
-                    id: p.id.clone(),
-                    detail: e.to_string(),
-                })?;
-            }
+            org.add(&rules).map_err(|e| EngineError {
+                id: p.id.clone(),
+                detail: e.to_string(),
+            })?;
         }
         Ok(Self { by_org })
     }
@@ -361,64 +590,43 @@ impl Engine {
         source: &str,
     ) -> Result<Self, Vec<Diagnostic>> {
         let draft = compile(id, source)?;
-        let prefix = format!("{id}#");
         let old = self.by_org.remove(org).unwrap_or_default();
-        let mut set = PolicySet::new();
-        for rule in old
-            .policies()
-            .filter(|r| !r.id().to_string().starts_with(&prefix))
-        {
-            set.add(rule.clone()).expect("ids stay distinct");
-        }
-        for rule in draft.policies() {
-            set.add(rule.clone()).expect("ids stay distinct");
-        }
-        self.by_org.insert(org.to_string(), set);
+        let mut rules = old.without(id);
+        rules.add(&draft).expect("ids stay distinct");
+        self.by_org.insert(org.to_string(), rules);
         Ok(self)
     }
 
     /// Removes one policy, for the console test of a disabled draft.
     pub fn without(mut self, org: &str, id: &str) -> Self {
-        if let Some(old) = self.by_org.remove(org) {
-            let prefix = format!("{id}#");
-            let mut set = PolicySet::new();
-            for rule in old
-                .policies()
-                .filter(|r| !r.id().to_string().starts_with(&prefix))
-            {
-                set.add(rule.clone()).expect("ids stay distinct");
-            }
-            self.by_org.insert(org.to_string(), set);
+        if let Some(rules) = self.by_org.get_mut(org) {
+            *rules = rules.without(id);
         }
         self
     }
 
-    /// True if the organization has rules to evaluate.
-    pub fn applies_to(&self, org: &str) -> bool {
-        self.by_org.get(org).is_some_and(|s| !s.is_empty())
+    /// True if the organization has rules to evaluate for a scope.
+    pub fn applies_to(&self, org: &str, scope: Scope) -> bool {
+        self.rules_of(org, scope).is_some()
+    }
+
+    fn rules_of(&self, org: &str, scope: Scope) -> Option<&PolicySet> {
+        self.by_org
+            .get(org)
+            .map(|rules| rules.set(scope))
+            .filter(|set| !set.is_empty())
     }
 
     /// Number of rules across all organizations.
     pub fn rules(&self) -> usize {
-        self.by_org.values().map(|s| s.policies().count()).sum()
+        self.by_org.values().map(Rules::len).sum()
     }
 
     /// Checks one target. Without rules for the organization, everything is allowed.
     pub fn check(&self, who: Principal<'_>, target: Target<'_>, ctx: &RequestContext) -> Verdict {
-        let Some(set) = self
-            .by_org
-            .get(who.organization_id)
-            .filter(|s| !s.is_empty())
-        else {
-            return Verdict {
-                allowed: true,
-                policy_ids: vec![],
-                errors: vec![],
-            };
+        let Some(set) = self.rules_of(who.organization_id, Scope::Models) else {
+            return Verdict::default();
         };
-        let org = uid("Organization", who.organization_id);
-        let project = uid("Project", who.project_id);
-        let key = uid("ApiKey", who.api_key_id);
         let resource = uid("Deployment", target.deployment_id);
         let attrs = HashMap::from([
             (
@@ -435,39 +643,98 @@ impl Engine {
                 RestrictedExpression::new_string(target.upstream_model.into()),
             ),
         ]);
-        let entities = [
-            Entity::new_no_attrs(org.clone(), HashSet::new()),
-            Entity::new_no_attrs(project.clone(), HashSet::from([org])),
-            Entity::new_no_attrs(key.clone(), HashSet::from([project])),
-            Entity::new(resource.clone(), attrs, HashSet::new()).expect("valid attributes"),
-        ];
-        let entities =
-            Entities::from_entities(entities, Some(schema())).expect("entities follow the schema");
-        let request = Request::new(key, INFER.clone(), resource, ctx.to_cedar(), Some(schema()))
-            .expect("request follows the schema");
-        // The base permit is implicit: allowed unless a forbid matches.
-        let response = Authorizer::new().is_authorized(&request, set, &entities);
-        let mut policy_ids: Vec<String> = response
-            .diagnostics()
-            .reason()
-            .map(|id| {
-                let id = id.to_string();
-                id.rsplit_once('#')
-                    .map_or(id.clone(), |(p, _)| p.to_string())
-            })
-            .collect();
-        policy_ids.sort();
-        policy_ids.dedup();
-        let errors = response
-            .diagnostics()
-            .errors()
-            .map(|e| e.to_string())
-            .collect();
-        Verdict {
-            allowed: policy_ids.is_empty() || response.decision() == Decision::Allow,
-            policy_ids,
-            errors,
-        }
+        let resource = Entity::new(resource, attrs, HashSet::new()).expect("valid attributes");
+        decide(set, who, INFER.clone(), vec![resource], ctx.to_cedar())
+    }
+
+    /// Checks one element of an MCP server, at a Unix time in seconds.
+    pub fn check_mcp(&self, who: Principal<'_>, target: McpTarget<'_>, unix: i64) -> Verdict {
+        let Some(set) = self.rules_of(who.organization_id, Scope::Mcp) else {
+            return Verdict::default();
+        };
+        let (action, kind, attribute, name) = match target.element {
+            McpElement::Tool(name) => ("call_tool", "McpTool", "name", name),
+            McpElement::Prompt(name) => ("get_prompt", "McpPrompt", "name", name),
+            McpElement::Resource(uri) => ("read_resource", "McpResource", "uri", uri),
+        };
+        let server = uid("McpServer", target.server_id);
+        let attrs = HashMap::from([
+            (
+                "server".to_string(),
+                RestrictedExpression::new_string(target.server.into()),
+            ),
+            (
+                attribute.into(),
+                RestrictedExpression::new_string(name.into()),
+            ),
+            ("local".into(), RestrictedExpression::new_bool(target.local)),
+        ]);
+        let resource = Entity::new(
+            uid(kind, &format!("{}/{name}", target.server_id)),
+            attrs,
+            HashSet::from([server.clone()]),
+        )
+        .expect("valid attributes");
+        let (hour, weekday) = hour_and_weekday(unix);
+        let context = Context::from_pairs([
+            (
+                "hour".to_string(),
+                RestrictedExpression::new_long(hour.into()),
+            ),
+            (
+                "weekday".into(),
+                RestrictedExpression::new_long(weekday.into()),
+            ),
+        ])
+        .expect("context attributes are distinct");
+        let resources = vec![resource, Entity::new_no_attrs(server, HashSet::new())];
+        decide(set, who, uid("Action", action), resources, context)
+    }
+}
+
+/// Evaluates the rules on the first of the resources; the others are its parents.
+fn decide(
+    set: &PolicySet,
+    who: Principal<'_>,
+    action: EntityUid,
+    resources: Vec<Entity>,
+    context: Context,
+) -> Verdict {
+    let org = uid("Organization", who.organization_id);
+    let project = uid("Project", who.project_id);
+    let key = uid("ApiKey", who.api_key_id);
+    let resource = resources[0].uid();
+    let tenants = [
+        Entity::new_no_attrs(org.clone(), HashSet::new()),
+        Entity::new_no_attrs(project.clone(), HashSet::from([org])),
+        Entity::new_no_attrs(key.clone(), HashSet::from([project])),
+    ];
+    let entities = Entities::from_entities(tenants.into_iter().chain(resources), Some(schema()))
+        .expect("entities follow the schema");
+    let request = Request::new(key, action, resource, context, Some(schema()))
+        .expect("request follows the schema");
+    // The base permit is implicit: allowed unless a forbid matches.
+    let response = Authorizer::new().is_authorized(&request, set, &entities);
+    let mut policy_ids: Vec<String> = response
+        .diagnostics()
+        .reason()
+        .map(|id| {
+            let id = id.to_string();
+            id.rsplit_once('#')
+                .map_or(id.clone(), |(p, _)| p.to_string())
+        })
+        .collect();
+    policy_ids.sort();
+    policy_ids.dedup();
+    let errors = response
+        .diagnostics()
+        .errors()
+        .map(|e| e.to_string())
+        .collect();
+    Verdict {
+        allowed: policy_ids.is_empty() || response.decision() == Decision::Allow,
+        policy_ids,
+        errors,
     }
 }
 
@@ -611,7 +878,12 @@ mod tests {
 
     #[test]
     fn validation_rejects_permit_templates_and_schema_errors() {
-        assert_eq!(validate(r#"forbid (principal, action, resource);"#), Ok(1));
+        assert_eq!(
+            validate(r#"forbid (principal, action, resource);"#)
+                .unwrap()
+                .len(),
+            1
+        );
         let permit = validate(r#"permit (principal, action, resource);"#).unwrap_err();
         assert!(permit[0].message.contains("forbid"), "{permit:?}");
         assert_eq!(permit[0].line, Some(1));
@@ -639,6 +911,139 @@ mod tests {
             .unwrap();
         assert!(e.check(who(), t, &ctx).allowed);
         let e = e.without("org_1", "pol_1");
-        assert!(!e.applies_to("org_1"));
+        assert!(!e.applies_to("org_1", Scope::Models));
+    }
+
+    fn scopes_of(source: &str) -> Result<Vec<Scope>, String> {
+        validate(source)
+            .map(|rules| rules.applies_to())
+            .map_err(|d| d[0].message.clone())
+    }
+
+    #[test]
+    fn rules_apply_to_what_they_can_read() {
+        use Scope::{Mcp, Models};
+        for (source, expected) in [
+            // Valid before the MCP part existed: they stay valid, for the models only.
+            (
+                r#"forbid (principal, action, resource) when { resource.provider == "openai" };"#,
+                vec![Models],
+            ),
+            (
+                "forbid (principal, action, resource) when { context.images };",
+                vec![Models],
+            ),
+            (
+                r#"forbid (principal, action == Lgw::Action::"infer", resource);"#,
+                vec![Models],
+            ),
+            // What both have applies to both.
+            (
+                "forbid (principal, action, resource) when { !resource.local };",
+                vec![Models, Mcp],
+            ),
+            (
+                r#"forbid (principal, action == Lgw::Action::"call_tool", resource)
+                   when { resource.server == "github" };"#,
+                vec![Mcp],
+            ),
+            (
+                r#"forbid (principal, action, resource is Lgw::McpTool)
+                   when { resource.name like "delete_*" };"#,
+                vec![Mcp],
+            ),
+            (
+                r#"forbid (principal, action, resource in Lgw::McpServer::"mcp_1");"#,
+                vec![Mcp],
+            ),
+            (
+                r#"forbid (principal, action in [Lgw::Action::"infer", Lgw::Action::"call_tool"], resource)
+                   when { context.hour > 20 };"#,
+                vec![Models, Mcp],
+            ),
+            // One rule for each side.
+            (
+                r#"forbid (principal, action, resource) when { context.images };
+                   forbid (principal, action == Lgw::Action::"get_prompt", resource);"#,
+                vec![Models, Mcp],
+            ),
+        ] {
+            assert_eq!(scopes_of(source), Ok(expected), "{source}");
+        }
+    }
+
+    #[test]
+    fn rules_that_would_forbid_nothing_are_not_valid() {
+        for impossible in [
+            r#"forbid (principal, action == Lgw::Action::"infer", resource is Lgw::McpTool);"#,
+            r#"forbid (principal, action == Lgw::Action::"call_tool", resource is Lgw::McpPrompt);"#,
+        ] {
+            assert!(scopes_of(impossible).unwrap_err().contains("nessuna"));
+        }
+
+        let encoded = "forbid (principal, action == Lgw::Action::\"read_resource\", resource)\n  \
+                       when { resource.uri == \"file:///a%20b.md\" };";
+        let found = validate(encoded).unwrap_err();
+        assert!(found[0].message.contains("decodificati"), "{found:?}");
+        assert_eq!(found[0].line, Some(2));
+        // A comment, or a percentage that opens no pair, is fine.
+        let plain = r#"// file:///a%20b.md
+            forbid (principal, action == Lgw::Action::"read_resource", resource) // a%20b
+            when { resource.uri like "file:///100%/*" };"#;
+        assert_eq!(scopes_of(plain), Ok(vec![Scope::Mcp]));
+
+        // The diagnosis is about what the rule names.
+        let tool = r#"forbid (principal, action == Lgw::Action::"call_tool", resource)
+                      when { resource.uri == "x" };"#;
+        assert!(scopes_of(tool).unwrap_err().contains("McpTool"));
+        let model = "forbid (principal, action, resource) when { resource.providr == \"x\" };";
+        assert!(scopes_of(model).unwrap_err().contains("Deployment"));
+    }
+
+    #[test]
+    fn elements_of_mcp_servers() {
+        let e = engine(
+            r#"forbid (principal, action == Lgw::Action::"call_tool", resource)
+               when { resource.server == "github" && resource.name like "delete_*" };
+               forbid (principal in Lgw::Project::"prj_1", action, resource in Lgw::McpServer::"mcp_2");
+               forbid (principal, action == Lgw::Action::"read_resource", resource)
+               when { resource.uri like "file:///private/*" };
+               forbid (principal, action, resource) when { !resource.local && context.hour >= 20 };
+               forbid (principal, action, resource) when { resource.provider == "openai" };"#,
+        );
+        assert_eq!(e.rules(), 5);
+        let on = |server_id, server, local, element, unix| {
+            let target = McpTarget {
+                server_id,
+                server,
+                local,
+                element,
+            };
+            e.check_mcp(who(), target, unix).allowed
+        };
+        use McpElement::{Prompt, Resource, Tool};
+        assert!(on("mcp_1", "github", true, Tool("search"), 0));
+        assert!(!on("mcp_1", "github", true, Tool("delete_repo"), 0));
+        // Another server, and a prompt with the same name.
+        assert!(on("mcp_3", "wiki", true, Tool("delete_repo"), 0));
+        assert!(on("mcp_1", "github", true, Prompt("delete_repo"), 0));
+        assert!(!on("mcp_2", "x", true, Prompt("p"), 0));
+        assert!(!on(
+            "mcp_1",
+            "github",
+            true,
+            Resource("file:///private/a"),
+            0
+        ));
+        assert!(on("mcp_1", "github", true, Resource("file:///public/a"), 0));
+        // The rule both sides read.
+        assert!(!on("mcp_1", "github", false, Tool("search"), 21 * 3600));
+        assert!(on("mcp_1", "github", false, Tool("search"), 0));
+        let ctx = RequestContext::default().at_unix(21 * 3600);
+        assert!(
+            !e.check(who(), target(ProviderFamily::Anthropic), &ctx)
+                .allowed
+        );
+        assert!(e.check(who(), target(ProviderFamily::Ollama), &ctx).allowed);
     }
 }

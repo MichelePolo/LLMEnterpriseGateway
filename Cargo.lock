@@ -2316,6 +2316,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "lgw-mcp"
+version = "0.16.1"
+dependencies = [
+ "base64 0.23.1",
+ "regex",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "lgw-policy"
 version = "0.16.1"
 dependencies = [
