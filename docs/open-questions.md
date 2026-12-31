@@ -97,4 +97,5 @@ nell'[ADR-0064](adr/0064-gateway-mcp.md):
 | --- | --- | --- |
 | OAuth verso i server MCP: una credenziale per persona, con il suo consenso | No | Oggi un server ha una credenziale sola, statica, per tutta l'organizzazione. I server che accettano solo OAuth non si possono registrare |
 | Ricevuta firmata per una chiamata a uno strumento | No | Oggi la chiamata è nel ledger e in Osservabilità, ma non ha una prova verificabile fuori dal gateway |
+| Un limite per server alla dimensione dei risultati, sotto i 5 MiB di oggi | No | Un risultato di 1,1 MB passa e non sta nel contesto di un modello da 64k token ([prove](clients.md#server-mcp-pubblici-provati)). Oggi si toglie l'approvazione allo strumento |
 | Un elenco dei server MCP che una chiave può usare, come `GET /v1/models` per i modelli | No | Oggi il nome lo dice l'admin, e `lgw client --mcp-server` lo prova. Un elenco direbbe a ogni chiave quali server esistono per il suo progetto |

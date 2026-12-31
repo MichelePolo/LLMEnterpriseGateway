@@ -107,6 +107,10 @@ leggono e basta (`"readOnlyHint":true`, che è una dichiarazione del server, non
 Per un server di terzi consiglia la pagina «Server MCP» della console, che segnala anche i
 caratteri invisibili: lì la persona approva da sé, e tu passi alla [verifica](#verifica).
 
+Lascia fuori gli strumenti che restituiscono documenti interi, se il modello è piccolo: un
+risultato può arrivare a 5 MiB. Le istruzioni generali del server non servono per usarne gli
+strumenti: questa pagina non le approva.
+
 Altrimenti scrivi gli elementi che la persona ha confermato, uno per riga, con il tipo e il nome:
 
 <!-- prova: approvati -->
@@ -186,5 +190,7 @@ vedono nella console, alla pagina Osservabilità; un limite di chiamate si mette
 - `422 mcp_element_not_approvable`: l'elemento ha un difetto, nominato da `problem` nel catalogo.
 - `HTTP 404` nella verifica: la configurazione non è ancora arrivata, o la chiave è di un progetto
   a cui il server non è assegnato.
+- `codex exec` risponde `MCP tool call cancelled`: lo strumento non dichiara `readOnlyHint`, e Codex
+  vuole una conferma. In una sessione interattiva la dà la persona.
 - Per togliere tutto subito, spegni il server nella console: esce dai client con la
   configurazione successiva.

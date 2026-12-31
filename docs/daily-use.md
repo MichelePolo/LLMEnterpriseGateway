@@ -194,12 +194,32 @@ comandi, che non chiedono un'installazione:
 - `lgw confine`, per provare che un'applicazione parla solo con il gateway
   ([applications.md](applications.md)), con `--url http://127.0.0.1:9088` e
   `--admin-url http://127.0.0.1:9173`;
-- `lgw client`, per le CLI che i lanciatori `*-gw` non coprono, OpenCode e Pi, con
-  `--url http://127.0.0.1:9088` ([clients.md](clients.md)).
+- `lgw client`, per le CLI che i lanciatori `*-gw` non coprono, OpenCode e Pi, e per i
+  [server MCP](#server-mcp), con `--url http://127.0.0.1:9088` ([clients.md](clients.md)).
 
 Per Claude Code, Codex e Aider restano `claude-gw`, `codex-gw` e `aider-gw`. I comandi per
 un server (`lgw status`, `lgw api`, `lgw upgrade`...) cercano l'installazione in `/opt/lgw`
 e sul PC rispondono `install.not_found`: l'ambiente quotidiano lo gestisce `lgw-local`.
+
+### Server MCP
+
+Dal 2026-12-31 il progetto `default` ha quattro [server MCP](spec/mcp.md) gratuiti e senza chiave:
+`exa` (ricerca web), `microsoft-learn`, `context7` (documentazione delle librerie) e `deepwiki`
+(repository pubblici di GitHub). Gli strumenti approvati e l'esito delle prove sono in
+[clients.md](clients.md#server-mcp-pubblici-provati). Stanno nel database, quindi restano dopo un
+aggiornamento.
+
+`codex-gw` non li conosce. Li ha `codex-lgw`, un lanciatore a parte, che parte da `qwen4-locale`:
+
+```bash
+lgw client codex --key-file ~/.config/lgw/keys/codex --url http://127.0.0.1:9088 \
+  --default-model qwen4-locale --mcp-server exa --mcp-server microsoft-learn \
+  --mcp-server context7 --mcp-server deepwiki
+```
+
+Lo stesso comando lo riscrive, per esempio dopo aver aggiunto un modello. `~/.codex/config.toml`
+non cambia. Con `codex-lgw exec` gli strumenti di `deepwiki` vengono annullati, perché chiedono una
+conferma.
 
 ## Osservabilità locale
 
