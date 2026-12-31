@@ -349,6 +349,45 @@ programma che lo usa.
 - Le CLI in modalità non interattiva leggono stdin: in uno script vanno lanciate con
   `< /dev/null`, altrimenti il resto dello script finisce nel prompt.
 
+## Server MCP pubblici provati
+
+Provati il 2026-12-31 sulla 0.17.0, sul PC di Michele, tutti **senza credenziale e senza un
+account**. Il catalogo lo ha letto il nodo; le chiamate sono partite da Codex 0.180.0 o da `curl`,
+con la chiave del gateway. Il protocollo è quello fra il gateway e il server.
+
+| Server | Protocollo | Strumenti approvati | Esito |
+| --- | --- | --- | --- |
+| Exa, `https://mcp.exa.ai/mcp` | 2025-11-25, con sessione | `web_search_exa` | Ricerca web in 0,3-0,9 s |
+| Microsoft Learn, `https://learn.microsoft.com/api/mcp` | 2026-07-28 | `microsoft_docs_search`, `microsoft_docs_fetch`, `microsoft_code_sample_search` | Ricerca in 0,5-0,7 s; gli altri due non sono stati chiamati |
+| Context7, `https://mcp.context7.com/mcp` | 2026-07-28 | `resolve-library-id`, `query-docs` | Le due chiamate in fila, 1,6 e 0,4 s |
+| DeepWiki, `https://mcp.deepwiki.com/mcp` | 2026-07-28 | `ask_wiki_question`, `read_wiki_structure` | Risposta scritta da un'AI in 9 s, indice in 0,8 s |
+
+Con `codex exec` e `qwen4-locale` (Ollama) il modello ha usato i primi tre e ha risposto. Tre
+risposte sono state confrontate con la fonte: la versione di PostgreSQL e quella di Axum erano
+giuste, le edizioni di SQL Server anche, ma con una data che la pagina non dice. Uno strumento
+non approvato (`web_fetch_exa`) ha ricevuto `Unknown tool`, e il ledger ha tutte le chiamate.
+
+Che cosa si è imparato:
+
+- **`codex exec` annulla gli strumenti che non si dichiarano di sola lettura.** Quelli di DeepWiki
+  non hanno `readOnlyHint`: Codex vuole una conferma, che senza interazione nessuno può dare
+  (`MCP tool call cancelled`). La chiamata non arriva al gateway, quindi nel ledger non c'è.
+- **Un risultato può non stare nel contesto.** `read_wiki_contents` di DeepWiki ha restituito 1,1 MB
+  per un repository solo: sotto il limite di 5 MiB del gateway, molto sopra un modello da 64k
+  token. L'approvazione è stata tolta.
+- **Le istruzioni generali parlano anche d'altro.** Quelle di DeepWiki elencano strumenti che senza
+  un account il server non offre; quelle di Context7 chiedono di essere preferito alla ricerca
+  web. Nessuna è stata approvata, e gli strumenti funzionano lo stesso.
+- **Il gratuito ha un limite che nessuno dei quattro dichiara** per l'uso senza account.
+- **Il testo delle domande esce di casa,** anche se il modello è locale.
+
+Non provati: Claude Code con questi server, un server pubblico con una credenziale vera, e che cosa
+succede quando il limite gratuito finisce.
+
+Le raccolte di server vanno verificate prima dell'uso: in una di «100 server gratuiti» i pacchetti
+npm esistenti erano 9 su 100, e 8 di quelli abbandonati. Un server che si avvia con `npx` è un
+processo locale (stdio), e dal gateway non passa.
+
 ## Applicazioni: vincoli, ricevuta e anteprima
 
 Un'applicazione con gli SDK OpenAI o Anthropic usa i tre header della fase 8.1
