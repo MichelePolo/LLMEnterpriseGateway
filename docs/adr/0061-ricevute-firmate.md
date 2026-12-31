@@ -20,7 +20,7 @@ fatti. Chi la legge però deve fidarsi: del gateway, e di chi gli passa la ricev
   mandata. Una ricevuta vera si può presentare per un'altra richiesta.
 
 L'ADR-0054 aveva rinviato la firma perché «porta chiavi e rotazione sui nodi». La fase 9
-comincia da qui ([roadmap](../roadmap.md#fase-91-ricevute-firmate)).
+comincia da qui ([roadmap](../roadmap.md#fase-91-ricevute-firmate-fatta)).
 
 Che cosa c'è già:
 

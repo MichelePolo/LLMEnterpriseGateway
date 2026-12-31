@@ -206,6 +206,28 @@ class Smoke:
                                ("Crate Rust", "Pacchetti npm della console", "tokio ", "react ")),
                        f"{image} porta LICENSE e le note di terze parti in /usr/share/doc/lgw")
 
+        booted = self.boot()
+        if not booted:
+            return False
+        cp, cp_port, admin, org = booted
+        gw, _, _ = self.node("smoke", cp_port, admin)
+
+        print("Prova di capacità")
+        self.capability_test(cp_port, admin, org)
+
+        print("Arresto")
+        for name, label in ((gw, "nodo"), (cp, "piano di controllo")):
+            started = time.monotonic()
+            docker("stop", "-t", "30", name)
+            code = docker("inspect", "-f", "{{.State.ExitCode}}", name)
+            self.check(code == "0", f"{label}: docker stop esce con {code} "
+                                    f"in {time.monotonic() - started:.1f} s")
+        self.check("stopped" in logs(gw), "il nodo scrive di essersi fermato")
+        return not self.failures
+
+    def boot(self) -> tuple[str, int, str, str] | None:
+        """PostgreSQL and the control plane, set up: container, port, administrator's token
+        and organization. `receipt_check.py` starts from here too."""
         print("Piano di controllo")
         _, database_url = self.postgres()
         cp_port = free_port()
@@ -243,46 +265,33 @@ class Smoke:
                                   {"administrator": {"email": "admin@example.com"}})
         self.check(status == 201, f"setup con il token del file ({status})")
         if status != 201:
-            return False
+            return None
         setup = json.loads(body)
-        admin, org = setup["access_token"]["secret"], setup["organization_id"]
+        return cp, cp_port, setup["access_token"]["secret"], setup["organization_id"]
 
+    def node(self, name: str, cp_port: int, admin: str) -> tuple[str, int, str]:
+        """Registers a node and starts it: container, port and id."""
+        print("Nodo")
         status, _, body = request(cp_port, "POST", "/admin/v1/installation/nodes", admin,
-                                  {"name": "smoke"})
+                                  {"name": name})
         self.check(status == 201, f"nodo registrato ({status})")
-        node_token = json.loads(body)["token"] if status == 201 else ""
+        node = json.loads(body)
         status, _, body = request(cp_port, "GET", "/admin/v1/installation/snapshot-signing-key", admin)
         self.check(status == 200, f"chiave degli snapshot ({status})")
-        if not node_token or status != 200:
-            return False
-
-        print("Nodo")
         gw_port = free_port()
-        env_file(self.tmp / "gateway.env", {
+        env_file(self.tmp / f"gateway-{name}.env", {
             "GATEWAY_CONTROL_PLANE_URL": f"http://127.0.0.1:{cp_port}",
             "GATEWAY_LISTEN": f"127.0.0.1:{gw_port}",
-            "GATEWAY_NODE_TOKEN": node_token,
+            "GATEWAY_NODE_TOKEN": node["token"],
             "GATEWAY_SNAPSHOT_PUBLIC_KEY": json.loads(body)["public_key"],
         })
         # The image's own user and state directory, without mounts.
-        gw = self.start("gateway", "--network", "host",
-                        "--env-file", str(self.tmp / "gateway.env"), self.gw_image)
+        gw = self.start(f"gateway-{name}", "--network", "host",
+                        "--env-file", str(self.tmp / f"gateway-{name}.env"), self.gw_image)
         wait_for("/readyz of the node",
                  lambda: request(gw_port, "GET", "/readyz")[0] == 200)
         self.check(True, "/readyz risponde 200: lo snapshot firmato è arrivato")
-
-        print("Prova di capacità")
-        self.capability_test(cp_port, admin, org)
-
-        print("Arresto")
-        for name, label in ((gw, "nodo"), (cp, "piano di controllo")):
-            started = time.monotonic()
-            docker("stop", "-t", "30", name)
-            code = docker("inspect", "-f", "{{.State.ExitCode}}", name)
-            self.check(code == "0", f"{label}: docker stop esce con {code} "
-                                    f"in {time.monotonic() - started:.1f} s")
-        self.check("stopped" in logs(gw), "il nodo scrive di essersi fermato")
-        return not self.failures
+        return gw, gw_port, node["id"]
 
     def capability_test(self, cp_port: int, admin: str, org: str):
         """A capability test from the Admin API to the node and back, against a fake Ollama
