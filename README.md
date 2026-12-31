@@ -32,10 +32,11 @@ dalla 0.6.0 alla 0.10.0:
   ricevuta dice che si sono persi
   ([inference-api.md](docs/spec/inference-api.md#campi-inoltrati)).
 
-In corso la [fase 9](docs/roadmap.md#fase-9-fiducia-e-strumenti): le ricevute firmate,
-verificabili anche fuori dal gateway, e i guardrail, le regole su dati personali, segreti e
-strumenti, ci sono ([guardrails.md](docs/spec/guardrails.md)). Il gateway per gli strumenti MCP è
-scritto ([mcp.md](docs/spec/mcp.md)) e aspetta la prova con le CLI vere.
+Con la [fase 9](docs/roadmap.md#fase-9-fiducia-e-strumenti) ci sono le ricevute firmate,
+verificabili anche fuori dal gateway, i guardrail, cioè le regole su dati personali, segreti e
+strumenti ([guardrails.md](docs/spec/guardrails.md)), e il gateway MCP: gli strumenti approvati di
+un server MCP, con la chiave del gateway e senza la credenziale del server
+([mcp.md](docs/spec/mcp.md)). Segue la [fase 10](docs/roadmap.md#fase-10-azienda).
 
 ## Cosa fa
 

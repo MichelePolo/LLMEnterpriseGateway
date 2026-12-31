@@ -1,7 +1,7 @@
 # Specifica: gateway MCP
 
 **Stato: contratto 0.1 (fase 9.3), implementato: piano di controllo, nodo, console e `lgw client`.
-Manca la prova del criterio di uscita con le CLI vere**
+Provato con Claude Code e Codex veri ([clients.md](../clients.md))**
 ([ADR-0064](../adr/0064-gateway-mcp.md),
 [definizioni](../../spec/schemas/mcp/0.1/vectors.schema.json),
 [implementazione di riferimento](../../spec/tools/mcp.py),

@@ -13,10 +13,10 @@ osservabilità centralizzati. Tutto si configura da una dashboard web. Tra i cli
 classe ci sono le CLI di coding: Claude Code, Codex CLI e le CLI OpenAI-compatibili
 ([docs/clients.md](docs/clients.md)).
 
-**Fase attuale: la fase 9 (fiducia e strumenti). La 9.1, le ricevute firmate
-([ADR-0061](docs/adr/0061-ricevute-firmate.md)), e la 9.2, i guardrail
-([ADR-0063](docs/adr/0063-guardrail-sul-contenuto.md)), sono fatte; segue il gateway MCP (9.3). La fase 8 (verificabilità) è
-chiusa dal 2026-12-30, con alcune prove rinviate ([roadmap](docs/roadmap.md)).** Chi installa è con ogni probabilità un agente:
+**Fase attuale: la fase 9 (fiducia e strumenti) è chiusa dal 2026-12-31, con le ricevute firmate
+([ADR-0061](docs/adr/0061-ricevute-firmate.md)), i guardrail
+([ADR-0063](docs/adr/0063-guardrail-sul-contenuto.md)) e il gateway MCP
+([ADR-0064](docs/adr/0064-gateway-mcp.md)). Segue la fase 10, azienda ([roadmap](docs/roadmap.md)).** Chi installa è con ogni probabilità un agente:
 installazione e gestione seguono una guida in Markdown a strati, di prima classe,
 pubblicata con ogni rilascio ([ADR-0030](docs/adr/0030-installazione-eseguibile-da-un-agente.md)).
 Il nodo `gateway` serve Chat Completions, Messages, Responses (inoltro fedele per Claude
