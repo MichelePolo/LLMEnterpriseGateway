@@ -1,11 +1,14 @@
-//! Configuration snapshot of the data plane (schema `spec/schemas/snapshot/0.11`).
+//! Configuration snapshot of the data plane (schema `spec/schemas/snapshot/0.12`).
 //!
 //! A node keeps one [`Snapshot`] in memory and serves every request from it, without
 //! touching a database (invariant 4). Loading validates the document against the JSON
 //! Schema first, then checks the references the schema cannot express.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::sync::Arc;
 
+use lgw_guardrails::{Guardrails, Level, Patterns, Rule};
+use lgw_spi::FindingLevel;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use time::OffsetDateTime;
@@ -13,15 +16,15 @@ use time::OffsetDateTime;
 /// JSON Schema of the snapshot, compiled into the binary so that a node never accepts a
 /// document the control plane could not have produced.
 pub const SNAPSHOT_SCHEMA: &str =
-    include_str!("../../../spec/schemas/snapshot/0.11/snapshot.schema.json");
+    include_str!("../../../spec/schemas/snapshot/0.12/snapshot.schema.json");
 
 /// The `schema_version` this release reads from the control plane and compiles.
-pub const SNAPSHOT_SCHEMA_VERSION: &str = "0.11.0";
+pub const SNAPSHOT_SCHEMA_VERSION: &str = "0.12.0";
 
 /// The previous minor version, read only from a node's own disk copy (ADR-0031): a minor
 /// version only adds optional fields whose absence means the previous behaviour, so the
 /// current schema accepts it once `schema_version` is replaced.
-pub const PREVIOUS_SNAPSHOT_SCHEMA_VERSION: &str = "0.10.0";
+pub const PREVIOUS_SNAPSHOT_SCHEMA_VERSION: &str = "0.11.0";
 
 /// Why a snapshot was refused.
 #[derive(Debug, thiserror::Error)]
@@ -545,6 +548,25 @@ fn is_true(v: &bool) -> bool {
     *v
 }
 
+/// The content rules of one level (0.12, ADR-0063).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GuardrailSet {
+    pub level: LimitLevel,
+    pub id: String,
+    pub organization_id: String,
+    pub rules: Vec<Rule>,
+}
+
+impl From<LimitLevel> for FindingLevel {
+    fn from(level: LimitLevel) -> Self {
+        match level {
+            LimitLevel::Organization => Self::Organization,
+            LimitLevel::Project => Self::Project,
+            LimitLevel::Key => Self::Key,
+        }
+    }
+}
+
 /// An enabled Cedar access policy of an organization (ADR-0015).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Policy {
@@ -621,6 +643,9 @@ pub struct SnapshotDocument {
     pub limits: Vec<LimitSet>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub policies: Vec<Policy>,
+    /// Content rules, one entry for each level that has any (0.12).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub guardrails: Vec<GuardrailSet>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub organizations: Vec<Organization>,
 }
@@ -638,6 +663,8 @@ pub struct Snapshot {
     /// Indexes into `prices` per deployment, oldest `effective_from` first.
     prices: HashMap<String, Vec<(time::OffsetDateTime, usize)>>,
     limits: HashMap<(LimitLevel, String), usize>,
+    /// Content rules, compiled once for every request.
+    guardrails: HashMap<(LimitLevel, String), Arc<Level>>,
     organizations: HashMap<String, usize>,
     projects: HashMap<String, usize>,
 }
@@ -803,6 +830,19 @@ impl Snapshot {
                 )));
             }
         }
+        let mut guardrails = HashMap::new();
+        let mut patterns = Patterns::default();
+        for g in &document.guardrails {
+            let of = format!("guardrails of {:?} `{}`", g.level, g.id);
+            // A rule the node cannot run is not skipped: it would be a check that nobody
+            // makes.
+            let level = Level::compile(g.level.into(), &g.rules, &mut patterns)
+                .map_err(|e| SnapshotError::Reference(format!("{of}: {e}")))?;
+            let key = (g.level, g.id.clone());
+            if guardrails.insert(key, Arc::new(level)).is_some() {
+                return Err(SnapshotError::Reference(format!("{of}: two entries")));
+            }
+        }
         Ok(Self {
             document,
             hash,
@@ -812,6 +852,7 @@ impl Snapshot {
             keys_by_hash,
             prices,
             limits,
+            guardrails,
             organizations,
             projects,
         })
@@ -914,6 +955,19 @@ impl Snapshot {
             .map(|&i| &self.document.limits[i])
     }
 
+    /// The content rules of a request: those of its organization, project and key. The
+    /// console chat has no key (ADR-0036).
+    pub fn guardrails(&self, organization: &str, project: &str, key: Option<&str>) -> Guardrails {
+        let chain = [
+            Some((LimitLevel::Organization, organization)),
+            Some((LimitLevel::Project, project)),
+            key.map(|k| (LimitLevel::Key, k)),
+        ];
+        let levels = chain.into_iter().flatten();
+        let levels = levels.filter_map(|(l, id)| self.guardrails.get(&(l, id.to_string())));
+        Guardrails::new(levels.cloned().collect())
+    }
+
     /// Count of entities per kind, for logs.
     pub fn summary(&self) -> BTreeMap<&'static str, usize> {
         BTreeMap::from([
@@ -924,6 +978,7 @@ impl Snapshot {
             ("prices", self.document.prices.len()),
             ("limits", self.document.limits.len()),
             ("policies", self.document.policies.len()),
+            ("guardrails", self.document.guardrails.len()),
             ("organizations", self.document.organizations.len()),
             ("projects", self.document.projects.len()),
         ])
@@ -933,9 +988,10 @@ impl Snapshot {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use lgw_spi::FindingSide;
 
-    const EXAMPLE: &str = include_str!("../../../spec/fixtures/snapshot/0.11/example.json");
-    const PREVIOUS: &str = include_str!("../../../spec/fixtures/snapshot/0.10/example.json");
+    const EXAMPLE: &str = include_str!("../../../spec/fixtures/snapshot/0.12/example.json");
+    const PREVIOUS: &str = include_str!("../../../spec/fixtures/snapshot/0.11/example.json");
     /// Two minors back: only its content, read as the current version, for the rules of
     /// the fields it lacks.
     const OLDER: &str = include_str!("../../../spec/fixtures/snapshot/0.8/example.json");
@@ -953,20 +1009,19 @@ mod tests {
     fn the_previous_minor_is_read_only_from_the_disk_copy() {
         let from_cp = Snapshot::from_json(PREVIOUS.as_bytes()).unwrap_err();
         assert!(
-            matches!(&from_cp, SnapshotError::Version { found, .. } if found == "0.10.0"),
+            matches!(&from_cp, SnapshotError::Version { found, .. } if found == "0.11.0"),
             "{from_cp}"
         );
         let disk = Snapshot::from_disk_copy(PREVIOUS.as_bytes()).unwrap();
-        assert_eq!(disk.document.schema_version, "0.10.0");
+        assert_eq!(disk.document.schema_version, "0.11.0");
         assert!(
-            disk.document
-                .deployments
-                .iter()
-                .all(|d| !d.capabilities.logprobs),
-            "0.10 has no logprobs: no deployment receives the forwarded fields"
+            !disk
+                .guardrails("org_default01", "prj_default01", Some("key_example0001"))
+                .looks_at(FindingSide::Request),
+            "0.11 has no guardrails: nothing is checked"
         );
 
-        let older = PREVIOUS.replace("\"0.10.0\"", "\"0.9.0\"");
+        let older = PREVIOUS.replace("\"0.11.0\"", "\"0.10.0\"");
         let err = Snapshot::from_disk_copy(older.as_bytes()).unwrap_err();
         assert!(matches!(err, SnapshotError::Version { .. }), "{err}");
     }
@@ -1017,7 +1072,7 @@ mod tests {
         );
         // 0.8 has neither field: the family rule.
         assert_eq!(
-            local_of(&OLDER.replace("\"0.8.0\"", "\"0.11.0\"")),
+            local_of(&OLDER.replace("\"0.8.0\"", "\"0.12.0\"")),
             pairs(&[("dep_claudehaiku", false), ("dep_ollamanimble", true)])
         );
         // A provider that is not in house stays outside whatever its deployments say.
@@ -1151,6 +1206,30 @@ mod tests {
             Snapshot::from_json(raw.as_bytes()),
             Err(SnapshotError::Schema(_))
         ));
+    }
+
+    #[test]
+    fn guardrails_of_the_chain_apply_together() {
+        let snap = Snapshot::from_json(EXAMPLE.as_bytes()).unwrap();
+        let on = |key, side| {
+            let rules = snap.guardrails("org_default01", "prj_default01", key);
+            rules.looks_at(side)
+        };
+        assert!(on(Some("key_example0001"), FindingSide::Request));
+        assert!(on(None, FindingSide::Response));
+        assert!(
+            !snap
+                .guardrails("org_second0001", "prj_second0001", None)
+                .looks_at(FindingSide::Request)
+        );
+
+        let mut doc: serde_json::Value = serde_json::from_str(EXAMPLE).unwrap();
+        doc["guardrails"][1]["rules"][0]["check"]["pattern"] = "(".into();
+        let err = Snapshot::from_json(doc.to_string().as_bytes()).unwrap_err();
+        assert!(err.to_string().contains("does not compile"), "{err}");
+        doc["guardrails"][1] = doc["guardrails"][0].clone();
+        let err = Snapshot::from_json(doc.to_string().as_bytes()).unwrap_err();
+        assert!(err.to_string().contains("two entries"), "{err}");
     }
 
     #[test]

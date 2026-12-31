@@ -2058,7 +2058,8 @@ paths:
         Replaces the rules of this level only: those of the levels above stay in force and
         cannot be changed here. `422 guardrail_invalid`, with a pointer to the rule, for a
         pattern that does not compile, is too large once compiled or matches the empty
-        text, and for two rules with the same name. An empty list clears the level.
+        text, for two rules with the same name, and when the organization would have more
+        than 64 different patterns over all its levels. An empty list clears the level.
       x-required-role: org_admin
       parameters:
         - $ref: '#/components/parameters/IfMatch'
@@ -2093,7 +2094,8 @@ paths:
         Replaces the rules of this level only: those of the levels above stay in force and
         cannot be changed here. `422 guardrail_invalid`, with a pointer to the rule, for a
         pattern that does not compile, is too large once compiled or matches the empty
-        text, and for two rules with the same name. An empty list clears the level.
+        text, for two rules with the same name, and when the organization would have more
+        than 64 different patterns over all its levels. An empty list clears the level.
       x-required-role: project_admin
       parameters:
         - $ref: '#/components/parameters/IfMatch'
@@ -2129,7 +2131,8 @@ paths:
         Replaces the rules of this level only: those of the levels above stay in force and
         cannot be changed here. `422 guardrail_invalid`, with a pointer to the rule, for a
         pattern that does not compile, is too large once compiled or matches the empty
-        text, and for two rules with the same name. An empty list clears the level.
+        text, for two rules with the same name, and when the organization would have more
+        than 64 different patterns over all its levels. An empty list clears the level.
       x-required-role: project_admin
       parameters:
         - $ref: '#/components/parameters/IfMatch'

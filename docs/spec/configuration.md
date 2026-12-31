@@ -1,14 +1,12 @@
 # Specifica: configurazione, snapshot e primo avvio
 
-**Stato: snapshot v0.11 e protocollo di distribuzione implementati; il nodo legge la v0.11 e,
-dalla sua copia su disco, la v0.10. Le prove di capacità della distribuzione 0.7 (fase 8.3)
+**Stato: snapshot v0.12 e protocollo di distribuzione implementati; il nodo legge la v0.12 e,
+dalla sua copia su disco, la v0.11. Le prove di capacità della distribuzione 0.7 (fase 8.3)
 le affida il piano di controllo e le esegue il nodo**
-([JSON Schema](../../spec/schemas/snapshot/0.11/snapshot.schema.json),
-[esempio](../../spec/fixtures/snapshot/0.11/example.json),
+([JSON Schema](../../spec/schemas/snapshot/0.12/snapshot.schema.json),
+[esempio](../../spec/fixtures/snapshot/0.12/example.json),
 [contratto della distribuzione](../../spec/openapi/distribution.yaml)). Da specificare:
-schema dell'export della configurazione. La
-[v0.12](../../spec/schemas/snapshot/0.12/snapshot.schema.json), con i guardrail, è un contratto
-che il codice non usa ancora.
+schema dell'export della configurazione.
 
 ## Tre tipi di configurazione
 
@@ -260,8 +258,11 @@ La versione 0.12 aggiunge, facoltativi, i [guardrail](guardrails.md)
 organizzazione, progetto o chiave che ha regole, come `limits`. Il nodo unisce quelle della
 catena e compila le espressioni una volta, quando carica lo snapshot. Un'espressione che non
 si compila rende lo snapshot non valido. Assente vale nessun controllo, il comportamento della
-0.11. Il contratto c'è; nodo e piano di controllo passano alla 0.12 con il codice della fase
-9.2.
+0.11.
+
+Il piano di controllo controlla le regole prima di salvarle, con lo stesso codice del nodo. Se
+una versione nuova non accettasse più una regola già salvata, il piano di controllo lascerebbe
+fuori dallo snapshot quel livello, con un errore nel log, senza fermare le altre modifiche.
 
 ### Compatibilità tra versioni
 

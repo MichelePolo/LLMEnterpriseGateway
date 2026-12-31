@@ -11,6 +11,7 @@ pub mod access_policies;
 pub mod capability_tests;
 pub mod chat;
 pub mod config;
+pub mod guardrails;
 pub mod identity_providers;
 pub mod installation;
 pub mod keys;
@@ -238,6 +239,18 @@ pub fn router() -> Router<Arc<AppState>> {
         .route(
             &format!("{project}/keys/{{key_id}}/logging-policy"),
             get(logging::get_key).put(logging::put_key),
+        )
+        .route(
+            &format!("{org}/guardrails"),
+            get(guardrails::get_org).put(guardrails::put_org),
+        )
+        .route(
+            &format!("{project}/guardrails"),
+            get(guardrails::get_project).put(guardrails::put_project),
+        )
+        .route(
+            &format!("{project}/keys/{{key_id}}/guardrails"),
+            get(guardrails::get_key).put(guardrails::put_key),
         )
         .route(
             &format!("{org}/policies"),

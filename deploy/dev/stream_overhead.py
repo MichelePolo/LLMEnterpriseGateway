@@ -113,8 +113,9 @@ def serve_provider(paced_chunks: int, interval: float, burst_chunks: int) -> Non
 
 def snapshot(provider_port: int) -> tuple[dict, str]:
     """The example snapshot with only the fake provider, its three models and one key."""
-    doc = json.loads((ROOT / "spec/fixtures/snapshot/0.11/example.json").read_text())
+    doc = json.loads((ROOT / "spec/fixtures/snapshot/0.12/example.json").read_text())
     doc.pop("secrets", None)
+    doc.pop("guardrails", None)
     doc["installation"].pop("chat", None)
     doc["installation"].pop("egress_allowlist", None)
     doc["generated_at"] = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")

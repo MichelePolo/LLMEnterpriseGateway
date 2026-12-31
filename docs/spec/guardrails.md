@@ -1,7 +1,7 @@
 # Specifica: guardrail
 
-**Stato: contratto della fase 9.2; le regole sono nel crate `lgw-guardrails`, i nodi non le
-applicano ancora**
+**Stato: fase 9.2 in corso. Le regole si configurano dall'Admin API e arrivano ai nodi, che
+non le applicano ancora**
 ([ADR-0063](../adr/0063-guardrail-sul-contenuto.md),
 [schema](../../spec/schemas/guardrails/0.1/vectors.schema.json),
 [valutatore di riferimento](../../spec/tools/guardrails.py),
@@ -54,7 +54,8 @@ resta più larga, perché un falso positivo lì non ferma niente.
 **`pattern`**: un'espressione regolare dell'organizzazione, al massimo 512 caratteri, nella
 sintassi della crate `regex` di Rust: tempo lineare, niente backreference né lookaround.
 L'Admin API rifiuta con `422 guardrail_invalid` quella che non si compila, che compilata
-supera 1 MiB o che trova anche il testo vuoto. È configurazione in chiaro: non va usata per
+supera 1 MiB o che trova anche il testo vuoto. Un'organizzazione ne ha al massimo 64 diverse,
+sommando i livelli: ogni nodo le tiene in memoria tutte, per tutte le organizzazioni. È configurazione in chiaro: non va usata per
 elencare i dati da proteggere.
 
 **`tools`**: con `allow`, scatta per ogni strumento fuori dall'elenco; con `deny`, per ogni
@@ -148,8 +149,8 @@ arrivano.
 
 `GET` e `PUT` su `.../guardrails` di organizzazione, progetto e chiave
 ([Admin API](admin-api.md#risorse)). La risposta ha in `rules` le regole del livello e in
-`inherited` quelle dei livelli sopra, che non si cambiano da lì. Arrivano ai nodi con lo
-snapshot 0.12 ([configurazione](configuration.md#snapshot)).
+`inherited` quelle dei livelli sopra, che non si cambiano da lì. La chiave che nasce da una rotazione ha le regole di quella che sostituisce.
+Arrivano ai nodi con lo snapshot 0.12 ([configurazione](configuration.md#snapshot)).
 
 ## Limiti da conoscere
 

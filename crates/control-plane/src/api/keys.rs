@@ -446,6 +446,7 @@ pub async fn rotate(
     )
     .await?;
     let new_id: String = row.try_get("id")?;
+    crate::api::guardrails::copy_to_key(&mut tx, &key_id, &new_id).await?;
     let reason = change_reason(&headers);
     let v = audit::config_change(
         &mut tx,

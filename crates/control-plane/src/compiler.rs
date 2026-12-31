@@ -42,6 +42,7 @@ struct ItemSchemas {
     key: jsonschema::Validator,
     price: jsonschema::Validator,
     limit: jsonschema::Validator,
+    guardrails: jsonschema::Validator,
 }
 
 impl ItemSchemas {
@@ -58,6 +59,7 @@ impl ItemSchemas {
             key: item("ApiKey")?,
             price: item("Price")?,
             limit: item("LimitSet")?,
+            guardrails: item("GuardrailSet")?,
         })
     }
 }
@@ -590,6 +592,13 @@ async fn compile(state: &AppState, only_if_changed: bool) -> anyhow::Result<Opti
         .filter(|l| fits(&schemas.limit, "limits", &l.id, l))
         .collect::<Vec<_>>();
 
+    let guardrails_out = crate::api::guardrails::for_snapshot(&mut tx)
+        .await
+        .map_err(|e| anyhow::anyhow!("guardrails: {}", e.detail))?
+        .into_iter()
+        .filter(|g| fits(&schemas.guardrails, "guardrails", &g.id, g))
+        .collect::<Vec<_>>();
+
     let bifrost = providers_out
         .iter()
         .any(|p| p.adapter == AdapterKind::Bifrost);
@@ -638,6 +647,7 @@ async fn compile(state: &AppState, only_if_changed: bool) -> anyhow::Result<Opti
         prices: prices_out,
         limits: limits_out,
         policies: access_policies(&mut tx).await?,
+        guardrails: guardrails_out,
         organizations: organizations(&mut tx).await?,
     };
     // The node refuses a snapshot whose policies do not compile: check here first.

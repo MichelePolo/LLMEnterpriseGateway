@@ -16,6 +16,7 @@ mod text;
 
 pub use detectors::Detector;
 pub use engine::{
-    GuardrailStream, Guardrails, Level, blocked, label, no_local_destination, receipt_labels,
+    GuardrailStream, Guardrails, Level, Patterns, blocked, label, no_local_destination,
+    receipt_labels,
 };
 pub use rule::{Check, MAX_PATTERN_CHARS, MAX_RULES, MAX_TOOLS, Reason, Rule, RuleError};

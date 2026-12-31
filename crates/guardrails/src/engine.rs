@@ -16,7 +16,7 @@ use lgw_spi::{
 };
 use regex::Regex;
 
-use crate::rule::{self, Check, MAX_RULES, MAX_TOOLS, Reason, Rule, RuleError};
+use crate::rule::{self, Check, MAX_RULES, Reason, Rule, RuleError};
 use crate::{Detector, detectors, text};
 
 /// How much of each text of a stream a rule keeps, in characters, to find a match that
@@ -40,6 +40,21 @@ struct CompiledRule {
     action: FindingAction,
 }
 
+/// Compiled patterns by their text.
+#[derive(Debug, Default)]
+pub struct Patterns(HashMap<String, Regex>);
+
+impl Patterns {
+    fn get(&mut self, pattern: &str) -> Result<Regex, Reason> {
+        if let Some(re) = self.0.get(pattern) {
+            return Ok(re.clone());
+        }
+        let re = rule::compile(pattern)?;
+        self.0.insert(pattern.to_string(), re.clone());
+        Ok(re)
+    }
+}
+
 /// The rules of one level, compiled once for every key they apply to.
 #[derive(Debug)]
 pub struct Level {
@@ -50,32 +65,31 @@ pub struct Level {
 impl Level {
     /// Compiles and checks the rules of a level. The Admin API calls it before saving and
     /// the node when it loads a snapshot, so both accept the same rules.
-    pub fn compile(level: FindingLevel, rules: &[Rule]) -> Result<Self, RuleError> {
+    ///
+    /// `patterns` keeps the patterns already compiled: a snapshot passes the same one for
+    /// all its levels, so that equal patterns share the memory.
+    pub fn compile(
+        level: FindingLevel,
+        rules: &[Rule],
+        patterns: &mut Patterns,
+    ) -> Result<Self, RuleError> {
         let mut compiled: Vec<CompiledRule> = Vec::with_capacity(rules.len());
         for (i, r) in rules.iter().enumerate() {
             let error = |reason| RuleError { rule: i, reason };
             if i >= MAX_RULES {
-                return Err(error(Reason::Limits));
+                return Err(error(Reason::TooManyRules));
             }
+            r.check_shape().map_err(error)?;
             if compiled.iter().any(|c| c.name == r.name) {
                 return Err(error(Reason::DuplicateName));
-            }
-            if r.action == FindingAction::Local && r.on != [FindingSide::Request] {
-                return Err(error(Reason::LocalOnResponse));
             }
             let check = match &r.check {
                 Check::Detectors { detectors } => Compiled::Detectors(detectors.clone()),
                 Check::Pattern { pattern } => {
-                    Compiled::Pattern(rule::compile(pattern).map_err(error)?)
+                    Compiled::Pattern(patterns.get(pattern).map_err(error)?)
                 }
-                Check::Tools { allow, deny } => match (allow, deny) {
-                    (Some(l), None) | (None, Some(l)) if l.len() > MAX_TOOLS => {
-                        return Err(error(Reason::Limits));
-                    }
-                    (Some(l), None) => Compiled::Allow(l.clone()),
-                    (None, Some(l)) => Compiled::Deny(l.clone()),
-                    _ => return Err(error(Reason::Tools)),
-                },
+                Check::Tools { allow: Some(l), .. } => Compiled::Allow(l.clone()),
+                Check::Tools { deny, .. } => Compiled::Deny(deny.clone().unwrap_or_default()),
             };
             compiled.push(CompiledRule {
                 name: r.name.clone(),
