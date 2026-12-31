@@ -10,7 +10,9 @@
     "addresses",
     "header_values",
     "exchanges",
-    "outbound"
+    "outbound",
+    "replies",
+    "stops"
   ],
   "additionalProperties": false,
   "properties": {
@@ -224,6 +226,112 @@
                 "type": "object"
               }
             }
+          }
+        }
+      }
+    },
+    "replies": {
+      "description": "Risposte di un server, con il protocollo dichiarato in servers, e che cosa ne riceve il client. delivered è un codice quando il gateway ferma la chiamata.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "name",
+          "server",
+          "request",
+          "reply",
+          "delivered"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "server": {
+            "type": "string"
+          },
+          "request": {
+            "type": "object"
+          },
+          "reply": {
+            "type": "object",
+            "minProperties": 1,
+            "maxProperties": 1,
+            "additionalProperties": false,
+            "properties": {
+              "result": {
+                "type": "object"
+              },
+              "error": {
+                "type": "object",
+                "required": [
+                  "code",
+                  "message"
+                ]
+              }
+            }
+          },
+          "delivered": {
+            "anyOf": [
+              {
+                "type": "object",
+                "required": [
+                  "jsonrpc",
+                  "id"
+                ]
+              },
+              {
+                "enum": [
+                  "server_invalid_response",
+                  "input_not_allowed"
+                ]
+              }
+            ]
+          }
+        }
+      }
+    },
+    "stops": {
+      "description": "Che cosa riceve il client di una chiamata fermata dal gateway.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "name",
+          "request",
+          "code",
+          "text",
+          "delivered"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "request": {
+            "type": "object"
+          },
+          "code": {
+            "enum": [
+              "guardrail_blocked",
+              "rate_limited",
+              "server_unavailable",
+              "server_unauthorized",
+              "server_invalid_response",
+              "response_too_large",
+              "input_not_allowed",
+              "timeout"
+            ]
+          },
+          "text": {
+            "type": "string"
+          },
+          "delivered": {
+            "type": "object",
+            "required": [
+              "jsonrpc",
+              "id"
+            ]
           }
         }
       }

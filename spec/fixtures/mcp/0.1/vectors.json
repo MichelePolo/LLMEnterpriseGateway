@@ -3566,6 +3566,214 @@
      }
     }
    }
+  },
+  {
+   "name": "token di avanzamento di 256 byte",
+   "server": "github",
+   "request": {
+    "method": "POST",
+    "headers": {
+     "MCP-Protocol-Version": "2026-07-28",
+     "Mcp-Method": "tools/call",
+     "Mcp-Name": "search_issues"
+    },
+    "body": {
+     "jsonrpc": "2.0",
+     "id": 1,
+     "method": "tools/call",
+     "params": {
+      "name": "search_issues",
+      "arguments": {
+       "query": "x"
+      },
+      "_meta": {
+       "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+       "io.modelcontextprotocol/clientCapabilities": {},
+       "progressToken": "àààààààààààààààààààààààààààààààààààààààààààààààààààààààààààààààààààààààààààààààààààààààààààààààààààààààààààààààààààààààààààààààà"
+      }
+     }
+    }
+   },
+   "response": {
+    "status": "forward"
+   }
+  },
+  {
+   "name": "token di avanzamento troppo lungo",
+   "server": "github",
+   "request": {
+    "method": "POST",
+    "headers": {
+     "MCP-Protocol-Version": "2026-07-28",
+     "Mcp-Method": "tools/call",
+     "Mcp-Name": "search_issues"
+    },
+    "body": {
+     "jsonrpc": "2.0",
+     "id": 1,
+     "method": "tools/call",
+     "params": {
+      "name": "search_issues",
+      "arguments": {
+       "query": "x"
+      },
+      "_meta": {
+       "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+       "io.modelcontextprotocol/clientCapabilities": {},
+       "progressToken": "ààààààààààààààààààààààààààààààààààààààààààààààààààààààààààààààààààààààààààààààààààààààààààààààààààààààààààààààààààààààààààààààààà"
+      }
+     }
+    }
+   },
+   "response": {
+    "status": 400,
+    "body": {
+     "jsonrpc": "2.0",
+     "id": 1,
+     "error": {
+      "code": -32602,
+      "message": "Invalid params: progressToken must be an integer or a string of at most 256 bytes"
+     }
+    }
+   }
+  },
+  {
+   "name": "token di avanzamento che non è una stringa né un intero",
+   "server": "github",
+   "request": {
+    "method": "POST",
+    "headers": {
+     "MCP-Protocol-Version": "2026-07-28",
+     "Mcp-Method": "tools/call",
+     "Mcp-Name": "search_issues"
+    },
+    "body": {
+     "jsonrpc": "2.0",
+     "id": 1,
+     "method": "tools/call",
+     "params": {
+      "name": "search_issues",
+      "arguments": {
+       "query": "x"
+      },
+      "_meta": {
+       "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+       "io.modelcontextprotocol/clientCapabilities": {},
+       "progressToken": {
+        "a": 1
+       }
+      }
+     }
+    }
+   },
+   "response": {
+    "status": 400,
+    "body": {
+     "jsonrpc": "2.0",
+     "id": 1,
+     "error": {
+      "code": -32602,
+      "message": "Invalid params: progressToken must be an integer or a string of at most 256 bytes"
+     }
+    }
+   }
+  },
+  {
+   "name": "protocollo vecchio: token di avanzamento troppo lungo",
+   "server": "github",
+   "request": {
+    "method": "POST",
+    "headers": {
+     "MCP-Protocol-Version": "2025-06-18"
+    },
+    "body": {
+     "jsonrpc": "2.0",
+     "id": 1,
+     "method": "tools/call",
+     "params": {
+      "name": "search_issues",
+      "arguments": {
+       "query": "x"
+      },
+      "_meta": {
+       "progressToken": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+      }
+     }
+    }
+   },
+   "response": {
+    "status": 200,
+    "body": {
+     "jsonrpc": "2.0",
+     "id": 1,
+     "error": {
+      "code": -32602,
+      "message": "Invalid params: progressToken must be an integer or a string of at most 256 bytes"
+     }
+    }
+   }
+  },
+  {
+   "name": "protocollo vecchio: token di avanzamento con la virgola",
+   "server": "github",
+   "request": {
+    "method": "POST",
+    "headers": {
+     "MCP-Protocol-Version": "2025-06-18"
+    },
+    "body": {
+     "jsonrpc": "2.0",
+     "id": 1,
+     "method": "tools/call",
+     "params": {
+      "name": "search_issues",
+      "arguments": {
+       "query": "x"
+      },
+      "_meta": {
+       "progressToken": 1.5
+      }
+     }
+    }
+   },
+   "response": {
+    "status": 200,
+    "body": {
+     "jsonrpc": "2.0",
+     "id": 1,
+     "error": {
+      "code": -32602,
+      "message": "Invalid params: progressToken must be an integer or a string of at most 256 bytes"
+     }
+    }
+   }
+  },
+  {
+   "name": "protocollo vecchio: token di avanzamento intero",
+   "server": "github",
+   "request": {
+    "method": "POST",
+    "headers": {
+     "MCP-Protocol-Version": "2025-06-18"
+    },
+    "body": {
+     "jsonrpc": "2.0",
+     "id": 1,
+     "method": "tools/call",
+     "params": {
+      "name": "search_issues",
+      "arguments": {
+       "query": "x"
+      },
+      "_meta": {
+       "progressToken": 7
+      }
+     }
+    }
+   },
+   "response": {
+    "status": "forward"
+   }
   }
  ],
  "outbound": [
@@ -3784,6 +3992,193 @@
    }
   },
   {
+   "name": "capacità con altro testo, che non parte",
+   "server": "github",
+   "body": {
+    "jsonrpc": "2.0",
+    "id": 1,
+    "method": "tools/call",
+    "params": {
+     "name": "search_issues",
+     "arguments": {
+      "query": "x"
+     },
+     "_meta": {
+      "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+      "io.modelcontextprotocol/clientCapabilities": {
+       "elicitation": {
+        "form": {
+         "nota": "persona@example.com"
+        },
+        "url": {},
+        "altro": "persona@example.com"
+       },
+       "roots": {}
+      }
+     },
+     "inputResponses": {
+      "q": {
+       "action": "accept"
+      }
+     },
+     "requestState": "s"
+    }
+   },
+   "sent": {
+    "headers": {
+     "MCP-Protocol-Version": "2026-07-28",
+     "Mcp-Method": "tools/call",
+     "Mcp-Name": "search_issues"
+    },
+    "body": {
+     "jsonrpc": "2.0",
+     "id": 1,
+     "method": "tools/call",
+     "params": {
+      "name": "search_issues",
+      "arguments": {
+       "query": "x"
+      },
+      "inputResponses": {
+       "q": {
+        "action": "accept"
+       }
+      },
+      "requestState": "s",
+      "_meta": {
+       "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+       "io.modelcontextprotocol/clientInfo": {
+        "name": "llm-enterprise-gateway",
+        "version": "0.0.0"
+       },
+       "io.modelcontextprotocol/clientCapabilities": {
+        "elicitation": {
+         "form": {},
+         "url": {}
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "name": "capacità senza modi",
+   "server": "github",
+   "body": {
+    "jsonrpc": "2.0",
+    "id": 1,
+    "method": "tools/call",
+    "params": {
+     "name": "search_issues",
+     "arguments": {
+      "query": "x"
+     },
+     "_meta": {
+      "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+      "io.modelcontextprotocol/clientCapabilities": {
+       "elicitation": {},
+       "roots": {}
+      }
+     },
+     "inputResponses": {
+      "q": {
+       "action": "accept"
+      }
+     },
+     "requestState": "s"
+    }
+   },
+   "sent": {
+    "headers": {
+     "MCP-Protocol-Version": "2026-07-28",
+     "Mcp-Method": "tools/call",
+     "Mcp-Name": "search_issues"
+    },
+    "body": {
+     "jsonrpc": "2.0",
+     "id": 1,
+     "method": "tools/call",
+     "params": {
+      "name": "search_issues",
+      "arguments": {
+       "query": "x"
+      },
+      "inputResponses": {
+       "q": {
+        "action": "accept"
+       }
+      },
+      "requestState": "s",
+      "_meta": {
+       "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+       "io.modelcontextprotocol/clientInfo": {
+        "name": "llm-enterprise-gateway",
+        "version": "0.0.0"
+       },
+       "io.modelcontextprotocol/clientCapabilities": {
+        "elicitation": {}
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "name": "capacità che non è un oggetto",
+   "server": "github",
+   "body": {
+    "jsonrpc": "2.0",
+    "id": 1,
+    "method": "tools/call",
+    "params": {
+     "name": "search_issues",
+     "arguments": {
+      "query": "x"
+     },
+     "_meta": {
+      "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+      "io.modelcontextprotocol/clientCapabilities": {
+       "elicitation": "persona@example.com",
+       "roots": {}
+      }
+     },
+     "inputResponses": {
+      "q": {
+       "action": "accept"
+      }
+     },
+     "requestState": "s"
+    }
+   },
+   "sent": {
+    "headers": {
+     "MCP-Protocol-Version": "2026-07-28",
+     "Mcp-Method": "tools/call",
+     "Mcp-Name": "search_issues"
+    },
+    "body": {
+     "jsonrpc": "2.0",
+     "id": 1,
+     "method": "tools/call",
+     "params": {
+      "name": "search_issues",
+      "arguments": {
+       "query": "x"
+      },
+      "_meta": {
+       "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+       "io.modelcontextprotocol/clientInfo": {
+        "name": "llm-enterprise-gateway",
+        "version": "0.0.0"
+       },
+       "io.modelcontextprotocol/clientCapabilities": {}
+      }
+     }
+    }
+   }
+  },
+  {
    "name": "domande alla persona spente",
    "server": "wiki",
    "body": {
@@ -3875,6 +4270,1153 @@
        },
        "io.modelcontextprotocol/clientCapabilities": {}
       }
+     }
+    }
+   }
+  }
+ ],
+ "replies": [
+  {
+   "name": "risultato di uno strumento: passano tutti i campi tranne _meta",
+   "server": "github",
+   "request": {
+    "jsonrpc": "2.0",
+    "id": 7,
+    "method": "tools/call",
+    "params": {
+     "name": "search_issues",
+     "_meta": {
+      "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+      "io.modelcontextprotocol/clientCapabilities": {}
+     }
+    }
+   },
+   "reply": {
+    "result": {
+     "resultType": "complete",
+     "content": [
+      {
+       "type": "text",
+       "text": "ciao"
+      }
+     ],
+     "structuredContent": {
+      "n": 1
+     },
+     "isError": false,
+     "altro": 1,
+     "_meta": {
+      "x": 1
+     }
+    }
+   },
+   "delivered": {
+    "jsonrpc": "2.0",
+    "id": 7,
+    "result": {
+     "content": [
+      {
+       "type": "text",
+       "text": "ciao"
+      }
+     ],
+     "structuredContent": {
+      "n": 1
+     },
+     "isError": false,
+     "altro": 1,
+     "resultType": "complete"
+    }
+   }
+  },
+  {
+   "name": "_meta dentro il contenuto resta",
+   "server": "github",
+   "request": {
+    "jsonrpc": "2.0",
+    "id": 7,
+    "method": "tools/call",
+    "params": {
+     "name": "search_issues",
+     "_meta": {
+      "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+      "io.modelcontextprotocol/clientCapabilities": {}
+     }
+    }
+   },
+   "reply": {
+    "result": {
+     "resultType": "complete",
+     "content": [
+      {
+       "type": "text",
+       "text": "ciao",
+       "_meta": {
+        "x": 1
+       }
+      }
+     ]
+    }
+   },
+   "delivered": {
+    "jsonrpc": "2.0",
+    "id": 7,
+    "result": {
+     "content": [
+      {
+       "type": "text",
+       "text": "ciao",
+       "_meta": {
+        "x": 1
+       }
+      }
+     ],
+     "resultType": "complete"
+    }
+   }
+  },
+  {
+   "name": "errore dello strumento",
+   "server": "github",
+   "request": {
+    "jsonrpc": "2.0",
+    "id": "a",
+    "method": "tools/call",
+    "params": {
+     "name": "search_issues",
+     "_meta": {
+      "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+      "io.modelcontextprotocol/clientCapabilities": {}
+     }
+    }
+   },
+   "reply": {
+    "result": {
+     "resultType": "complete",
+     "content": [
+      {
+       "type": "text",
+       "text": "ciao"
+      }
+     ],
+     "isError": true
+    }
+   },
+   "delivered": {
+    "jsonrpc": "2.0",
+    "id": "a",
+    "result": {
+     "content": [
+      {
+       "type": "text",
+       "text": "ciao"
+      }
+     ],
+     "isError": true,
+     "resultType": "complete"
+    }
+   }
+  },
+  {
+   "name": "client vecchio e server nuovo: senza i campi nuovi",
+   "server": "github",
+   "request": {
+    "jsonrpc": "2.0",
+    "id": 7,
+    "method": "tools/call",
+    "params": {
+     "name": "search_issues"
+    }
+   },
+   "reply": {
+    "result": {
+     "resultType": "complete",
+     "content": [
+      {
+       "type": "text",
+       "text": "ciao"
+      }
+     ]
+    }
+   },
+   "delivered": {
+    "jsonrpc": "2.0",
+    "id": 7,
+    "result": {
+     "content": [
+      {
+       "type": "text",
+       "text": "ciao"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "name": "client nuovo e server vecchio: con i campi nuovi",
+   "server": "wiki",
+   "request": {
+    "jsonrpc": "2.0",
+    "id": 7,
+    "method": "tools/call",
+    "params": {
+     "name": "search_issues",
+     "_meta": {
+      "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+      "io.modelcontextprotocol/clientCapabilities": {}
+     }
+    }
+   },
+   "reply": {
+    "result": {
+     "content": [
+      {
+       "type": "text",
+       "text": "ciao"
+      }
+     ]
+    }
+   },
+   "delivered": {
+    "jsonrpc": "2.0",
+    "id": 7,
+    "result": {
+     "content": [
+      {
+       "type": "text",
+       "text": "ciao"
+      }
+     ],
+     "resultType": "complete"
+    }
+   }
+  },
+  {
+   "name": "server nuovo senza resultType: vale complete",
+   "server": "github",
+   "request": {
+    "jsonrpc": "2.0",
+    "id": 7,
+    "method": "tools/call",
+    "params": {
+     "name": "search_issues",
+     "_meta": {
+      "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+      "io.modelcontextprotocol/clientCapabilities": {}
+     }
+    }
+   },
+   "reply": {
+    "result": {
+     "content": [
+      {
+       "type": "text",
+       "text": "ciao"
+      }
+     ]
+    }
+   },
+   "delivered": {
+    "jsonrpc": "2.0",
+    "id": 7,
+    "result": {
+     "content": [
+      {
+       "type": "text",
+       "text": "ciao"
+      }
+     ],
+     "resultType": "complete"
+    }
+   }
+  },
+  {
+   "name": "strumento senza content: elenco vuoto",
+   "server": "github",
+   "request": {
+    "jsonrpc": "2.0",
+    "id": 7,
+    "method": "tools/call",
+    "params": {
+     "name": "search_issues",
+     "_meta": {
+      "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+      "io.modelcontextprotocol/clientCapabilities": {}
+     }
+    }
+   },
+   "reply": {
+    "result": {
+     "resultType": "complete",
+     "structuredContent": [
+      1
+     ]
+    }
+   },
+   "delivered": {
+    "jsonrpc": "2.0",
+    "id": 7,
+    "result": {
+     "structuredContent": [
+      1
+     ],
+     "content": [],
+     "resultType": "complete"
+    }
+   }
+  },
+  {
+   "name": "content che non è un elenco",
+   "server": "github",
+   "request": {
+    "jsonrpc": "2.0",
+    "id": 7,
+    "method": "tools/call",
+    "params": {
+     "name": "search_issues",
+     "_meta": {
+      "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+      "io.modelcontextprotocol/clientCapabilities": {}
+     }
+    }
+   },
+   "reply": {
+    "result": {
+     "resultType": "complete",
+     "content": "ciao"
+    }
+   },
+   "delivered": "server_invalid_response"
+  },
+  {
+   "name": "resultType sconosciuto",
+   "server": "github",
+   "request": {
+    "jsonrpc": "2.0",
+    "id": 7,
+    "method": "tools/call",
+    "params": {
+     "name": "search_issues",
+     "_meta": {
+      "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+      "io.modelcontextprotocol/clientCapabilities": {}
+     }
+    }
+   },
+   "reply": {
+    "result": {
+     "resultType": "task",
+     "content": [
+      {
+       "type": "text",
+       "text": "ciao"
+      }
+     ]
+    }
+   },
+   "delivered": "server_invalid_response"
+  },
+  {
+   "name": "resultType di un server vecchio: non vuol dire niente",
+   "server": "wiki",
+   "request": {
+    "jsonrpc": "2.0",
+    "id": 7,
+    "method": "tools/call",
+    "params": {
+     "name": "search_issues",
+     "_meta": {
+      "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+      "io.modelcontextprotocol/clientCapabilities": {}
+     }
+    }
+   },
+   "reply": {
+    "result": {
+     "resultType": "input_required",
+     "content": [
+      {
+       "type": "text",
+       "text": "ciao"
+      }
+     ]
+    }
+   },
+   "delivered": {
+    "jsonrpc": "2.0",
+    "id": 7,
+    "result": {
+     "content": [
+      {
+       "type": "text",
+       "text": "ciao"
+      }
+     ],
+     "resultType": "complete"
+    }
+   }
+  },
+  {
+   "name": "risorsa: la cache resta di chi chiama",
+   "server": "github",
+   "request": {
+    "jsonrpc": "2.0",
+    "id": 7,
+    "method": "resources/read",
+    "params": {
+     "uri": "file:///docs/README.md",
+     "_meta": {
+      "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+      "io.modelcontextprotocol/clientCapabilities": {}
+     }
+    }
+   },
+   "reply": {
+    "result": {
+     "resultType": "complete",
+     "contents": [
+      {
+       "uri": "file:///docs/README.md",
+       "text": "ciao"
+      }
+     ],
+     "ttlMs": 5000,
+     "cacheScope": "public"
+    }
+   },
+   "delivered": {
+    "jsonrpc": "2.0",
+    "id": 7,
+    "result": {
+     "contents": [
+      {
+       "uri": "file:///docs/README.md",
+       "text": "ciao"
+      }
+     ],
+     "ttlMs": 5000,
+     "cacheScope": "private",
+     "resultType": "complete"
+    }
+   }
+  },
+  {
+   "name": "risorsa senza durata",
+   "server": "github",
+   "request": {
+    "jsonrpc": "2.0",
+    "id": 7,
+    "method": "resources/read",
+    "params": {
+     "uri": "file:///docs/README.md",
+     "_meta": {
+      "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+      "io.modelcontextprotocol/clientCapabilities": {}
+     }
+    }
+   },
+   "reply": {
+    "result": {
+     "resultType": "complete",
+     "contents": [
+      {
+       "uri": "file:///docs/README.md",
+       "text": "ciao"
+      }
+     ]
+    }
+   },
+   "delivered": {
+    "jsonrpc": "2.0",
+    "id": 7,
+    "result": {
+     "contents": [
+      {
+       "uri": "file:///docs/README.md",
+       "text": "ciao"
+      }
+     ],
+     "ttlMs": 0,
+     "cacheScope": "private",
+     "resultType": "complete"
+    }
+   }
+  },
+  {
+   "name": "risorsa con una durata sbagliata",
+   "server": "github",
+   "request": {
+    "jsonrpc": "2.0",
+    "id": 7,
+    "method": "resources/read",
+    "params": {
+     "uri": "file:///docs/README.md",
+     "_meta": {
+      "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+      "io.modelcontextprotocol/clientCapabilities": {}
+     }
+    }
+   },
+   "reply": {
+    "result": {
+     "resultType": "complete",
+     "contents": [
+      {
+       "uri": "file:///docs/README.md",
+       "text": "ciao"
+      }
+     ],
+     "ttlMs": -1
+    }
+   },
+   "delivered": {
+    "jsonrpc": "2.0",
+    "id": 7,
+    "result": {
+     "contents": [
+      {
+       "uri": "file:///docs/README.md",
+       "text": "ciao"
+      }
+     ],
+     "ttlMs": 0,
+     "cacheScope": "private",
+     "resultType": "complete"
+    }
+   }
+  },
+  {
+   "name": "risorsa a un client vecchio",
+   "server": "github",
+   "request": {
+    "jsonrpc": "2.0",
+    "id": 7,
+    "method": "resources/read",
+    "params": {
+     "uri": "file:///docs/README.md"
+    }
+   },
+   "reply": {
+    "result": {
+     "resultType": "complete",
+     "contents": [
+      {
+       "uri": "file:///docs/README.md",
+       "text": "ciao"
+      }
+     ],
+     "ttlMs": 5000,
+     "cacheScope": "public"
+    }
+   },
+   "delivered": {
+    "jsonrpc": "2.0",
+    "id": 7,
+    "result": {
+     "contents": [
+      {
+       "uri": "file:///docs/README.md",
+       "text": "ciao"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "name": "risorsa senza contents",
+   "server": "github",
+   "request": {
+    "jsonrpc": "2.0",
+    "id": 7,
+    "method": "resources/read",
+    "params": {
+     "uri": "file:///docs/README.md",
+     "_meta": {
+      "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+      "io.modelcontextprotocol/clientCapabilities": {}
+     }
+    }
+   },
+   "reply": {
+    "result": {
+     "resultType": "complete"
+    }
+   },
+   "delivered": "server_invalid_response"
+  },
+  {
+   "name": "prompt",
+   "server": "github",
+   "request": {
+    "jsonrpc": "2.0",
+    "id": 7,
+    "method": "prompts/get",
+    "params": {
+     "name": "review",
+     "arguments": {
+      "diff": "x"
+     },
+     "_meta": {
+      "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+      "io.modelcontextprotocol/clientCapabilities": {}
+     }
+    }
+   },
+   "reply": {
+    "result": {
+     "resultType": "complete",
+     "description": "d",
+     "messages": [
+      {
+       "role": "user",
+       "content": {
+        "type": "text",
+        "text": "ciao"
+       }
+      }
+     ]
+    }
+   },
+   "delivered": {
+    "jsonrpc": "2.0",
+    "id": 7,
+    "result": {
+     "description": "d",
+     "messages": [
+      {
+       "role": "user",
+       "content": {
+        "type": "text",
+        "text": "ciao"
+       }
+      }
+     ],
+     "resultType": "complete"
+    }
+   }
+  },
+  {
+   "name": "prompt senza messages",
+   "server": "github",
+   "request": {
+    "jsonrpc": "2.0",
+    "id": 7,
+    "method": "prompts/get",
+    "params": {
+     "name": "review",
+     "_meta": {
+      "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+      "io.modelcontextprotocol/clientCapabilities": {}
+     }
+    }
+   },
+   "reply": {
+    "result": {
+     "resultType": "complete",
+     "description": "d"
+    }
+   },
+   "delivered": "server_invalid_response"
+  },
+  {
+   "name": "domanda alla persona",
+   "server": "github",
+   "request": {
+    "jsonrpc": "2.0",
+    "id": 7,
+    "method": "tools/call",
+    "params": {
+     "name": "search_issues",
+     "_meta": {
+      "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+      "io.modelcontextprotocol/clientCapabilities": {
+       "elicitation": {
+        "form": {}
+       }
+      }
+     }
+    }
+   },
+   "reply": {
+    "result": {
+     "resultType": "input_required",
+     "inputRequests": {
+      "nome": {
+       "method": "elicitation/create",
+       "params": {
+        "mode": "form",
+        "message": "Come ti chiami?",
+        "requestedSchema": {
+         "type": "object",
+         "properties": {}
+        }
+       }
+      }
+     },
+     "requestState": "s1",
+     "_meta": {}
+    }
+   },
+   "delivered": {
+    "jsonrpc": "2.0",
+    "id": 7,
+    "result": {
+     "inputRequests": {
+      "nome": {
+       "method": "elicitation/create",
+       "params": {
+        "mode": "form",
+        "message": "Come ti chiami?",
+        "requestedSchema": {
+         "type": "object",
+         "properties": {}
+        }
+       }
+      }
+     },
+     "requestState": "s1",
+     "resultType": "input_required"
+    }
+   }
+  },
+  {
+   "name": "solo lo stato, da ripetere",
+   "server": "github",
+   "request": {
+    "jsonrpc": "2.0",
+    "id": 7,
+    "method": "tools/call",
+    "params": {
+     "name": "search_issues",
+     "_meta": {
+      "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+      "io.modelcontextprotocol/clientCapabilities": {
+       "elicitation": {
+        "form": {}
+       }
+      }
+     }
+    }
+   },
+   "reply": {
+    "result": {
+     "resultType": "input_required",
+     "requestState": "s1"
+    }
+   },
+   "delivered": {
+    "jsonrpc": "2.0",
+    "id": 7,
+    "result": {
+     "requestState": "s1",
+     "resultType": "input_required"
+    }
+   }
+  },
+  {
+   "name": "domanda a un client che non l'ha dichiarata",
+   "server": "github",
+   "request": {
+    "jsonrpc": "2.0",
+    "id": 7,
+    "method": "tools/call",
+    "params": {
+     "name": "search_issues",
+     "_meta": {
+      "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+      "io.modelcontextprotocol/clientCapabilities": {}
+     }
+    }
+   },
+   "reply": {
+    "result": {
+     "resultType": "input_required",
+     "inputRequests": {
+      "nome": {
+       "method": "elicitation/create",
+       "params": {
+        "mode": "form",
+        "message": "Come ti chiami?",
+        "requestedSchema": {
+         "type": "object",
+         "properties": {}
+        }
+       }
+      }
+     }
+    }
+   },
+   "delivered": "input_not_allowed"
+  },
+  {
+   "name": "domanda a un client vecchio",
+   "server": "github",
+   "request": {
+    "jsonrpc": "2.0",
+    "id": 7,
+    "method": "tools/call",
+    "params": {
+     "name": "search_issues"
+    }
+   },
+   "reply": {
+    "result": {
+     "resultType": "input_required",
+     "inputRequests": {
+      "nome": {
+       "method": "elicitation/create",
+       "params": {
+        "mode": "form",
+        "message": "Come ti chiami?",
+        "requestedSchema": {
+         "type": "object",
+         "properties": {}
+        }
+       }
+      }
+     }
+    }
+   },
+   "delivered": "input_not_allowed"
+  },
+  {
+   "name": "domanda che non è per la persona",
+   "server": "github",
+   "request": {
+    "jsonrpc": "2.0",
+    "id": 7,
+    "method": "tools/call",
+    "params": {
+     "name": "search_issues",
+     "_meta": {
+      "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+      "io.modelcontextprotocol/clientCapabilities": {
+       "elicitation": {
+        "form": {}
+       }
+      }
+     }
+    }
+   },
+   "reply": {
+    "result": {
+     "resultType": "input_required",
+     "inputRequests": {
+      "nome": {
+       "method": "elicitation/create",
+       "params": {
+        "mode": "form",
+        "message": "Come ti chiami?",
+        "requestedSchema": {
+         "type": "object",
+         "properties": {}
+        }
+       }
+      },
+      "modello": {
+       "method": "sampling/createMessage",
+       "params": {}
+      }
+     }
+    }
+   },
+   "delivered": "input_not_allowed"
+  },
+  {
+   "name": "domanda senza domande né stato",
+   "server": "github",
+   "request": {
+    "jsonrpc": "2.0",
+    "id": 7,
+    "method": "tools/call",
+    "params": {
+     "name": "search_issues",
+     "_meta": {
+      "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+      "io.modelcontextprotocol/clientCapabilities": {
+       "elicitation": {
+        "form": {}
+       }
+      }
+     }
+    }
+   },
+   "reply": {
+    "result": {
+     "resultType": "input_required"
+    }
+   },
+   "delivered": "server_invalid_response"
+  },
+  {
+   "name": "domande che non sono un oggetto",
+   "server": "github",
+   "request": {
+    "jsonrpc": "2.0",
+    "id": 7,
+    "method": "tools/call",
+    "params": {
+     "name": "search_issues",
+     "_meta": {
+      "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+      "io.modelcontextprotocol/clientCapabilities": {
+       "elicitation": {
+        "form": {}
+       }
+      }
+     }
+    }
+   },
+   "reply": {
+    "result": {
+     "resultType": "input_required",
+     "inputRequests": []
+    }
+   },
+   "delivered": "server_invalid_response"
+  },
+  {
+   "name": "errore del server: senza data",
+   "server": "github",
+   "request": {
+    "jsonrpc": "2.0",
+    "id": 7,
+    "method": "tools/call",
+    "params": {
+     "name": "search_issues",
+     "_meta": {
+      "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+      "io.modelcontextprotocol/clientCapabilities": {}
+     }
+    }
+   },
+   "reply": {
+    "error": {
+     "code": -32602,
+     "message": "testo del server",
+     "data": {
+      "x": 1
+     }
+    }
+   },
+   "delivered": {
+    "jsonrpc": "2.0",
+    "id": 7,
+    "error": {
+     "code": -32602,
+     "message": "testo del server"
+    }
+   }
+  },
+  {
+   "name": "errore di un server vecchio",
+   "server": "wiki",
+   "request": {
+    "jsonrpc": "2.0",
+    "id": 7,
+    "method": "tools/call",
+    "params": {
+     "name": "search_issues"
+    }
+   },
+   "reply": {
+    "error": {
+     "code": -32002,
+     "message": "testo del server"
+    }
+   },
+   "delivered": {
+    "jsonrpc": "2.0",
+    "id": 7,
+    "error": {
+     "code": -32002,
+     "message": "testo del server"
+    }
+   }
+  },
+  {
+   "name": "errore che parla del gateway",
+   "server": "github",
+   "request": {
+    "jsonrpc": "2.0",
+    "id": 7,
+    "method": "tools/call",
+    "params": {
+     "name": "search_issues",
+     "_meta": {
+      "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+      "io.modelcontextprotocol/clientCapabilities": {}
+     }
+    }
+   },
+   "reply": {
+    "error": {
+     "code": -32020,
+     "message": "testo del server"
+    }
+   },
+   "delivered": "server_invalid_response"
+  },
+  {
+   "name": "ultimo codice che parla del gateway",
+   "server": "github",
+   "request": {
+    "jsonrpc": "2.0",
+    "id": 7,
+    "method": "tools/call",
+    "params": {
+     "name": "search_issues",
+     "_meta": {
+      "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+      "io.modelcontextprotocol/clientCapabilities": {}
+     }
+    }
+   },
+   "reply": {
+    "error": {
+     "code": -32099,
+     "message": "testo del server"
+    }
+   },
+   "delivered": "server_invalid_response"
+  },
+  {
+   "name": "primo codice fuori dall'intervallo",
+   "server": "github",
+   "request": {
+    "jsonrpc": "2.0",
+    "id": 7,
+    "method": "tools/call",
+    "params": {
+     "name": "search_issues",
+     "_meta": {
+      "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+      "io.modelcontextprotocol/clientCapabilities": {}
+     }
+    }
+   },
+   "reply": {
+    "error": {
+     "code": -32019,
+     "message": "testo del server"
+    }
+   },
+   "delivered": {
+    "jsonrpc": "2.0",
+    "id": 7,
+    "error": {
+     "code": -32019,
+     "message": "testo del server"
+    }
+   }
+  }
+ ],
+ "stops": [
+  {
+   "name": "strumento, client nuovo",
+   "request": {
+    "jsonrpc": "2.0",
+    "id": 7,
+    "method": "tools/call",
+    "params": {
+     "name": "search_issues",
+     "_meta": {
+      "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+      "io.modelcontextprotocol/clientCapabilities": {}
+     }
+    }
+   },
+   "code": "server_unavailable",
+   "text": "The server does not answer.",
+   "delivered": {
+    "jsonrpc": "2.0",
+    "id": 7,
+    "result": {
+     "content": [
+      {
+       "type": "text",
+       "text": "[gateway] The server does not answer."
+      }
+     ],
+     "isError": true,
+     "resultType": "complete"
+    }
+   }
+  },
+  {
+   "name": "strumento, client vecchio",
+   "request": {
+    "jsonrpc": "2.0",
+    "id": 7,
+    "method": "tools/call",
+    "params": {
+     "name": "search_issues"
+    }
+   },
+   "code": "server_unavailable",
+   "text": "The server does not answer.",
+   "delivered": {
+    "jsonrpc": "2.0",
+    "id": 7,
+    "result": {
+     "content": [
+      {
+       "type": "text",
+       "text": "[gateway] The server does not answer."
+      }
+     ],
+     "isError": true
+    }
+   }
+  },
+  {
+   "name": "risorsa",
+   "request": {
+    "jsonrpc": "2.0",
+    "id": "x",
+    "method": "resources/read",
+    "params": {
+     "uri": "file:///docs/README.md",
+     "_meta": {
+      "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+      "io.modelcontextprotocol/clientCapabilities": {}
+     }
+    }
+   },
+   "code": "timeout",
+   "text": "The server does not answer.",
+   "delivered": {
+    "jsonrpc": "2.0",
+    "id": "x",
+    "error": {
+     "code": 50401,
+     "message": "[gateway] The server does not answer.",
+     "data": {
+      "code": "timeout"
+     }
+    }
+   }
+  },
+  {
+   "name": "prompt",
+   "request": {
+    "jsonrpc": "2.0",
+    "id": 7,
+    "method": "prompts/get",
+    "params": {
+     "name": "review"
+    }
+   },
+   "code": "input_not_allowed",
+   "text": "The server does not answer.",
+   "delivered": {
+    "jsonrpc": "2.0",
+    "id": 7,
+    "error": {
+     "code": 50205,
+     "message": "[gateway] The server does not answer.",
+     "data": {
+      "code": "input_not_allowed"
      }
     }
    }

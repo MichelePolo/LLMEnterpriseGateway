@@ -76,7 +76,7 @@ pub struct Call {
     /// Answers of the person and state of the server, when the call follows a question.
     pub input_responses: Option<Value>,
     pub request_state: Option<Value>,
-    /// The `elicitation` capability as the client declared it.
+    /// The `elicitation` capability of the client: only the ways it knows to ask, each empty.
     pub elicitation: Option<Value>,
     pub progress_token: Option<Value>,
 }
@@ -181,6 +181,9 @@ pub fn answer(
         request.legacy(declared.as_deref())
     }
 }
+
+/// Longest `progressToken`, in bytes.
+const MAX_TOKEN: usize = 256;
 
 const META_VERSION: &str = "protocolVersion";
 const META_CAPABILITIES: &str = "clientCapabilities";
@@ -411,6 +414,12 @@ impl<'a> Request<'a> {
                 );
             }
         };
+        let progress_token = self.meta.get("progressToken").cloned();
+        if !progress_token.as_ref().is_none_or(is_token) {
+            let text =
+                "Invalid params: progressToken must be an integer or a string of at most 256 bytes";
+            return refuse(bad, id, -32602, text);
+        }
         if let Element::Tool(tool) = element {
             let none = Map::new();
             let arguments = arguments.as_ref().unwrap_or(&none);
@@ -452,9 +461,29 @@ impl<'a> Request<'a> {
             elicitation: self
                 .meta(META_CAPABILITIES)
                 .and_then(|c| c.get("elicitation"))
-                .cloned(),
-            progress_token: self.meta.get("progressToken").cloned(),
+                .and_then(ways_to_ask),
+            progress_token,
         }))
+    }
+}
+
+/// The capability goes to the server, and no content rule reads it: of what the client wrote
+/// only the names of the protocol stay.
+fn ways_to_ask(declared: &Value) -> Option<Value> {
+    let declared = declared.as_object()?;
+    let known = ["form", "url"].into_iter();
+    let known = known.filter(|way| declared.contains_key(*way));
+    Some(Value::Object(
+        known.map(|way| (way.into(), json!({}))).collect(),
+    ))
+}
+
+/// The token comes back in every notification: a long one would cost as many copies as the
+/// server likes.
+fn is_token(token: &Value) -> bool {
+    match token {
+        Value::String(token) => token.len() <= MAX_TOKEN,
+        token => token.is_i64() || token.is_u64(),
     }
 }
 

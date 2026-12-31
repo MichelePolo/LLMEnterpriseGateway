@@ -5,13 +5,14 @@
 use std::time::{Duration, Instant};
 
 use lgw_egress::{AllowEntry, Refusal};
-use lgw_mcp::{Kind, META, Protocol, initialize, keep, own_request};
+use lgw_mcp::{Kind, META, Protocol, keep, own_request};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
 use crate::VERSION;
+use crate::handshake::{Found, Legacy, discover, found};
 use crate::request::ReadRequest;
-use crate::transport::{Failure, Reply, SESSION, Upstream, unexpected};
+use crate::transport::{Failure, Upstream, unexpected};
 
 /// Most elements of a reading, and the most their definitions weigh.
 pub const MAX_ELEMENTS: usize = 1000;
@@ -26,12 +27,8 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 /// Timeout of one message, and of the whole reading.
 const CALL_TIMEOUT: Duration = Duration::from_secs(10);
 const TOTAL_TIMEOUT: Duration = Duration::from_secs(30);
-const CLOSE_TIMEOUT: Duration = Duration::from_secs(2);
 
 const METHOD_NOT_FOUND: i64 = -32601;
-const UNSUPPORTED_VERSION: i64 = -32022;
-/// The other errors that only a server of the new protocol gives.
-const NEW_ERRORS: [i64; 2] = [-32020, -32021];
 
 /// Failure codes of `McpReadOutcome.error.code`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -179,6 +176,10 @@ fn explain(failure: Failure, credential: bool) -> OutcomeError {
             ErrorCode::UnexpectedResponse,
             format!("Unexpected response: HTTP status {status}."),
         ),
+        Failure::Broken => (
+            ErrorCode::UnexpectedResponse,
+            "Unexpected response: the connection broke.".into(),
+        ),
         Failure::TooLarge => (
             ErrorCode::UnexpectedResponse,
             "Unexpected response: larger than 8 MiB.".into(),
@@ -207,10 +208,8 @@ impl ReadRequest {
             }
         };
         let read = tokio::time::timeout(TOTAL_TIMEOUT, reader.read()).await;
-        if reader.session.is_some() {
-            let headers = reader.legacy_headers();
-            let close = reader.server.close(&headers);
-            let _ = tokio::time::timeout(CLOSE_TIMEOUT, close).await;
+        if let Some(legacy) = &reader.legacy {
+            legacy.close(&reader.server).await;
         }
         let mut outcome = match read.unwrap_or(Err(Failure::Timeout)) {
             Ok(()) => Outcome {
@@ -248,7 +247,6 @@ impl ReadRequest {
         Ok(Reader {
             server: Upstream::new(client, &self.url, header, self.credential.as_deref())?,
             legacy: None,
-            session: None,
             latency_ms: None,
             outcome: Outcome::default(),
             bytes: 0,
@@ -258,60 +256,13 @@ impl ReadRequest {
 
 struct Reader {
     server: Upstream,
-    /// The version agreed with a server of the older protocol.
-    legacy: Option<Protocol>,
-    session: Option<String>,
+    /// The handshake with a server of the older protocol.
+    legacy: Option<Legacy>,
     /// Time of the first answer.
     latency_ms: Option<u64>,
     outcome: Outcome,
     /// Weight of the definitions kept.
     bytes: usize,
-}
-
-/// What `server/discover` says of the server.
-#[derive(Debug, PartialEq)]
-enum Found {
-    New(Map<String, Value>),
-    /// Of the older protocol, as far as one can tell: `initialize` decides.
-    Older,
-}
-
-fn versions(list: Option<&Value>) -> Option<Vec<&str>> {
-    let list = list?.as_array()?;
-    Some(list.iter().filter_map(Value::as_str).collect())
-}
-
-/// A server that names its versions is believed; one that fails otherwise than as the new
-/// protocol says is an older one.
-fn found(reply: Result<Reply, Failure>) -> Result<Found, Failure> {
-    let older = |versions: &[&str]| {
-        let mut known = versions.iter().filter_map(|v| Protocol::parse(v));
-        match known.any(Protocol::is_legacy) {
-            true => Ok(Found::Older),
-            false => Err(unexpected("no protocol version in common")),
-        }
-    };
-    let result = match reply {
-        Ok(reply) => reply.result,
-        Err(Failure::Status(_) | Failure::Unexpected(_)) => return Ok(Found::Older),
-        Err(failure) => return Err(failure),
-    };
-    match result {
-        Ok(result) => match versions(result.get("supportedVersions")) {
-            Some(v) if v.contains(&Protocol::V2026_07_28.as_str()) => Ok(Found::New(result)),
-            Some(v) => older(&v),
-            None => Ok(Found::Older),
-        },
-        Err(error) if error.code == UNSUPPORTED_VERSION => {
-            let supported = error.data.as_ref().and_then(|d| d.get("supported"));
-            older(&versions(supported).unwrap_or_default())
-        }
-        Err(error) if NEW_ERRORS.contains(&error.code) => Err(unexpected(&format!(
-            "error {} to server/discover",
-            error.code
-        ))),
-        Err(_) => Ok(Found::Older),
-    }
 }
 
 fn cut(text: &str, max: usize) -> String {
@@ -321,11 +272,7 @@ fn cut(text: &str, max: usize) -> String {
 impl Reader {
     async fn read(&mut self) -> Result<(), Failure> {
         let started = Instant::now();
-        let discover = own_request("server/discover", Map::new(), VERSION);
-        let reply = self
-            .server
-            .request(&discover.headers, &discover.body, MAX_ANSWER, false)
-            .await;
+        let reply = discover(&self.server, MAX_ANSWER).await;
         if !matches!(&reply, Err(Failure::Timeout | Failure::Unreachable)) {
             self.latency_ms = Some(started.elapsed().as_millis() as u64);
         }
@@ -339,12 +286,15 @@ impl Reader {
                 (hello, info)
             }
             Found::Older => {
-                let hello = self.initialize().await?;
+                let legacy = self.legacy.insert(Legacy::default());
+                let hello = legacy.open(&self.server, MAX_ANSWER).await?;
+                self.outcome.protocol = legacy.version;
                 let info = hello.get("serverInfo").cloned();
                 (hello, info)
             }
         };
-        self.outcome.session = Some(self.session.is_some());
+        let session = self.legacy.as_ref().and_then(|l| l.session.as_ref());
+        self.outcome.session = Some(session.is_some());
         let text = |name: &str| {
             let value = info.as_ref()?.get(name)?.as_str()?;
             Some(cut(value, MAX_INFO))
@@ -385,38 +335,6 @@ impl Reader {
         Ok(())
     }
 
-    /// The handshake of the older protocol.
-    async fn initialize(&mut self) -> Result<Map<String, Value>, Failure> {
-        let reply = self
-            .server
-            .request(&[], &initialize(VERSION), MAX_ANSWER, true)
-            .await?;
-        self.session = reply.session;
-        let hello = reply
-            .result
-            .map_err(|e| unexpected(&format!("error {} to initialize", e.code)))?;
-        let version = hello.get("protocolVersion").and_then(Value::as_str);
-        let version = version
-            .and_then(Protocol::parse)
-            .filter(|p| p.is_legacy())
-            .ok_or_else(|| unexpected("a protocol version the gateway does not speak"))?;
-        self.legacy = Some(version);
-        self.outcome.protocol = Some(version);
-        let ready = json!({"jsonrpc": "2.0", "method": "notifications/initialized"});
-        self.server
-            .post(&self.legacy_headers(), &ready, MAX_ANSWER)
-            .await?;
-        Ok(hello)
-    }
-
-    fn legacy_headers(&self) -> Vec<(String, String)> {
-        let version = self
-            .legacy
-            .map(|v| ("mcp-protocol-version".to_string(), v.as_str().to_string()));
-        let session = self.session.clone().map(|s| (SESSION.to_string(), s));
-        version.into_iter().chain(session).collect()
-    }
-
     /// Reads every page of a list; false when a limit stopped it.
     async fn list(&mut self, method: &str, member: &str, kind: Kind) -> Result<bool, Failure> {
         let mut cursor: Option<Value> = None;
@@ -425,13 +343,13 @@ impl Reader {
                 .iter()
                 .map(|c| ("cursor".into(), c.clone()))
                 .collect();
-            let (headers, body) = match self.legacy {
+            let (headers, body) = match &self.legacy {
                 None => {
                     let own = own_request(method, params, VERSION);
                     (own.headers, own.body)
                 }
-                Some(_) => (
-                    self.legacy_headers(),
+                Some(legacy) => (
+                    legacy.headers(),
                     json!({"jsonrpc": "2.0", "id": 1, "method": method, "params": params}),
                 ),
             };

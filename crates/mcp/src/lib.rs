@@ -2,8 +2,8 @@
 //!
 //! A registered server is a [`Server`] of the snapshot, with the definitions an
 //! administrator approved. The node answers handshakes and lists from it, and [`answer`]
-//! says which calls go to the server; [`outbound`] builds what the server receives. The
-//! control plane uses [`problem`] to say what can be approved. The reference is
+//! says which calls go to the server; [`outbound`] builds what the server receives and
+//! [`deliver`] what the client gets of its answer. The control plane uses [`problem`] to say what can be approved. The reference is
 //! `spec/tools/mcp.py`: both give the same answer for every vector in
 //! `spec/fixtures/mcp/0.1/vectors.json`.
 
@@ -12,6 +12,7 @@ mod answer;
 mod catalog;
 mod header;
 mod outbound;
+mod reply;
 
 pub use address::{Template, admits};
 pub use answer::{Answer, Call, Era, Operation, answer};
@@ -21,7 +22,8 @@ pub use catalog::{
     valid_server_name,
 };
 pub use header::{decode, encode, may_carry_credential, parameter_headers};
-pub use outbound::{Outbound, call_params, initialize, outbound, own_request};
+pub use outbound::{Outbound, call_params, initialize, legacy_request, outbound, own_request};
+pub use reply::{Delivery, Stop, deliver};
 
 /// Prefix of the `_meta` members reserved by the protocol.
 pub const META: &str = "io.modelcontextprotocol/";

@@ -81,14 +81,19 @@ impl HttpClients {
         url: &str,
         family: ProviderFamily,
     ) -> Result<reqwest::Client, CanonicalError> {
+        self.checked(connect_ms, url).map_err(|r| match r {
+            Refusal::Denied(why) => egress_denied(&why, family),
+            Refusal::Invalid(_) | Refusal::Unresolved(_) => invalid_address(family),
+        })
+    }
+
+    /// The same, for a server that is not a provider.
+    pub fn checked(&self, connect_ms: u64, url: &str) -> Result<reqwest::Client, Refusal> {
         let Some(rules) = &self.rules else {
             return Ok(self.get(connect_ms));
         };
-        let parsed = reqwest::Url::parse(url).map_err(|_| invalid_address(family))?;
-        let port = rules.check_url(&parsed).map_err(|r| match r {
-            Refusal::Denied(why) => egress_denied(&why, family),
-            Refusal::Invalid(_) | Refusal::Unresolved(_) => invalid_address(family),
-        })?;
+        let parsed = reqwest::Url::parse(url).map_err(|_| Refusal::Invalid("not a valid URL"))?;
+        let port = rules.check_url(&parsed)?;
         Ok(self.cached(connect_ms, port, true))
     }
 

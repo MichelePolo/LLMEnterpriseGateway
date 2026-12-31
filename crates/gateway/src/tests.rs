@@ -15,6 +15,7 @@ use tower::ServiceExt;
 use super::*;
 
 mod guardrails;
+mod mcp;
 
 const KEY: &str = "lgw_test_key_value";
 

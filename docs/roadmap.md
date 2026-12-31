@@ -2148,7 +2148,7 @@ strumenti senza applicare i guardrail darebbe una sicurezza finta.
    0.3: cambiarlo senza il doppio controllo renderebbe non valide policy già scritte. Fatto;
 3. il piano di controllo: server, credenziali, catalogo, snapshot, ledger. Fatto;
 4. la lettura del catalogo da un nodo, su richiesta e una volta al giorno. Fatto;
-5. il nodo: elenchi e chiamate;
+5. il nodo: elenchi e chiamate. Fatto;
 6. il nodo: guardrail, limiti ed eventi;
 7. console, guida e `lgw client`;
 8. la prova del criterio di uscita: in CI con un server finto, e con Claude Code e Codex veri.

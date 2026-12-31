@@ -27,6 +27,8 @@ pub enum Failure {
     /// `401` or `403`.
     Unauthorized,
     Egress(String),
+    /// The connection ended before the answer did.
+    Broken,
     /// Another HTTP error, without an error of the protocol in the body.
     Status(u16),
     /// An answer over the limit of the caller.
@@ -46,7 +48,7 @@ fn classify(e: &reqwest::Error) -> Failure {
         return Failure::Timeout;
     }
     if !e.is_connect() {
-        return unexpected("the connection broke");
+        return Failure::Broken;
     }
     let mut source = std::error::Error::source(e);
     while let Some(s) = source {
@@ -77,6 +79,8 @@ pub type Answer = Result<Map<String, Value>, RpcError>;
 pub struct Reply {
     /// Session assigned with this answer.
     pub session: Option<String>,
+    /// HTTP status.
+    pub status: u16,
     pub result: Answer,
 }
 
@@ -114,6 +118,11 @@ impl Upstream {
             url: url.to_string(),
             credential,
         })
+    }
+
+    /// Whether the two are the same address with the same credential.
+    pub fn same_as(&self, other: &Self) -> bool {
+        self.url == other.url && self.credential == other.credential
     }
 
     pub fn has_credential(&self) -> bool {
@@ -178,11 +187,34 @@ impl Upstream {
         max: usize,
         legacy: bool,
     ) -> Result<Reply, Failure> {
+        self.exchange(headers, body, max, legacy, &mut |_| ()).await
+    }
+
+    /// The same, with the notifications of progress of this request: `progress` receives
+    /// their `params`.
+    pub async fn exchange(
+        &self,
+        headers: &[(String, String)],
+        body: &Value,
+        max: usize,
+        legacy: bool,
+        progress: &mut (dyn FnMut(&Map<String, Value>) + Send),
+    ) -> Result<Reply, Failure> {
+        let token = body.pointer("/params/_meta/progressToken");
         let mut answers = self.post(headers, body, max).await?;
         while let Some(message) = answers.next().await? {
             if let Some(result) = answer_to(&body["id"], &message) {
-                let session = answers.session;
-                return Ok(Reply { session, result });
+                return Ok(Reply {
+                    session: answers.session,
+                    status: answers.status,
+                    result,
+                });
+            }
+            if let Some(params) = message["params"].as_object()
+                && message["method"] == "notifications/progress"
+                && token.is_some_and(|t| params.get("progressToken") == Some(t))
+            {
+                progress(params);
             }
             if legacy && let Some(answer) = refusal(&message) {
                 // The server decides what to do without it.

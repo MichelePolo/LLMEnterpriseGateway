@@ -25,6 +25,7 @@ lgw-adapter-bifrost.workspace = true
 lgw-adapter-openai-compatible.workspace = true
 lgw-adapter-common.workspace = true
 lgw-egress.workspace = true
+lgw-mcp.workspace = true
 lgw-mcp-client.workspace = true
 lgw-provider-probe.workspace = true
 anyhow.workspace = true

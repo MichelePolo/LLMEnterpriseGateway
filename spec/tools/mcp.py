@@ -11,6 +11,8 @@ spec/fixtures/mcp/0.1/vectors.json, which spec/tools/validate_documents.py repla
                                      -> (status, body) of what the node answers without
                                         calling the server; FORWARD when it would call it
   outbound(server, body)             -> what the node sends to a server of the new protocol
+  deliver(server, body, reply)       -> the message for the client, or the code of the stop
+  stopped(body, code, text)          -> the message for the client of a stopped call
 
 `server` is an entry of `mcp_servers` of the snapshot; `forbidden` holds the names and the
 decoded addresses that the policies and the guardrails take away from the key.
@@ -37,6 +39,11 @@ LISTS = {
     "prompts/list": ("prompts", "prompts", "name"),
 }
 CALLS = {"tools/call": "name", "resources/read": "uri", "prompts/get": "name"}
+# The member a result must have.
+CONTENT = {"tools/call": "content", "resources/read": "contents", "prompts/get": "messages"}
+STOPS = {"guardrail_blocked": 40001, "rate_limited": 42901, "server_unavailable": 50201,
+         "server_unauthorized": 50202, "server_invalid_response": 50203, "response_too_large": 50204,
+         "input_not_allowed": 50205, "timeout": 50401}
 
 
 # --------------------------------------------------------------------------- addresses
@@ -362,6 +369,18 @@ def answer(server, http_method, headers, body, forbidden=()):
     return legacy(server, version, id, method, params)
 
 
+BAD_TOKEN = "Invalid params: progressToken must be an integer or a string of at most 256 bytes"
+
+
+def token_ok(meta):
+    """The token of the client comes back in every notification: a long one would cost as many
+    copies as the server likes."""
+    token = meta.get("progressToken", 0)
+    if isinstance(token, str):
+        return len(token.encode()) <= 256
+    return isinstance(token, int) and not isinstance(token, bool)
+
+
 def modern(server, headers, id, method, params, meta):
     def mismatch(name):
         return error(400, -32020, f"Header mismatch: {name} is missing or differs from the body", id)
@@ -393,6 +412,8 @@ def modern(server, headers, id, method, params, meta):
     item = find(server, method, params)
     if item is None:
         return unknown(id, method, -32602)
+    if not token_ok(meta):
+        return error(400, -32602, BAD_TOKEN, id)
     if method == "tools/call":
         arguments = params.get("arguments") or {}
         expected = parameter_headers(item["inputSchema"], arguments)
@@ -429,6 +450,8 @@ def legacy(server, version, id, method, params):
     item = find(server, method, params)
     if item is None:
         return unknown(id, method, -32002 if method == "resources/read" else -32602)
+    if not token_ok(params["_meta"] if isinstance(params.get("_meta"), dict) else {}):
+        return error(200, -32602, BAD_TOKEN, id)
     # These clients do not send the headers: the node computes them for a server that wants them.
     if method == "tools/call" and parameter_headers(item["inputSchema"], params.get("arguments") or {}) is None:
         return error(200, -32602, "Invalid params: an argument does not fit its header", id)
@@ -453,14 +476,22 @@ def listing(server, id, method, params, extra):
 
 
 # ------------------------------------------------------------------- towards the server
+def ways_to_ask(body):
+    """How the client can ask the person: the names of the protocol, and nothing else it wrote."""
+    declared = body["params"].get("_meta", {}).get(META + "clientCapabilities", {}).get("elicitation")
+    if not isinstance(declared, dict):
+        return None
+    return {way: {} for way in ("form", "url") if way in declared}
+
+
 def outbound(server, body):
     """Headers and body of a call the node sends to a server of the new protocol."""
     method, params = body["method"], body["params"]
     key = CALLS[method]
-    declared = params.get("_meta", {}).get(META + "clientCapabilities", {})
-    asks = server.get("elicitation", False) and "elicitation" in declared
+    ways = ways_to_ask(body)
+    asks = server.get("elicitation", False) and ways is not None
     meta = {META + "protocolVersion": MODERN, META + "clientInfo": CLIENT_INFO,
-            META + "clientCapabilities": {"elicitation": declared["elicitation"]} if asks else {}}
+            META + "clientCapabilities": {"elicitation": ways} if asks else {}}
     if "progressToken" in params.get("_meta", {}):
         meta["progressToken"] = 1
     sent = {key: params[key]}
@@ -472,6 +503,64 @@ def outbound(server, body):
     if method == "tools/call":
         headers.update(parameter_headers(find(server, method, params)["inputSchema"], params.get("arguments") or {}))
     return headers, {"jsonrpc": "2.0", "id": 1, "method": method, "params": {**sent, "_meta": meta}}
+
+
+# ------------------------------------------------------------------- towards the client
+def is_modern(body):
+    return META + "protocolVersion" in body["params"].get("_meta", {})
+
+
+def deliver(server, body, reply):
+    """The answer of the server as the client gets it, or a code of STOPS."""
+    method, modern_client = body["method"], is_modern(body)
+    head = {"jsonrpc": "2.0", "id": body["id"]}
+    if "error" in reply:
+        code = reply["error"]["code"]
+        # These speak of the gateway, which is the client of the server.
+        if -32099 <= code <= -32020:
+            return "server_invalid_response"
+        return {**head, "error": {"code": code, "message": reply["error"]["message"]}}
+    result = {k: v for k, v in reply["result"].items() if k != "_meta"}
+    kind = result.pop("resultType", "complete")
+    if server["protocol"] != MODERN:
+        kind = "complete"
+    if kind == "input_required":
+        questions, state = result.get("inputRequests"), result.get("requestState")
+        if not isinstance(questions, (dict, type(None))) or not isinstance(state, (str, type(None))):
+            return "server_invalid_response"
+        if questions is None and state is None:
+            return "server_invalid_response"
+        asks = modern_client and server.get("elicitation", False) and ways_to_ask(body) is not None
+        if not asks or any(not isinstance(q, dict) or q.get("method") != "elicitation/create"
+                           for q in (questions or {}).values()):
+            return "input_not_allowed"
+    elif kind != "complete":
+        return "server_invalid_response"
+    else:
+        if method == "tools/call":
+            result.setdefault("content", [])
+        if not isinstance(result.get(CONTENT[method]), list):
+            return "server_invalid_response"
+    ttl = result.pop("ttlMs", None)
+    cached = result.pop("cacheScope", None) is not None or ttl is not None
+    if modern_client:
+        result["resultType"] = kind
+        if kind == "complete" and (method == "resources/read" or cached):
+            result["ttlMs"] = ttl if is_size(ttl) else 0
+            result["cacheScope"] = "private"
+    return {**head, "result": result}
+
+
+def stopped(body, code, text):
+    """What the client gets of a call the gateway stopped."""
+    head = {"jsonrpc": "2.0", "id": body["id"]}
+    text = f"[gateway] {text}"
+    if body["method"] == "tools/call":
+        result = {"content": [{"type": "text", "text": text}], "isError": True}
+        if is_modern(body):
+            result["resultType"] = "complete"
+        return {**head, "result": result}
+    return {**head, "error": {"code": STOPS[code], "message": text, "data": {"code": code}}}
 
 
 def replay(document):
@@ -502,4 +591,9 @@ def replay(document):
     for v in document["outbound"]:
         headers, body = outbound(document["servers"][v["server"]], v["body"])
         compare("outbound", v["name"], {"headers": headers, "body": body}, v["sent"])
+    for v in document["replies"]:
+        server = document["servers"][v["server"]]
+        compare("replies", v["name"], deliver(server, v["request"], v["reply"]), v["delivered"])
+    for v in document["stops"]:
+        compare("stops", v["name"], stopped(v["request"], v["code"], v["text"]), v["delivered"])
     return found

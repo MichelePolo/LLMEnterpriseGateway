@@ -1,6 +1,7 @@
 # Specifica: gateway MCP
 
-**Stato: contratto 0.1 (fase 9.3), da realizzare**
+**Stato: contratto 0.1 (fase 9.3), in corso: il nodo serve elenchi e chiamate; guardrail, limiti
+ed eventi arrivano con il passo 6**
 ([ADR-0064](../adr/0064-gateway-mcp.md),
 [definizioni](../../spec/schemas/mcp/0.1/vectors.schema.json),
 [implementazione di riferimento](../../spec/tools/mcp.py),
@@ -149,6 +150,11 @@ messaggio JSON-RPC, con il [limite degli altri endpoint](inference-api.md#limite
 | Corpo non leggibile | `400`, `-32700` |
 | Più messaggi in un corpo, o un messaggio che non è una richiesta o una notifica | `400`, `-32600` |
 | Notifica | `202` senza corpo; non arriva al server |
+| Corpo oltre il limite | `413` |
+| Nodo senza configurazione | `503`, `-32603` |
+
+`401`, `404` e `413` portano un errore JSON-RPC `-32600` con `id: null`: quello che conta per il
+client è lo stato HTTP.
 
 **Quale protocollo.** Se `params._meta` ha `io.modelcontextprotocol/protocolVersion`, o l'header
 `MCP-Protocol-Version` è `2026-07-28`, è quello nuovo. Altrimenti è quello vecchio.
@@ -207,12 +213,12 @@ un blocco di testo che comincia con `[gateway]`: il modello lo legge e la sessio
 | --- | --- | --- |
 | `guardrail_blocked` | 40001 | Una regola ha bloccato. Il testo ne porta livello e nome |
 | `rate_limited` | 42901 | Limite `mcp_calls` superato. Il testo dice fra quanti secondi riprovare |
-| `server_unavailable` | 50201 | Il server non risponde, o le regole di uscita non lo ammettono |
+| `server_unavailable` | 50201 | Il server non risponde o dà un errore HTTP `429` o `5xx`, le regole di uscita non lo ammettono, o il nodo non riesce a leggerne la credenziale |
 | `server_unauthorized` | 50202 | Il server non accetta la credenziale registrata |
 | `server_invalid_response` | 50203 | La risposta non segue il protocollo |
-| `response_too_large` | 50204 | Risultato oltre 5 MiB |
+| `response_too_large` | 50204 | Risposta oltre 5 MiB, avanzamento compreso |
 | `input_not_allowed` | 50205 | Il server chiede qualcosa alla persona e non si può ([sotto](#domande-alla-persona)) |
-| `timeout` | 50401 | Superato `timeout_ms` |
+| `timeout` | 50401 | Superato `timeout_ms`, handshake compreso. L'azione può essere avvenuta lo stesso |
 
 I codici stanno fuori dall'intervallo riservato da JSON-RPC, come chiede la specifica. Un errore
 JSON-RPC **del server** torna con il suo codice e il suo messaggio, senza `data`; un codice fra
@@ -220,7 +226,9 @@ JSON-RPC **del server** torna con il suo codice e il suo messaggio, senza `data`
 
 **Avanzamento.** Se il client manda un `progressToken`, la risposta è uno stream SSE e il nodo
 gira le notifiche di avanzamento con il token del client. Le altre notifiche non passano.
-Senza, la risposta è JSON. Se il client chiude la connessione, il nodo annulla la chiamata:
+Il token è un intero o una stringa fino a 256 byte; altrimenti la chiamata riceve `-32602`. Se il
+client non legge, il nodo ne tiene 64 e scarta le successive: il risultato arriva comunque.
+Senza token la risposta è JSON. Se il client chiude la connessione, il nodo annulla la chiamata:
 chiude la sua, e a un server vecchio manda `notifications/cancelled`.
 
 ### Domande alla persona
@@ -228,7 +236,9 @@ chiude la sua, e a un server vecchio manda `notifications/cancelled`.
 Un server nuovo può rispondere `input_required`. Passa al client, con `requestState` intatto,
 solo se `elicitation` è acceso, il client ha dichiarato quella capacità e ogni domanda è una
 `elicitation/create`. In ogni altro caso il nodo non dichiara la capacità al server, e se il
-server chiede lo stesso la chiamata finisce con `input_not_allowed`.
+server chiede lo stesso la chiamata finisce con `input_not_allowed`. Della capacità del client
+arrivano al server solo `form` e `url`, come oggetti vuoti: i guardrail non la leggono, e non deve
+poter portare altro testo.
 
 La domanda passa dai guardrail `response`, la risposta della persona da quelli `request`.
 
@@ -245,16 +255,30 @@ Parte questo, e niente altro:
 
 Con un server **vecchio** il nodo fa `initialize` e `notifications/initialized`. Se il server
 assegna una sessione, il nodo la tiene per la coppia server e chiave del gateway, la chiude dopo
-10 minuti senza chiamate e ne tiene al massimo 1000, chiudendo la meno usata. Un `404` a una
-chiamata con sessione la fa riaprire e ripetere, una volta sola. Un cambio di indirizzo o di
-credenziale nello snapshot chiude le sessioni di quel server.
+10 minuti senza chiamate e ne tiene al massimo 1000, chiudendo quella ferma da più tempo. Un
+`404` a una chiamata con sessione la fa riaprire e ripetere, una volta sola. Un cambio di
+indirizzo o di credenziale nello snapshot chiude le sessioni di quel server; il nodo che si ferma
+in ordine le chiude tutte.
+
+**Quando il protocollo del catalogo non vale più.** Il nodo chiede `server/discover` al server, con
+le [regole della lettura](#il-catalogo), se:
+
+- alla chiamata con il protocollo nuovo risponde `400`, `404` o `405`, senza un risultato e senza
+  l'errore `-32020` o `-32021`;
+- rifiuta `initialize`, con un errore del protocollo o uno stato `4xx`;
+- il catalogo non dice quale protocollo parla.
+
+Se il protocollo è l'altro, la chiamata parte una volta con quello: la prima è stata rifiutata,
+non eseguita. Il nodo se lo ricorda finché il server non cambia o una lettura non dice altro.
 
 Nessun altro nuovo tentativo, nessun redirect, regole di uscita a ogni connessione. A una
 richiesta del server (`sampling/createMessage`, `roots/list`, `elicitation/create`) il nodo
 risponde `-32601`, a `ping` risponde.
 
-Del risultato passano tutti i campi tranne `_meta`. `cacheScope` diventa `private`; `ttlMs`,
-quando il server non lo dà, vale 0.
+Del risultato passano tutti i campi tranne `_meta`. Senza `contents` (risorsa) o `messages`
+(prompt) è `server_invalid_response`; uno strumento senza `content` ne riceve uno vuoto. Un client
+nuovo riceve sempre `resultType`, e per una risorsa `cacheScope: "private"` e `ttlMs`, 0 se il
+server non lo dà. Un client vecchio non riceve nessuno dei tre.
 
 ## Policy
 
