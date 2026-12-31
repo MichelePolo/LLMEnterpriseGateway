@@ -1,0 +1,52 @@
+{
+  "specversion": "1.0",
+  "id": "evt_7c1e2f90-5a3d-4b8e-9c67-1f0d2e3a4b5c",
+  "source": "/gateway/node-1",
+  "type": "lgw.usage.recorded",
+  "time": "2026-12-31T10:00:00.120Z",
+  "datacontenttype": "application/json",
+  "dataschema": "https://github.com/MichelePolo/LLMEnterpriseGateway/spec/schemas/events/0.1/usage.schema.json",
+  "subject": "req_01JG5T9K4M2Q",
+  "data": {
+    "request_id": "req_01JG5T9K4M2Q",
+    "config_version": 58,
+    "tenant": {
+      "organization_id": "org_default01",
+      "project_id": "prj_onlylocal1",
+      "api_key_id": "key_example0002"
+    },
+    "model": "claude-fast",
+    "dialect": "messages",
+    "stream": false,
+    "outcome": {
+      "status": "error",
+      "error_category": "content_filter",
+      "http_status": 400
+    },
+    "attempts": [],
+    "timing": {
+      "duration_ms": 1
+    },
+    "guardrails": {
+      "matches": [
+        {
+          "level": "organization",
+          "rule": "niente-segreti",
+          "action": "block",
+          "on": "request",
+          "matches": 1
+        },
+        {
+          "level": "key",
+          "rule": "email",
+          "action": "flag",
+          "on": "request",
+          "matches": 3
+        }
+      ],
+      "unread": [
+        "image"
+      ]
+    }
+  }
+}

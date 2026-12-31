@@ -24,6 +24,10 @@
       "warnings": [
         "parameter_dropped:generation.seed"
       ],
+      "guardrails": [
+        "local:org/iban-in-casa",
+        "unread:image"
+      ],
       "config": 57,
       "body": {
         "alg": "sha-256",

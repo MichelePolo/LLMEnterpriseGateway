@@ -6,7 +6,9 @@ le affida il piano di controllo e le esegue il nodo**
 ([JSON Schema](../../spec/schemas/snapshot/0.11/snapshot.schema.json),
 [esempio](../../spec/fixtures/snapshot/0.11/example.json),
 [contratto della distribuzione](../../spec/openapi/distribution.yaml)). Da specificare:
-schema dell'export della configurazione.
+schema dell'export della configurazione. La
+[v0.12](../../spec/schemas/snapshot/0.12/snapshot.schema.json), con i guardrail, è un contratto
+che il codice non usa ancora.
 
 ## Tre tipi di configurazione
 
@@ -252,6 +254,14 @@ destinazioni, salvo in `strict` e `native`, dove conta l'avviso.
 Assente vale falso, il comportamento della 0.10, in cui nessun campo veniva inoltrato. Il
 piano di controllo la mette quando vale vero, dal valore del deployment o da quello di
 partenza della famiglia.
+
+La versione 0.12 aggiunge, facoltativi, i [guardrail](guardrails.md)
+([ADR-0063](../adr/0063-guardrail-sul-contenuto.md)): `guardrails` ha un elemento per ogni
+organizzazione, progetto o chiave che ha regole, come `limits`. Il nodo unisce quelle della
+catena e compila le espressioni una volta, quando carica lo snapshot. Un'espressione che non
+si compila rende lo snapshot non valido. Assente vale nessun controllo, il comportamento della
+0.11. Il contratto c'è; nodo e piano di controllo passano alla 0.12 con il codice della fase
+9.2.
 
 ### Compatibilità tra versioni
 

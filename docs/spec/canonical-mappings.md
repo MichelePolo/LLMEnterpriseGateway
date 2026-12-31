@@ -371,7 +371,9 @@ I vincoli della richiesta hanno due codici propri, nella categoria `invalid_requ
 `400`: `constraints_invalid` per un header `x-gateway-constraints` che non si legge, e
 `constraints_unsatisfiable` quando i vincoli tolgono ogni destinazione
 ([inference-api.md](inference-api.md#vincoli-della-richiesta)). Il codice viaggia nel campo
-`code` dell'errore canonico, che vince su quello della categoria.
+`code` dell'errore canonico, che vince su quello della categoria. Allo stesso modo un
+[guardrail](guardrails.md) che blocca (fase 9.2) dà `guardrail_blocked`, nella categoria
+`content_filter`, con `400` e non ritentabile.
 Alcuni codici seguono quelli di OpenAI (`rate_limit_exceeded`, `context_length_exceeded`),
 così i client OpenAI li riconoscono.
 

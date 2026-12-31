@@ -50,6 +50,7 @@ riga prima dell'update e avvisa se qualcun altro l'ha cambiata nel frattempo.
 | Listini prezzi | `/organizations/{org}/price-lists` | Admin di organizzazione; un listino non si modifica, se ne crea uno nuovo con data di validità successiva |
 | Limiti | `.../limits` su organizzazione, progetto, chiave | Admin del livello; `ETag` `"0"` finché il livello non ha mai avuto limiti, `PUT {}` li toglie ([ADR-0024](../adr/0024-limiti-e-budget-sui-nodi.md)) |
 | Politica di logging | `.../logging-policy` su organizzazione, progetto, chiave | Admin del livello |
+| Guardrail | `.../guardrails` su organizzazione, progetto, chiave: le regole del livello e, in lettura, quelle ereditate ([specifica](guardrails.md)). Fase 9.2, non ancora implementata | Admin del livello; `PUT` con un elenco vuoto toglie quelle del livello |
 | Impostazioni effettive | `.../keys/{key}/effective-settings` | (sola lettura) Budget e rate limit di chiave, progetto e organizzazione, ognuno con il livello di origine; per ogni budget la spesa del periodo dal ledger; la politica di logging risolta, con il livello che decide ogni parametro |
 | Anteprima | `/organizations/{org}/settings-previews` | Admin di progetto |
 | Policy di accesso | `/organizations/{org}/policies`, con `/validate` (diagnosi mentre si scrive) e `/evaluate` (prova di una richiesta, anche con una bozza) | Admin di organizzazione; solo regole `forbid` sullo schema `spec/cedar/gateway.cedarschema` ([ADR-0026](../adr/0026-policy-cedar-sulle-destinazioni.md)) |
@@ -76,7 +77,8 @@ Il piano di controllo implementa tutto il contratto tranne queste operazioni, ch
 
 - diff e rollback delle versioni (`config/versions/{version}/diff`, `.../rollback`), della
   [fase 10.1](../roadmap.md#fase-101-versioni-e-rollback-della-configurazione);
-- export e import (`config/export`, `config/import`), senza ancora una fase.
+- export e import (`config/export`, `config/import`), senza ancora una fase;
+- i [guardrail](guardrails.md) (`.../guardrails`), nella fase 9.2 in corso.
 
 Note sull'implementazione:
 
@@ -237,6 +239,7 @@ Regole di [ADR-0036](../adr/0036-chat-nella-console.md). `POST
 | Scrittura con il cookie di sessione senza header `X-Gateway-CSRF` | `403 csrf_header_missing` |
 | Token della chat chiesto per un'organizzazione che ha spento la chat | `403 chat_disabled` |
 | Una policy di accesso non compila | `422 policy_invalid` |
+| Un'espressione di un guardrail non si compila, è troppo grande o trova il testo vuoto; due regole con lo stesso nome (fase 9.2) | `422 guardrail_invalid` |
 | Destinazione di un provider non consentita dalle regole di uscita | `422 egress_denied` |
 | `on_premises: true` su un provider di una famiglia dei fornitori | `422 on_premises_not_allowed` |
 | Provider `openai_compatible` creato senza `on_premises` | `422 on_premises_required` |

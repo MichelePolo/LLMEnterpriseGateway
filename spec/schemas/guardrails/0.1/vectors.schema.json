@@ -1,0 +1,456 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/MichelePolo/LLMEnterpriseGateway/spec/schemas/guardrails/0.1/vectors.schema.json",
+  "title": "Vettori di prova dei guardrail v0.1",
+  "description": "Vettori delle regole sul contenuto (ADR-0063). In $defs le definizioni di riferimento: snapshot, evento di consumo, anteprima e Admin API ne portano una copia, che spec/tools/validate_documents.py confronta.",
+  "$comment": "schema_version 0.1.0.",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "requests",
+    "streams"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "$comment": {
+      "type": "string"
+    },
+    "schema_version": {
+      "const": "0.1.0"
+    },
+    "requests": {
+      "description": "Un corpo e quello che le regole ci trovano.",
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": [
+          "name",
+          "dialect",
+          "body",
+          "levels",
+          "matches",
+          "unread",
+          "outcome",
+          "labels",
+          "labels_omitted"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "dialect": {
+            "enum": [
+              "chat_completions",
+              "messages",
+              "responses",
+              "embeddings"
+            ]
+          },
+          "body": {
+            "type": "object"
+          },
+          "levels": {
+            "type": "array",
+            "maxItems": 3,
+            "items": {
+              "type": "object",
+              "required": [
+                "level",
+                "rules"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "level": {
+                  "enum": [
+                    "organization",
+                    "project",
+                    "key"
+                  ]
+                },
+                "rules": {
+                  "type": "array",
+                  "maxItems": 32,
+                  "items": {
+                    "$ref": "#/$defs/GuardrailRule"
+                  }
+                }
+              }
+            }
+          },
+          "matches": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/GuardrailMatch"
+            }
+          },
+          "unread": {
+            "$ref": "#/$defs/GuardrailUnread"
+          },
+          "outcome": {
+            "description": "L'azione più severa, o null se nessuna regola è scattata.",
+            "enum": [
+              "flag",
+              "local",
+              "block",
+              null
+            ]
+          },
+          "labels": {
+            "description": "La chiave guardrails della ricevuta.",
+            "type": "array",
+            "maxItems": 8,
+            "items": {
+              "type": "string"
+            }
+          },
+          "labels_omitted": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      }
+    },
+    "streams": {
+      "description": "Gli eventi di una risposta, ridotti a quello che le regole leggono.",
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": [
+          "name",
+          "events",
+          "levels",
+          "matches",
+          "stopped_at"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "levels": {
+            "type": "array",
+            "maxItems": 3,
+            "items": {
+              "type": "object",
+              "required": [
+                "level",
+                "rules"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "level": {
+                  "enum": [
+                    "organization",
+                    "project",
+                    "key"
+                  ]
+                },
+                "rules": {
+                  "type": "array",
+                  "maxItems": 32,
+                  "items": {
+                    "$ref": "#/$defs/GuardrailRule"
+                  }
+                }
+              }
+            }
+          },
+          "matches": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/GuardrailMatch"
+            }
+          },
+          "events": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "block"
+              ],
+              "additionalProperties": false,
+              "minProperties": 2,
+              "maxProperties": 2,
+              "properties": {
+                "block": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "text": {
+                  "description": "Testo, ragionamento, rifiuto o testo libero per uno strumento.",
+                  "type": "string"
+                },
+                "tool": {
+                  "description": "Inizio della chiamata di questo strumento.",
+                  "type": "string"
+                },
+                "arguments": {
+                  "description": "Argomenti JSON di uno strumento, come li scrive il provider: gli escape si decodificano prima di cercare.",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "stopped_at": {
+            "description": "L'indice del primo evento che non parte, o null.",
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "GuardrailRule": {
+      "description": "Una regola sul contenuto (ADR-0063, docs/spec/guardrails.md): cerca qualcosa nella richiesta o nella risposta e, se lo trova, segnala, tiene la richiesta in casa o blocca. Non modifica mai il testo.",
+      "type": "object",
+      "required": [
+        "name",
+        "check",
+        "on",
+        "action"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9-]{0,47}$",
+          "description": "Unico nel suo livello. Compare in errori, ricevute ed eventi: non deve contenere dati riservati."
+        },
+        "check": {
+          "$ref": "#/$defs/GuardrailCheck"
+        },
+        "on": {
+          "description": "Dove cerca.",
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "request",
+              "response"
+            ]
+          }
+        },
+        "action": {
+          "description": "flag: prosegue e lo scrive. local: solo destinazioni ospitate in casa, come il vincolo local (ADR-0054). block: errore 400 guardrail_blocked, o stream interrotto.",
+          "enum": [
+            "flag",
+            "local",
+            "block"
+          ]
+        }
+      },
+      "if": {
+        "properties": {
+          "action": {
+            "const": "local"
+          }
+        },
+        "required": [
+          "action"
+        ]
+      },
+      "then": {
+        "properties": {
+          "on": {
+            "const": [
+              "request"
+            ]
+          }
+        }
+      }
+    },
+    "GuardrailCheck": {
+      "description": "Che cosa cerca la regola.",
+      "oneOf": [
+        {
+          "type": "object",
+          "required": [
+            "type",
+            "detectors"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "detectors"
+            },
+            "detectors": {
+              "description": "Riconoscitori predefiniti.",
+              "type": "array",
+              "minItems": 1,
+              "uniqueItems": true,
+              "items": {
+                "enum": [
+                  "secret",
+                  "email",
+                  "iban",
+                  "card",
+                  "phone"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "type",
+            "pattern"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "pattern"
+            },
+            "pattern": {
+              "description": "Espressione regolare nella sintassi della crate regex di Rust: tempo lineare, niente backreference né lookaround. Il piano di controllo la rifiuta se trova anche il testo vuoto.",
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 512
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "type",
+            "allow"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "tools"
+            },
+            "allow": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 64,
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128,
+                "pattern": "^[^*\\s]*\\*?$"
+              },
+              "description": "Gli unici strumenti ammessi. Un nome può finire con *."
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "type",
+            "deny"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "tools"
+            },
+            "deny": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 64,
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128,
+                "pattern": "^[^*\\s]*\\*?$"
+              },
+              "description": "Strumenti vietati. Un nome può finire con *."
+            }
+          }
+        }
+      ]
+    },
+    "GuardrailMatch": {
+      "description": "Una regola scattata, senza il testo trovato né la sua posizione.",
+      "type": "object",
+      "required": [
+        "level",
+        "rule",
+        "action",
+        "on",
+        "matches"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "level": {
+          "description": "Il livello che ha la regola.",
+          "enum": [
+            "organization",
+            "project",
+            "key"
+          ]
+        },
+        "rule": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9-]{0,47}$",
+          "description": "Il nome della regola."
+        },
+        "action": {
+          "enum": [
+            "flag",
+            "local",
+            "block"
+          ]
+        },
+        "on": {
+          "enum": [
+            "request",
+            "response"
+          ]
+        },
+        "matches": {
+          "description": "Quante corrispondenze.",
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "GuardrailUnread": {
+      "description": "Contenuto della richiesta che le regole sul testo non hanno potuto leggere: immagini, documenti, contenuto cifrato dal provider, token già calcolati.",
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "enum": [
+          "document",
+          "encrypted",
+          "image",
+          "tokens"
+        ]
+      }
+    },
+    "GuardrailReport": {
+      "description": "Che cosa hanno trovato i guardrail in una richiesta (ADR-0063). Assente se nessuna regola è scattata e non c'era niente di illeggibile.",
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": false,
+      "properties": {
+        "matches": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/GuardrailMatch"
+          }
+        },
+        "unread": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/GuardrailUnread"
+            }
+          ],
+          "minItems": 1
+        }
+      }
+    }
+  }
+}

@@ -2,18 +2,18 @@
 
 Uso: python3 spec/tools/validate_documents.py
 
-Controlla gli esempi dello snapshot contro il loro schema (spec/fixtures/snapshot/0.9, 0.10 e 0.11), ogni evento
+Controlla gli esempi dello snapshot contro il loro schema (spec/fixtures/snapshot/0.9, 0.10, 0.11 e 0.12), ogni evento
 di consumo (spec/fixtures/events/0.1/usage-*.json e gli expected-usage-event.json dei casi
 del modello canonico) contro lo schema degli eventi di consumo e ogni payload registrato
 (spec/fixtures/events/0.1/payload-*.json) contro il suo schema. Esce con codice 1 se trova
 errori.
 
 Controlla anche la regola delle versioni minori (ADR-0031): gli esempi della minore
-precedente (spec/fixtures/snapshot/0.8 per la 0.9, 0.9 per la 0.10, 0.10 per la 0.11) devono essere validi per
+precedente (spec/fixtures/snapshot/0.8 per la 0.9, 0.9 per la 0.10, 0.10 per la 0.11, 0.11 per la 0.12) devono essere validi per
 lo schema della minore successiva una volta sostituita `schema_version`, cioè la nuova minore ha
 solo aggiunto campi facoltativi.
 
-Infine apre `secrets` degli esempi 0.8, 0.9, 0.10 e 0.11 con i token finti dei nodi d'esempio e valida il
+Infine apre `secrets` degli esempi 0.8, 0.9, 0.10, 0.11 e 0.12 con i token finti dei nodi d'esempio e valida il
 contenuto contro secrets.schema.json (ADR-0032), e fa lo stesso con la richiesta cifrata delle
 prove di connessione per un nodo (spec/fixtures/distribution/0.1, ADR-0035), che deve portare
 `typ` lgw-provider-test, e la prova stessa contro ProviderTestJob di distribution.yaml.
@@ -38,6 +38,11 @@ gli esempi dell'anteprima (spec/fixtures/plan/0.1) e controlla che le copie di
 RequestConstraints nel modello canonico, nell'evento di consumo e nell'anteprima siano
 identiche a quella dei vettori, e quella dell'Admin API a meno delle descrizioni.
 
+Fa lo stesso con i vettori dei guardrail (spec/fixtures/guardrails/0.1/vectors.json, ADR-0063)
+e spec/tools/guardrails.py, confronta le copie delle definizioni in snapshot, evento,
+anteprima e Admin API, e controlla che nella ricevuta d'esempio ci siano le etichette che
+l'evento prevede.
+
 Controlla la suite delle prove di capacità e ne ripete i casi con spec/tools/capability_tests.py
 (ADR-0056), e confronta le copie di ProbeResult nell'Admin API e nella distribuzione con
 quella della suite, a meno delle descrizioni. Valida il lavoro e il risultato d'esempio di una
@@ -59,6 +64,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from snapshot_secrets import FIXTURE_NODES, PROVIDER_TEST_TYP, open_secrets  # noqa: E402
 import chat_token  # noqa: E402
 import constraints  # noqa: E402
+import guardrails  # noqa: E402
 import receipt  # noqa: E402
 import capability_tests  # noqa: E402
 
@@ -67,11 +73,13 @@ SETS = [
     ("spec/schemas/snapshot/0.9/snapshot.schema.json", ["spec/fixtures/snapshot/0.9/*.json"]),
     ("spec/schemas/snapshot/0.10/snapshot.schema.json", ["spec/fixtures/snapshot/0.10/*.json"]),
     ("spec/schemas/snapshot/0.11/snapshot.schema.json", ["spec/fixtures/snapshot/0.11/*.json"]),
+    ("spec/schemas/snapshot/0.12/snapshot.schema.json", ["spec/fixtures/snapshot/0.12/*.json"]),
     ("spec/schemas/events/0.1/usage.schema.json", ["spec/fixtures/events/0.1/usage-*.json", "spec/fixtures/canonical/0.2/*/expected-usage-event.json"]),
     ("spec/schemas/events/0.1/payload.schema.json", ["spec/fixtures/events/0.1/payload-*.json"]),
     ("spec/schemas/lgw/0.1/output.schema.json", ["spec/fixtures/lgw/0.1/*.json"]),
     ("spec/schemas/plan/0.1/plan.schema.json", ["spec/fixtures/plan/0.1/*.json"]),
     ("spec/schemas/constraints/0.1/vectors.schema.json", ["spec/fixtures/constraints/0.1/vectors.json"]),
+    ("spec/schemas/guardrails/0.1/vectors.schema.json", ["spec/fixtures/guardrails/0.1/vectors.json"]),
 ]
 
 # Schema di una minore, esempi della minore precedente e la versione che li sostituisce
@@ -80,12 +88,14 @@ SNAPSHOT_PREVIOUS_MINOR = [
     ("spec/schemas/snapshot/0.9/snapshot.schema.json", "spec/fixtures/snapshot/0.8/*.json", "0.9.0"),
     ("spec/schemas/snapshot/0.10/snapshot.schema.json", "spec/fixtures/snapshot/0.9/*.json", "0.10.0"),
     ("spec/schemas/snapshot/0.11/snapshot.schema.json", "spec/fixtures/snapshot/0.10/*.json", "0.11.0"),
+    ("spec/schemas/snapshot/0.12/snapshot.schema.json", "spec/fixtures/snapshot/0.11/*.json", "0.12.0"),
 ]
 SECRETS = [
     ("spec/schemas/snapshot/0.9/secrets.schema.json", "spec/fixtures/snapshot/0.8/*.json"),
     ("spec/schemas/snapshot/0.9/secrets.schema.json", "spec/fixtures/snapshot/0.9/*.json"),
     ("spec/schemas/snapshot/0.10/secrets.schema.json", "spec/fixtures/snapshot/0.10/*.json"),
     ("spec/schemas/snapshot/0.11/secrets.schema.json", "spec/fixtures/snapshot/0.11/*.json"),
+    ("spec/schemas/snapshot/0.12/secrets.schema.json", "spec/fixtures/snapshot/0.12/*.json"),
 ]
 CHAT_TOKENS = "spec/fixtures/chat/0.1/tokens.json"
 RECEIPT_VECTORS = "spec/fixtures/receipt/0.1/receipts.json"
@@ -106,6 +116,15 @@ CONSTRAINTS_COPIES = [
 ]
 # The OpenAPI copy has English descriptions: it is compared without them.
 CONSTRAINTS_OPENAPI_COPY = "spec/openapi/admin.yaml"
+GUARDRAIL_VECTORS = "spec/fixtures/guardrails/0.1/vectors.json"
+# The reference definitions of the guardrails and the schemas that carry identical copies.
+GUARDRAIL_REFERENCE = "spec/schemas/guardrails/0.1/vectors.schema.json"
+GUARDRAIL_REPORT = ("GuardrailReport", "GuardrailMatch", "GuardrailUnread")
+GUARDRAIL_COPIES = {
+    "spec/schemas/snapshot/0.12/snapshot.schema.json": ("GuardrailRule", "GuardrailCheck"),
+    "spec/schemas/events/0.1/usage.schema.json": GUARDRAIL_REPORT,
+    "spec/schemas/plan/0.1/plan.schema.json": GUARDRAIL_REPORT,
+}
 LGW_SPEC = "docs/spec/lgw.md"
 LGW_FIXTURES = "spec/fixtures/lgw/0.1/*.json"
 # The reference ProbeResult and the OpenAPI schemas that carry a copy of it, compared without
@@ -340,6 +359,9 @@ def signed_receipts():
         }
         found += [f"{RECEIPT_EVENT}: {k} è {claims.get(k)!r} nella ricevuta e {v!r} nell'evento"
                   for k, v in same.items() if claims.get(k) != v]
+        report = event.get("guardrails", {})
+        if claims.get("guardrails", []) != guardrails.labels(report.get("matches", []), report.get("unread", []))[0]:
+            found.append(f"{RECEIPT_EVENT}: le etichette dei guardrail non sono quelle dell'evento")
         if not set(claims["warnings"]) <= labels:
             found.append(f"{RECEIPT_EVENT}: la ricevuta ha avvisi che l'evento non ha")
     for f in sorted(ROOT.glob(RECEIPT_LGW)):
@@ -375,6 +397,52 @@ def constraint_vectors():
         if not any(v["accepted"] is accepted for v in doc["vectors"]):
             errors += 1
             print(f"{CONSTRAINT_VECTORS}: nessun vettore {'accettato' if accepted else 'rifiutato'}")
+    return checked, errors
+
+
+def guardrail_vectors():
+    """Errori dei vettori dei guardrail: corrispondenze, contenuto non letto, etichette, evento fermato."""
+    doc = json.loads((ROOT / GUARDRAIL_VECTORS).read_text())
+    checked = errors = 0
+
+    def compare(name, got, expected):
+        nonlocal checked, errors
+        checked += 1
+        if got != expected:
+            errors += 1
+            print(f"{GUARDRAIL_VECTORS}: «{name}»: il valutatore di riferimento dice {got!r}, il vettore {expected!r}")
+
+    for v in doc["requests"]:
+        matches, unread = guardrails.request(v["dialect"], v["body"], v["levels"])
+        compare(v["name"], (matches, unread, guardrails.outcome(matches), *guardrails.labels(matches, unread)),
+                (v["matches"], v["unread"], v["outcome"], v["labels"], v["labels_omitted"]))
+    for v in doc["streams"]:
+        compare(v["name"], guardrails.stream(v["events"], v["levels"]), (v["matches"], v["stopped_at"]))
+    missing = {"flag", "local", "block", None} - {v["outcome"] for v in doc["requests"]}
+    if missing:
+        errors += 1
+        print(f"{GUARDRAIL_VECTORS}: nessun vettore con esito {sorted(map(str, missing))}")
+    return checked, errors
+
+
+def guardrail_definitions():
+    """Le copie delle definizioni dei guardrail devono restare identiche a quelle dei vettori."""
+    reference = json.loads((ROOT / GUARDRAIL_REFERENCE).read_text())["$defs"]
+    openapi = yaml.safe_load((ROOT / "spec/openapi/admin.yaml").read_text())["components"]["schemas"]
+    checked = errors = 0
+    for path, names in GUARDRAIL_COPIES.items():
+        copies = json.loads((ROOT / path).read_text())["$defs"]
+        for name in names:
+            checked += 1
+            if copies.get(name) != reference[name]:
+                errors += 1
+                print(f"{path}: {name} diversa da quella di {GUARDRAIL_REFERENCE}")
+    for name in ("GuardrailRule", "GuardrailCheck", *GUARDRAIL_REPORT):
+        checked += 1
+        copy = json.loads(json.dumps(openapi.get(name)).replace("#/components/schemas/", "#/$defs/"))
+        if without_descriptions(copy) != without_descriptions(reference[name]):
+            errors += 1
+            print(f"admin.yaml: {name} diversa da quella di {GUARDRAIL_REFERENCE}")
     return checked, errors
 
 
@@ -478,6 +546,7 @@ def main():
                     errors += 1
                     print(f"{f.relative_to(ROOT)}: {'/'.join(map(str, e.absolute_path))}: {e.message}")
     for c, e in (previous_minor(), secrets(), provider_tests(), capability_test_documents(), chat_tokens(), signed_receipts(), constraint_vectors(),
+                 guardrail_vectors(), guardrail_definitions(),
                  constraint_definitions(), lgw_codes(), capability_tests.check(), probe_result_definitions()):
         checked += c
         errors += e

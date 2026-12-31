@@ -3,7 +3,7 @@
   "$id": "https://github.com/MichelePolo/LLMEnterpriseGateway/spec/schemas/plan/0.1/plan.schema.json",
   "title": "Anteprima del piano di una richiesta v0.1 (x-gateway-dry-run)",
   "description": "Corpo della risposta 200 a una richiesta d'inferenza con x-gateway-dry-run: ?1, uguale in tutti i dialetti, con Content-Type application/json. Il nodo fa tutto il percorso fino al piano e non chiama provider. Specifica: docs/spec/inference-api.md#anteprima (ADR-0054).",
-  "$comment": "schema_version 0.1.0.",
+  "$comment": "schema_version 0.1.1. La 0.1.1 aggiunge guardrails, facoltativo (ADR-0063).",
   "type": "object",
   "required": [
     "object",
@@ -66,6 +66,10 @@
         "native"
       ]
     },
+    "guardrails": {
+      "description": "Le regole sul contenuto che la richiesta farebbe scattare. Con local, le destinazioni remote escono con il motivo local; con block, destinations è vuoto ed error dice guardrail_blocked.",
+      "$ref": "#/$defs/GuardrailReport"
+    },
     "destinations": {
       "description": "Le destinazioni della rotta, nell'ordine in cui sono configurate.",
       "type": "array",
@@ -90,6 +94,7 @@
             "code": {
               "enum": [
                 "constraints_unsatisfiable",
+                "guardrail_blocked",
                 "permission_denied",
                 "unsupported_feature"
               ]
@@ -362,6 +367,87 @@
           }
         }
       ]
+    },
+    "GuardrailReport": {
+      "description": "Che cosa hanno trovato i guardrail in una richiesta (ADR-0063). Assente se nessuna regola è scattata e non c'era niente di illeggibile.",
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": false,
+      "properties": {
+        "matches": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/GuardrailMatch"
+          }
+        },
+        "unread": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/GuardrailUnread"
+            }
+          ],
+          "minItems": 1
+        }
+      }
+    },
+    "GuardrailMatch": {
+      "description": "Una regola scattata, senza il testo trovato né la sua posizione.",
+      "type": "object",
+      "required": [
+        "level",
+        "rule",
+        "action",
+        "on",
+        "matches"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "level": {
+          "description": "Il livello che ha la regola.",
+          "enum": [
+            "organization",
+            "project",
+            "key"
+          ]
+        },
+        "rule": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9-]{0,47}$",
+          "description": "Il nome della regola."
+        },
+        "action": {
+          "enum": [
+            "flag",
+            "local",
+            "block"
+          ]
+        },
+        "on": {
+          "enum": [
+            "request",
+            "response"
+          ]
+        },
+        "matches": {
+          "description": "Quante corrispondenze.",
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "GuardrailUnread": {
+      "description": "Contenuto della richiesta che le regole sul testo non hanno potuto leggere: immagini, documenti, contenuto cifrato dal provider, token già calcolati.",
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "enum": [
+          "document",
+          "encrypted",
+          "image",
+          "tokens"
+        ]
+      }
     }
   }
 }

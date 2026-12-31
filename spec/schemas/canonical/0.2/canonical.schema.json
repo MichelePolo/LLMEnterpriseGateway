@@ -3,7 +3,7 @@
   "$id": "https://github.com/MichelePolo/LLMEnterpriseGateway/spec/schemas/canonical/0.2/canonical.schema.json",
   "title": "Modello canonico LLM Enterprise Gateway v0.2",
   "description": "Definizioni condivise del modello canonico. Specifica: docs/spec/canonical-model.md. Gli schemi di ingresso (request, response, stream-event, error) fanno riferimento a queste definizioni.",
-  "$comment": "schema_version 0.2.2. La 0.2 aggiunge gli embedding (EmbeddingRequest, EmbeddingResponse) e il dialetto embeddings; tutto ciò che è valido nella 0.1 lo è anche nella 0.2. La 0.2.1 aggiunge ClientContext.constraints, ClientContext.unknown_fields e CanonicalError.code, facoltativi (ADR-0054). La 0.2.2 aggiunge Choice.ext e l'evento di stream extension, per quello che il provider restituisce per un campo inoltrato (ADR-0058).",
+  "$comment": "schema_version 0.2.3. La 0.2 aggiunge gli embedding (EmbeddingRequest, EmbeddingResponse) e il dialetto embeddings; tutto ciò che è valido nella 0.1 lo è anche nella 0.2. La 0.2.1 aggiunge ClientContext.constraints, ClientContext.unknown_fields e CanonicalError.code, facoltativi (ADR-0054). La 0.2.2 aggiunge Choice.ext e l'evento di stream extension, per quello che il provider restituisce per un campo inoltrato (ADR-0058). La 0.2.3 aggiunge il codice guardrail_blocked di CanonicalError.code (ADR-0063).",
   "$defs": {
     "Id": {
       "type": "string",
@@ -822,7 +822,7 @@
         "field": { "type": "string" },
         "code": {
           "description": "Il codice error.code del gateway quando non è quello della categoria (dalla 0.2.1, ADR-0054).",
-          "enum": ["constraints_invalid", "constraints_unsatisfiable"]
+          "enum": ["constraints_invalid", "constraints_unsatisfiable", "guardrail_blocked"]
         },
         "provider": {
           "type": "object",

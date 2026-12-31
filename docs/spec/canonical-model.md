@@ -2,7 +2,8 @@
 
 **Stato: v0.2 (`0.2.2`) in uso** (la 0.2 aggiunge gli [embedding](#embedding), la 0.2.1 i
 vincoli della richiesta e i campi sconosciuti, la 0.2.2 quello che torna per i
-[campi inoltrati](#extensions), dalla fase 8.5). Con
+[campi inoltrati](#extensions), dalla fase 8.5; la `0.2.3`, contratto della fase 9.2, il codice
+d'errore dei [guardrail](guardrails.md)). Con
 [JSON Schema](../../spec/schemas/canonical/0.2/) e
 [casi di andata e ritorno](../../spec/fixtures/canonical/0.2/README.md). Questo documento
 definisce entità, campi e regole del formato interno del gateway. Le tabelle campo per
@@ -301,7 +302,7 @@ Invarianti verificate dalla suite di conformità:
 | `retryable` | Il router può passare al deployment successivo (solo prima del primo evento inviato al client) |
 | `retry_after` | Secondi, se noti |
 | `message` | Messaggio per il client |
-| `code` | Facoltativo (dalla 0.2.1): il codice `error.code` del gateway quando non è quello della categoria. Oggi `constraints_invalid` e `constraints_unsatisfiable`, entrambi in `invalid_request` ([mappature](canonical-mappings.md#errori)) |
+| `code` | Facoltativo (dalla 0.2.1): il codice `error.code` del gateway quando non è quello della categoria. Oggi `constraints_invalid` e `constraints_unsatisfiable`, entrambi in `invalid_request`, e, dalla 0.2.3 (fase 9.2), `guardrail_blocked` in `content_filter` ([mappature](canonical-mappings.md#errori)) |
 | `provider` | Codice, stato HTTP e corpo originale del provider, per l'inoltro fedele e l'audit. Se il provider non è stato raggiunto il codice lo mette il gateway: `connect_error` (connessione fallita), `egress_denied` (destinazione rifiutata dalle regole di uscita, [ADR-0038](../adr/0038-controlli-di-rete-a-ogni-connessione.md)), `provider_not_configured` (il nodo non legge la credenziale). `egress_denied` conta come `connect_error` per `fallback_on` |
 
 ### Più risposte (`n > 1`)

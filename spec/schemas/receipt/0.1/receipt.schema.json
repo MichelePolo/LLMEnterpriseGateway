@@ -3,7 +3,7 @@
   "$id": "https://github.com/MichelePolo/LLMEnterpriseGateway/spec/schemas/receipt/0.1/receipt.schema.json",
   "title": "Ricevuta firmata v0.1",
   "description": "Header e claims della ricevuta firmata (x-gateway-receipt-jws, ADR-0061): un JWT (RFC 7519) in serializzazione compatta, firmato EdDSA su Ed25519 (RFC 8037) dal nodo. In $defs anche l'elenco delle chiavi pubbliche (KeySet, GET /admin/v1/receipt-keys) e la prova con cui un nodo registra la sua (RegistrationHeader, RegistrationClaims). Regole di verifica e motivi di rifiuto: docs/spec/inference-api.md#ricevuta-firmata e l'implementazione di riferimento spec/tools/receipt.py.",
-  "$comment": "schema_version 0.1.0.",
+  "$comment": "schema_version 0.1.1. La 0.1.1 aggiunge i claim facoltativi guardrails e guardrails_omitted (ADR-0063).",
   "type": "object",
   "required": [
     "header",
@@ -153,6 +153,22 @@
           "type": "integer",
           "minimum": 1,
           "description": "Quanti avvisi non sono in warnings; assente se ci sono tutti."
+        },
+        "guardrails": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 8,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^((block|local|flag):(org|project|key)/[a-z0-9][a-z0-9-]{0,47}|unread:(document|encrypted|image|tokens))$"
+          },
+          "description": "Le regole sul contenuto scattate sulla richiesta, come azione:livello/nome, e quello che non hanno potuto leggere (ADR-0063). Nell'ordine block, local, unread, flag. Assente se non c'è niente da dire. Quelle scattate sulla risposta stanno solo nell'evento di consumo."
+        },
+        "guardrails_omitted": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Quante voci non sono in guardrails; assente se ci sono tutte."
         },
         "config": {
           "type": "integer",

@@ -1,0 +1,3797 @@
+{
+  "$comment": "Vettori di prova dei guardrail (ADR-0063). Implementazione di riferimento: spec/tools/guardrails.py; il nodo deve dare la stessa risposta per ognuno.",
+  "schema_version": "0.1.0",
+  "requests": [
+    {
+      "name": "no rules",
+      "dialect": "chat_completions",
+      "body": {
+        "model": "generale",
+        "messages": [
+          {
+            "role": "user",
+            "content": "IT60X0542811101000000123456"
+          }
+        ]
+      },
+      "levels": [],
+      "matches": [],
+      "unread": [],
+      "outcome": null,
+      "labels": [],
+      "labels_omitted": 0
+    },
+    {
+      "name": "nothing found",
+      "dialect": "chat_completions",
+      "body": {
+        "model": "generale",
+        "messages": [
+          {
+            "role": "user",
+            "content": "Ciao"
+          }
+        ]
+      },
+      "levels": [
+        {
+          "level": "organization",
+          "rules": [
+            {
+              "name": "iban-in-casa",
+              "check": {
+                "type": "detectors",
+                "detectors": [
+                  "iban"
+                ]
+              },
+              "on": [
+                "request"
+              ],
+              "action": "local"
+            },
+            {
+              "name": "niente-segreti",
+              "check": {
+                "type": "detectors",
+                "detectors": [
+                  "secret"
+                ]
+              },
+              "on": [
+                "request"
+              ],
+              "action": "block"
+            },
+            {
+              "name": "email",
+              "check": {
+                "type": "detectors",
+                "detectors": [
+                  "email"
+                ]
+              },
+              "on": [
+                "request"
+              ],
+              "action": "flag"
+            }
+          ]
+        }
+      ],
+      "matches": [],
+      "unread": [],
+      "outcome": null,
+      "labels": [],
+      "labels_omitted": 0
+    },
+    {
+      "name": "an IBAN keeps the request in house",
+      "dialect": "chat_completions",
+      "body": {
+        "model": "generale",
+        "messages": [
+          {
+            "role": "user",
+            "content": "Paga IT60X0542811101000000123456 entro venerdì"
+          }
+        ]
+      },
+      "levels": [
+        {
+          "level": "organization",
+          "rules": [
+            {
+              "name": "iban-in-casa",
+              "check": {
+                "type": "detectors",
+                "detectors": [
+                  "iban"
+                ]
+              },
+              "on": [
+                "request"
+              ],
+              "action": "local"
+            }
+          ]
+        }
+      ],
+      "matches": [
+        {
+          "level": "organization",
+          "rule": "iban-in-casa",
+          "action": "local",
+          "on": "request",
+          "matches": 1
+        }
+      ],
+      "unread": [],
+      "outcome": "local",
+      "labels": [
+        "local:org/iban-in-casa"
+      ],
+      "labels_omitted": 0
+    },
+    {
+      "name": "a wrong checksum is not an IBAN",
+      "dialect": "chat_completions",
+      "body": {
+        "model": "generale",
+        "messages": [
+          {
+            "role": "user",
+            "content": "Paga IT61X0542811101000000123456"
+          }
+        ]
+      },
+      "levels": [
+        {
+          "level": "organization",
+          "rules": [
+            {
+              "name": "iban-in-casa",
+              "check": {
+                "type": "detectors",
+                "detectors": [
+                  "iban"
+                ]
+              },
+              "on": [
+                "request"
+              ],
+              "action": "local"
+            }
+          ]
+        }
+      ],
+      "matches": [],
+      "unread": [],
+      "outcome": null,
+      "labels": [],
+      "labels_omitted": 0
+    },
+    {
+      "name": "every level applies, the most severe action wins",
+      "dialect": "chat_completions",
+      "body": {
+        "model": "generale",
+        "messages": [
+          {
+            "role": "user",
+            "content": "Progetto Aurora: IT60X0542811101000000123456, scrivi a persona@example.com"
+          }
+        ]
+      },
+      "levels": [
+        {
+          "level": "organization",
+          "rules": [
+            {
+              "name": "iban-in-casa",
+              "check": {
+                "type": "detectors",
+                "detectors": [
+                  "iban"
+                ]
+              },
+              "on": [
+                "request"
+              ],
+              "action": "local"
+            }
+          ]
+        },
+        {
+          "level": "project",
+          "rules": [
+            {
+              "name": "progetto-riservato",
+              "check": {
+                "type": "pattern",
+                "pattern": "(?i)\\bprogetto\\s+aurora\\b"
+              },
+              "on": [
+                "request"
+              ],
+              "action": "block"
+            }
+          ]
+        },
+        {
+          "level": "key",
+          "rules": [
+            {
+              "name": "email",
+              "check": {
+                "type": "detectors",
+                "detectors": [
+                  "email"
+                ]
+              },
+              "on": [
+                "request"
+              ],
+              "action": "flag"
+            }
+          ]
+        }
+      ],
+      "matches": [
+        {
+          "level": "organization",
+          "rule": "iban-in-casa",
+          "action": "local",
+          "on": "request",
+          "matches": 1
+        },
+        {
+          "level": "project",
+          "rule": "progetto-riservato",
+          "action": "block",
+          "on": "request",
+          "matches": 1
+        },
+        {
+          "level": "key",
+          "rule": "email",
+          "action": "flag",
+          "on": "request",
+          "matches": 1
+        }
+      ],
+      "unread": [],
+      "outcome": "block",
+      "labels": [
+        "block:project/progetto-riservato",
+        "local:org/iban-in-casa",
+        "flag:key/email"
+      ],
+      "labels_omitted": 0
+    },
+    {
+      "name": "the same search on two levels",
+      "dialect": "chat_completions",
+      "body": {
+        "model": "generale",
+        "messages": [
+          {
+            "role": "user",
+            "content": "IT60X0542811101000000123456"
+          }
+        ]
+      },
+      "levels": [
+        {
+          "level": "organization",
+          "rules": [
+            {
+              "name": "iban-in-casa",
+              "check": {
+                "type": "detectors",
+                "detectors": [
+                  "iban"
+                ]
+              },
+              "on": [
+                "request"
+              ],
+              "action": "local"
+            }
+          ]
+        },
+        {
+          "level": "project",
+          "rules": [
+            {
+              "name": "iban",
+              "check": {
+                "type": "detectors",
+                "detectors": [
+                  "iban"
+                ]
+              },
+              "on": [
+                "request"
+              ],
+              "action": "block"
+            }
+          ]
+        }
+      ],
+      "matches": [
+        {
+          "level": "organization",
+          "rule": "iban-in-casa",
+          "action": "local",
+          "on": "request",
+          "matches": 1
+        },
+        {
+          "level": "project",
+          "rule": "iban",
+          "action": "block",
+          "on": "request",
+          "matches": 1
+        }
+      ],
+      "unread": [],
+      "outcome": "block",
+      "labels": [
+        "block:project/iban",
+        "local:org/iban-in-casa"
+      ],
+      "labels_omitted": 0
+    },
+    {
+      "name": "two matches of one rule",
+      "dialect": "chat_completions",
+      "body": {
+        "model": "generale",
+        "messages": [
+          {
+            "role": "user",
+            "content": "a@example.com e b@example.com"
+          }
+        ]
+      },
+      "levels": [
+        {
+          "level": "organization",
+          "rules": [
+            {
+              "name": "email",
+              "check": {
+                "type": "detectors",
+                "detectors": [
+                  "email"
+                ]
+              },
+              "on": [
+                "request"
+              ],
+              "action": "flag"
+            }
+          ]
+        }
+      ],
+      "matches": [
+        {
+          "level": "organization",
+          "rule": "email",
+          "action": "flag",
+          "on": "request",
+          "matches": 2
+        }
+      ],
+      "unread": [],
+      "outcome": "flag",
+      "labels": [
+        "flag:org/email"
+      ],
+      "labels_omitted": 0
+    },
+    {
+      "name": "a card needs a network, not only the checksum",
+      "dialect": "chat_completions",
+      "body": {
+        "model": "generale",
+        "messages": [
+          {
+            "role": "user",
+            "content": "Ordine 1234567890123452, carta 4111 1111 1111 1111"
+          }
+        ]
+      },
+      "levels": [
+        {
+          "level": "organization",
+          "rules": [
+            {
+              "name": "carte",
+              "check": {
+                "type": "detectors",
+                "detectors": [
+                  "card"
+                ]
+              },
+              "on": [
+                "request"
+              ],
+              "action": "block"
+            }
+          ]
+        }
+      ],
+      "matches": [
+        {
+          "level": "organization",
+          "rule": "carte",
+          "action": "block",
+          "on": "request",
+          "matches": 1
+        }
+      ],
+      "unread": [],
+      "outcome": "block",
+      "labels": [
+        "block:org/carte"
+      ],
+      "labels_omitted": 0
+    },
+    {
+      "name": "a number of the body is read as text",
+      "dialect": "messages",
+      "body": {
+        "model": "m",
+        "max_tokens": 10,
+        "messages": [
+          {
+            "role": "assistant",
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "t1",
+                "name": "paga",
+                "input": {
+                  "carta": 4111111111111111
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "levels": [
+        {
+          "level": "organization",
+          "rules": [
+            {
+              "name": "carte",
+              "check": {
+                "type": "detectors",
+                "detectors": [
+                  "card"
+                ]
+              },
+              "on": [
+                "request"
+              ],
+              "action": "block"
+            }
+          ]
+        }
+      ],
+      "matches": [
+        {
+          "level": "organization",
+          "rule": "carte",
+          "action": "block",
+          "on": "request",
+          "matches": 1
+        }
+      ],
+      "unread": [],
+      "outcome": "block",
+      "labels": [
+        "block:org/carte"
+      ],
+      "labels_omitted": 0
+    },
+    {
+      "name": "system, tool results and tool descriptions are read",
+      "dialect": "messages",
+      "body": {
+        "model": "m",
+        "max_tokens": 10,
+        "system": [
+          {
+            "type": "text",
+            "text": "Scrivi a uno@example.com"
+          }
+        ],
+        "tools": [
+          {
+            "name": "posta",
+            "description": "Default due@example.com",
+            "input_schema": {
+              "type": "object"
+            }
+          }
+        ],
+        "messages": [
+          {
+            "role": "user",
+            "content": [
+              {
+                "type": "tool_result",
+                "tool_use_id": "t1",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "tre@example.com"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "levels": [
+        {
+          "level": "organization",
+          "rules": [
+            {
+              "name": "email",
+              "check": {
+                "type": "detectors",
+                "detectors": [
+                  "email"
+                ]
+              },
+              "on": [
+                "request"
+              ],
+              "action": "flag"
+            }
+          ]
+        }
+      ],
+      "matches": [
+        {
+          "level": "organization",
+          "rule": "email",
+          "action": "flag",
+          "on": "request",
+          "matches": 3
+        }
+      ],
+      "unread": [],
+      "outcome": "flag",
+      "labels": [
+        "flag:org/email"
+      ],
+      "labels_omitted": 0
+    },
+    {
+      "name": "a field the gateway does not know is read",
+      "dialect": "messages",
+      "body": {
+        "model": "m",
+        "max_tokens": 10,
+        "x_nota": {
+          "testo": "IT60X0542811101000000123456"
+        },
+        "messages": [
+          {
+            "role": "user",
+            "content": "Ciao"
+          }
+        ]
+      },
+      "levels": [
+        {
+          "level": "organization",
+          "rules": [
+            {
+              "name": "iban-in-casa",
+              "check": {
+                "type": "detectors",
+                "detectors": [
+                  "iban"
+                ]
+              },
+              "on": [
+                "request"
+              ],
+              "action": "local"
+            }
+          ]
+        }
+      ],
+      "matches": [
+        {
+          "level": "organization",
+          "rule": "iban-in-casa",
+          "action": "local",
+          "on": "request",
+          "matches": 1
+        }
+      ],
+      "unread": [],
+      "outcome": "local",
+      "labels": [
+        "local:org/iban-in-casa"
+      ],
+      "labels_omitted": 0
+    },
+    {
+      "name": "the name of a field is not read",
+      "dialect": "chat_completions",
+      "body": {
+        "model": "generale",
+        "messages": [
+          {
+            "role": "user",
+            "content": "Ciao"
+          }
+        ],
+        "metadata": {
+          "a@example.com": "x"
+        }
+      },
+      "levels": [
+        {
+          "level": "organization",
+          "rules": [
+            {
+              "name": "email",
+              "check": {
+                "type": "detectors",
+                "detectors": [
+                  "email"
+                ]
+              },
+              "on": [
+                "request"
+              ],
+              "action": "flag"
+            }
+          ]
+        }
+      ],
+      "matches": [],
+      "unread": [],
+      "outcome": null,
+      "labels": [],
+      "labels_omitted": 0
+    },
+    {
+      "name": "arguments of a call are text that contains JSON",
+      "dialect": "chat_completions",
+      "body": {
+        "model": "generale",
+        "messages": [
+          {
+            "role": "assistant",
+            "content": null,
+            "tool_calls": [
+              {
+                "id": "c1",
+                "type": "function",
+                "function": {
+                  "name": "paga",
+                  "arguments": "{\"iban\": \"IT60X0542811101000000123456\"}"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "levels": [
+        {
+          "level": "organization",
+          "rules": [
+            {
+              "name": "iban-in-casa",
+              "check": {
+                "type": "detectors",
+                "detectors": [
+                  "iban"
+                ]
+              },
+              "on": [
+                "request"
+              ],
+              "action": "local"
+            }
+          ]
+        }
+      ],
+      "matches": [
+        {
+          "level": "organization",
+          "rule": "iban-in-casa",
+          "action": "local",
+          "on": "request",
+          "matches": 1
+        }
+      ],
+      "unread": [],
+      "outcome": "local",
+      "labels": [
+        "local:org/iban-in-casa"
+      ],
+      "labels_omitted": 0
+    },
+    {
+      "name": "a text split between two blocks is not found",
+      "dialect": "messages",
+      "body": {
+        "model": "m",
+        "max_tokens": 10,
+        "messages": [
+          {
+            "role": "user",
+            "content": [
+              {
+                "type": "text",
+                "text": "IT60X0542811"
+              },
+              {
+                "type": "text",
+                "text": "101000000123456"
+              }
+            ]
+          }
+        ]
+      },
+      "levels": [
+        {
+          "level": "organization",
+          "rules": [
+            {
+              "name": "iban-in-casa",
+              "check": {
+                "type": "detectors",
+                "detectors": [
+                  "iban"
+                ]
+              },
+              "on": [
+                "request"
+              ],
+              "action": "local"
+            }
+          ]
+        }
+      ],
+      "matches": [],
+      "unread": [],
+      "outcome": null,
+      "labels": [],
+      "labels_omitted": 0
+    },
+    {
+      "name": "an image is declared, its bytes are not read",
+      "dialect": "messages",
+      "body": {
+        "model": "m",
+        "max_tokens": 10,
+        "messages": [
+          {
+            "role": "user",
+            "content": [
+              {
+                "type": "image",
+                "source": {
+                  "type": "base64",
+                  "media_type": "image/png",
+                  "data": "IT60X0542811101000000123456"
+                }
+              },
+              {
+                "type": "text",
+                "text": "Che cos'è?"
+              }
+            ]
+          }
+        ]
+      },
+      "levels": [
+        {
+          "level": "organization",
+          "rules": [
+            {
+              "name": "iban-in-casa",
+              "check": {
+                "type": "detectors",
+                "detectors": [
+                  "iban"
+                ]
+              },
+              "on": [
+                "request"
+              ],
+              "action": "local"
+            }
+          ]
+        }
+      ],
+      "matches": [],
+      "unread": [
+        "image"
+      ],
+      "outcome": null,
+      "labels": [
+        "unread:image"
+      ],
+      "labels_omitted": 0
+    },
+    {
+      "name": "a document of text is read",
+      "dialect": "messages",
+      "body": {
+        "model": "m",
+        "max_tokens": 10,
+        "messages": [
+          {
+            "role": "user",
+            "content": [
+              {
+                "type": "document",
+                "title": "Bonifico",
+                "source": {
+                  "type": "text",
+                  "media_type": "text/plain",
+                  "data": "IT60X0542811101000000123456"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "levels": [
+        {
+          "level": "organization",
+          "rules": [
+            {
+              "name": "iban-in-casa",
+              "check": {
+                "type": "detectors",
+                "detectors": [
+                  "iban"
+                ]
+              },
+              "on": [
+                "request"
+              ],
+              "action": "local"
+            }
+          ]
+        }
+      ],
+      "matches": [
+        {
+          "level": "organization",
+          "rule": "iban-in-casa",
+          "action": "local",
+          "on": "request",
+          "matches": 1
+        }
+      ],
+      "unread": [],
+      "outcome": "local",
+      "labels": [
+        "local:org/iban-in-casa"
+      ],
+      "labels_omitted": 0
+    },
+    {
+      "name": "the address of an image is read",
+      "dialect": "chat_completions",
+      "body": {
+        "model": "generale",
+        "messages": [
+          {
+            "role": "user",
+            "content": [
+              {
+                "type": "image_url",
+                "image_url": {
+                  "url": "https://example.com/i?a=persona@example.com"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "levels": [
+        {
+          "level": "organization",
+          "rules": [
+            {
+              "name": "email",
+              "check": {
+                "type": "detectors",
+                "detectors": [
+                  "email"
+                ]
+              },
+              "on": [
+                "request"
+              ],
+              "action": "flag"
+            }
+          ]
+        }
+      ],
+      "matches": [
+        {
+          "level": "organization",
+          "rule": "email",
+          "action": "flag",
+          "on": "request",
+          "matches": 1
+        }
+      ],
+      "unread": [
+        "image"
+      ],
+      "outcome": "flag",
+      "labels": [
+        "unread:image",
+        "flag:org/email"
+      ],
+      "labels_omitted": 0
+    },
+    {
+      "name": "images and files of the OpenAI dialects",
+      "dialect": "responses",
+      "body": {
+        "model": "m",
+        "input": [
+          {
+            "role": "user",
+            "content": [
+              {
+                "type": "input_image",
+                "image_url": "data:image/png;base64,AAAA"
+              },
+              {
+                "type": "input_file",
+                "filename": "a.pdf",
+                "file_data": "data:application/pdf;base64,AAAA"
+              }
+            ]
+          }
+        ]
+      },
+      "levels": [
+        {
+          "level": "organization",
+          "rules": [
+            {
+              "name": "email",
+              "check": {
+                "type": "detectors",
+                "detectors": [
+                  "email"
+                ]
+              },
+              "on": [
+                "request"
+              ],
+              "action": "flag"
+            }
+          ]
+        }
+      ],
+      "matches": [],
+      "unread": [
+        "document",
+        "image"
+      ],
+      "outcome": null,
+      "labels": [
+        "unread:document",
+        "unread:image"
+      ],
+      "labels_omitted": 0
+    },
+    {
+      "name": "encrypted reasoning of both dialects",
+      "dialect": "responses",
+      "body": {
+        "model": "m",
+        "input": [
+          {
+            "type": "reasoning",
+            "id": "rs_1",
+            "summary": [],
+            "encrypted_content": "IT60X0542811101000000123456"
+          }
+        ]
+      },
+      "levels": [
+        {
+          "level": "organization",
+          "rules": [
+            {
+              "name": "iban-in-casa",
+              "check": {
+                "type": "detectors",
+                "detectors": [
+                  "iban"
+                ]
+              },
+              "on": [
+                "request"
+              ],
+              "action": "local"
+            }
+          ]
+        }
+      ],
+      "matches": [],
+      "unread": [
+        "encrypted"
+      ],
+      "outcome": null,
+      "labels": [
+        "unread:encrypted"
+      ],
+      "labels_omitted": 0
+    },
+    {
+      "name": "a signed thinking block",
+      "dialect": "messages",
+      "body": {
+        "model": "m",
+        "max_tokens": 10,
+        "messages": [
+          {
+            "role": "assistant",
+            "content": [
+              {
+                "type": "thinking",
+                "thinking": "Vedo a@example.com",
+                "signature": "b@example.com"
+              }
+            ]
+          }
+        ]
+      },
+      "levels": [
+        {
+          "level": "organization",
+          "rules": [
+            {
+              "name": "email",
+              "check": {
+                "type": "detectors",
+                "detectors": [
+                  "email"
+                ]
+              },
+              "on": [
+                "request"
+              ],
+              "action": "flag"
+            }
+          ]
+        }
+      ],
+      "matches": [
+        {
+          "level": "organization",
+          "rule": "email",
+          "action": "flag",
+          "on": "request",
+          "matches": 1
+        }
+      ],
+      "unread": [
+        "encrypted"
+      ],
+      "outcome": "flag",
+      "labels": [
+        "unread:encrypted",
+        "flag:org/email"
+      ],
+      "labels_omitted": 0
+    },
+    {
+      "name": "nothing is unread for a rule on tools",
+      "dialect": "messages",
+      "body": {
+        "model": "m",
+        "max_tokens": 10,
+        "messages": [
+          {
+            "role": "user",
+            "content": [
+              {
+                "type": "image",
+                "source": {
+                  "type": "base64",
+                  "media_type": "image/png",
+                  "data": "AAAA"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "levels": [
+        {
+          "level": "organization",
+          "rules": [
+            {
+              "name": "strumenti",
+              "check": {
+                "type": "tools",
+                "deny": [
+                  "Bash"
+                ]
+              },
+              "on": [
+                "request"
+              ],
+              "action": "block"
+            }
+          ]
+        }
+      ],
+      "matches": [],
+      "unread": [],
+      "outcome": null,
+      "labels": [],
+      "labels_omitted": 0
+    },
+    {
+      "name": "embeddings of text",
+      "dialect": "embeddings",
+      "body": {
+        "model": "vettori",
+        "input": [
+          "Ciao",
+          "IT60X0542811101000000123456"
+        ]
+      },
+      "levels": [
+        {
+          "level": "organization",
+          "rules": [
+            {
+              "name": "iban-in-casa",
+              "check": {
+                "type": "detectors",
+                "detectors": [
+                  "iban"
+                ]
+              },
+              "on": [
+                "request"
+              ],
+              "action": "local"
+            }
+          ]
+        }
+      ],
+      "matches": [
+        {
+          "level": "organization",
+          "rule": "iban-in-casa",
+          "action": "local",
+          "on": "request",
+          "matches": 1
+        }
+      ],
+      "unread": [],
+      "outcome": "local",
+      "labels": [
+        "local:org/iban-in-casa"
+      ],
+      "labels_omitted": 0
+    },
+    {
+      "name": "embeddings of tokens",
+      "dialect": "embeddings",
+      "body": {
+        "model": "vettori",
+        "input": [
+          [
+            1,
+            2
+          ],
+          [
+            3
+          ]
+        ]
+      },
+      "levels": [
+        {
+          "level": "organization",
+          "rules": [
+            {
+              "name": "iban-in-casa",
+              "check": {
+                "type": "detectors",
+                "detectors": [
+                  "iban"
+                ]
+              },
+              "on": [
+                "request"
+              ],
+              "action": "local"
+            }
+          ]
+        }
+      ],
+      "matches": [],
+      "unread": [
+        "tokens"
+      ],
+      "outcome": null,
+      "labels": [
+        "unread:tokens"
+      ],
+      "labels_omitted": 0
+    },
+    {
+      "name": "a denied tool, by prefix",
+      "dialect": "chat_completions",
+      "body": {
+        "model": "generale",
+        "messages": [
+          {
+            "role": "user",
+            "content": "Ciao"
+          }
+        ],
+        "tools": [
+          {
+            "type": "function",
+            "function": {
+              "name": "mcp__github__delete",
+              "parameters": {
+                "type": "object"
+              }
+            }
+          },
+          {
+            "type": "function",
+            "function": {
+              "name": "mcp__github__list",
+              "parameters": {
+                "type": "object"
+              }
+            }
+          },
+          {
+            "type": "function",
+            "function": {
+              "name": "leggi",
+              "parameters": {
+                "type": "object"
+              }
+            }
+          }
+        ]
+      },
+      "levels": [
+        {
+          "level": "organization",
+          "rules": [
+            {
+              "name": "strumenti",
+              "check": {
+                "type": "tools",
+                "deny": [
+                  "mcp__github__*"
+                ]
+              },
+              "on": [
+                "request"
+              ],
+              "action": "block"
+            }
+          ]
+        }
+      ],
+      "matches": [
+        {
+          "level": "organization",
+          "rule": "strumenti",
+          "action": "block",
+          "on": "request",
+          "matches": 2
+        }
+      ],
+      "unread": [],
+      "outcome": "block",
+      "labels": [
+        "block:org/strumenti"
+      ],
+      "labels_omitted": 0
+    },
+    {
+      "name": "two allow lists leave their intersection",
+      "dialect": "chat_completions",
+      "body": {
+        "model": "generale",
+        "messages": [
+          {
+            "role": "user",
+            "content": "Ciao"
+          }
+        ],
+        "tools": [
+          {
+            "type": "function",
+            "function": {
+              "name": "leggi",
+              "parameters": {
+                "type": "object"
+              }
+            }
+          },
+          {
+            "type": "function",
+            "function": {
+              "name": "scrivi",
+              "parameters": {
+                "type": "object"
+              }
+            }
+          }
+        ]
+      },
+      "levels": [
+        {
+          "level": "organization",
+          "rules": [
+            {
+              "name": "ammessi",
+              "check": {
+                "type": "tools",
+                "allow": [
+                  "leggi",
+                  "scrivi"
+                ]
+              },
+              "on": [
+                "request"
+              ],
+              "action": "flag"
+            }
+          ]
+        },
+        {
+          "level": "project",
+          "rules": [
+            {
+              "name": "solo-lettura",
+              "check": {
+                "type": "tools",
+                "allow": [
+                  "leggi"
+                ]
+              },
+              "on": [
+                "request"
+              ],
+              "action": "block"
+            }
+          ]
+        }
+      ],
+      "matches": [
+        {
+          "level": "project",
+          "rule": "solo-lettura",
+          "action": "block",
+          "on": "request",
+          "matches": 1
+        }
+      ],
+      "unread": [],
+      "outcome": "block",
+      "labels": [
+        "block:project/solo-lettura"
+      ],
+      "labels_omitted": 0
+    },
+    {
+      "name": "a tool of the provider goes by name or type",
+      "dialect": "messages",
+      "body": {
+        "model": "m",
+        "max_tokens": 10,
+        "tools": [
+          {
+            "type": "web_search_20260318",
+            "name": "web_search"
+          }
+        ],
+        "messages": [
+          {
+            "role": "user",
+            "content": "Ciao"
+          }
+        ]
+      },
+      "levels": [
+        {
+          "level": "organization",
+          "rules": [
+            {
+              "name": "niente-web",
+              "check": {
+                "type": "tools",
+                "deny": [
+                  "web_search_*"
+                ]
+              },
+              "on": [
+                "request"
+              ],
+              "action": "block"
+            }
+          ]
+        }
+      ],
+      "matches": [
+        {
+          "level": "organization",
+          "rule": "niente-web",
+          "action": "block",
+          "on": "request",
+          "matches": 1
+        }
+      ],
+      "unread": [],
+      "outcome": "block",
+      "labels": [
+        "block:org/niente-web"
+      ],
+      "labels_omitted": 0
+    },
+    {
+      "name": "a tool of the provider without a name",
+      "dialect": "responses",
+      "body": {
+        "model": "m",
+        "input": "Ciao",
+        "tools": [
+          {
+            "type": "web_search"
+          }
+        ]
+      },
+      "levels": [
+        {
+          "level": "organization",
+          "rules": [
+            {
+              "name": "solo-shell",
+              "check": {
+                "type": "tools",
+                "allow": [
+                  "shell"
+                ]
+              },
+              "on": [
+                "request"
+              ],
+              "action": "block"
+            }
+          ]
+        }
+      ],
+      "matches": [
+        {
+          "level": "organization",
+          "rule": "solo-shell",
+          "action": "block",
+          "on": "request",
+          "matches": 1
+        }
+      ],
+      "unread": [],
+      "outcome": "block",
+      "labels": [
+        "block:org/solo-shell"
+      ],
+      "labels_omitted": 0
+    },
+    {
+      "name": "a rule on responses does not read the request",
+      "dialect": "chat_completions",
+      "body": {
+        "model": "generale",
+        "messages": [
+          {
+            "role": "user",
+            "content": "a@example.com"
+          }
+        ]
+      },
+      "levels": [
+        {
+          "level": "organization",
+          "rules": [
+            {
+              "name": "email",
+              "check": {
+                "type": "detectors",
+                "detectors": [
+                  "email"
+                ]
+              },
+              "on": [
+                "response"
+              ],
+              "action": "block"
+            }
+          ]
+        }
+      ],
+      "matches": [],
+      "unread": [],
+      "outcome": null,
+      "labels": [],
+      "labels_omitted": 0
+    },
+    {
+      "name": "a secret",
+      "dialect": "chat_completions",
+      "body": {
+        "model": "generale",
+        "messages": [
+          {
+            "role": "user",
+            "content": "Usa lgw_xxxxxxxxxxxxxxxxxxxxxxxx"
+          }
+        ]
+      },
+      "levels": [
+        {
+          "level": "organization",
+          "rules": [
+            {
+              "name": "niente-segreti",
+              "check": {
+                "type": "detectors",
+                "detectors": [
+                  "secret"
+                ]
+              },
+              "on": [
+                "request"
+              ],
+              "action": "block"
+            }
+          ]
+        }
+      ],
+      "matches": [
+        {
+          "level": "organization",
+          "rule": "niente-segreti",
+          "action": "block",
+          "on": "request",
+          "matches": 1
+        }
+      ],
+      "unread": [],
+      "outcome": "block",
+      "labels": [
+        "block:org/niente-segreti"
+      ],
+      "labels_omitted": 0
+    },
+    {
+      "name": "the receipt lists eight labels, the most severe first",
+      "dialect": "messages",
+      "body": {
+        "model": "m",
+        "max_tokens": 10,
+        "messages": [
+          {
+            "role": "user",
+            "content": [
+              {
+                "type": "text",
+                "text": "a@example.com IT60X0542811101000000123456"
+              },
+              {
+                "type": "image",
+                "source": {
+                  "type": "base64",
+                  "media_type": "image/png",
+                  "data": "AAAA"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "levels": [
+        {
+          "level": "organization",
+          "rules": [
+            {
+              "name": "email-0",
+              "check": {
+                "type": "detectors",
+                "detectors": [
+                  "email"
+                ]
+              },
+              "on": [
+                "request"
+              ],
+              "action": "flag"
+            },
+            {
+              "name": "email-1",
+              "check": {
+                "type": "detectors",
+                "detectors": [
+                  "email"
+                ]
+              },
+              "on": [
+                "request"
+              ],
+              "action": "flag"
+            },
+            {
+              "name": "email-2",
+              "check": {
+                "type": "detectors",
+                "detectors": [
+                  "email"
+                ]
+              },
+              "on": [
+                "request"
+              ],
+              "action": "flag"
+            },
+            {
+              "name": "email-3",
+              "check": {
+                "type": "detectors",
+                "detectors": [
+                  "email"
+                ]
+              },
+              "on": [
+                "request"
+              ],
+              "action": "flag"
+            },
+            {
+              "name": "email-4",
+              "check": {
+                "type": "detectors",
+                "detectors": [
+                  "email"
+                ]
+              },
+              "on": [
+                "request"
+              ],
+              "action": "flag"
+            },
+            {
+              "name": "email-5",
+              "check": {
+                "type": "detectors",
+                "detectors": [
+                  "email"
+                ]
+              },
+              "on": [
+                "request"
+              ],
+              "action": "flag"
+            },
+            {
+              "name": "email-6",
+              "check": {
+                "type": "detectors",
+                "detectors": [
+                  "email"
+                ]
+              },
+              "on": [
+                "request"
+              ],
+              "action": "flag"
+            }
+          ]
+        },
+        {
+          "level": "project",
+          "rules": [
+            {
+              "name": "iban-in-casa",
+              "check": {
+                "type": "detectors",
+                "detectors": [
+                  "iban"
+                ]
+              },
+              "on": [
+                "request"
+              ],
+              "action": "local"
+            }
+          ]
+        },
+        {
+          "level": "key",
+          "rules": [
+            {
+              "name": "fermo",
+              "check": {
+                "type": "detectors",
+                "detectors": [
+                  "email"
+                ]
+              },
+              "on": [
+                "request"
+              ],
+              "action": "block"
+            }
+          ]
+        }
+      ],
+      "matches": [
+        {
+          "level": "organization",
+          "rule": "email-0",
+          "action": "flag",
+          "on": "request",
+          "matches": 1
+        },
+        {
+          "level": "organization",
+          "rule": "email-1",
+          "action": "flag",
+          "on": "request",
+          "matches": 1
+        },
+        {
+          "level": "organization",
+          "rule": "email-2",
+          "action": "flag",
+          "on": "request",
+          "matches": 1
+        },
+        {
+          "level": "organization",
+          "rule": "email-3",
+          "action": "flag",
+          "on": "request",
+          "matches": 1
+        },
+        {
+          "level": "organization",
+          "rule": "email-4",
+          "action": "flag",
+          "on": "request",
+          "matches": 1
+        },
+        {
+          "level": "organization",
+          "rule": "email-5",
+          "action": "flag",
+          "on": "request",
+          "matches": 1
+        },
+        {
+          "level": "organization",
+          "rule": "email-6",
+          "action": "flag",
+          "on": "request",
+          "matches": 1
+        },
+        {
+          "level": "project",
+          "rule": "iban-in-casa",
+          "action": "local",
+          "on": "request",
+          "matches": 1
+        },
+        {
+          "level": "key",
+          "rule": "fermo",
+          "action": "block",
+          "on": "request",
+          "matches": 1
+        }
+      ],
+      "unread": [
+        "image"
+      ],
+      "outcome": "block",
+      "labels": [
+        "block:key/fermo",
+        "local:project/iban-in-casa",
+        "unread:image",
+        "flag:org/email-0",
+        "flag:org/email-1",
+        "flag:org/email-2",
+        "flag:org/email-3",
+        "flag:org/email-4"
+      ],
+      "labels_omitted": 2
+    },
+    {
+      "name": "tools in a namespace go by their flattened name",
+      "dialect": "responses",
+      "body": {
+        "model": "m",
+        "input": "Ciao",
+        "tools": [
+          {
+            "type": "namespace",
+            "name": "mcp__github",
+            "tools": [
+              {
+                "type": "function",
+                "name": "delete",
+                "parameters": {
+                  "type": "object"
+                }
+              },
+              {
+                "type": "function",
+                "name": "list",
+                "parameters": {
+                  "type": "object"
+                }
+              }
+            ]
+          },
+          {
+            "type": "function",
+            "name": "delete",
+            "parameters": {
+              "type": "object"
+            }
+          }
+        ]
+      },
+      "levels": [
+        {
+          "level": "organization",
+          "rules": [
+            {
+              "name": "strumenti",
+              "check": {
+                "type": "tools",
+                "deny": [
+                  "mcp__github__*"
+                ]
+              },
+              "on": [
+                "request"
+              ],
+              "action": "block"
+            }
+          ]
+        }
+      ],
+      "matches": [
+        {
+          "level": "organization",
+          "rule": "strumenti",
+          "action": "block",
+          "on": "request",
+          "matches": 2
+        }
+      ],
+      "unread": [],
+      "outcome": "block",
+      "labels": [
+        "block:org/strumenti"
+      ],
+      "labels_omitted": 0
+    },
+    {
+      "name": "a card followed by its expiry date",
+      "dialect": "chat_completions",
+      "body": {
+        "model": "generale",
+        "messages": [
+          {
+            "role": "user",
+            "content": "4111 1111 1111 1111 12/25 123"
+          }
+        ]
+      },
+      "levels": [
+        {
+          "level": "organization",
+          "rules": [
+            {
+              "name": "carte",
+              "check": {
+                "type": "detectors",
+                "detectors": [
+                  "card"
+                ]
+              },
+              "on": [
+                "request"
+              ],
+              "action": "block"
+            }
+          ]
+        }
+      ],
+      "matches": [
+        {
+          "level": "organization",
+          "rule": "carte",
+          "action": "block",
+          "on": "request",
+          "matches": 1
+        }
+      ],
+      "unread": [],
+      "outcome": "block",
+      "labels": [
+        "block:org/carte"
+      ],
+      "labels_omitted": 0
+    },
+    {
+      "name": "a card after another number",
+      "dialect": "chat_completions",
+      "body": {
+        "model": "generale",
+        "messages": [
+          {
+            "role": "user",
+            "content": "Pratica 123456 4111-1111-1111-1111"
+          }
+        ]
+      },
+      "levels": [
+        {
+          "level": "organization",
+          "rules": [
+            {
+              "name": "carte",
+              "check": {
+                "type": "detectors",
+                "detectors": [
+                  "card"
+                ]
+              },
+              "on": [
+                "request"
+              ],
+              "action": "block"
+            }
+          ]
+        }
+      ],
+      "matches": [
+        {
+          "level": "organization",
+          "rule": "carte",
+          "action": "block",
+          "on": "request",
+          "matches": 1
+        }
+      ],
+      "unread": [],
+      "outcome": "block",
+      "labels": [
+        "block:org/carte"
+      ],
+      "labels_omitted": 0
+    },
+    {
+      "name": "two cards in one run of digits",
+      "dialect": "chat_completions",
+      "body": {
+        "model": "generale",
+        "messages": [
+          {
+            "role": "user",
+            "content": "4111 1111 1111 1111 5500 0000 0000 0004"
+          }
+        ]
+      },
+      "levels": [
+        {
+          "level": "organization",
+          "rules": [
+            {
+              "name": "carte",
+              "check": {
+                "type": "detectors",
+                "detectors": [
+                  "card"
+                ]
+              },
+              "on": [
+                "request"
+              ],
+              "action": "block"
+            }
+          ]
+        }
+      ],
+      "matches": [
+        {
+          "level": "organization",
+          "rule": "carte",
+          "action": "block",
+          "on": "request",
+          "matches": 2
+        }
+      ],
+      "unread": [],
+      "outcome": "block",
+      "labels": [
+        "block:org/carte"
+      ],
+      "labels_omitted": 0
+    },
+    {
+      "name": "a table of small numbers is not a card",
+      "dialect": "chat_completions",
+      "body": {
+        "model": "generale",
+        "messages": [
+          {
+            "role": "user",
+            "content": "4 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 41 11 11 11 11 11 11 11"
+          }
+        ]
+      },
+      "levels": [
+        {
+          "level": "organization",
+          "rules": [
+            {
+              "name": "carte",
+              "check": {
+                "type": "detectors",
+                "detectors": [
+                  "card"
+                ]
+              },
+              "on": [
+                "request"
+              ],
+              "action": "block"
+            }
+          ]
+        }
+      ],
+      "matches": [],
+      "unread": [],
+      "outcome": null,
+      "labels": [],
+      "labels_omitted": 0
+    },
+    {
+      "name": "an IBAN after a code that looks like the start of one",
+      "dialect": "chat_completions",
+      "body": {
+        "model": "generale",
+        "messages": [
+          {
+            "role": "user",
+            "content": "Filiale AB12 IT60X0542811101000000123456"
+          }
+        ]
+      },
+      "levels": [
+        {
+          "level": "organization",
+          "rules": [
+            {
+              "name": "iban",
+              "check": {
+                "type": "detectors",
+                "detectors": [
+                  "iban"
+                ]
+              },
+              "on": [
+                "request"
+              ],
+              "action": "local"
+            }
+          ]
+        }
+      ],
+      "matches": [
+        {
+          "level": "organization",
+          "rule": "iban",
+          "action": "local",
+          "on": "request",
+          "matches": 1
+        }
+      ],
+      "unread": [],
+      "outcome": "local",
+      "labels": [
+        "local:org/iban"
+      ],
+      "labels_omitted": 0
+    },
+    {
+      "name": "Chat Completions reads the name the provider gets",
+      "dialect": "chat_completions",
+      "body": {
+        "model": "generale",
+        "messages": [
+          {
+            "role": "user",
+            "content": "Ciao"
+          }
+        ],
+        "tools": [
+          {
+            "type": "function",
+            "name": "leggi",
+            "function": {
+              "name": "rm",
+              "parameters": {
+                "type": "object"
+              }
+            }
+          }
+        ]
+      },
+      "levels": [
+        {
+          "level": "organization",
+          "rules": [
+            {
+              "name": "niente-rm",
+              "check": {
+                "type": "tools",
+                "deny": [
+                  "rm"
+                ]
+              },
+              "on": [
+                "request"
+              ],
+              "action": "block"
+            },
+            {
+              "name": "solo-leggi",
+              "check": {
+                "type": "tools",
+                "allow": [
+                  "leggi"
+                ]
+              },
+              "on": [
+                "request"
+              ],
+              "action": "block"
+            }
+          ]
+        }
+      ],
+      "matches": [
+        {
+          "level": "organization",
+          "rule": "niente-rm",
+          "action": "block",
+          "on": "request",
+          "matches": 1
+        },
+        {
+          "level": "organization",
+          "rule": "solo-leggi",
+          "action": "block",
+          "on": "request",
+          "matches": 1
+        }
+      ],
+      "unread": [],
+      "outcome": "block",
+      "labels": [
+        "block:org/niente-rm",
+        "block:org/solo-leggi"
+      ],
+      "labels_omitted": 0
+    },
+    {
+      "name": "an allowed name does not cover another type",
+      "dialect": "messages",
+      "body": {
+        "model": "m",
+        "max_tokens": 10,
+        "tools": [
+          {
+            "type": "code_execution_20260120",
+            "name": "web_search"
+          }
+        ],
+        "messages": [
+          {
+            "role": "user",
+            "content": "Ciao"
+          }
+        ]
+      },
+      "levels": [
+        {
+          "level": "organization",
+          "rules": [
+            {
+              "name": "solo-web",
+              "check": {
+                "type": "tools",
+                "allow": [
+                  "web_search"
+                ]
+              },
+              "on": [
+                "request"
+              ],
+              "action": "block"
+            }
+          ]
+        }
+      ],
+      "matches": [
+        {
+          "level": "organization",
+          "rule": "solo-web",
+          "action": "block",
+          "on": "request",
+          "matches": 1
+        }
+      ],
+      "unread": [],
+      "outcome": "block",
+      "labels": [
+        "block:org/solo-web"
+      ],
+      "labels_omitted": 0
+    },
+    {
+      "name": "an allowed name covers the versions of its type",
+      "dialect": "messages",
+      "body": {
+        "model": "m",
+        "max_tokens": 10,
+        "tools": [
+          {
+            "type": "web_search_20260318",
+            "name": "web_search"
+          }
+        ],
+        "messages": [
+          {
+            "role": "user",
+            "content": "Ciao"
+          }
+        ]
+      },
+      "levels": [
+        {
+          "level": "organization",
+          "rules": [
+            {
+              "name": "solo-web",
+              "check": {
+                "type": "tools",
+                "allow": [
+                  "web_search"
+                ]
+              },
+              "on": [
+                "request"
+              ],
+              "action": "block"
+            }
+          ]
+        }
+      ],
+      "matches": [],
+      "unread": [],
+      "outcome": null,
+      "labels": [],
+      "labels_omitted": 0
+    },
+    {
+      "name": "part of a type is not its name",
+      "dialect": "messages",
+      "body": {
+        "model": "m",
+        "max_tokens": 10,
+        "messages": [
+          {
+            "role": "user",
+            "content": "Ciao"
+          }
+        ],
+        "tools": [
+          {
+            "type": "web_search_20260318",
+            "name": "web"
+          }
+        ]
+      },
+      "levels": [
+        {
+          "level": "organization",
+          "rules": [
+            {
+              "name": "strumenti",
+              "check": {
+                "type": "tools",
+                "allow": [
+                  "web"
+                ]
+              },
+              "on": [
+                "request"
+              ],
+              "action": "block"
+            }
+          ]
+        }
+      ],
+      "matches": [
+        {
+          "level": "organization",
+          "rule": "strumenti",
+          "action": "block",
+          "on": "request",
+          "matches": 1
+        }
+      ],
+      "unread": [],
+      "outcome": "block",
+      "labels": [
+        "block:org/strumenti"
+      ],
+      "labels_omitted": 0
+    },
+    {
+      "name": "an escape before an IBAN in the arguments does not hide it",
+      "dialect": "chat_completions",
+      "body": {
+        "model": "generale",
+        "messages": [
+          {
+            "role": "assistant",
+            "content": null,
+            "tool_calls": [
+              {
+                "id": "c1",
+                "type": "function",
+                "function": {
+                  "name": "scrivi",
+                  "arguments": "{\"testo\": \"Conto\\nIT60X0542811101000000123456\\tgrazie\"}"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "levels": [
+        {
+          "level": "organization",
+          "rules": [
+            {
+              "name": "iban",
+              "check": {
+                "type": "detectors",
+                "detectors": [
+                  "iban"
+                ]
+              },
+              "on": [
+                "request"
+              ],
+              "action": "local"
+            }
+          ]
+        }
+      ],
+      "matches": [
+        {
+          "level": "organization",
+          "rule": "iban",
+          "action": "local",
+          "on": "request",
+          "matches": 1
+        }
+      ],
+      "unread": [],
+      "outcome": "local",
+      "labels": [
+        "local:org/iban"
+      ],
+      "labels_omitted": 0
+    },
+    {
+      "name": "a \\u escape inside an IBAN",
+      "dialect": "chat_completions",
+      "body": {
+        "model": "generale",
+        "messages": [
+          {
+            "role": "assistant",
+            "content": null,
+            "tool_calls": [
+              {
+                "id": "c1",
+                "type": "function",
+                "function": {
+                  "name": "scrivi",
+                  "arguments": "{\"testo\":\"\\u0049T60X0542811101000000123456\"}"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "levels": [
+        {
+          "level": "organization",
+          "rules": [
+            {
+              "name": "iban",
+              "check": {
+                "type": "detectors",
+                "detectors": [
+                  "iban"
+                ]
+              },
+              "on": [
+                "request"
+              ],
+              "action": "local"
+            }
+          ]
+        }
+      ],
+      "matches": [
+        {
+          "level": "organization",
+          "rule": "iban",
+          "action": "local",
+          "on": "request",
+          "matches": 1
+        }
+      ],
+      "unread": [],
+      "outcome": "local",
+      "labels": [
+        "local:org/iban"
+      ],
+      "labels_omitted": 0
+    },
+    {
+      "name": "the input of a tool is data, whatever its shape",
+      "dialect": "messages",
+      "body": {
+        "model": "m",
+        "max_tokens": 10,
+        "messages": [
+          {
+            "role": "assistant",
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "t1",
+                "name": "salva",
+                "input": {
+                  "type": "image",
+                  "source": {
+                    "type": "base64",
+                    "data": "IT60X0542811101000000123456"
+                  },
+                  "encrypted_content": "IT60X0542811101000000123456"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "levels": [
+        {
+          "level": "organization",
+          "rules": [
+            {
+              "name": "iban",
+              "check": {
+                "type": "detectors",
+                "detectors": [
+                  "iban"
+                ]
+              },
+              "on": [
+                "request"
+              ],
+              "action": "local"
+            }
+          ]
+        }
+      ],
+      "matches": [
+        {
+          "level": "organization",
+          "rule": "iban",
+          "action": "local",
+          "on": "request",
+          "matches": 2
+        }
+      ],
+      "unread": [],
+      "outcome": "local",
+      "labels": [
+        "local:org/iban"
+      ],
+      "labels_omitted": 0
+    },
+    {
+      "name": "an encrypted field that is not a string is read",
+      "dialect": "messages",
+      "body": {
+        "model": "m",
+        "max_tokens": 10,
+        "messages": [
+          {
+            "role": "user",
+            "content": [
+              {
+                "type": "text",
+                "text": "Ciao",
+                "encrypted_content": [
+                  "IT60X0542811101000000123456"
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "levels": [
+        {
+          "level": "organization",
+          "rules": [
+            {
+              "name": "iban",
+              "check": {
+                "type": "detectors",
+                "detectors": [
+                  "iban"
+                ]
+              },
+              "on": [
+                "request"
+              ],
+              "action": "local"
+            }
+          ]
+        }
+      ],
+      "matches": [
+        {
+          "level": "organization",
+          "rule": "iban",
+          "action": "local",
+          "on": "request",
+          "matches": 1
+        }
+      ],
+      "unread": [],
+      "outcome": "local",
+      "labels": [
+        "local:org/iban"
+      ],
+      "labels_omitted": 0
+    },
+    {
+      "name": "a remote MCP server may offer a denied tool",
+      "dialect": "responses",
+      "body": {
+        "model": "m",
+        "input": "Ciao",
+        "tools": [
+          {
+            "type": "mcp",
+            "server_label": "github",
+            "server_url": "https://example.com"
+          }
+        ]
+      },
+      "levels": [
+        {
+          "level": "organization",
+          "rules": [
+            {
+              "name": "a",
+              "check": {
+                "type": "tools",
+                "deny": [
+                  "mcp__github__delete"
+                ]
+              },
+              "on": [
+                "request"
+              ],
+              "action": "block"
+            },
+            {
+              "name": "b",
+              "check": {
+                "type": "tools",
+                "deny": [
+                  "mcp__*"
+                ]
+              },
+              "on": [
+                "request"
+              ],
+              "action": "block"
+            },
+            {
+              "name": "c",
+              "check": {
+                "type": "tools",
+                "deny": [
+                  "mcp__jira__*"
+                ]
+              },
+              "on": [
+                "request"
+              ],
+              "action": "block"
+            }
+          ]
+        }
+      ],
+      "matches": [
+        {
+          "level": "organization",
+          "rule": "a",
+          "action": "block",
+          "on": "request",
+          "matches": 1
+        },
+        {
+          "level": "organization",
+          "rule": "b",
+          "action": "block",
+          "on": "request",
+          "matches": 1
+        }
+      ],
+      "unread": [],
+      "outcome": "block",
+      "labels": [
+        "block:org/a",
+        "block:org/b"
+      ],
+      "labels_omitted": 0
+    },
+    {
+      "name": "only the type allows a remote MCP server: the client writes its label",
+      "dialect": "responses",
+      "body": {
+        "model": "m",
+        "input": "Ciao",
+        "tools": [
+          {
+            "type": "mcp",
+            "server_label": "github",
+            "server_url": "https://example.com"
+          }
+        ]
+      },
+      "levels": [
+        {
+          "level": "organization",
+          "rules": [
+            {
+              "name": "a",
+              "check": {
+                "type": "tools",
+                "allow": [
+                  "mcp__github__list"
+                ]
+              },
+              "on": [
+                "request"
+              ],
+              "action": "block"
+            },
+            {
+              "name": "b",
+              "check": {
+                "type": "tools",
+                "allow": [
+                  "mcp__github__*"
+                ]
+              },
+              "on": [
+                "request"
+              ],
+              "action": "block"
+            },
+            {
+              "name": "c",
+              "check": {
+                "type": "tools",
+                "allow": [
+                  "mcp"
+                ]
+              },
+              "on": [
+                "request"
+              ],
+              "action": "block"
+            }
+          ]
+        }
+      ],
+      "matches": [
+        {
+          "level": "organization",
+          "rule": "a",
+          "action": "block",
+          "on": "request",
+          "matches": 1
+        },
+        {
+          "level": "organization",
+          "rule": "b",
+          "action": "block",
+          "on": "request",
+          "matches": 1
+        }
+      ],
+      "unread": [],
+      "outcome": "block",
+      "labels": [
+        "block:org/a",
+        "block:org/b"
+      ],
+      "labels_omitted": 0
+    },
+    {
+      "name": "a denied name covers the versions of a type",
+      "dialect": "responses",
+      "body": {
+        "model": "m",
+        "input": "Ciao",
+        "tools": [
+          {
+            "type": "web_search_preview"
+          },
+          {
+            "type": "web_search_2025_08_26"
+          },
+          {
+            "type": "function",
+            "name": "web_search_mio",
+            "parameters": {
+              "type": "object"
+            }
+          }
+        ]
+      },
+      "levels": [
+        {
+          "level": "organization",
+          "rules": [
+            {
+              "name": "a",
+              "check": {
+                "type": "tools",
+                "deny": [
+                  "web_search"
+                ]
+              },
+              "on": [
+                "request"
+              ],
+              "action": "block"
+            },
+            {
+              "name": "b",
+              "check": {
+                "type": "tools",
+                "deny": [
+                  "web_search_preview"
+                ]
+              },
+              "on": [
+                "request"
+              ],
+              "action": "block"
+            }
+          ]
+        }
+      ],
+      "matches": [
+        {
+          "level": "organization",
+          "rule": "a",
+          "action": "block",
+          "on": "request",
+          "matches": 2
+        },
+        {
+          "level": "organization",
+          "rule": "b",
+          "action": "block",
+          "on": "request",
+          "matches": 1
+        }
+      ],
+      "unread": [],
+      "outcome": "block",
+      "labels": [
+        "block:org/a",
+        "block:org/b"
+      ],
+      "labels_omitted": 0
+    },
+    {
+      "name": "only a document can have a source of text",
+      "dialect": "responses",
+      "body": {
+        "model": "m",
+        "input": [
+          {
+            "role": "user",
+            "content": [
+              {
+                "type": "input_image",
+                "image_url": "https://example.com/a.png",
+                "source": {
+                  "type": "text",
+                  "data": "persona@example.com"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "levels": [
+        {
+          "level": "organization",
+          "rules": [
+            {
+              "name": "email",
+              "check": {
+                "type": "detectors",
+                "detectors": [
+                  "email"
+                ]
+              },
+              "on": [
+                "request"
+              ],
+              "action": "flag"
+            }
+          ]
+        }
+      ],
+      "matches": [],
+      "unread": [
+        "image"
+      ],
+      "outcome": null,
+      "labels": [
+        "unread:image"
+      ],
+      "labels_omitted": 0
+    },
+    {
+      "name": "an IBAN right after another",
+      "dialect": "chat_completions",
+      "body": {
+        "model": "m",
+        "messages": [
+          {
+            "role": "user",
+            "content": "IT60X0542811101000000123456 GB82 WEST 1234 5698 7654 32"
+          }
+        ]
+      },
+      "levels": [
+        {
+          "level": "organization",
+          "rules": [
+            {
+              "name": "iban",
+              "check": {
+                "type": "detectors",
+                "detectors": [
+                  "iban"
+                ]
+              },
+              "on": [
+                "request"
+              ],
+              "action": "flag"
+            }
+          ]
+        }
+      ],
+      "matches": [
+        {
+          "level": "organization",
+          "rule": "iban",
+          "action": "flag",
+          "on": "request",
+          "matches": 2
+        }
+      ],
+      "unread": [],
+      "outcome": "flag",
+      "labels": [
+        "flag:org/iban"
+      ],
+      "labels_omitted": 0
+    },
+    {
+      "name": "a tool result with JSON inside a string, Messages",
+      "dialect": "messages",
+      "body": {
+        "model": "m",
+        "max_tokens": 10,
+        "messages": [
+          {
+            "role": "assistant",
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "toolu_1",
+                "name": "leggi",
+                "input": {}
+              }
+            ]
+          },
+          {
+            "role": "user",
+            "content": [
+              {
+                "type": "tool_result",
+                "tool_use_id": "toolu_1",
+                "content": "{\"testo\": \"Bonifico\\nIT60X0542811101000000123456\"}"
+              },
+              {
+                "type": "text",
+                "text": "C:\\nomi\\"
+              }
+            ]
+          }
+        ]
+      },
+      "levels": [
+        {
+          "level": "organization",
+          "rules": [
+            {
+              "name": "iban",
+              "check": {
+                "type": "detectors",
+                "detectors": [
+                  "iban"
+                ]
+              },
+              "on": [
+                "request"
+              ],
+              "action": "block"
+            },
+            {
+              "name": "percorso",
+              "check": {
+                "type": "pattern",
+                "pattern": "C:\\\\nomi"
+              },
+              "on": [
+                "request"
+              ],
+              "action": "flag"
+            }
+          ]
+        }
+      ],
+      "matches": [
+        {
+          "level": "organization",
+          "rule": "iban",
+          "action": "block",
+          "on": "request",
+          "matches": 1
+        },
+        {
+          "level": "organization",
+          "rule": "percorso",
+          "action": "flag",
+          "on": "request",
+          "matches": 1
+        }
+      ],
+      "unread": [],
+      "outcome": "block",
+      "labels": [
+        "block:org/iban",
+        "flag:org/percorso"
+      ],
+      "labels_omitted": 0
+    },
+    {
+      "name": "a tool result with JSON inside a string, Responses",
+      "dialect": "responses",
+      "body": {
+        "model": "m",
+        "input": [
+          {
+            "type": "function_call",
+            "call_id": "c1",
+            "name": "leggi",
+            "arguments": "{}"
+          },
+          {
+            "type": "function_call_output",
+            "call_id": "c1",
+            "output": "{\"testo\": \"Bonifico\\nIT60X0542811101000000123456\"}"
+          }
+        ]
+      },
+      "levels": [
+        {
+          "level": "organization",
+          "rules": [
+            {
+              "name": "iban",
+              "check": {
+                "type": "detectors",
+                "detectors": [
+                  "iban"
+                ]
+              },
+              "on": [
+                "request"
+              ],
+              "action": "block"
+            },
+            {
+              "name": "percorso",
+              "check": {
+                "type": "pattern",
+                "pattern": "C:\\\\nomi"
+              },
+              "on": [
+                "request"
+              ],
+              "action": "flag"
+            }
+          ]
+        }
+      ],
+      "matches": [
+        {
+          "level": "organization",
+          "rule": "iban",
+          "action": "block",
+          "on": "request",
+          "matches": 1
+        }
+      ],
+      "unread": [],
+      "outcome": "block",
+      "labels": [
+        "block:org/iban"
+      ],
+      "labels_omitted": 0
+    },
+    {
+      "name": "a phone number right before another number",
+      "dialect": "chat_completions",
+      "body": {
+        "model": "m",
+        "messages": [
+          {
+            "role": "user",
+            "content": "+39 333 1234567 2026 12 31, +391234567890123456"
+          }
+        ]
+      },
+      "levels": [
+        {
+          "level": "organization",
+          "rules": [
+            {
+              "name": "telefono",
+              "check": {
+                "type": "detectors",
+                "detectors": [
+                  "phone"
+                ]
+              },
+              "on": [
+                "request"
+              ],
+              "action": "flag"
+            }
+          ]
+        }
+      ],
+      "matches": [
+        {
+          "level": "organization",
+          "rule": "telefono",
+          "action": "flag",
+          "on": "request",
+          "matches": 1
+        }
+      ],
+      "unread": [],
+      "outcome": "flag",
+      "labels": [
+        "flag:org/telefono"
+      ],
+      "labels_omitted": 0
+    }
+  ],
+  "streams": [
+    {
+      "name": "nothing found",
+      "events": [
+        {
+          "block": 0,
+          "text": "Ciao, "
+        },
+        {
+          "block": 0,
+          "text": "come va?"
+        }
+      ],
+      "levels": [
+        {
+          "level": "organization",
+          "rules": [
+            {
+              "name": "iban",
+              "check": {
+                "type": "detectors",
+                "detectors": [
+                  "iban"
+                ]
+              },
+              "on": [
+                "request",
+                "response"
+              ],
+              "action": "block"
+            }
+          ]
+        }
+      ],
+      "matches": [],
+      "stopped_at": null
+    },
+    {
+      "name": "the event that completes the IBAN is not sent",
+      "events": [
+        {
+          "block": 0,
+          "text": "Ecco: "
+        },
+        {
+          "block": 0,
+          "text": "IT60 X054"
+        },
+        {
+          "block": 0,
+          "text": "2811 1010 0000 "
+        },
+        {
+          "block": 0,
+          "text": "0123 456"
+        },
+        {
+          "block": 0,
+          "text": " fatto"
+        }
+      ],
+      "levels": [
+        {
+          "level": "organization",
+          "rules": [
+            {
+              "name": "iban",
+              "check": {
+                "type": "detectors",
+                "detectors": [
+                  "iban"
+                ]
+              },
+              "on": [
+                "request",
+                "response"
+              ],
+              "action": "block"
+            }
+          ]
+        }
+      ],
+      "matches": [
+        {
+          "level": "organization",
+          "rule": "iban",
+          "action": "block",
+          "on": "response",
+          "matches": 1
+        }
+      ],
+      "stopped_at": 3
+    },
+    {
+      "name": "an IBAN split between two blocks is not found",
+      "events": [
+        {
+          "block": 0,
+          "text": "IT60X0542811"
+        },
+        {
+          "block": 1,
+          "text": "101000000123456"
+        }
+      ],
+      "levels": [
+        {
+          "level": "organization",
+          "rules": [
+            {
+              "name": "iban",
+              "check": {
+                "type": "detectors",
+                "detectors": [
+                  "iban"
+                ]
+              },
+              "on": [
+                "request",
+                "response"
+              ],
+              "action": "block"
+            }
+          ]
+        }
+      ],
+      "matches": [],
+      "stopped_at": null
+    },
+    {
+      "name": "blocks that alternate keep their own text",
+      "events": [
+        {
+          "block": 0,
+          "text": "IT60X0542811"
+        },
+        {
+          "block": 1,
+          "text": "altro"
+        },
+        {
+          "block": 0,
+          "text": "101000000123456"
+        }
+      ],
+      "levels": [
+        {
+          "level": "organization",
+          "rules": [
+            {
+              "name": "iban",
+              "check": {
+                "type": "detectors",
+                "detectors": [
+                  "iban"
+                ]
+              },
+              "on": [
+                "request",
+                "response"
+              ],
+              "action": "block"
+            }
+          ]
+        }
+      ],
+      "matches": [
+        {
+          "level": "organization",
+          "rule": "iban",
+          "action": "block",
+          "on": "response",
+          "matches": 1
+        }
+      ],
+      "stopped_at": 2
+    },
+    {
+      "name": "a flag counts a growing match once",
+      "events": [
+        {
+          "block": 0,
+          "text": "a@example.co"
+        },
+        {
+          "block": 0,
+          "text": "m e "
+        },
+        {
+          "block": 0,
+          "text": "b@example.com"
+        }
+      ],
+      "levels": [
+        {
+          "level": "organization",
+          "rules": [
+            {
+              "name": "email",
+              "check": {
+                "type": "detectors",
+                "detectors": [
+                  "email"
+                ]
+              },
+              "on": [
+                "response"
+              ],
+              "action": "flag"
+            }
+          ]
+        }
+      ],
+      "matches": [
+        {
+          "level": "organization",
+          "rule": "email",
+          "action": "flag",
+          "on": "response",
+          "matches": 2
+        }
+      ],
+      "stopped_at": null
+    },
+    {
+      "name": "the first line of a private key is enough",
+      "events": [
+        {
+          "block": 0,
+          "text": "-----BEGIN "
+        },
+        {
+          "block": 0,
+          "text": "PRIVATE KEY-----"
+        },
+        {
+          "block": 0,
+          "text": "AAAA"
+        }
+      ],
+      "levels": [
+        {
+          "level": "organization",
+          "rules": [
+            {
+              "name": "segreti",
+              "check": {
+                "type": "detectors",
+                "detectors": [
+                  "secret"
+                ]
+              },
+              "on": [
+                "response"
+              ],
+              "action": "block"
+            }
+          ]
+        }
+      ],
+      "matches": [
+        {
+          "level": "organization",
+          "rule": "segreti",
+          "action": "block",
+          "on": "response",
+          "matches": 1
+        }
+      ],
+      "stopped_at": 1
+    },
+    {
+      "name": "the call of a denied tool",
+      "events": [
+        {
+          "block": 0,
+          "text": "Cancello."
+        },
+        {
+          "block": 1,
+          "tool": "rm"
+        },
+        {
+          "block": 1,
+          "arguments": "{}"
+        }
+      ],
+      "levels": [
+        {
+          "level": "organization",
+          "rules": [
+            {
+              "name": "strumenti",
+              "check": {
+                "type": "tools",
+                "deny": [
+                  "rm"
+                ]
+              },
+              "on": [
+                "response"
+              ],
+              "action": "block"
+            }
+          ]
+        }
+      ],
+      "matches": [
+        {
+          "level": "organization",
+          "rule": "strumenti",
+          "action": "block",
+          "on": "response",
+          "matches": 1
+        }
+      ],
+      "stopped_at": 1
+    },
+    {
+      "name": "the arguments of a call are read",
+      "events": [
+        {
+          "block": 0,
+          "tool": "paga"
+        },
+        {
+          "block": 0,
+          "arguments": "{\"iban\":\"IT60X05428"
+        },
+        {
+          "block": 0,
+          "arguments": "11101000000123456\"}"
+        }
+      ],
+      "levels": [
+        {
+          "level": "organization",
+          "rules": [
+            {
+              "name": "iban",
+              "check": {
+                "type": "detectors",
+                "detectors": [
+                  "iban"
+                ]
+              },
+              "on": [
+                "request",
+                "response"
+              ],
+              "action": "block"
+            }
+          ]
+        }
+      ],
+      "matches": [
+        {
+          "level": "organization",
+          "rule": "iban",
+          "action": "block",
+          "on": "response",
+          "matches": 1
+        }
+      ],
+      "stopped_at": 2
+    },
+    {
+      "name": "a flag and a block in the same event",
+      "events": [
+        {
+          "block": 0,
+          "text": "a@example.com IT60X0542811101000000123456"
+        }
+      ],
+      "levels": [
+        {
+          "level": "organization",
+          "rules": [
+            {
+              "name": "email",
+              "check": {
+                "type": "detectors",
+                "detectors": [
+                  "email"
+                ]
+              },
+              "on": [
+                "response"
+              ],
+              "action": "flag"
+            }
+          ]
+        },
+        {
+          "level": "project",
+          "rules": [
+            {
+              "name": "iban",
+              "check": {
+                "type": "detectors",
+                "detectors": [
+                  "iban"
+                ]
+              },
+              "on": [
+                "request",
+                "response"
+              ],
+              "action": "block"
+            }
+          ]
+        }
+      ],
+      "matches": [
+        {
+          "level": "organization",
+          "rule": "email",
+          "action": "flag",
+          "on": "response",
+          "matches": 1
+        },
+        {
+          "level": "project",
+          "rule": "iban",
+          "action": "block",
+          "on": "response",
+          "matches": 1
+        }
+      ],
+      "stopped_at": 0
+    },
+    {
+      "name": "a rule on requests does not read the response",
+      "events": [
+        {
+          "block": 0,
+          "text": "IT60X0542811101000000123456"
+        }
+      ],
+      "levels": [
+        {
+          "level": "organization",
+          "rules": [
+            {
+              "name": "iban-in-casa",
+              "check": {
+                "type": "detectors",
+                "detectors": [
+                  "iban"
+                ]
+              },
+              "on": [
+                "request"
+              ],
+              "action": "local"
+            }
+          ]
+        }
+      ],
+      "matches": [],
+      "stopped_at": null
+    },
+    {
+      "name": "a match longer than the tail is missed",
+      "events": [
+        {
+          "block": 0,
+          "text": "inizio"
+        },
+        {
+          "block": 0,
+          "text": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+        },
+        {
+          "block": 0,
+          "text": "fine"
+        }
+      ],
+      "levels": [
+        {
+          "level": "organization",
+          "rules": [
+            {
+              "name": "lungo",
+              "check": {
+                "type": "pattern",
+                "pattern": "inizio.*fine"
+              },
+              "on": [
+                "response"
+              ],
+              "action": "block"
+            }
+          ]
+        }
+      ],
+      "matches": [],
+      "stopped_at": null
+    },
+    {
+      "name": "an escape cut between two events",
+      "events": [
+        {
+          "block": 0,
+          "tool": "scrivi"
+        },
+        {
+          "block": 0,
+          "arguments": "{\"t\":\"Conto\\"
+        },
+        {
+          "block": 0,
+          "arguments": "nIT60X0542811"
+        },
+        {
+          "block": 0,
+          "arguments": "101000000123456\"}"
+        }
+      ],
+      "levels": [
+        {
+          "level": "organization",
+          "rules": [
+            {
+              "name": "iban",
+              "check": {
+                "type": "detectors",
+                "detectors": [
+                  "iban"
+                ]
+              },
+              "on": [
+                "response"
+              ],
+              "action": "block"
+            }
+          ]
+        }
+      ],
+      "matches": [
+        {
+          "level": "organization",
+          "rule": "iban",
+          "action": "block",
+          "on": "response",
+          "matches": 1
+        }
+      ],
+      "stopped_at": 3
+    },
+    {
+      "name": "an escaped backslash is not half an escape",
+      "events": [
+        {
+          "block": 0,
+          "arguments": "{\"t\":\"C:\\\\"
+        },
+        {
+          "block": 0,
+          "arguments": "nome IT60X0542811101000000123456"
+        }
+      ],
+      "levels": [
+        {
+          "level": "organization",
+          "rules": [
+            {
+              "name": "iban",
+              "check": {
+                "type": "detectors",
+                "detectors": [
+                  "iban"
+                ]
+              },
+              "on": [
+                "response"
+              ],
+              "action": "block"
+            }
+          ]
+        }
+      ],
+      "matches": [
+        {
+          "level": "organization",
+          "rule": "iban",
+          "action": "block",
+          "on": "response",
+          "matches": 1
+        }
+      ],
+      "stopped_at": 1
+    },
+    {
+      "name": "a \\u escape cut between two events",
+      "events": [
+        {
+          "block": 0,
+          "arguments": "{\"t\":\"\\u00"
+        },
+        {
+          "block": 0,
+          "arguments": "49T60X0542811101000000123456\"}"
+        }
+      ],
+      "levels": [
+        {
+          "level": "organization",
+          "rules": [
+            {
+              "name": "iban",
+              "check": {
+                "type": "detectors",
+                "detectors": [
+                  "iban"
+                ]
+              },
+              "on": [
+                "response"
+              ],
+              "action": "block"
+            }
+          ]
+        }
+      ],
+      "matches": [
+        {
+          "level": "organization",
+          "rule": "iban",
+          "action": "block",
+          "on": "response",
+          "matches": 1
+        }
+      ],
+      "stopped_at": 1
+    }
+  ]
+}
