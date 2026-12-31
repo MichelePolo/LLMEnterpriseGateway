@@ -1,6 +1,6 @@
 # Specifica: guardrail
 
-**Stato: fase 9.2 in corso. Le regole si configurano dall'Admin API e dalla console,
+**Stato: fatta con la fase 9.2. Le regole si configurano dall'Admin API e dalla console,
 e i nodi le applicano alle richieste e alle risposte**
 ([ADR-0063](../adr/0063-guardrail-sul-contenuto.md),
 [schema](../../spec/schemas/guardrails/0.1/vectors.schema.json),
@@ -167,6 +167,8 @@ Arrivano ai nodi con lo snapshot 0.12 ([configurazione](configuration.md#snapsho
   richiesta: ogni volta il provider lavora, e il consumo si conta.
 - **Le citazioni non si leggono:** il testo che il provider riporta da una fonte dentro
   `citations` (Messages) o `annotations` (Responses). La risposta che le contiene sì.
+- **Un tipo di blocco o di evento che il gateway non conosce ancora** passa senza essere
+  letto, nell'inoltro fedele: è la regola di quella modalità.
 - **Un server MCP remoto di Responses**, sulla risposta, è lo strumento `mcp`: si vieta con
   quel nome.
 - **`email` e `phone` scattano spesso** nel codice sorgente, e `email` quasi sempre con le CLI

@@ -72,7 +72,7 @@ credenziale e header statici).
 Interceptor della pipeline, configurabili per tenant. I [guardrail](guardrails.md) della fase
 9.2 sono i primi, e con loro l'interfaccia è cambiata
 ([ADR-0063](../adr/0063-guardrail-sul-contenuto.md)): la 0.7.0 è incompatibile con la 0.6, che
-nessuno implementava. Il nucleo chiama `on_request`; la risposta è il passo dopo della 9.2.
+nessuno implementava. Il nucleo chiama tutti e tre i metodi.
 
 | Fase | Quando | Può |
 | --- | --- | --- |

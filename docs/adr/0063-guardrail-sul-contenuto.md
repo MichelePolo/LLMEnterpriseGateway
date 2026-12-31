@@ -220,7 +220,7 @@ sul codice finito, con la coda da 4 KB e le espressioni dell'organizzazione.
 - Le espressioni dell'organizzazione stanno nella configurazione e nello snapshot, in chiaro:
   non vanno usate per elencare i dati da proteggere, per esempio i nomi dei clienti.
 - Chi riceve l'errore legge il nome della regola: conviene sceglierne uno che spieghi.
-- **Criterio di uscita** ([roadmap](../roadmap.md#fase-92-guardrail)): in CI, con un provider
+- **Criterio di uscita** ([roadmap](../roadmap.md#fase-92-guardrail-fatta)): in CI, con un provider
   finto, una richiesta bloccata non arriva a nessun provider, tradotta o fedele, e la ricevuta
   lo dice; uno stream che viola una regola si interrompe con un errore leggibile nei tre
   dialetti.
