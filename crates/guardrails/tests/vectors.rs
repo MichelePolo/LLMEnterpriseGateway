@@ -8,7 +8,7 @@ use lgw_canonical::{
     CanonicalRequest, ClientContext, Dialect, EmbeddingRequest, ProviderFamily, ProviderOrigin,
     StreamEvent, Tenant,
 };
-use lgw_guardrails::{Check, Guardrails, Level, Reason, Rule, receipt_labels};
+use lgw_guardrails::{Check, Guardrails, Level, Patterns, Reason, Rule, receipt_labels};
 use lgw_spi::{
     Filter, FilterRequest, FindingAction, FindingLevel, FindingSide, Findings, RequestContext,
     RequestDecision, ResponseDecision, RouteRequest, StreamInterceptor,
@@ -27,7 +27,7 @@ fn guardrails(levels: &Value) -> Guardrails {
         let level: FindingLevel = serde_json::from_value(l["level"].clone()).unwrap();
         let rules: Vec<Rule> = serde_json::from_value(l["rules"].clone()).unwrap();
         assert_eq!(serde_json::to_value(&rules).unwrap(), l["rules"]);
-        Arc::new(Level::compile(level, &rules).unwrap())
+        Arc::new(Level::compile(level, &rules, &mut Patterns::default()).unwrap())
     });
     // The order of the levels does not depend on the caller.
     Guardrails::new(levels.rev().collect())
@@ -380,7 +380,12 @@ fn rules_a_node_cannot_run_are_refused_with_their_position() {
         "block",
     );
     let refused = |r: Rule| {
-        let e = Level::compile(FindingLevel::Project, &[ok.clone(), r]).unwrap_err();
+        let e = Level::compile(
+            FindingLevel::Project,
+            &[ok.clone(), r],
+            &mut Patterns::default(),
+        )
+        .unwrap_err();
         assert_eq!(e.rule, 1);
         e.reason
     };
@@ -391,7 +396,34 @@ fn rules_a_node_cannot_run_are_refused_with_their_position() {
         refused(pattern(r"(?:\w{1000}){100}")),
         Reason::PatternTooLarge
     );
-    assert_eq!(refused(pattern(&"a".repeat(513))), Reason::Limits);
+    assert_eq!(refused(pattern(&"a".repeat(513))), Reason::PatternLength);
+    for name in ["", "-a", "Iban", "a b", &"a".repeat(49)] {
+        let named = Rule {
+            name: name.into(),
+            ..ok.clone()
+        };
+        assert_eq!(refused(named), Reason::Name, "{name}");
+    }
+    for tools in [
+        json!([]),
+        json!(["a", "a"]),
+        json!([""]),
+        json!(["a*b"]),
+        json!(["a b"]),
+        json!(["a\u{feff}b"]),
+        json!(["a".repeat(129)]),
+        json!((0..65).map(|i| format!("t{i}")).collect::<Vec<_>>()),
+    ] {
+        let check = json!({"type": "tools", "allow": tools});
+        let r = rule("t", check, json!(["request"]), "flag");
+        assert_eq!(refused(r), Reason::ToolNames, "{tools}");
+    }
+    let detectors = |d: Value| json!({"type": "detectors", "detectors": d});
+    let r = rule("d", detectors(json!([])), json!(["request"]), "flag");
+    assert_eq!(refused(r), Reason::Detectors);
+    let twice = json!(["request", "request"]);
+    let r = rule("d", detectors(json!(["iban"])), twice, "flag");
+    assert_eq!(refused(r), Reason::Sides);
     assert_eq!(refused(ok.clone()), Reason::DuplicateName);
     let tools = json!({"type": "tools", "deny": ["rm"]});
     let on_response = rule("l", tools, json!(["request", "response"]), "local");
@@ -410,7 +442,9 @@ fn rules_a_node_cannot_run_are_refused_with_their_position() {
         })
         .collect();
     assert_eq!(
-        Level::compile(FindingLevel::Key, &many).unwrap_err().reason,
-        Reason::Limits
+        Level::compile(FindingLevel::Key, &many, &mut Patterns::default())
+            .unwrap_err()
+            .reason,
+        Reason::TooManyRules
     );
 }

@@ -22,6 +22,7 @@ console = []
 lgw-capability-tests.workspace = true
 lgw-config.workspace = true
 lgw-dialect-chat.workspace = true
+lgw-guardrails.workspace = true
 lgw-policy.workspace = true
 anyhow.workspace = true
 axum.workspace = true
@@ -52,6 +53,7 @@ openidconnect.workspace = true
 reqwest.workspace = true
 
 [dev-dependencies]
+lgw-spi.workspace = true
 lgw-dev-oidc.workspace = true
 # Paused time for the tests of the connection test hub.
 tokio = { workspace = true, features = ["test-util"] }

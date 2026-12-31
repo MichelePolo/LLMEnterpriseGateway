@@ -18,9 +18,9 @@ use serde_json::{Value, json};
 use sqlx::{PgConnection, Row};
 use time::OffsetDateTime;
 
-use crate::api::logging;
 use crate::api::orgs::currency_of;
 use crate::api::pricing::valid_decimal;
+use crate::api::{guardrails, logging};
 use crate::audit::{self, Change, Event};
 use crate::auth::{OrgRole, Principal, ProjectRole};
 use crate::error::{ApiError, ApiResult};
@@ -596,10 +596,12 @@ async fn spend_of(
         .collect())
 }
 
-/// `EffectiveSettings` of a chain (nearest level first) and its logging policy.
+/// `EffectiveSettings` of a chain (nearest level first), its logging policy and its content
+/// rules.
 fn effective_json(
     chain: &[(LimitLevel, String, Stored)],
     logging: &logging::Effective,
+    guardrails: &Value,
     currency: &str,
     spent: &SpendMap,
     now: OffsetDateTime,
@@ -625,6 +627,7 @@ fn effective_json(
     json!({
         "limits": {"budgets": budgets, "rate_limits": rate_limits},
         "logging": logging.to_json(),
+        "guardrails": guardrails,
     })
 }
 
@@ -654,7 +657,9 @@ pub async fn effective_settings(
     let now = OffsetDateTime::now_utc();
     let spent = spend_of(&mut conn, &org_id, &currency, &chain, now).await?;
     let policy = logging::resolve(&logging::load_chain(&mut conn, &scope).await?);
-    Ok(Json(effective_json(&chain, &policy, &currency, &spent, now)).into_response())
+    let rules = guardrails::effective(&mut conn, &scope).await?;
+    let body = effective_json(&chain, &policy, &rules, &currency, &spent, now);
+    Ok(Json(body).into_response())
 }
 
 #[derive(Debug, Deserialize)]
@@ -813,10 +818,12 @@ pub async fn preview(
             .collect();
         let spent = spend_of(&mut conn, &org_id, &currency, &after, now).await?;
         let before_spent = spend_of(&mut conn, &org_id, &currency, &before, now).await?;
-        let (b, a) = (
-            effective_json(&before, &policy_before, &currency, &before_spent, now),
-            effective_json(&after, &policy_after, &currency, &spent, now),
-        );
+        let rules = guardrails::effective(&mut conn, &t).await?;
+        let json = |chain: &[_], policy: &_, spent: &_| {
+            effective_json(chain, policy, &rules, &currency, spent, now)
+        };
+        let b = json(&before, &policy_before, &before_spent);
+        let a = json(&after, &policy_after, &spent);
         if t.level == scope.level || b != a {
             affected.push(json!({
                 "level": level_str(t.level),

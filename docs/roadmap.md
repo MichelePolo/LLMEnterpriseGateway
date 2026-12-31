@@ -2097,7 +2097,8 @@ viola una regola si interrompe con un errore leggibile nei tre dialetti.
 1. contratti: schemi (snapshot 0.12, evento, ricevuta, anteprima), OpenAPI dell'Admin API,
    [specifica](spec/guardrails.md), valutatore di riferimento e casi di prova. Fatto;
 2. la crate con regole e riconoscitori, e la SPI `Filter` corretta. Fatto;
-3. il piano di controllo: risorsa `guardrails`, snapshot, ledger;
+3. il piano di controllo: risorsa `guardrails`, snapshot, ledger. Fatto. **Fino al passo 5 non si
+   rilascia:** un nodo che riceve le regole e non le applica darebbe una sicurezza finta;
 4. il nodo, sulle richieste: tradotte, fedeli, embedding, `count_tokens` e anteprima;
 5. il nodo, sulle risposte: intere e in stream, nei tre dialetti;
 6. console e guida;

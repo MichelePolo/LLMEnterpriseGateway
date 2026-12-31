@@ -38,7 +38,8 @@ pub struct ReceiptQuery {
 
 /// The receipt of one ledger row. The fields of usage event 0.1.4 (`local`, `constraints`,
 /// `warnings`, `local` of each attempt) are absent on the requests recorded before it, and
-/// `signed_receipt` (0.1.7) when the node did not sign.
+/// `signed_receipt` (0.1.7) when the node did not sign, and `guardrails` (0.1.8) when no
+/// content rule had anything to say.
 fn receipt(r: &PgRow) -> ApiResult<Value> {
     let mut out = Map::new();
     let mut put = |k: &str, v: Value| {
@@ -82,6 +83,11 @@ fn receipt(r: &PgRow) -> ApiResult<Value> {
     put(
         "warnings",
         r.try_get::<Option<Value>, _>("warnings")?
+            .unwrap_or(Value::Null),
+    );
+    put(
+        "guardrails",
+        r.try_get::<Option<Value>, _>("guardrails")?
             .unwrap_or(Value::Null),
     );
     put(
@@ -182,7 +188,7 @@ pub async fn list(
         "SELECT event_id, request_id, occurred_at, organization_id, project_id, api_key_id,
             user_id, model, dialect, stream, status, http_status, error_category,
             attempt_details, local, translated, constraints, warnings, config_version,
-            signed_receipt
+            signed_receipt, guardrails
          FROM usage_events
          WHERE (organization_id = ANY($1) OR project_id = ANY($2))
            AND occurred_at >= $3 AND occurred_at < $4
