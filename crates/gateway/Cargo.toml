@@ -15,6 +15,7 @@ lgw-canonical.workspace = true
 lgw-capability-tests.workspace = true
 lgw-config.workspace = true
 lgw-policy.workspace = true
+lgw-guardrails.workspace = true
 lgw-spi.workspace = true
 lgw-dialect-chat.workspace = true
 lgw-dialect-messages.workspace = true
@@ -46,7 +47,6 @@ reqwest.workspace = true
 url.workspace = true
 ed25519-dalek.workspace = true
 redis.workspace = true
-regex.workspace = true
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["test-util"] }

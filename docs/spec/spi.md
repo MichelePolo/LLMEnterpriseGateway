@@ -1,11 +1,12 @@
 # Specifica: SPI di estensione
 
-**Stato: SPI 0.6.0** in [`crates/spi`](../../crates/spi/src/lib.rs).
+**Stato: SPI 0.7.0** in [`crates/spi`](../../crates/spi/src/lib.rs).
 
 - `ProviderAdapter`: due implementazioni, `bifrost` e `openai-compatible`.
 - `RoutingStrategy`: solo `priority`.
 - `EventSink`: `spool` e `stdout`.
-- `Filter`: definita, ma il nucleo non la chiama ancora.
+- `Filter`: un'implementazione, i [guardrail](guardrails.md) in
+  [`crates/guardrails`](../../crates/guardrails/src/lib.rs); il nucleo non la chiama ancora.
 
 Manca la suite di conformità per ciascuna interfaccia.
 
@@ -29,7 +30,7 @@ Traduce dal [modello canonico](canonical-model.md) a un provider (o a un proxy) 
 | Inoltro fedele | Opzionale ([ADR-0008](../adr/0008-client-cli-coding-e-responses.md)): `can_forward(deployment, dialetto)` dice se il deployment accetta il corpo del client senza traduzione; `forward` lo inoltra e restituisce il corpo del provider, intero o come flusso di byte. Default: non supportato |
 | Campi inoltrati | Opzionale (dalla 0.6.0, [ADR-0058](../adr/0058-elenco-dei-campi-inoltrati-su-chat-completions.md)): `extra_fields(deployment, richiesta)` dice quali [campi inoltrati](inference-api.md#campi-inoltrati) presenti in `ext.chat_completions` porterà il corpo verso quel deployment. Li porta solo un corpo Chat Completions, solo con la capacità che la riga dell'elenco chiede; gli altri diventano avvisi `parameter_dropped`, calcolati dal nucleo. L'adattatore che li porta copia nella risposta (`Choice.ext`, eventi `extension`) solo i campi che l'elenco dichiara. Default: nessuno |
 
-Versione dell'SPI: 0.6.0 (la 0.2 aggiunge l'inoltro fedele, con default che non rompono gli
+Versione dell'SPI: 0.7.0 (la 0.2 aggiunge l'inoltro fedele, con default che non rompono gli
 adattatori esistenti). La 0.3.0, con la 6.5e, aggiunge `embed`, anch'esso con un default, e passa alla
 `RoutingStrategy` una richiesta di chat o di embedding (`RouteRequest`) invece della sola
 richiesta canonica di chat: l'unico cambio non compatibile, accettabile finché i plugin
@@ -45,7 +46,8 @@ per tutte le loro famiglie. La 0.6.0, con la 8.5, aggiunge `extra_fields`, anche
 un default che non rompe niente: un adattatore che non lo implementa non riceve i campi
 inoltrati, e la richiesta riceve gli avvisi. Aggiunge anche la capacità `logprobs` ai
 `DeploymentHints`, presa dallo snapshot 0.11. Lo implementano `openai-compatible` (i server
-in casa) e `bifrost` (OpenAI sulla rotta Chat Completions).
+in casa) e `bifrost` (OpenAI sulla rotta Chat Completions). La 0.7.0, con la 9.2, cambia solo
+[`Filter`](#filter), che nessuno implementava: gli adattatori restano come sono.
 Implementano `embed`: `bifrost` per OpenAI e `openai-compatible` per Ollama, vLLM e LM
 Studio.
 
@@ -66,11 +68,10 @@ credenziale e header statici).
 
 ## `Filter`
 
-Interceptor della pipeline, ordinati per priorità e configurabili per tenant. Il trait
-esiste, ma il nucleo non lo chiama ancora. I [guardrail](guardrails.md) della fase 9.2 sono i
-primi, e con loro l'interfaccia cambia
-([ADR-0063](../adr/0063-guardrail-sul-contenuto.md)): la tabella è quella nuova, SPI 0.7.0,
-incompatibile con la 0.6 ma senza nessuno che la implementi.
+Interceptor della pipeline, configurabili per tenant. I [guardrail](guardrails.md) della fase
+9.2 sono i primi, e con loro l'interfaccia è cambiata
+([ADR-0063](../adr/0063-guardrail-sul-contenuto.md)): la 0.7.0 è incompatibile con la 0.6, che
+nessuno implementava. Il nucleo non la chiama ancora: comincia con i passi della 9.2 sul nodo.
 
 | Fase | Quando | Può |
 | --- | --- | --- |

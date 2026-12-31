@@ -32,6 +32,8 @@ pub enum GatewayCode {
     ConstraintsInvalid,
     /// The constraints removed every destination of the plan.
     ConstraintsUnsatisfiable,
+    /// A content rule blocked the request or the response, or left it no destination.
+    GuardrailBlocked,
 }
 
 impl GatewayCode {
@@ -39,6 +41,7 @@ impl GatewayCode {
         match self {
             Self::ConstraintsInvalid => "constraints_invalid",
             Self::ConstraintsUnsatisfiable => "constraints_unsatisfiable",
+            Self::GuardrailBlocked => "guardrail_blocked",
         }
     }
 }
