@@ -1,13 +1,13 @@
 //! Provider side: canonical request out to an OpenAI-compatible server, its response and
 //! stream back to canonical.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use lgw_canonical::{
     BlockHeader, BlockKind, CanonicalError, CanonicalRequest, CanonicalResponse, Choice,
     ContentBlock, ErrorCategory, InputKind, Message, OutputFormat, ProviderOrigin, ReasoningEffort,
     ReasoningMode, Role, StreamEvent, ToolChoice, ToolChoiceMode, ToolDefinitionKind, ToolInput,
-    Usage, UsageSource, Warning, WarningCode,
+    ToolNames, Usage, UsageSource, Warning, WarningCode,
 };
 use serde_json::{Map, Value, json};
 
@@ -75,7 +75,7 @@ pub struct ProviderRequest {
     pub body: Value,
     pub warnings: Vec<Warning>,
     /// Free-form tools translated to functions: their calls must be unwrapped back.
-    pub freeform_tools: HashSet<String>,
+    pub tools: ToolNames,
     /// Response fields to copy back, for the forwarded fields the body carries.
     pub returned: Vec<&'static str>,
 }
@@ -142,7 +142,6 @@ pub fn build_request(
     target: Target,
 ) -> Result<ProviderRequest, CanonicalError> {
     let mut warnings = Vec::new();
-    let mut freeform_tools = HashSet::new();
     let mut body = Map::new();
     body.insert("model".into(), json!(upstream_model));
     if req.stream {
@@ -158,7 +157,8 @@ pub fn build_request(
         for (i, t) in tools.iter().enumerate() {
             let field = format!("tools[{i}]");
             let mut f = Map::new();
-            f.insert("name".into(), json!(t.name));
+            let name = ToolNames::flat(&t.name, t.namespace.as_deref());
+            f.insert("name".into(), json!(name));
             match t.kind {
                 ToolDefinitionKind::Function => {
                     if let Some(d) = &t.description {
@@ -185,7 +185,6 @@ pub fn build_request(
                     }
                     f.insert("description".into(), json!(d));
                     f.insert("parameters".into(), json!({"type": "object", "properties": {"input": {"type": "string"}}, "required": ["input"]}));
-                    freeform_tools.insert(t.name.clone());
                     warnings.push(warn(
                         WarningCode::FeatureApproximated,
                         &field,
@@ -238,7 +237,10 @@ pub fn build_request(
                 ToolChoice::Mode(ToolChoiceMode::Auto) => json!("auto"),
                 ToolChoice::Mode(ToolChoiceMode::None) => json!("none"),
                 ToolChoice::Mode(ToolChoiceMode::Required) => json!("required"),
-                ToolChoice::Tool(t) => json!({"type": "function", "function": {"name": t.tool}}),
+                ToolChoice::Tool(t) => {
+                    let name = ToolNames::flat(&t.tool, t.namespace.as_deref());
+                    json!({"type": "function", "function": {"name": name}})
+                }
             },
         );
     }
@@ -270,11 +272,12 @@ pub fn build_request(
                         ContentBlock::ToolUse {
                             call_id,
                             name,
+                            namespace,
                             input,
                             ..
                         } => Some(json!({
                             "id": call_id, "type": "function",
-                            "function": {"name": name, "arguments": tool_arguments(input)},
+                            "function": {"name": ToolNames::flat(name, namespace.as_deref()), "arguments": tool_arguments(input)},
                         })),
                         _ => None,
                     })
@@ -457,15 +460,15 @@ pub fn build_request(
     Ok(ProviderRequest {
         body: Value::Object(body),
         warnings,
-        freeform_tools,
+        tools: ToolNames::of(req),
         returned,
     })
 }
 
-fn tool_use(call_id: &str, name: &str, raw: &str, freeform: &HashSet<String>) -> ContentBlock {
+fn tool_use(call_id: &str, name: &str, raw: &str, tools: &ToolNames) -> ContentBlock {
     let value: Option<Value> = serde_json::from_str(raw).ok();
-    let unwrapped = freeform
-        .contains(name)
+    let unwrapped = tools
+        .is_freeform(name)
         .then(|| {
             value
                 .as_ref()
@@ -486,10 +489,11 @@ fn tool_use(call_id: &str, name: &str, raw: &str, freeform: &HashSet<String>) ->
             value,
         },
     };
+    let (name, namespace) = tools.original(name.to_string());
     ContentBlock::ToolUse {
         call_id: call_id.to_string(),
-        name: name.to_string(),
-        namespace: None,
+        name,
+        namespace,
         input,
         item_id: None,
         cache: None,
@@ -529,7 +533,7 @@ pub fn parse_response(
     id: String,
     model: String,
     origin: ProviderOrigin,
-    freeform: &HashSet<String>,
+    tools: &ToolNames,
     returned: &[&str],
 ) -> Result<CanonicalResponse, CanonicalError> {
     let list = body
@@ -585,7 +589,7 @@ pub fn parse_response(
                     tc.pointer("/function/arguments")
                         .and_then(Value::as_str)
                         .unwrap_or_default(),
-                    freeform,
+                    tools,
                 ));
             }
             Choice {
@@ -671,7 +675,7 @@ pub struct StreamParser {
     model: String,
     origin: ProviderOrigin,
     multi: bool,
-    freeform: HashSet<String>,
+    tools: ToolNames,
     /// Response fields of the forwarded fields sent, carried by `extension` events.
     returned: Vec<&'static str>,
     started: bool,
@@ -686,14 +690,14 @@ impl StreamParser {
         model: String,
         origin: ProviderOrigin,
         multi: bool,
-        freeform: HashSet<String>,
+        tools: ToolNames,
     ) -> Self {
         Self {
             id,
             model,
             origin,
             multi,
-            freeform,
+            tools,
             returned: Vec::new(),
             started: false,
             choices: HashMap::new(),
@@ -735,7 +739,7 @@ impl StreamParser {
                 freeform,
                 ..
             } => {
-                let block = tool_use(&call_id, &name, &raw, &self.freeform);
+                let block = tool_use(&call_id, &name, &raw, &self.tools);
                 if freeform && let ContentBlock::ToolUse { input, .. } = &block {
                     // Free-form calls were buffered: their text is only known now.
                     out.push(StreamEvent::ToolInputDelta {
@@ -883,10 +887,12 @@ impl StreamParser {
                         .and_then(Value::as_str)
                         .unwrap_or_default()
                         .to_string();
-                    let freeform = self.freeform.contains(&name);
+                    let freeform = self.tools.is_freeform(&name);
+                    let (shown, namespace) = self.tools.original(name.clone());
                     let header = BlockHeader {
                         call_id: Some(call_id.clone()),
-                        name: Some(name.clone()),
+                        name: Some(shown),
+                        namespace,
                         input_kind: Some(if freeform {
                             InputKind::Text
                         } else {

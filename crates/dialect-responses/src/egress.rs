@@ -341,10 +341,15 @@ pub fn build_request(
                     ToolChoice::Mode(ToolChoiceMode::Auto) => json!("auto"),
                     ToolChoice::Mode(ToolChoiceMode::None) => json!("none"),
                     ToolChoice::Mode(ToolChoiceMode::Required) => json!("required"),
-                    ToolChoice::Tool(t) if freeform.contains(&t.tool) => {
-                        json!({"type": "custom", "name": t.tool})
+                    ToolChoice::Tool(t) => {
+                        let custom = freeform.contains(&t.tool);
+                        let kind = if custom { "custom" } else { "function" };
+                        let mut choice = json!({"type": kind, "name": t.tool});
+                        if let Some(ns) = &t.namespace {
+                            choice["namespace"] = json!(ns);
+                        }
+                        choice
                     }
-                    ToolChoice::Tool(t) => json!({"type": "function", "name": t.tool}),
                 },
             );
         }

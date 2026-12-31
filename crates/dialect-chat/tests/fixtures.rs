@@ -1,10 +1,9 @@
 //! The Chat Completions translation checked against the canonical contract cases in
 //! `spec/fixtures/canonical/0.2`.
 
-use std::collections::HashSet;
 use std::path::PathBuf;
 
-use lgw_canonical::{CanonicalRequest, CanonicalResponse, ContentBlock, StreamEvent};
+use lgw_canonical::{CanonicalRequest, CanonicalResponse, ContentBlock, StreamEvent, ToolNames};
 use lgw_dialect_chat::egress::{self, Target};
 use lgw_dialect_chat::ingress::{self, SseOut};
 use pretty_assertions::assert_eq;
@@ -265,12 +264,66 @@ fn egress_translates_freeform_tools() {
             "chat_completions.provider-request.translated.json"
         )
     );
-    assert!(out.freeform_tools.contains("apply_patch"));
+    assert!(out.tools.is_freeform("apply_patch"));
     assert!(
         out.warnings
             .iter()
             .any(|w| w.code == lgw_canonical::WarningCode::FeatureApproximated)
     );
+}
+
+#[test]
+fn egress_flattens_namespaces_and_reads_them_back() {
+    let case = "15-tool-namespaces";
+    let req: CanonicalRequest =
+        serde_json::from_value(json(case, "canonical.request.json")).unwrap();
+    let out = egress::build_request(&req, "qwen-coder", Target::default()).unwrap();
+    assert_eq!(
+        out.body,
+        json(case, "chat_completions.provider-request.translated.json")
+    );
+    let want: CanonicalResponse =
+        serde_json::from_value(json(case, "canonical.response.json")).unwrap();
+    let origin = serde_json::from_value(serde_json::json!(
+        {"family": "openai_compatible", "deployment": "dep_ollama"}))
+    .unwrap();
+    let body = json(case, "chat_completions.provider-response.json");
+    let got = egress::parse_response(&body, "r".into(), "m".into(), origin, &out.tools, &[]);
+    assert_eq!(got.unwrap().choices, want.choices);
+
+    // The same call in a stream, and one to a tool nobody declared.
+    let origin = serde_json::from_value(serde_json::json!(
+        {"family": "openai_compatible", "deployment": "dep_ollama"}))
+    .unwrap();
+    let mut p = egress::StreamParser::new("r".into(), "m".into(), origin, false, out.tools);
+    let call = |i: u32, id: &str, name: &str| {
+        serde_json::json!({"choices": [{"index": 0, "delta": {"tool_calls": [
+            {"index": i, "id": id, "function": {"name": name, "arguments": "{\"query\":\"foo\"}"}}]}}]})
+    };
+    let mut events = p.on_chunk(&call(0, "call_n2", "mcp__github__search"));
+    events.extend(p.on_chunk(&call(1, "call_n3", "mcp__other__search")));
+    events.extend(p.finish());
+    let named: Vec<_> = events
+        .iter()
+        .filter_map(|e| match e {
+            StreamEvent::BlockStart { block, .. } => {
+                Some((block.name.as_deref()?, block.namespace.as_deref()))
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        named,
+        [
+            ("search", Some("mcp__github")),
+            ("mcp__other__search", None)
+        ]
+    );
+    let end = events.iter().find_map(|e| match e {
+        StreamEvent::BlockEnd { block, .. } => Some(block),
+        _ => None,
+    });
+    assert_eq!(end, Some(&want.choices[0].output.content[0]));
 }
 
 #[test]
@@ -327,7 +380,7 @@ fn egress_parses_a_stream() {
         model.clone(),
         deployment.clone().unwrap(),
         false,
-        HashSet::new(),
+        ToolNames::default(),
     );
     let mut got = Vec::new();
     for chunk in sse_data(&case("02-text-streaming", "chat_completions.stream.sse")) {
@@ -385,7 +438,7 @@ fn egress_copies_back_logprobs_only_when_they_were_forwarded() {
         want.id.clone(),
         want.model.clone(),
         origin.clone(),
-        &HashSet::new(),
+        &ToolNames::default(),
         &["logprobs"],
     )
     .unwrap();
@@ -395,7 +448,7 @@ fn egress_copies_back_logprobs_only_when_they_were_forwarded() {
         want.id.clone(),
         want.model.clone(),
         origin,
-        &HashSet::new(),
+        &ToolNames::default(),
         &[],
     )
     .unwrap();
@@ -419,7 +472,7 @@ fn egress_puts_the_extension_event_before_the_deltas_of_its_chunk() {
         model.clone(),
         deployment.clone().unwrap(),
         true,
-        HashSet::new(),
+        ToolNames::default(),
     )
     .returning(vec!["logprobs"]);
     // The provider sends the same chunks the client gets.
@@ -440,7 +493,8 @@ fn egress_parses_multiple_choices_and_tool_calls() {
         serde_json::json!({"family": "openai_compatible", "deployment": "dep_x"}),
     )
     .unwrap();
-    let mut p = egress::StreamParser::new("r".into(), "m".into(), origin, true, HashSet::new());
+    let mut p =
+        egress::StreamParser::new("r".into(), "m".into(), origin, true, ToolNames::default());
     let mut got = Vec::new();
     for chunk in sse_data(&case("11-multiple-choices", "chat_completions.stream.sse")) {
         if chunk != "[DONE]" {
@@ -473,7 +527,8 @@ fn egress_parses_multiple_choices_and_tool_calls() {
         serde_json::json!({"family": "openai_compatible", "deployment": "dep_x"}),
     )
     .unwrap();
-    let mut p = egress::StreamParser::new("r".into(), "m".into(), origin, false, HashSet::new());
+    let mut p =
+        egress::StreamParser::new("r".into(), "m".into(), origin, false, ToolNames::default());
     let chunks = [
         serde_json::json!({"choices": [{"index": 0, "delta": {"role": "assistant", "tool_calls": [{"index": 0, "id": "call_1", "type": "function", "function": {"name": "get_weather", "arguments": ""}}]}}]}),
         serde_json::json!({"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\":"}}]}}]}),
@@ -507,7 +562,8 @@ fn egress_reports_truncated_streams() {
         serde_json::json!({"family": "openai_compatible", "deployment": "dep_x"}),
     )
     .unwrap();
-    let mut p = egress::StreamParser::new("r".into(), "m".into(), origin, false, HashSet::new());
+    let mut p =
+        egress::StreamParser::new("r".into(), "m".into(), origin, false, ToolNames::default());
     p.on_chunk(&serde_json::json!({"choices": [{"index": 0, "delta": {"content": "Ciao"}}]}));
     assert!(matches!(p.finish().last(), Some(StreamEvent::Error { .. })));
 }
@@ -563,7 +619,7 @@ fn egress_reads_reasoning_details_when_the_plain_fields_are_missing() {
         "req_1".into(),
         "m".into(),
         origin,
-        &HashSet::new(),
+        &ToolNames::default(),
         &[],
     )
     .unwrap();
@@ -727,7 +783,7 @@ fn egress_parses_the_reasoning_of_the_response() {
         want.id.clone(),
         want.model.clone(),
         want.deployment.clone().unwrap(),
-        &HashSet::new(),
+        &ToolNames::default(),
         &[],
     )
     .unwrap();

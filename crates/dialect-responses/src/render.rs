@@ -10,7 +10,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use lgw_canonical::{
     BlockKind, CanonicalError, CanonicalRequest, CanonicalResponse, ContentBlock, GatewayCode,
-    InputKind, StopReason, StreamEvent, ToolDefinitionKind, Usage,
+    InputKind, StopReason, StreamEvent, ToolDefinitionKind, ToolNames, Usage,
 };
 use serde_json::{Value, json};
 
@@ -76,7 +76,7 @@ fn freeform_names(req: &CanonicalRequest) -> HashSet<String> {
         .iter()
         .flatten()
         .filter(|t| t.kind == ToolDefinitionKind::Freeform)
-        .map(|t| t.name.clone())
+        .map(|t| ToolNames::flat(&t.name, t.namespace.as_deref()).into_owned())
         .collect()
 }
 
@@ -89,6 +89,7 @@ enum Kind {
     Call {
         call_id: String,
         name: String,
+        namespace: Option<String>,
         custom: bool,
     },
 }
@@ -117,19 +118,24 @@ impl Kind {
             Kind::Call {
                 call_id,
                 name,
-                custom: false,
-            } => json!({
-                "type": "function_call", "id": id, "call_id": call_id, "name": name,
-                "arguments": content.unwrap_or(""), "status": status,
-            }),
-            Kind::Call {
-                call_id,
-                name,
-                custom: true,
-            } => json!({
-                "type": "custom_tool_call", "id": id, "call_id": call_id, "name": name,
-                "input": content.unwrap_or(""), "status": status,
-            }),
+                namespace,
+                custom,
+            } => {
+                let (kind, input) = if *custom {
+                    ("custom_tool_call", "input")
+                } else {
+                    ("function_call", "arguments")
+                };
+                let mut item = json!({
+                    "type": kind, "id": id, "call_id": call_id, "name": name,
+                    input: content.unwrap_or(""), "status": status,
+                });
+                // Without it the client looks for the tool outside its group.
+                if let Some(ns) = namespace {
+                    item["namespace"] = json!(ns);
+                }
+                item
+            }
         }
     }
 
@@ -151,12 +157,14 @@ fn shown(b: &ContentBlock) -> Option<(Kind, String)> {
         ContentBlock::ToolUse {
             call_id,
             name,
+            namespace,
             input,
             ..
         } => Some((
             Kind::Call {
                 call_id: call_id.clone(),
                 name: name.clone(),
+                namespace: namespace.clone(),
                 custom: input.kind == InputKind::Text,
             },
             input.raw.clone(),
@@ -423,8 +431,11 @@ impl StreamRenderer {
                         Kind::Call {
                             call_id: block.call_id.clone().unwrap_or_default(),
                             custom: block.input_kind == Some(InputKind::Text)
-                                || self.freeform.contains(&name),
+                                || self
+                                    .freeform
+                                    .contains(&*ToolNames::flat(&name, block.namespace.as_deref())),
                             name,
+                            namespace: block.namespace.clone(),
                         }
                     }
                     _ => return out,

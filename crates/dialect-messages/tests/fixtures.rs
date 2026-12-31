@@ -1,9 +1,8 @@
 //! The Messages translation checked against the canonical contract cases.
 
-use std::collections::HashSet;
 use std::path::PathBuf;
 
-use lgw_canonical::{CanonicalRequest, StreamEvent, WarningCode};
+use lgw_canonical::{CanonicalRequest, StreamEvent, ToolNames, WarningCode};
 use lgw_dialect_messages::{StreamParser, Target, build_request};
 use pretty_assertions::assert_eq;
 use serde_json::Value;
@@ -104,7 +103,7 @@ fn parse(name: &str) -> (Vec<StreamEvent>, Vec<StreamEvent>) {
         id.clone(),
         model.clone(),
         deployment.clone().unwrap(),
-        HashSet::new(),
+        ToolNames::default(),
     );
     let mut got = Vec::new();
     for line in case(name, "messages.stream.sse").lines() {
@@ -160,6 +159,57 @@ fn client_requests_become_canonical() {
             got.dropped_fields
         );
     }
+}
+
+#[test]
+fn namespaces_are_flattened_and_read_back() {
+    let case = "15-tool-namespaces";
+    let req: CanonicalRequest =
+        serde_json::from_value(json(case, "canonical.request.json")).unwrap();
+    let out = build_request(&req, "claude-x", "dep_anthropic_main", TARGET).unwrap();
+    assert_eq!(
+        out.body,
+        json(case, "messages.provider-request.translated.json")
+    );
+    let want: lgw_canonical::CanonicalResponse =
+        serde_json::from_value(json(case, "canonical.response.json")).unwrap();
+    let origin: lgw_canonical::ProviderOrigin = serde_json::from_value(serde_json::json!(
+        {"family": "anthropic", "deployment": "dep_anthropic_main"}))
+    .unwrap();
+    let body = json(case, "messages.provider-response.json");
+    let got = lgw_dialect_messages::parse_response(
+        &body,
+        "r".into(),
+        "m".into(),
+        origin.clone(),
+        &out.tools,
+    );
+    assert_eq!(got.choices, want.choices);
+
+    let mut p = StreamParser::new("r".into(), "m".into(), origin, out.tools);
+    let mut call = body["content"][0].clone();
+    call["input"] = serde_json::json!({});
+    let mut events = Vec::new();
+    for ev in [
+        serde_json::json!({"type": "content_block_start", "index": 0, "content_block": call}),
+        serde_json::json!({"type": "content_block_delta", "index": 0,
+            "delta": {"type": "input_json_delta", "partial_json": "{\"query\":\"foo\"}"}}),
+        serde_json::json!({"type": "content_block_stop", "index": 0}),
+    ] {
+        events.extend(p.on_event(&ev));
+    }
+    let start = events.iter().find_map(|e| match e {
+        StreamEvent::BlockStart { block, .. } => Some(block),
+        _ => None,
+    });
+    let start = start.unwrap();
+    assert_eq!(start.name.as_deref(), Some("search"));
+    assert_eq!(start.namespace.as_deref(), Some("mcp__github"));
+    let end = events.iter().find_map(|e| match e {
+        StreamEvent::BlockEnd { block, .. } => Some(block),
+        _ => None,
+    });
+    assert_eq!(end, Some(&want.choices[0].output.content[0]));
 }
 
 #[test]

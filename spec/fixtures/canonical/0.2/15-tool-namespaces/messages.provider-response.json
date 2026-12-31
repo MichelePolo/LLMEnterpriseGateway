@@ -1,0 +1,22 @@
+{
+  "id": "msg_15",
+  "type": "message",
+  "role": "assistant",
+  "model": "claude-x",
+  "content": [
+    {
+      "type": "tool_use",
+      "id": "call_n2",
+      "name": "mcp__github__search",
+      "input": {
+        "query": "foo"
+      }
+    }
+  ],
+  "stop_reason": "tool_use",
+  "stop_sequence": null,
+  "usage": {
+    "input_tokens": 20,
+    "output_tokens": 5
+  }
+}

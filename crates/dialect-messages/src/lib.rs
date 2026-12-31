@@ -10,14 +10,12 @@
 
 pub mod ingress;
 
-use std::collections::HashSet;
-
 use lgw_canonical::{
     BlockHeader, BlockKind, CacheMarker, CanonicalError, CanonicalRequest, CanonicalResponse,
     Choice, ContentBlock, ErrorCategory, InputKind, MediaSource, Message, OpaqueReasoning,
     OutputFormat, ProviderFamily, ProviderOrigin, ReasoningMode, Role, StopReason, StreamEvent,
-    ToolChoice, ToolChoiceMode, ToolDefinitionKind, ToolInput, Usage, UsageSource, Warning,
-    WarningCode,
+    ToolChoice, ToolChoiceMode, ToolDefinitionKind, ToolInput, ToolNames, Usage, UsageSource,
+    Warning, WarningCode,
 };
 use serde_json::{Map, Value, json};
 
@@ -38,7 +36,7 @@ pub struct Target {
 pub struct ProviderRequest {
     pub body: Value,
     pub warnings: Vec<Warning>,
-    pub freeform_tools: HashSet<String>,
+    pub tools: ToolNames,
 }
 
 fn warn(code: WarningCode, field: &str, message: impl Into<String>) -> Warning {
@@ -139,11 +137,12 @@ fn block(
         ContentBlock::ToolUse {
             call_id,
             name,
+            namespace,
             input,
             cache,
             ..
         } => Some(with_cache(
-            json!({"type": "tool_use", "id": call_id, "name": name, "input": tool_input(input)}),
+            json!({"type": "tool_use", "id": call_id, "name": ToolNames::flat(name, namespace.as_deref()), "input": tool_input(input)}),
             cache,
         )),
         ContentBlock::ToolResult {
@@ -233,7 +232,6 @@ pub fn build_request(
     target: Target,
 ) -> Result<ProviderRequest, CanonicalError> {
     let mut warnings = Vec::new();
-    let mut freeform_tools = HashSet::new();
     let mut body = Map::new();
     body.insert("model".into(), json!(upstream_model));
     let max = req
@@ -286,9 +284,10 @@ pub fn build_request(
         let mut out = Vec::new();
         for (i, t) in tools.iter().enumerate() {
             let field = format!("tools[{i}]");
+            let name = ToolNames::flat(&t.name, t.namespace.as_deref());
             let v = match t.kind {
                 ToolDefinitionKind::Function => {
-                    let mut v = json!({"name": t.name, "input_schema": t.parameters.clone().unwrap_or(json!({"type": "object", "properties": {}}))});
+                    let mut v = json!({"name": name, "input_schema": t.parameters.clone().unwrap_or(json!({"type": "object", "properties": {}}))});
                     if let Some(d) = &t.description {
                         v["description"] = json!(d);
                     }
@@ -306,7 +305,6 @@ pub fn build_request(
                             fmt.definition.as_deref().unwrap_or("")
                         ));
                     }
-                    freeform_tools.insert(t.name.clone());
                     warnings.push(warn(
                         WarningCode::FeatureApproximated,
                         &field,
@@ -315,7 +313,7 @@ pub fn build_request(
                             t.name
                         ),
                     ));
-                    json!({"name": t.name, "description": d, "input_schema": {"type": "object", "properties": {"input": {"type": "string"}}, "required": ["input"]}})
+                    json!({"name": name, "description": d, "input_schema": {"type": "object", "properties": {"input": {"type": "string"}}, "required": ["input"]}})
                 }
                 ToolDefinitionKind::Hosted => match &t.hosted {
                     Some(h) if h.family.is_none_or(|f| f == ProviderFamily::Anthropic) => {
@@ -356,7 +354,9 @@ pub fn build_request(
             ToolChoice::Mode(ToolChoiceMode::Auto) => json!({"type": "auto"}),
             ToolChoice::Mode(ToolChoiceMode::Required) => json!({"type": "any"}),
             ToolChoice::Mode(ToolChoiceMode::None) => json!({"type": "none"}),
-            ToolChoice::Tool(t) => json!({"type": "tool", "name": t.tool}),
+            ToolChoice::Tool(t) => {
+                json!({"type": "tool", "name": ToolNames::flat(&t.tool, t.namespace.as_deref())})
+            }
         };
         if disable_parallel && tc["type"] != "none" {
             tc["disable_parallel_tool_use"] = json!(true);
@@ -447,7 +447,7 @@ pub fn build_request(
     Ok(ProviderRequest {
         body: Value::Object(body),
         warnings,
-        freeform_tools,
+        tools: ToolNames::of(req),
     })
 }
 
@@ -508,7 +508,7 @@ fn empty_usage() -> Usage {
 pub(crate) fn to_block(
     v: &Value,
     origin: &ProviderOrigin,
-    freeform: &HashSet<String>,
+    tools: &ToolNames,
 ) -> Option<ContentBlock> {
     let s = |k: &str| {
         v.get(k)
@@ -546,8 +546,8 @@ pub(crate) fn to_block(
         "tool_use" => {
             let input = v.get("input").cloned().unwrap_or(json!({}));
             let name = s("name");
-            let text = freeform
-                .contains(&name)
+            let text = tools
+                .is_freeform(&name)
                 .then(|| {
                     input
                         .get("input")
@@ -555,6 +555,7 @@ pub(crate) fn to_block(
                         .map(str::to_string)
                 })
                 .flatten();
+            let (name, namespace) = tools.original(name);
             ContentBlock::ToolUse {
                 call_id: s("id"),
                 input: match text {
@@ -570,7 +571,7 @@ pub(crate) fn to_block(
                     },
                 },
                 name,
-                namespace: None,
+                namespace,
                 item_id: None,
                 cache: None,
                 ext: None,
@@ -600,14 +601,14 @@ pub fn parse_response(
     id: String,
     model: String,
     origin: ProviderOrigin,
-    freeform: &HashSet<String>,
+    tools: &ToolNames,
 ) -> CanonicalResponse {
     let content = body
         .get("content")
         .and_then(Value::as_array)
         .into_iter()
         .flatten()
-        .filter_map(|b| to_block(b, &origin, freeform))
+        .filter_map(|b| to_block(b, &origin, tools))
         .collect();
     let mut usage = empty_usage();
     if let Some(u) = body.get("usage") {
@@ -693,7 +694,7 @@ pub struct StreamParser {
     id: String,
     model: String,
     origin: ProviderOrigin,
-    freeform: HashSet<String>,
+    tools: ToolNames,
     usage: Usage,
     open: std::collections::HashMap<u32, OpenBlock>,
     started: bool,
@@ -708,21 +709,16 @@ impl StreamParser {
     pub fn for_relay(id: String, model: String, origin: ProviderOrigin) -> Self {
         Self {
             relay: true,
-            ..Self::new(id, model, origin, HashSet::new())
+            ..Self::new(id, model, origin, ToolNames::default())
         }
     }
 
-    pub fn new(
-        id: String,
-        model: String,
-        origin: ProviderOrigin,
-        freeform: HashSet<String>,
-    ) -> Self {
+    pub fn new(id: String, model: String, origin: ProviderOrigin, tools: ToolNames) -> Self {
         Self {
             id,
             model,
             origin,
-            freeform,
+            tools,
             usage: empty_usage(),
             open: Default::default(),
             started: false,
@@ -752,11 +748,13 @@ impl StreamParser {
             "thinking" => base(BlockKind::Reasoning),
             "redacted_thinking" => base(BlockKind::RedactedReasoning),
             "tool_use" => {
-                let name = s("name");
-                let freeform = name.as_ref().is_some_and(|n| self.freeform.contains(n));
+                let flat = s("name").unwrap_or_default();
+                let freeform = self.tools.is_freeform(&flat);
+                let (name, namespace) = self.tools.original(flat);
                 BlockHeader {
                     call_id: s("id"),
-                    name,
+                    name: Some(name),
+                    namespace,
                     input_kind: Some(if freeform {
                         InputKind::Text
                     } else {
@@ -814,7 +812,7 @@ impl StreamParser {
                     if self.relay {
                         if kind == BlockKind::HostedToolResult {
                             // It comes whole here: nothing is left for its end.
-                            out.extend(to_block(&cb, &self.origin, &self.freeform).map(|block| {
+                            out.extend(to_block(&cb, &self.origin, &self.tools).map(|block| {
                                 StreamEvent::BlockEnd {
                                     choice: None,
                                     index,
@@ -881,7 +879,7 @@ impl StreamParser {
                             .start
                             .get("name")
                             .and_then(Value::as_str)
-                            .is_some_and(|n| self.freeform.contains(n));
+                            .is_some_and(|n| self.tools.is_freeform(n));
                         let shown = (is_client_tool && !freeform) || self.relay;
                         if shown && !s("partial_json").is_empty() {
                             out.push(StreamEvent::ToolInputDelta {
@@ -909,7 +907,7 @@ impl StreamParser {
                         }
                         _ => {}
                     }
-                    if let Some(mut block) = to_block(&full, &self.origin, &self.freeform) {
+                    if let Some(mut block) = to_block(&full, &self.origin, &self.tools) {
                         if let ContentBlock::ToolUse { input, .. } = &mut block {
                             if input.kind == InputKind::Text {
                                 out.push(StreamEvent::ToolInputDelta {

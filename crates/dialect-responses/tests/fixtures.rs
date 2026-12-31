@@ -34,6 +34,7 @@ fn client_requests_become_canonical() {
             "canonical.request.responses.json",
         ),
         ("08-structured-output", "canonical.request.responses.json"),
+        ("15-tool-namespaces", "canonical.request.json"),
     ] {
         let want: CanonicalRequest = serde_json::from_str(&case(name, expected)).unwrap();
         let body: Value = serde_json::from_str(&case(name, "responses.request.json")).unwrap();
@@ -199,6 +200,37 @@ fn tool_calls_become_function_and_custom_items() {
     let body = render_response(&resp, "req_05", "gpt-x-codex");
     assert_eq!(body["output"][0]["type"], "custom_tool_call");
     assert_eq!(body["status"], "completed");
+}
+
+#[test]
+fn a_call_to_a_tool_in_a_namespace_names_its_namespace() {
+    let resp: CanonicalResponse =
+        serde_json::from_value(json_of("15-tool-namespaces", "canonical.response.json")).unwrap();
+    let want = json!({"type": "function_call", "id": "fc_15_0", "call_id": "call_n2",
+        "name": "search", "namespace": "mcp__github", "arguments": "{\"query\":\"foo\"}",
+        "status": "completed"});
+    assert_eq!(
+        render_response(&resp, "req_15", "gpt-x-codex")["output"],
+        json!([want])
+    );
+
+    let request: CanonicalRequest =
+        serde_json::from_value(json_of("15-tool-namespaces", "canonical.request.json")).unwrap();
+    let call = serde_json::to_value(&resp.choices[0].output.content[0]).unwrap();
+    let events: Vec<StreamEvent> = serde_json::from_value(json!([
+        {"type": "response_start", "id": "x", "model": "m"},
+        {"type": "block_start", "index": 0, "block": {"type": "tool_use", "call_id": "call_n2",
+            "name": "search", "namespace": "mcp__github"}},
+        {"type": "block_end", "index": 0, "block": call},
+        {"type": "choice_end", "stop_reason": "tool_use"},
+        {"type": "response_end", "usage": resp.usage},
+    ]))
+    .unwrap();
+    let got = rendered(&mut StreamRenderer::new("req_15", &request), &events);
+    let items: Vec<&Value> = got.iter().filter_map(|(_, d)| d.get("item")).collect();
+    assert_eq!(items.len(), 2, "added and done");
+    assert!(items.iter().all(|i| i["namespace"] == "mcp__github"));
+    assert_eq!(items[1], &want);
 }
 
 #[test]
