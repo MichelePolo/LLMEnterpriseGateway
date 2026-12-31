@@ -1,0 +1,422 @@
+"""Reference implementation of the MCP gateway rules (ADR-0064, docs/spec/mcp.md).
+
+Slow and readable on purpose. The gateway must give the same answer for every vector in
+spec/fixtures/mcp/0.1/vectors.json, which spec/tools/validate_documents.py replays.
+
+  problem(kind, definition)          -> why a definition cannot be approved, or None
+  matches(template, uri)             -> whether a template admits an address
+  encode(value) / decode(value)      -> the Base64 form of Mcp-Name and Mcp-Param-*
+  parameter_headers(schema, args)    -> the Mcp-Param-* headers of a call
+  answer(server, method, headers, body, forbidden)
+                                     -> (status, body) of what the node answers without
+                                        calling the server; FORWARD when it would call it
+  outbound(server, body)             -> what the node sends to a server of the new protocol
+
+`server` is an entry of `mcp_servers` of the snapshot; `forbidden` holds the names and the
+decoded addresses that the policies and the guardrails take away from the key.
+"""
+import base64
+import json
+import re
+
+MODERN = "2026-07-28"
+LEGACY = ("2025-11-25", "2025-06-18", "2025-03-26")
+META = "io.modelcontextprotocol/"
+FORWARD = "forward"
+CLIENT_INFO = {"name": "llm-enterprise-gateway", "version": "0.0.0"}
+MAX_DEFINITION = 64 * 1024
+MAX_URI = 2048
+SAFE_INTEGER = 2**53 - 1
+# (list method, member of the snapshot and of the answer, key of the element)
+LISTS = {
+    "tools/list": ("tools", "tools", "name"),
+    "resources/list": ("resources", "resources", "uri"),
+    "resources/templates/list": ("resource_templates", "resourceTemplates", "uriTemplate"),
+    "prompts/list": ("prompts", "prompts", "name"),
+}
+CALLS = {"tools/call": "name", "resources/read": "uri", "prompts/get": "name"}
+
+
+# --------------------------------------------------------------------------- addresses
+def parse_template(template):
+    """The template as literals and (operator, name) pairs, or None if it is not supported."""
+    parts = re.split(r"(\{[^{}]*\})", template)
+    out, names = [], set()
+    for part in parts:
+        if not part:
+            continue
+        if not part.startswith("{"):
+            if "{" in part or "}" in part:
+                return None
+            out.append(part)
+            continue
+        m = re.fullmatch(r"\{(\+?)([A-Za-z0-9_]+)\}", part)
+        if not m or m.group(2) in names or (out and isinstance(out[-1], tuple)):
+            return None
+        names.add(m.group(2))
+        out.append((m.group(1), m.group(2)))
+    if not names or not re.match(r"[A-Za-z][A-Za-z0-9+.-]*:", out[0] if isinstance(out[0], str) else ""):
+        return None
+    return out
+
+
+def well_formed(uri):
+    return 0 < len(uri) <= MAX_URI and not re.search(r"[\x00-\x20\x7f-\x9f\\]|\s", uri)
+
+
+def readable(uri):
+    """The address decoded once, or None when it has no single reading: a `%` that opens no
+    pair, bytes that are not UTF-8, or pairs that are still there after decoding."""
+    if re.search(r"%(?![0-9A-Fa-f]{2})", uri):
+        return None
+    raw = re.sub(rb"%([0-9A-Fa-f]{2})", lambda m: bytes([int(m.group(1), 16)]), uri.encode())
+    try:
+        text = raw.decode()
+    except UnicodeDecodeError:
+        return None
+    return None if re.search(r"%[0-9A-Fa-f]{2}", text) else text
+
+
+def matches(template, uri):
+    parts = parse_template(template)
+    text = readable(uri)
+    if parts is None or text is None or not well_formed(uri):
+        return False
+    # The characters no variable can hold, encoded: controls, `\`, `?` and `#`.
+    if re.search(r"[\x00-\x1f\x7f-\x9f\\]", text) or re.search(r"%3[Ff]|%23", uri):
+        return False
+    if any(s in (".", "..") for s in re.split(r"[/?#]", text)):
+        return False
+    pattern, paths = "", []
+    for n, part in enumerate(parts):
+        if isinstance(part, str):
+            pattern += re.escape(part)
+        elif part[0] == "+":
+            pattern += r"([^?#]+)"
+            # Only after a bare `scheme://` a value may start with `/`.
+            paths.append(re.fullmatch(r"[A-Za-z][A-Za-z0-9+.-]*://", parts[n - 1]) is not None)
+        else:
+            pattern += r"(?:(?!%2[Ff])[^/?#])+"
+    m = re.fullmatch(pattern, uri)
+    return m is not None and all(solid(readable(v), rooted) for v, rooted in zip(m.groups(), paths))
+
+
+def solid(path, rooted):
+    """No empty segment: `a//b`, `/a` and `a/` are other writings of `a/b` and `a`, and joining
+    `/a` to a folder leaves the folder. An address may start with its `scheme://`."""
+    path = re.sub(r"^[A-Za-z][A-Za-z0-9+.-]*://", "", path)
+    return all((path.removeprefix("/") if rooted else path).split("/"))
+
+
+# ----------------------------------------------------------------------- header values
+def encode(value):
+    plain = re.fullmatch(r"[\x20-\x7e\t]*", value) and value == value.strip(" \t")
+    if plain and not (value.startswith("=?base64?") and value.endswith("?=")):
+        return value
+    return "=?base64?" + base64.b64encode(value.encode()).decode() + "?="
+
+
+def decode(value):
+    """The value of a header, or None if it is not valid."""
+    if value.startswith("=?base64?") and value.endswith("?=") and len(value) >= 11:
+        try:
+            return base64.b64decode(value[9:-2], validate=True).decode()
+        except ValueError:
+            return None
+    return value if re.fullmatch(r"[\x20-\x7e\t]*", value) else None
+
+
+def annotated(schema):
+    """The (path, header name, type) of each x-mcp-header, or None if one breaks the rules."""
+    found, seen = [], set()
+
+    def count(node):
+        if isinstance(node, dict):
+            return ("x-mcp-header" in node) + sum(count(v) for v in node.values())
+        return sum(count(v) for v in node) if isinstance(node, list) else 0
+
+    def walk(node, path):
+        for name, prop in (node.get("properties") or {}).items():
+            if not isinstance(prop, dict):
+                continue
+            if "x-mcp-header" in prop:
+                header = prop["x-mcp-header"]
+                if (not isinstance(header, str) or not re.fullmatch(r"[!#$%&'*+.^_`|~0-9A-Za-z-]+", header)
+                        or header.lower() in seen or prop.get("type") not in ("string", "integer", "boolean")):
+                    return False
+                seen.add(header.lower())
+                found.append((path + [name], header, prop["type"]))
+            if walk(prop, path + [name]) is False:
+                return False
+        return True
+
+    # An annotation anywhere else than along `properties` makes the definition invalid.
+    if walk(schema, []) is False or count(schema) != len(found):
+        return None
+    return found
+
+
+def as_text(value):
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, int) and abs(value) <= SAFE_INTEGER:
+        return str(value)
+    return value if isinstance(value, str) else None
+
+
+def parameter_headers(schema, arguments):
+    """The headers of a call, or None when a value cannot travel in one."""
+    out = {}
+    for path, header, kind in annotated(schema) or []:
+        value = arguments
+        for name in path:
+            value = value.get(name) if isinstance(value, dict) else None
+        if value is None:
+            continue
+        text = as_text(value)
+        right = {"string": str, "integer": int, "boolean": bool}[kind]
+        if text is None or type(value) is not right:
+            return None
+        out[f"Mcp-Param-{header}"] = encode(text)
+    return out
+
+
+# ------------------------------------------------------------------------- definitions
+def problem(kind, definition):
+    if len(json.dumps(definition, ensure_ascii=False, separators=(",", ":")).encode()) > MAX_DEFINITION:
+        return "too_large"
+    if kind in ("tool", "prompt") and not re.fullmatch(r"[A-Za-z0-9_.-]{1,128}", definition.get("name", "")):
+        return "invalid_name"
+    if kind == "tool":
+        schema = definition.get("inputSchema")
+        if not isinstance(schema, dict) or schema.get("type") != "object":
+            return "invalid_schema"
+        if annotated(schema) is None:
+            return "invalid_parameter_header"
+    if kind == "resource":
+        uri = definition.get("uri", "")
+        if not well_formed(uri) or readable(uri) is None or not re.match(r"[A-Za-z][A-Za-z0-9+.-]*:", uri):
+            return "invalid_uri"
+    if kind == "resource_template":
+        template = definition.get("uriTemplate", "")
+        if not well_formed(template) or readable(template) is None:
+            return "invalid_uri"
+        if parse_template(template) is None:
+            return "unsupported_template"
+    return None
+
+
+# ----------------------------------------------------------------- answers of the node
+def error(status, code, message, id=None, data=None):
+    e = {"code": code, "message": message}
+    if data is not None:
+        e["data"] = data
+    return status, {"jsonrpc": "2.0", "id": id, "error": e}
+
+
+def capabilities(server):
+    out = {}
+    if server.get("tools"):
+        out["tools"] = {}
+    if server.get("resources") or server.get("resource_templates"):
+        out["resources"] = {}
+    if server.get("prompts"):
+        out["prompts"] = {}
+    return out
+
+
+def find(server, method, params):
+    """The approved element a call names, or None."""
+    key = params.get(CALLS[method])
+    if not isinstance(key, str):
+        return None
+    member = {"tools/call": "tools", "resources/read": "resources", "prompts/get": "prompts"}[method]
+    for item in server.get(member, []):
+        if item[CALLS[method]] == key:
+            return item
+    if method == "resources/read":
+        for item in server.get("resource_templates", []):
+            if matches(item["uriTemplate"], key):
+                return item
+    return None
+
+
+def visible(server, forbidden):
+    """The server without the elements the key may not use."""
+    return {**server, **{member: [i for i in server.get(member, []) if readable(i[key]) not in forbidden]
+                         for member, _, key in LISTS.values()}}
+
+
+def answer(server, http_method, headers, body, forbidden=()):
+    forbidden = set(forbidden)
+    headers = {k.lower(): v for k, v in headers.items()}
+    if http_method != "POST":
+        return 405, None
+    if "origin" in headers:
+        return 403, None
+    try:
+        message = json.loads(body) if isinstance(body, str) else body
+    except ValueError:
+        return error(400, -32700, "Parse error")
+    if not isinstance(message, dict) or message.get("jsonrpc") != "2.0" or not isinstance(message.get("method"), str):
+        return error(400, -32600, "Invalid request: one JSON-RPC request or notification per call")
+    if "id" not in message:
+        return 202, None
+    id, method = message["id"], message["method"]
+    if isinstance(id, bool) or not isinstance(id, (str, int)):
+        return error(400, -32600, "Invalid request: id must be a string or an integer")
+    params = message.get("params", {})
+    if not isinstance(params, dict):
+        return error(400, -32602, "Invalid params", id)
+    meta = params.get("_meta") if isinstance(params.get("_meta"), dict) else {}
+    version = headers.get("mcp-protocol-version")
+    # What is forbidden stays forbidden under another writing and through a template.
+    key = params.get(CALLS.get(method))
+    allowed = visible(server, forbidden)
+    if isinstance(key, str) and readable(key) in forbidden:
+        allowed = {**allowed, "tools": [], "prompts": [], "resources": [], "resource_templates": []}
+    server = allowed
+    if META + "protocolVersion" in meta or version == MODERN:
+        return modern(server, headers, id, method, params, meta)
+    return legacy(server, version, id, method, params)
+
+
+def modern(server, headers, id, method, params, meta):
+    def mismatch(name):
+        return error(400, -32020, f"Header mismatch: {name} is missing or differs from the body", id)
+
+    if headers.get("mcp-protocol-version") != meta.get(META + "protocolVersion"):
+        return mismatch("MCP-Protocol-Version")
+    if headers.get("mcp-method") != method:
+        return mismatch("Mcp-Method")
+    if method in CALLS:
+        name = headers.get("mcp-name")
+        if name is None or decode(name) != params.get(CALLS[method]):
+            return mismatch("Mcp-Name")
+    if meta[META + "protocolVersion"] != MODERN:
+        return error(400, -32022, "Unsupported protocol version", id,
+                     {"supported": [MODERN], "requested": meta[META + "protocolVersion"]})
+    if not isinstance(meta.get(META + "clientCapabilities"), dict):
+        return error(400, -32602, "Invalid params: _meta must declare clientCapabilities", id)
+    info = {"_meta": {META + "serverInfo": server_info(server)}}
+    cached = {"ttlMs": 60000, "cacheScope": "private"}
+    if method == "server/discover":
+        result = {"resultType": "complete", "supportedVersions": [MODERN], "capabilities": capabilities(server), **cached, **info}
+        if "instructions" in server:
+            result["instructions"] = server["instructions"]
+        return 200, {"jsonrpc": "2.0", "id": id, "result": result}
+    if method in LISTS:
+        return listing(server, id, method, params, {"resultType": "complete", **cached, **info})
+    if method not in CALLS:
+        return error(404, -32601, "Method not found", id)
+    item = find(server, method, params)
+    if item is None:
+        return unknown(id, method, -32602)
+    if method == "tools/call":
+        arguments = params.get("arguments") or {}
+        expected = parameter_headers(item["inputSchema"], arguments)
+        if expected is None:
+            return error(400, -32602, "Invalid params: an argument does not fit its header", id)
+        for _, header, kind in annotated(item["inputSchema"]):
+            name = f"Mcp-Param-{header}"
+            sent, wanted = headers.get(name.lower()), expected.get(name)
+            if sent is not None:
+                sent = decode(sent)
+            if wanted is not None:
+                wanted = decode(wanted)
+            if sent != wanted:
+                return mismatch(name)
+    return FORWARD, None
+
+
+def legacy(server, version, id, method, params):
+    if method == "initialize":
+        asked = params.get("protocolVersion")
+        result = {"protocolVersion": asked if asked in LEGACY else LEGACY[0],
+                  "capabilities": capabilities(server), "serverInfo": server_info(server)}
+        if "instructions" in server:
+            result["instructions"] = server["instructions"]
+        return 200, {"jsonrpc": "2.0", "id": id, "result": result}
+    if version is not None and version not in LEGACY:
+        return error(400, -32600, "Unsupported protocol version", id)
+    if method == "ping":
+        return 200, {"jsonrpc": "2.0", "id": id, "result": {}}
+    if method in LISTS:
+        return listing(server, id, method, params, {})
+    if method not in CALLS:
+        return error(200, -32601, "Method not found", id)
+    item = find(server, method, params)
+    if item is None:
+        return unknown(id, method, -32002 if method == "resources/read" else -32602)
+    # These clients do not send the headers: the node computes them for a server that wants them.
+    if method == "tools/call" and parameter_headers(item["inputSchema"], params.get("arguments") or {}) is None:
+        return error(200, -32602, "Invalid params: an argument does not fit its header", id)
+    return FORWARD, None
+
+
+def server_info(server):
+    return {"name": server["name"], "version": CLIENT_INFO["version"]}
+
+
+def unknown(id, method, code):
+    kind = {"tools/call": "tool", "resources/read": "resource", "prompts/get": "prompt"}[method]
+    return error(200, code, f"Unknown {kind}", id)
+
+
+def listing(server, id, method, params, extra):
+    if "cursor" in params:
+        return error(200, -32602, "Invalid cursor", id)
+    member, name, key = LISTS[method]
+    items = sorted(server.get(member, []), key=lambda i: i[key].encode())
+    return 200, {"jsonrpc": "2.0", "id": id, "result": {name: items, **extra}}
+
+
+# ------------------------------------------------------------------- towards the server
+def outbound(server, body):
+    """Headers and body of a call the node sends to a server of the new protocol."""
+    method, params = body["method"], body["params"]
+    key = CALLS[method]
+    declared = params.get("_meta", {}).get(META + "clientCapabilities", {})
+    asks = server.get("elicitation", False) and "elicitation" in declared
+    meta = {META + "protocolVersion": MODERN, META + "clientInfo": CLIENT_INFO,
+            META + "clientCapabilities": {"elicitation": declared["elicitation"]} if asks else {}}
+    if "progressToken" in params.get("_meta", {}):
+        meta["progressToken"] = 1
+    sent = {key: params[key]}
+    if method != "resources/read" and "arguments" in params:
+        sent["arguments"] = params["arguments"]
+    if asks:
+        sent.update({k: params[k] for k in ("inputResponses", "requestState") if k in params})
+    headers = {"MCP-Protocol-Version": MODERN, "Mcp-Method": method, "Mcp-Name": encode(params[key])}
+    if method == "tools/call":
+        headers.update(parameter_headers(find(server, method, params)["inputSchema"], params.get("arguments") or {}))
+    return headers, {"jsonrpc": "2.0", "id": 1, "method": method, "params": {**sent, "_meta": meta}}
+
+
+def replay(document):
+    """The differences between this implementation and the vectors."""
+    found = []
+
+    def compare(group, name, got, expected):
+        if got != expected:
+            found.append(f"{group} «{name}»: il riferimento dice {got!r}, il vettore {expected!r}")
+
+    for v in document["definitions"]:
+        compare("definitions", v["name"], problem(v["kind"], v["definition"]), v["problem"])
+    for v in document["addresses"]:
+        for uri in v["admitted"]:
+            compare("addresses", f"{v['template']} {uri}", matches(v["template"], uri), True)
+        for uri in v["refused"]:
+            compare("addresses", f"{v['template']} {uri}", matches(v["template"], uri), False)
+    for v in document["header_values"]:
+        compare("header_values", v["value"], encode(v["value"]), v["header"])
+        compare("header_values", v["header"], decode(v["header"]), v["value"])
+    for v in document["exchanges"]:
+        status, body = answer(document["servers"][v["server"]], v["request"]["method"], v["request"]["headers"], v["request"].get("body"),
+                              v.get("forbidden", ()))
+        compare("exchanges", v["name"], {"status": status, "body": body},
+                {"status": v["response"]["status"], "body": v["response"].get("body")})
+    for v in document["outbound"]:
+        headers, body = outbound(document["servers"][v["server"]], v["body"])
+        compare("outbound", v["name"], {"headers": headers, "body": body}, v["sent"])
+    return found

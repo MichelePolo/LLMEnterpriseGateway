@@ -660,7 +660,8 @@
       "createChatCompletion": "A conversation turn in the Chat Completions dialect, streamed or not.",
       "createEmbedding": "The vectors of one or more texts.",
       "listModels": "The logical models visible to the key.",
-      "retrieveModel": "A single logical model."
+      "retrieveModel": "A single logical model.",
+      "callMcpServer": "One message for a registered MCP server, with its approved elements only."
     }
   },
   "docs": {
@@ -1267,14 +1268,16 @@
       "input_tokens": "input tokens",
       "output_tokens": "output tokens",
       "total_tokens": "total tokens",
-      "concurrent_requests": "concurrent requests"
+      "concurrent_requests": "concurrent requests",
+      "mcp_calls": "MCP calls"
     },
     "metricName": {
       "requests": "Requests",
       "input_tokens": "Input tokens",
       "output_tokens": "Output tokens",
       "total_tokens": "Total tokens",
-      "concurrent_requests": "Concurrent requests"
+      "concurrent_requests": "Concurrent requests",
+      "mcp_calls": "MCP calls"
     },
     "window": {
       "second": "per second",

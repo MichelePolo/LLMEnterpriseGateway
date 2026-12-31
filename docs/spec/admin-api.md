@@ -46,6 +46,7 @@ riga prima dell'update e avvisa se qualcun altro l'ha cambiata nel frattempo.
 | Provider | `/organizations/{org}/providers`, test con `/provider-tests` e `/providers/{id}/test` | Admin di organizzazione |
 | Deployment | `.../providers/{provider}/deployments`, con le capacità osservate (`observed_capabilities`) e `/observed-capabilities/apply` | Admin di organizzazione |
 | Prove di capacità | `/organizations/{org}/capability-tests`, con `/estimate` ([sotto](#prove-di-capacità)) | Admin di organizzazione; niente versione della configurazione, una voce d'audit per prova |
+| Server MCP | `/organizations/{org}/mcp-servers`, con `/catalog`, `/catalog/read`, `/catalog/approve` e `/catalog/revoke` ([sotto](#server-mcp)) | Admin di organizzazione. Fase 9.3 |
 | Modelli logici e rotte | `/organizations/{org}/models` | Admin di organizzazione |
 | Listini prezzi | `/organizations/{org}/price-lists` | Admin di organizzazione; un listino non si modifica, se ne crea uno nuovo con data di validità successiva |
 | Limiti | `.../limits` su organizzazione, progetto, chiave | Admin del livello; `ETag` `"0"` finché il livello non ha mai avuto limiti, `PUT {}` li toglie ([ADR-0024](../adr/0024-limiti-e-budget-sui-nodi.md)) |
@@ -60,6 +61,7 @@ riga prima dell'update e avvisa se qualcun altro l'ha cambiata nel frattempo.
 | Audit | `/audit-events` (JSON o NDJSON per l'export) | Sola lettura: admin, auditor |
 | Consumi | `/usage` (JSON o CSV) | Sola lettura, sul proprio perimetro (organizzazione intera per admin e auditor, altrimenti i progetti del proprio ruolo); periodi in UTC con `from` arrotondato all'unità, al massimo 31 giorni a granularità oraria e 1100 giorni nelle altre (`422 range_too_large`) |
 | Ricevute | `/usage/receipts` | Fase 8.1, dalla 0.6.0 ([ADR-0054](../adr/0054-vincoli-della-richiesta-e-ricevuta.md)): una ricevuta per richiesta dal ledger, la più recente prima, con lo stesso perimetro di `/usage`. Tentativi con `local`, traduzione, vincoli, modalità, avvisi e versione della configurazione; filtri per progetto, chiave, finestra di tempo (al massimo 31 giorni, `422 range_too_large`) e `local`. Il filtro facoltativo `request_id` cerca una corrispondenza esatta nello stesso perimetro. Il campo facoltativo `attempts[].trace_id` identifica una traccia campionata. `local_jaeger` sulla pagina indica la configurazione locale. Dalla fase 9.1 il campo facoltativo `signed_receipt` è la [ricevuta firmata](inference-api.md#ricevuta-firmata), così come l'ha avuta il client. La usa `lgw confine` ([ADR-0055](../adr/0055-prova-di-confinamento.md)) |
+| Chiamate MCP | `/usage/mcp` (aggregate), `/usage/mcp-calls` (una per una) | Sola lettura, con il perimetro di `/usage`. Fase 9.3 |
 | Payload | `/organizations/{org}/payloads` (solo metadati), `/payloads/{request_id}` | Lettore di payload; ogni lettura di un contenuto è auditata, anche se rifiutata |
 | Token della chat | `/organizations/{org}/chat-tokens` ([sotto](#chat-della-console)) | Membro di progetto (non l'auditor); niente versione né audit |
 
@@ -77,7 +79,8 @@ Il piano di controllo implementa tutto il contratto tranne queste operazioni, ch
 
 - diff e rollback delle versioni (`config/versions/{version}/diff`, `.../rollback`), della
   [fase 10.1](../roadmap.md#fase-101-versioni-e-rollback-della-configurazione);
-- export e import (`config/export`, `config/import`), senza ancora una fase.
+- export e import (`config/export`, `config/import`), senza ancora una fase;
+- server MCP e chiamate MCP, della [fase 9.3](../roadmap.md#fase-93-gateway-mcp), in corso.
 
 Note sull'implementazione:
 
@@ -216,6 +219,22 @@ Regole di [ADR-0036](../adr/0036-chat-nella-console.md). `POST
   dati al primo snapshot nuovo. Cambiarlo crea una versione, come ogni impostazione
   dell'organizzazione.
 
+### Server MCP
+
+Fase 9.3 ([ADR-0064](../adr/0064-gateway-mcp.md), [specifica](mcp.md)).
+
+- Un server appena registrato non ha progetti né elementi approvati: nessun client lo vede.
+- `catalog/read` chiama il server e aggiorna quello che dichiara. Non cambia quello che i client
+  vedono, quindi non crea una versione, salvo quando cambia il protocollo del server.
+- `catalog/approve` porta l'impronta di ogni definizione vista. Se una lettura l'ha cambiata nel
+  frattempo, `409 mcp_definition_changed` e non si approva niente.
+- `catalog/revoke` toglie gli elementi agli elenchi dei client.
+- Approvazioni e ritiri creano una versione e una voce d'audit con elementi e impronte.
+- Nomi, descrizioni e schemi li scrive il server: si mostrano come testo, mai come HTML o
+  Markdown.
+- `applies_to` di `/policies/validate` dice se le regole valgono per i modelli, per MCP o per
+  tutti e due.
+
 ## Regole di sicurezza
 
 | Rischio | Regola nel contratto |
@@ -243,12 +262,16 @@ Regole di [ADR-0036](../adr/0036-chat-nella-console.md). `POST
 | Token della chat chiesto per un'organizzazione che ha spento la chat | `403 chat_disabled` |
 | Una policy di accesso non compila | `422 policy_invalid` |
 | Un'espressione di un guardrail non si compila, è troppo grande o trova il testo vuoto; due regole con lo stesso nome; più di 64 espressioni diverse nell'organizzazione | `422 guardrail_invalid` |
-| Destinazione di un provider non consentita dalle regole di uscita | `422 egress_denied` |
+| Nome di un server MCP già usato nell'organizzazione; più di 50 server | `409 mcp_server_name_taken`, `422 mcp_server_limit` |
+| Definizione di un elemento MCP cambiata dopo che l'admin l'ha vista | `409 mcp_definition_changed` |
+| Elemento MCP sconosciuto o con un `problem`; oltre 200 elementi o 512 KiB approvati | `422 mcp_element_not_approvable`, `422 mcp_catalog_too_large` |
+| Header della credenziale di un server MCP riservato al trasporto o al protocollo | `422 credential_header_not_allowed` |
+| Destinazione di un provider o di un server MCP non consentita dalle regole di uscita | `422 egress_denied` |
 | `on_premises: true` su un provider di una famiglia dei fornitori | `422 on_premises_not_allowed` |
 | Provider `openai_compatible` creato senza `on_premises` | `422 on_premises_required` |
 | `trusted_proxies` con una rete di prefisso 0 (`0.0.0.0/0`, `::/0`) | `422 trusted_proxy_too_wide` |
 | Troppi tentativi da uno stesso indirizzo su login, callback o setup | `429 rate_limited`, con `Retry-After` |
-| `base_url` o `family` cambiati senza nuova credenziale | `422 credential_destination_changed` |
+| `base_url` o `family` di un provider, `url` o `credential_header` di un server MCP cambiati senza nuova credenziale | `422 credential_destination_changed` |
 | Domini di un identity provider fuori da quelli dell'organizzazione | `422 domain_not_allowed` |
 | Dominio già di un'altra organizzazione | `409 domain_claimed` |
 | Dominio non in forma canonica (minuscolo, IDNA A-label, senza punto finale) | `422 domain_not_canonical` |

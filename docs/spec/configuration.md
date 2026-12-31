@@ -264,6 +264,19 @@ Il piano di controllo controlla le regole prima di salvarle, con lo stesso codic
 una versione nuova non accettasse più una regola già salvata, il piano di controllo lascerebbe
 fuori dallo snapshot quel livello, con un errore nel log, senza fermare le altre modifiche.
 
+La versione 0.13, da realizzare nella [fase 9.3](../roadmap.md#fase-93-gateway-mcp)
+([ADR-0064](../adr/0064-gateway-mcp.md),
+[JSON Schema](../../spec/schemas/snapshot/0.13/snapshot.schema.json)), aggiunge, facoltativi:
+
+- `mcp_servers`: i server MCP accesi, ognuno con le definizioni **approvate** dei suoi elementi
+  ([mcp.md](mcp.md#il-catalogo)). Quello che è stato letto e non approvato non arriva ai nodi.
+  Due server con lo stesso nome nella stessa organizzazione rendono lo snapshot non valido;
+- la credenziale di ogni server in `secrets`, sotto `mcp_servers`, come quelle dei provider;
+- la metrica `mcp_calls` dei limiti.
+
+Assenti valgono il comportamento della 0.12: nessun server MCP, `/mcp/{nome}` risponde sempre
+`404`, e nessun limite di chiamate.
+
 ### Compatibilità tra versioni
 
 Regole di [ADR-0031](../adr/0031-compatibilita-snapshot-ed-eta-massima.md):
@@ -508,6 +521,25 @@ nodo, con l'adattatore vero: il piano di controllo non le fa mai.
    risultato non arriva mai prima del suo stato. Le prove stanno nel database: dopo un
    riavvio del piano di controllo, quelle in coda tornano a un nodo e quelle senza risposta
    scadono.
+
+### Lettura dei cataloghi MCP dai nodi
+
+Distribuzione 0.9.0, da realizzare nella fase 9.3 ([ADR-0064](../adr/0064-gateway-mcp.md)). La
+lettura di un catalogo segue la strada delle [prove di connessione](#prove-di-connessione-dai-nodi):
+stesso long poll, stessa scelta del nodo, stesso ripiego sul piano di controllo dopo 5 secondi.
+
+- Il nodo dice che la sa fare con `mcp=true`. Un nodo più vecchio non lo manda e non riceve
+  letture.
+- Il lavoro ha `kind: mcp_read` e una richiesta cifrata per quel nodo, con `typ` `lgw-mcp-read`
+  ([schema](../../spec/schemas/distribution/0.1/mcp-read-request.schema.json)): indirizzo,
+  credenziale e regole di uscita dell'organizzazione.
+- Il risultato torna con `POST /distribution/v1/mcp-reads/{id}/result`. A differenza di una prova
+  di connessione porta testo scritto dal server, perché è quello che l'admin deve leggere prima
+  di approvarlo.
+- Una lettura per volta per nodo, al massimo 30 secondi, 1000 elementi e 4 MiB.
+
+Il piano di controllo la lancia anche da solo una volta al giorno per ogni server acceso, una
+volta sola anche con più repliche.
 
 ### Snapshot compilato
 

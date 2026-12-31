@@ -1,0 +1,342 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/MichelePolo/LLMEnterpriseGateway/spec/schemas/events/0.1/mcp-call.schema.json",
+  "title": "Evento di chiamata MCP v0.1 (CloudEvents 1.0, formato JSON strutturato)",
+  "description": "Emesso dal nodo alla fine di ogni chiamata a un server MCP assegnato al progetto, riuscita o no (ADR-0064). Mai argomenti, risultati o indirizzi letti. Specifica: docs/spec/mcp.md#che-cosa-resta-scritto.",
+  "$comment": "schema_version 0.1.0.",
+  "type": "object",
+  "required": [
+    "specversion",
+    "id",
+    "source",
+    "type",
+    "time",
+    "datacontenttype",
+    "dataschema",
+    "subject",
+    "data"
+  ],
+  "properties": {
+    "specversion": {
+      "const": "1.0"
+    },
+    "id": {
+      "description": "Univoco: i sink lo usano per scartare i duplicati.",
+      "type": "string",
+      "minLength": 1
+    },
+    "source": {
+      "description": "Nodo che l'ha emesso, es. /gateway/<host>.",
+      "type": "string",
+      "minLength": 1
+    },
+    "type": {
+      "const": "lgw.mcp.called"
+    },
+    "time": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "datacontenttype": {
+      "const": "application/json"
+    },
+    "dataschema": {
+      "const": "https://github.com/MichelePolo/LLMEnterpriseGateway/spec/schemas/events/0.1/mcp-call.schema.json"
+    },
+    "subject": {
+      "description": "Id della richiesta.",
+      "type": "string"
+    },
+    "data": {
+      "$ref": "#/$defs/McpCall"
+    }
+  },
+  "$defs": {
+    "McpCall": {
+      "type": "object",
+      "required": [
+        "request_id",
+        "config_version",
+        "tenant",
+        "server",
+        "operation",
+        "outcome",
+        "timing"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "request_id": {
+          "type": "string"
+        },
+        "config_version": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "tenant": {
+          "type": "object",
+          "required": [
+            "organization_id",
+            "project_id",
+            "api_key_id"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "organization_id": {
+              "type": "string"
+            },
+            "project_id": {
+              "type": "string"
+            },
+            "api_key_id": {
+              "type": "string"
+            }
+          }
+        },
+        "server": {
+          "type": "object",
+          "required": [
+            "id",
+            "name",
+            "local"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "local": {
+              "description": "Il server è in casa (on_premises).",
+              "type": "boolean"
+            }
+          }
+        },
+        "operation": {
+          "enum": [
+            "call_tool",
+            "read_resource",
+            "get_prompt"
+          ]
+        },
+        "item": {
+          "description": "Chiave dell'elemento approvato: nome, indirizzo fisso o modello di indirizzo, mai l'indirizzo letto. Assente se la richiesta nomina qualcosa fuori dal catalogo.",
+          "type": "string",
+          "maxLength": 2048
+        },
+        "client_protocol": {
+          "description": "Versione parlata dal client.",
+          "enum": [
+            "2026-07-28",
+            "2025-11-25",
+            "2025-06-18",
+            "2025-03-26"
+          ]
+        },
+        "server_protocol": {
+          "description": "Versione parlata con il server. Assente se non è stato chiamato.",
+          "enum": [
+            "2026-07-28",
+            "2025-11-25",
+            "2025-06-18",
+            "2025-03-26"
+          ]
+        },
+        "outcome": {
+          "type": "object",
+          "required": [
+            "status"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "status": {
+              "description": "success: risultato consegnato. tool_error: risultato consegnato con isError del server. input_required: il server ha fatto una domanda alla persona. denied: fermata dal gateway. error: il server ha dato un errore o non ha risposto. client_aborted: il client ha chiuso la connessione.",
+              "enum": [
+                "success",
+                "tool_error",
+                "input_required",
+                "denied",
+                "error",
+                "client_aborted"
+              ]
+            },
+            "code": {
+              "description": "Motivo di denied ed error.",
+              "enum": [
+                "unknown_item",
+                "policy",
+                "guardrail_blocked",
+                "rate_limited",
+                "server_unavailable",
+                "server_unauthorized",
+                "server_invalid_response",
+                "server_error",
+                "response_too_large",
+                "input_not_allowed",
+                "timeout"
+              ]
+            },
+            "policy_ids": {
+              "description": "Policy che hanno vietato la chiamata: presente solo con code policy; il piano di controllo ne scrive una voce di audit.",
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "allOf": [
+            {
+              "if": {
+                "properties": {
+                  "status": {
+                    "enum": [
+                      "denied",
+                      "error"
+                    ]
+                  }
+                }
+              },
+              "then": {
+                "required": [
+                  "code"
+                ]
+              },
+              "else": {
+                "properties": {
+                  "code": false
+                }
+              }
+            },
+            {
+              "if": {
+                "required": [
+                  "policy_ids"
+                ]
+              },
+              "then": {
+                "properties": {
+                  "code": {
+                    "const": "policy"
+                  }
+                },
+                "required": [
+                  "code"
+                ]
+              }
+            }
+          ]
+        },
+        "request_bytes": {
+          "description": "Dimensione di arguments, o di uri, in JSON.",
+          "type": "integer",
+          "minimum": 0
+        },
+        "response_bytes": {
+          "description": "Dimensione del risultato del server. Assente se non è arrivato.",
+          "type": "integer",
+          "minimum": 0
+        },
+        "guardrails": {
+          "description": "Le regole scattate sulla richiesta e sulla risposta, senza il testo trovato.",
+          "$ref": "#/$defs/GuardrailReport"
+        },
+        "timing": {
+          "type": "object",
+          "required": [
+            "duration_ms"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "duration_ms": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        }
+      }
+    },
+    "GuardrailReport": {
+      "description": "Che cosa hanno trovato i guardrail in una richiesta (ADR-0063). Assente se nessuna regola è scattata e non c'era niente di illeggibile.",
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": false,
+      "properties": {
+        "matches": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/GuardrailMatch"
+          }
+        },
+        "unread": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/GuardrailUnread"
+            }
+          ],
+          "minItems": 1
+        }
+      }
+    },
+    "GuardrailMatch": {
+      "description": "Una regola scattata, senza il testo trovato né la sua posizione.",
+      "type": "object",
+      "required": [
+        "level",
+        "rule",
+        "action",
+        "on",
+        "matches"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "level": {
+          "description": "Il livello che ha la regola.",
+          "enum": [
+            "organization",
+            "project",
+            "key"
+          ]
+        },
+        "rule": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9-]{0,47}$",
+          "description": "Il nome della regola."
+        },
+        "action": {
+          "enum": [
+            "flag",
+            "local",
+            "block"
+          ]
+        },
+        "on": {
+          "enum": [
+            "request",
+            "response"
+          ]
+        },
+        "matches": {
+          "description": "Quante corrispondenze.",
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "GuardrailUnread": {
+      "description": "Contenuto della richiesta che le regole sul testo non hanno potuto leggere: immagini, documenti, contenuto cifrato dal provider, token già calcolati.",
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "enum": [
+          "document",
+          "encrypted",
+          "image",
+          "tokens"
+        ]
+      }
+    }
+  }
+}

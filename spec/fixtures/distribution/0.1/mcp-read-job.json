@@ -1,0 +1,20 @@
+{
+  "kind": "mcp_read",
+  "id": "mread_fixture0001",
+  "expires_at": "2026-12-31T10:00:45Z",
+  "request": {
+    "protected": "eyJlbmMiOiJBMjU2R0NNIiwiY3R5IjoiYXBwbGljYXRpb24vanNvbiIsInR5cCI6Imxndy1tY3AtcmVhZCJ9",
+    "recipients": [
+      {
+        "header": {
+          "alg": "A256KW",
+          "kid": "node_fixture0001"
+        },
+        "encrypted_key": "uSKOWOn0RwAeLfEY1ypLMeLAC7sgWNxGmpw9l7eDiY3YXcMCg2XOqg"
+      }
+    ],
+    "iv": "DqLlQYy5Uawls1sK",
+    "ciphertext": "8ANeJDnwF8x0za5dPu0PlkDtPco9EvyKDHa_e2rUVsxvgFbUkW1-50_65gPY_0qTslnQhUsCAwHFSeztQa4v-4T0SnE5plthCgQMf9UN7gyJUy6mhhcAEAoG3HP1_ir5TKP8ugbNFhquYheiWj39j9KVVQdKCLL0vQm38VT5XHgfNc6u4jvLNzCepl7k0OV-qAVF2JM_MnpCTc4R4Y30WMr-5YwsTa9Gxw",
+    "tag": "R6NyhavbMoeA6x1VNyQPEQ"
+  }
+}

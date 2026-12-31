@@ -1,0 +1,36 @@
+{
+  "specversion": "1.0",
+  "id": "evt_7c1e2f90-5a3d-4b8e-9c67-1f0d2e3a4b01",
+  "source": "/gateway/node-1",
+  "type": "lgw.mcp.called",
+  "time": "2026-12-31T10:00:00.120Z",
+  "datacontenttype": "application/json",
+  "dataschema": "https://github.com/MichelePolo/LLMEnterpriseGateway/spec/schemas/events/0.1/mcp-call.schema.json",
+  "subject": "req_01JGMCP00001",
+  "data": {
+    "request_id": "req_01JGMCP00001",
+    "config_version": 61,
+    "tenant": {
+      "organization_id": "org_default01",
+      "project_id": "prj_default01",
+      "api_key_id": "key_example0001"
+    },
+    "server": {
+      "id": "mcp_github00001",
+      "name": "github",
+      "local": false
+    },
+    "operation": "call_tool",
+    "item": "search_issues",
+    "client_protocol": "2025-06-18",
+    "server_protocol": "2026-07-28",
+    "outcome": {
+      "status": "success"
+    },
+    "request_bytes": 24,
+    "response_bytes": 5120,
+    "timing": {
+      "duration_ms": 412
+    }
+  }
+}

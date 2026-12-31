@@ -144,6 +144,13 @@ interi, con gli stessi byte del provider. Senza regole sulle risposte passa i pe
 arrivano. Con una regola sulle risposte, quello che il nodo non sa leggere (un corpo o un
 evento che non è JSON) non passa: `provider_error`.
 
+## Le chiamate MCP
+
+Con la [fase 9.3](../roadmap.md#fase-93-gateway-mcp) le stesse regole valgono sulle chiamate ai
+server MCP registrati: `request` legge gli argomenti, `response` il risultato, `local` ammette
+solo i server in casa e `tools` ferma la chiamata a uno strumento
+([mcp.md](mcp.md#guardrail)). Da realizzare.
+
 ## Che cosa resta scritto
 
 - **[Ricevuta](inference-api.md#ricevuta)**, anche firmata: in `guardrails` le regole scattate

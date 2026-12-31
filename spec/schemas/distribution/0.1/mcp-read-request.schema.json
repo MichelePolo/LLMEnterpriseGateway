@@ -1,0 +1,76 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/MichelePolo/LLMEnterpriseGateway/spec/schemas/distribution/0.1/mcp-read-request.schema.json",
+  "title": "Contenuto in chiaro della lettura di un catalogo MCP per un nodo",
+  "description": "Ciò che il nodo legge dopo aver aperto il JWE `request` di una lettura (ADR-0064), con typ lgw-mcp-read. Porta tutto ciò che serve, come una prova di connessione: la lettura non dipende dalla versione di snapshot applicata. Esiste solo in memoria, mai su disco.",
+  "type": "object",
+  "required": [
+    "organization_id",
+    "server_id",
+    "url",
+    "egress_allowlist"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "organization_id": {
+      "$ref": "#/$defs/Id"
+    },
+    "server_id": {
+      "$ref": "#/$defs/Id"
+    },
+    "url": {
+      "description": "Indirizzo del server, con le regole di uscita ricontrollate con il DNS del nodo.",
+      "type": "string",
+      "format": "uri",
+      "pattern": "^https?://"
+    },
+    "credential": {
+      "description": "Credenziale del server. Assente: nessuna.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 8192
+    },
+    "credential_header": {
+      "description": "Header che porta la credenziale così com'è. Assente: Authorization: Bearer.",
+      "type": "string",
+      "pattern": "^[A-Za-z0-9-]{1,100}$"
+    },
+    "egress_allowlist": {
+      "description": "Le voci della lista delle destinazioni ammesse che valgono per l'organizzazione. Gli indirizzi pubblici non ne hanno bisogno; quelli privati e di loopback sì; metadati del cloud e link-local sono sempre rifiutati.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "cidr_or_host"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "cidr_or_host": {
+            "type": "string",
+            "minLength": 1
+          },
+          "ports": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 65535
+            }
+          }
+        }
+      }
+    }
+  },
+  "dependentRequired": {
+    "credential_header": [
+      "credential"
+    ]
+  },
+  "$defs": {
+    "Id": {
+      "description": "Identificatore opaco con prefisso di tipo, come nell'Admin API.",
+      "type": "string",
+      "pattern": "^[a-z]{2,5}_[A-Za-z0-9]{8,40}$"
+    }
+  }
+}

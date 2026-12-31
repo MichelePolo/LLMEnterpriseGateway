@@ -38,6 +38,7 @@ singolo modello.
 | `GET /v1/models` | OpenAI e Anthropic | No | Elenca i modelli logici visibili alla chiave; un solo corpo valido per entrambi i dialetti (vedi sotto) |
 | `GET /v1/models/{model}` | OpenAI e Anthropic | No | Un singolo modello logico |
 | `POST /v1/embeddings` | OpenAI | No | Solo verso i deployment con la capacità `embeddings`; fallback solo sullo stesso modello del provider ([regole](canonical-model.md#embedding)) |
+| `POST /mcp/{server}` | MCP (JSON-RPC) | SSE con `progressToken` | Server MCP registrati, con gli elementi approvati ([mcp.md](mcp.md)). Fase 9.3, da realizzare |
 
 Dopo: funzioni con stato di Responses (`store=true`, `previous_response_id` su risposte
 salvate, `GET`/`DELETE /v1/responses/{id}`), endpoint audio, immagini, rerank.

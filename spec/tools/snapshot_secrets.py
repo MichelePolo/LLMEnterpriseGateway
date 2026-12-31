@@ -10,7 +10,8 @@ integrity and fails with any other key.
 
 A provider test request is the same JWE with one recipient, the node that runs the test, and
 `"typ":"lgw-provider-test"` in the protected header: the header is authenticated by A256GCM,
-so a test request cannot pass for `secrets` or the other way round.
+so a test request cannot pass for `secrets` or the other way round. The request to read the
+catalog of an MCP server (ADR-0064) has the same form with `"typ":"lgw-mcp-read"`.
 
 Usage:
   python3 spec/tools/snapshot_secrets.py make-fixture   rewrite spec/fixtures/snapshot/0.7/example.json
@@ -32,6 +33,7 @@ SALT = b"lgw-node-secrets-v1"
 INFO = b"A256KW"
 PROTECTED = {"enc": "A256GCM", "cty": "application/json"}
 PROVIDER_TEST_TYP = "lgw-provider-test"
+MCP_READ_TYP = "lgw-mcp-read"
 
 # Fake nodes of the fixture: id and token. Not secrets, never valid on an installation.
 FIXTURE_NODES = {

@@ -1,0 +1,86 @@
+{
+  "ok": true,
+  "latency_ms": 184,
+  "protocol": "2026-07-28",
+  "session": false,
+  "truncated": false,
+  "server_info": {
+    "name": "GitHub",
+    "version": "4.2.0"
+  },
+  "instructions": "Usa search_issues prima di create_issue.",
+  "tools": [
+    {
+      "name": "search_issues",
+      "title": "Cerca",
+      "description": "Cerca le segnalazioni di un repository.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "query"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "create_issue",
+      "description": "Apre una segnalazione.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "region": {
+            "type": "string",
+            "x-mcp-header": "Region"
+          },
+          "options": {
+            "type": "object",
+            "properties": {
+              "priority": {
+                "type": "integer",
+                "x-mcp-header": "Priority"
+              }
+            }
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "title"
+        ]
+      }
+    }
+  ],
+  "resources": [
+    {
+      "uri": "file:///docs/README.md",
+      "name": "README",
+      "mimeType": "text/markdown"
+    }
+  ],
+  "resource_templates": [
+    {
+      "uriTemplate": "file:///docs/{page}",
+      "name": "Pagina"
+    }
+  ],
+  "prompts": [
+    {
+      "name": "review",
+      "description": "Rivede una modifica.",
+      "arguments": [
+        {
+          "name": "diff",
+          "required": true
+        }
+      ]
+    }
+  ]
+}
