@@ -45,7 +45,19 @@ La lettura chiama il server con la credenziale registrata: scopre il protocollo,
 tutte le pagine dei quattro elenchi. La fa un nodo
 ([configuration.md](configuration.md#lettura-dei-cataloghi-mcp-dai-nodi)); senza un nodo adatto,
 il piano di controllo. Parte quando l'admin la chiede e una volta al giorno. Una lettura fallita
-non cambia il catalogo.
+non cambia il catalogo. Se intanto l'admin cambia indirizzo o credenziale, quello che è stato
+letto si scarta (`409 mcp_server_changed`).
+
+**Quale protocollo parla il server.** La lettura chiede `server/discover` con il protocollo nuovo:
+
+1. il server elenca le sue versioni, nel risultato o nell'errore `-32022`: vale l'elenco. Senza
+   una versione in comune la lettura fallisce;
+2. risponde `-32020` o `-32021`: è un server nuovo che rifiuta la richiesta, e la lettura fallisce;
+3. risponde `401` o `403`, o non si raggiunge: la lettura fallisce, senza altri tentativi;
+4. qualunque altra risposta: è un server vecchio, e si passa a `initialize`.
+
+Si chiedono solo gli elenchi che il server dichiara fra le sue capacità. Una sessione aperta per
+leggere si chiude alla fine. Uno stream interrotto non si riprende.
 
 **Che cosa si tiene di una definizione.** Solo questi campi; il resto si scarta, icone e `_meta`
 comprese, perché l'admin deve vedere tutto quello che poi arriva al modello.

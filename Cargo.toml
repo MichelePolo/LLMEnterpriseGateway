@@ -20,6 +20,7 @@ members = [
     "crates/policy",
     "crates/guardrails",
     "crates/mcp",
+    "crates/mcp-client",
     "crates/lgw-cli",
 ]
 
@@ -46,6 +47,7 @@ lgw-dev-oidc = { path = "crates/dev-oidc" }
 lgw-policy = { path = "crates/policy" }
 lgw-guardrails = { path = "crates/guardrails" }
 lgw-mcp = { path = "crates/mcp" }
+lgw-mcp-client = { path = "crates/mcp-client" }
 lgw-provider-probe = { path = "crates/provider-probe" }
 lgw-egress = { path = "crates/egress" }
 

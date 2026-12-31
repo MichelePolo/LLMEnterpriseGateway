@@ -545,7 +545,7 @@ pub async fn patch(
 
 #[derive(Deserialize)]
 pub struct TestQuery {
-    node_id: Option<String>,
+    pub(crate) node_id: Option<String>,
 }
 
 /// What a connection test needs about a provider, saved or not.

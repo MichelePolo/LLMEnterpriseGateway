@@ -5,8 +5,8 @@
 use serde::{Deserialize, Serialize};
 
 pub use lgw_provider_probe::egress::AllowEntry;
+use lgw_provider_probe::egress::AllowRule;
 use lgw_provider_probe::egress::{Net, Refusal, is_valid_target, resolve};
-use lgw_provider_probe::request::AllowRule;
 
 use crate::error::{ApiError, ApiResult};
 

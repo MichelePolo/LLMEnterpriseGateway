@@ -4,9 +4,18 @@
 
 mod common;
 
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use axum::extract::State;
+use axum::routing::post;
+use axum::{Json, Router};
 use common::{Harness, Res, harness};
-use lgw_config::secrets::NodeKey;
+use lgw_config::secrets::{Jwe, NodeKey};
 use lgw_control_plane::api::mcp_catalog::record_reading;
+use lgw_control_plane::mcp_reads::read_due;
+use lgw_mcp_client::ReadRequest;
 use serde_json::{Value, json};
 use time::OffsetDateTime;
 
@@ -501,6 +510,208 @@ async fn only_what_was_seen_and_approved_reaches_the_snapshot() {
     let r = s.post(&h, &revoke, body).await;
     assert_eq!(r.status, 200, "{}", r.body);
     assert!(!r.headers.contains_key("x-gateway-config-version"));
+}
+
+/// An MCP server of the new protocol with the tools of `tools`: its address, and how many
+/// readings it had.
+async fn fake_mcp(tools: Arc<Mutex<Vec<Value>>>) -> (String, Arc<AtomicUsize>) {
+    type Shared = (Arc<Mutex<Vec<Value>>>, Arc<AtomicUsize>);
+    let readings = Arc::new(AtomicUsize::new(0));
+    let answer = |State((tools, readings)): State<Shared>, Json(body): Json<Value>| async move {
+        let result = match body["method"].as_str() {
+            Some("server/discover") => {
+                readings.fetch_add(1, Ordering::SeqCst);
+                json!({"supportedVersions": ["2026-07-28"], "capabilities": {"tools": {}}})
+            }
+            _ => json!({"tools": *tools.lock().unwrap()}),
+        };
+        Json(json!({"jsonrpc": "2.0", "id": body["id"], "result": result}))
+    };
+    let app = Router::new()
+        .route("/mcp", post(answer))
+        .with_state((tools, readings.clone()));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}/mcp", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    (url, readings)
+}
+
+#[tokio::test]
+async fn a_catalog_is_read_on_request_and_once_a_day() {
+    let Some(h) = harness().await else { return };
+    let s = Setup::new(&h).await;
+    let tools = Arc::new(Mutex::new(vec![tool("search", "Cerca.")]));
+    let (url, readings) = fake_mcp(tools.clone()).await;
+    let body = with(server("github"), "url", json!(url));
+    let r = s.post(&h, &s.servers(), body).await;
+    let id = r.body["id"].as_str().unwrap().to_string();
+    let read_path = format!("{}/catalog/read", s.server(&id));
+
+    // Without a node the control plane reads. The nodes have to know the protocol, so the
+    // first reading makes a version; the second does not.
+    h.settled().await;
+    let before = h.version();
+    let r = s.post(&h, &read_path, json!({})).await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    assert_eq!(
+        states(&r.body),
+        [("search".into(), "new".into(), "".into())]
+    );
+    let last = &r.body["last_read"];
+    assert_eq!(
+        (&last["ok"], &last["tested_from"]),
+        (&json!(true), &json!("control_plane"))
+    );
+    let snapshot = h.settled().await;
+    let sent = snapshot.mcp_server(&s.org, "github").unwrap();
+    assert_eq!(sent.protocol, Some(lgw_mcp::Protocol::V2026_07_28));
+    let after = h.version();
+    assert!(after > before);
+    let events = "/admin/v1/audit-events?action=mcp_server.protocol_changed";
+    let r = s.get(&h, events).await;
+    assert_eq!(r.body["data"].as_array().unwrap().len(), 1, "{}", r.body);
+    assert_eq!(
+        r.body["data"][0]["details"],
+        json!({"protocol": "2026-07-28"})
+    );
+    assert_eq!(s.post(&h, &read_path, json!({})).await.status, 200);
+    h.settled().await;
+    assert_eq!(h.version(), after);
+    assert_eq!(readings.load(Ordering::SeqCst), 2);
+
+    // Read just now: due in a day. Two replicas read it once when the day has passed.
+    assert_eq!(read_due(&h.state).await.unwrap(), 0);
+    let a_day_later = "UPDATE mcp_servers SET read_due_at = now()";
+    sqlx::query(a_day_later)
+        .execute(&h.state.pool)
+        .await
+        .unwrap();
+    tools.lock().unwrap()[0] = tool("search", "Cerca, ma in un altro modo.");
+    let (a, b) = tokio::join!(read_due(&h.state), read_due(&h.state));
+    assert_eq!(a.unwrap() + b.unwrap(), 1);
+    assert_eq!(readings.load(Ordering::SeqCst), 3);
+    let catalog = s.get(&h, &format!("{}/catalog", s.server(&id))).await.body;
+    let declared = &catalog["elements"][0]["declared"]["description"];
+    assert_eq!(declared, "Cerca, ma in un altro modo.");
+    // Turned off, nobody reads it.
+    let r = s.patch(&h, &id, json!({"enabled": false})).await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    sqlx::query(a_day_later)
+        .execute(&h.state.pool)
+        .await
+        .unwrap();
+    assert_eq!(read_due(&h.state).await.unwrap(), 0);
+
+    // A server that does not answer: a failure in our words, and the elements stay.
+    let r = s
+        .patch(&h, &id, json!({"url": "http://127.0.0.1:9/mcp"}))
+        .await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    let r = s.post(&h, &read_path, json!({})).await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    assert_eq!(r.body["last_read"]["error"]["code"], "unreachable");
+    assert_eq!(r.body["elements"], catalog["elements"]);
+
+    let missing = s.server("mcp_0000000000000000") + "/catalog/read";
+    assert_eq!(s.post(&h, &missing, json!({})).await.status, 404);
+}
+
+#[tokio::test]
+async fn a_connected_node_reads_the_catalog() {
+    let Some(h) = harness().await else { return };
+    let h = Arc::new(h);
+    let s = Setup::new(&h).await;
+    let (url, readings) = fake_mcp(Arc::new(Mutex::new(vec![tool("search", "")]))).await;
+    let mut body = with(server("github"), "url", json!(url));
+    body["credential"] = json!("not-a-secret-token");
+    body["credential_header"] = json!("X-Api-Key");
+    let r = s.post(&h, &s.servers(), body).await;
+    assert_eq!(r.status, 201, "{}", r.body);
+    let id = r.body["id"].as_str().unwrap().to_string();
+    let read_path = format!("{}/catalog/read", s.server(&id));
+    let r = s
+        .post(&h, "/admin/v1/installation/nodes", json!({"name": "a"}))
+        .await;
+    let node_token = r.body["token"].as_str().unwrap().to_string();
+    let node_id = r.body["id"].as_str().unwrap().to_string();
+
+    let poll = |query: &'static str| {
+        let (h, token) = (h.clone(), node_token.clone());
+        tokio::spawn(async move {
+            let path = format!("/distribution/v1/provider-tests?{query}");
+            h.call("GET", &path, &token, &[], None).await
+        })
+    };
+    // Gives a spawned node the time to open its long poll.
+    let until_waiting = || tokio::time::sleep(Duration::from_millis(300));
+    // An older node does not say it: the control plane does not even wait for it.
+    let old = poll("wait=1");
+    until_waiting().await;
+    let r = s.post(&h, &read_path, json!({})).await;
+    assert_eq!(
+        r.body["last_read"]["tested_from"], "control_plane",
+        "{}",
+        r.body
+    );
+    assert_eq!(old.await.unwrap().status, 204);
+    assert_eq!(readings.load(Ordering::SeqCst), 1);
+
+    let ask = |query: String| {
+        let (h, path, token) = (h.clone(), format!("{read_path}{query}"), s.token.clone());
+        tokio::spawn(async move { h.call("POST", &path, &token, &[], None).await })
+    };
+    let waiting = poll("wait=30&mcp=true");
+    until_waiting().await;
+    let asked = ask(format!("?node_id={node_id}"));
+    let job = waiting.await.unwrap().body;
+    assert_eq!(job["kind"], "mcp_read", "{job}");
+    let jwe: Jwe = serde_json::from_value(job["request"].clone()).unwrap();
+    assert!(!job.to_string().contains("not-a-secret-token"));
+    let request = ReadRequest::open(&jwe, &NodeKey::from_token(&node_token)).unwrap();
+    assert_eq!(request.server_id, id);
+    assert_eq!(request.credential.as_deref(), Some("not-a-secret-token"));
+    assert_eq!(request.credential_header.as_deref(), Some("X-Api-Key"));
+
+    let read_id = job["id"].as_str().unwrap();
+    let result = format!("/distribution/v1/mcp-reads/{read_id}/result");
+    let give = |path: String, body: Value| {
+        let (h, token) = (h.clone(), node_token.clone());
+        async move { h.call("POST", &path, &token, &[], Some(body)).await.status }
+    };
+    let good = json!({"ok": true, "protocol": "2025-11-25", "session": true,
+        "tools": [tool("dal_nodo", "")]});
+    assert_eq!(give(result.clone(), json!({"ok": true})).await, 422);
+    let elsewhere = format!("/distribution/v1/provider-tests/{read_id}/result");
+    assert_eq!(give(elsewhere, json!({"ok": true})).await, 404);
+    assert_eq!(give(result.clone(), good.clone()).await, 204);
+    assert_eq!(give(result, good.clone()).await, 404, "answered once");
+    let r = asked.await.unwrap();
+    assert_eq!(r.status, 200, "{}", r.body);
+    assert_eq!(r.body["last_read"]["tested_from"], "node");
+    assert_eq!(r.body["last_read"]["session"], true);
+    assert_eq!(states(&r.body)[0].0, "dal_nodo");
+
+    // The address changes while the node reads: what it read is not this server any more.
+    let waiting = poll("wait=30&mcp=true");
+    until_waiting().await;
+    let asked = ask(String::new());
+    let job = waiting.await.unwrap().body;
+    let moved = json!({"url": "http://127.0.0.1:9/mcp", "credential": null});
+    assert_eq!(s.patch(&h, &id, moved).await.status, 200);
+    let read_id = job["id"].as_str().unwrap();
+    let result = format!("/distribution/v1/mcp-reads/{read_id}/result");
+    assert_eq!(give(result, good).await, 204);
+    let r = asked.await.unwrap();
+    assert_eq!(
+        (r.status.as_u16(), &r.body["code"]),
+        (409, &json!("mcp_server_changed"))
+    );
+
+    let r = ask("?node_id=node_0000000000000000".into()).await.unwrap();
+    assert_eq!(
+        (r.status.as_u16(), &r.body["code"]),
+        (409, &json!("node_not_connected"))
+    );
 }
 
 #[tokio::test]

@@ -3960,6 +3960,101 @@ async fn capability_tests_come_and_go_on_the_test_channel() {
     assert!(queries[0].contains("capability_suite=0.1"), "{queries:?}");
 }
 
+/// The readings of MCP catalogs come on the same channel, encrypted for the node, which
+/// answers on a path of their own.
+#[tokio::test]
+async fn an_mcp_catalog_is_read_for_the_control_plane() {
+    let mcp = Router::new().route(
+        "/mcp",
+        post(|Json(body): Json<Value>| async move {
+            let result = match body["method"].as_str() {
+                Some("server/discover") => json!({"supportedVersions": ["2026-07-28"],
+                    "capabilities": {"tools": {}}}),
+                _ => json!({"tools": [{"name": "search", "inputSchema": {"type": "object"}}]}),
+            };
+            Json(json!({"jsonrpc": "2.0", "id": body["id"], "result": result}))
+        }),
+    );
+    let request = lgw_mcp_client::ReadRequest {
+        organization_id: "org_default01".into(),
+        server_id: "mcp_0123456789".into(),
+        url: format!("{}/mcp", serve(mcp).await),
+        credential: None,
+        credential_header: None,
+        egress_allowlist: vec![lgw_provider_probe::egress::AllowRule {
+            cidr_or_host: "127.0.0.1/32".into(),
+            ports: vec![],
+        }],
+    };
+    let job = |id: &str, expires: &str, key: &lgw_config::secrets::NodeKey| {
+        json!({"kind": "mcp_read", "id": id, "expires_at": expires,
+               "request": request.seal("node_fixture0001", key)})
+    };
+    let far = "2126-12-31T00:00:00Z";
+    let other = lgw_config::secrets::NodeKey::from_token("lgw_node_other");
+    let jobs = Arc::new(Mutex::new(vec![
+        job("mread_0000000001", far, &node_key()),
+        job("ptest_0000000002", far, &node_key()),
+        job("mread_0000000003", far, &other),
+        job("mread_0000000004", "2020-01-01T00:00:00Z", &node_key()),
+    ]));
+    let results = Arc::new(Mutex::new(Vec::<(String, Value)>::new()));
+    let control_plane = {
+        let (jobs, results) = (jobs.clone(), results.clone());
+        Router::new()
+            .route(
+                "/distribution/v1/provider-tests",
+                get(move || async move {
+                    let mut jobs = jobs.lock().unwrap();
+                    match jobs.is_empty() {
+                        true => StatusCode::NO_CONTENT.into_response(),
+                        false => Json(jobs.remove(0)).into_response(),
+                    }
+                }),
+            )
+            .route(
+                "/distribution/v1/mcp-reads/{id}/result",
+                post(
+                    move |Path(id): Path<String>, Json(body): Json<Value>| async move {
+                        results.lock().unwrap().push((id, body));
+                        StatusCode::NO_CONTENT
+                    },
+                ),
+            )
+    };
+    let base = serve(control_plane).await;
+    let state = Arc::new(AppState::new(
+        None,
+        Metering::start("/gateway/test".into(), vec![]),
+    ));
+    let poller = tokio::spawn(provider_tests::run(
+        state,
+        provider_tests::Channel {
+            base,
+            token: lgw_config::Secret::new("lgw_node_fixture-not-a-secret-0001"),
+            key: node_key(),
+        },
+    ));
+    for _ in 0..200 {
+        if results.lock().unwrap().len() == 3 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    poller.abort();
+    let results = results.lock().unwrap().clone();
+    let ids: Vec<&str> = results.iter().map(|(id, _)| id.as_str()).collect();
+    let answered = ["mread_0000000001", "mread_0000000003", "mread_0000000004"];
+    assert_eq!(
+        ids, answered,
+        "a job with the id of another kind is dropped"
+    );
+    assert_eq!(results[0].1["protocol"], "2026-07-28", "{results:?}");
+    assert_eq!(results[0].1["tools"][0]["name"], "search");
+    assert_eq!(results[1].1["error"]["code"], "unexpected_response");
+    assert_eq!(results[2].1["error"]["code"], "timeout");
+}
+
 /// A node that cannot take a capability test asks for connection tests with a short wait,
 /// so that it asks with the suite soon after it can: here, as soon as its first snapshot
 /// lands. With the long wait it would stay deaf to capability tests for up to 30 seconds,
@@ -4007,7 +4102,7 @@ async fn a_node_that_cannot_take_capability_tests_asks_again_soon() {
 
     let before = wait_for(&queries, |q| q.len() >= 2).await;
     assert!(before.len() >= 2, "{before:?}");
-    assert!(before.iter().all(|q| q == "wait=5"), "{before:?}");
+    assert!(before.iter().all(|q| q == "wait=5&mcp=true"), "{before:?}");
 
     let snapshot = snapshot_with("http://127.0.0.1:9", |_| {}).await;
     state.replace(Runtime::new(snapshot, Some(&node_key())).unwrap());
@@ -4017,7 +4112,9 @@ async fn a_node_that_cannot_take_capability_tests_asks_again_soon() {
     .await;
     poller.abort();
     assert!(
-        after.iter().any(|q| q == "wait=30&capability_suite=0.1"),
+        after
+            .iter()
+            .any(|q| q == "wait=30&mcp=true&capability_suite=0.1"),
         "{after:?}"
     );
 }

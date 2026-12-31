@@ -75,6 +75,7 @@ async fn main() -> anyhow::Result<()> {
     state.retention.set(settings.retention_months());
     tokio::spawn(compiler::run(state.clone(), publish));
     tokio::spawn(lgw_control_plane::capability_tests::run(state.clone()));
+    tokio::spawn(lgw_control_plane::mcp_reads::run_daily(state.clone()));
     tokio::spawn(lgw_control_plane::ledger::run_retention(state.clone()));
     tokio::spawn(lgw_control_plane::payload_store::run_retention(
         state.pool.clone(),

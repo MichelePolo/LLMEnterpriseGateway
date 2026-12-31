@@ -225,7 +225,9 @@ Fase 9.3 ([ADR-0064](../adr/0064-gateway-mcp.md), [specifica](mcp.md)).
 
 - Un server appena registrato non ha progetti né elementi approvati: nessun client lo vede.
 - `catalog/read` chiama il server e aggiorna quello che dichiara. Non cambia quello che i client
-  vedono, quindi non crea una versione, salvo quando cambia il protocollo del server.
+  vedono, quindi non crea una versione, salvo quando cambia il protocollo del server: allora
+  l'audit ha `mcp_server.protocol_changed`, con attore `system` se la lettura era quella
+  quotidiana. La prima lettura riuscita è sempre un cambio.
 - `catalog/approve` porta l'impronta di ogni definizione vista. Se una lettura l'ha cambiata nel
   frattempo, `409 mcp_definition_changed` e non si approva niente.
 - `catalog/revoke` toglie gli elementi agli elenchi dei client.

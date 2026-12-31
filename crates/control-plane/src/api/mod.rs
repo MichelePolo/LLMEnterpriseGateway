@@ -286,6 +286,10 @@ pub fn router() -> Router<Arc<AppState>> {
         )
         .route(&format!("{mcp_server}/catalog"), get(mcp_catalog::get))
         .route(
+            &format!("{mcp_server}/catalog/read"),
+            post(mcp_catalog::read),
+        )
+        .route(
             &format!("{mcp_server}/catalog/approve"),
             post(mcp_catalog::approve),
         )

@@ -25,6 +25,7 @@ pub mod health;
 pub mod http;
 pub mod idempotency;
 pub mod ledger;
+pub mod mcp_reads;
 pub mod oidc;
 pub mod payload_store;
 pub mod provider_tests;
@@ -74,6 +75,10 @@ pub fn app_with_console(state: Arc<AppState>, files: Option<console::Assets>) ->
             "/distribution/v1/capability-tests/{test_id}/result",
             post(capability_tests::post_result)
                 .layer(DefaultBodyLimit::max(capability_tests::MAX_RESULT)),
+        )
+        .route(
+            "/distribution/v1/mcp-reads/{read_id}/result",
+            post(mcp_reads::post_result).layer(DefaultBodyLimit::max(mcp_reads::MAX_RESULT)),
         );
     if let Some(files) = files {
         router = router.fallback(
