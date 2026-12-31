@@ -327,7 +327,9 @@ pub async fn serve(
         let request = RouteRequest::Chat(request);
         return crate::dry_run::answer(ctx, runtime, key, request, record, body, true).await;
     }
-    let usable = admit(runtime, key, request, &mut record).and_then(|(t, f)| {
+    let route = RouteRequest::Chat(request);
+    let admitted = admit(ctx, runtime, key, route, &mut record).await;
+    let usable = admitted.and_then(|(t, f)| {
         let usable = usable_targets(t, d.dialect, &request.model, d.translated.is_some())?;
         Ok((usable, f))
     });

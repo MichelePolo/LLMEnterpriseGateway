@@ -316,9 +316,12 @@ pub async fn count_tokens(
         resp.headers_mut().extend(ctx.receipts(&mut record, true));
         resp
     };
-    let targets = match check_tenant_scope(&body, STATEFUL)
-        .and_then(|()| admit(&a.runtime, &a.key, &a.request, &mut record))
-    {
+    let route = RouteRequest::Chat(&a.request);
+    let admitted = match check_tenant_scope(&body, STATEFUL) {
+        Ok(()) => admit(&ctx, &a.runtime, &a.key, route, &mut record).await,
+        Err(e) => Err(e),
+    };
+    let targets = match admitted {
         Ok((t, _)) => t,
         Err(e) => return answer(record, error_response(request_id, &e)),
     };

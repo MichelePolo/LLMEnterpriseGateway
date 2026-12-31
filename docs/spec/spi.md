@@ -6,7 +6,7 @@
 - `RoutingStrategy`: solo `priority`.
 - `EventSink`: `spool` e `stdout`.
 - `Filter`: un'implementazione, i [guardrail](guardrails.md) in
-  [`crates/guardrails`](../../crates/guardrails/src/lib.rs); il nucleo non la chiama ancora.
+  [`crates/guardrails`](../../crates/guardrails/src/lib.rs); il nucleo la chiama sulle richieste, non ancora sulle risposte.
 
 Manca la suite di conformità per ciascuna interfaccia.
 
@@ -71,7 +71,7 @@ credenziale e header statici).
 Interceptor della pipeline, configurabili per tenant. I [guardrail](guardrails.md) della fase
 9.2 sono i primi, e con loro l'interfaccia è cambiata
 ([ADR-0063](../adr/0063-guardrail-sul-contenuto.md)): la 0.7.0 è incompatibile con la 0.6, che
-nessuno implementava. Il nucleo non la chiama ancora: comincia con i passi della 9.2 sul nodo.
+nessuno implementava. Il nucleo chiama `on_request`; la risposta è il passo dopo della 9.2.
 
 | Fase | Quando | Può |
 | --- | --- | --- |

@@ -175,6 +175,8 @@ pub struct Runtime {
 pub struct Gate<'a> {
     pub who: Principal<'a>,
     pub context: RequestContext,
+    /// A content rule keeps the request on premises: the error when no target is.
+    pub keep_local: Option<CanonicalError>,
 }
 
 fn canonical_family(f: ProviderFamily) -> CanonicalFamily {
@@ -442,10 +444,12 @@ impl Runtime {
     /// The plan of `request` and how it came about: every target of the route with the
     /// first stage that removed it or its attempt (docs/spec/inference-api.md#anteprima).
     /// The stages, in order: capabilities (and the vector space of an embedding route),
-    /// access policies, the request's constraints (ADR-0054), then the routing strategy
+    /// access policies, the request's constraints (ADR-0054) with the `local` a content rule
+    /// may add (ADR-0063), then the routing strategy
     /// and the attempts the route allows, one with `fallback=?0`. A stage that removes
     /// every target ends the plan with the error the request gets: `unsupported_feature`,
-    /// a permission error with the ids of the policies, or `constraints_unsatisfiable`.
+    /// a permission error with the ids of the policies, `constraints_unsatisfiable` or
+    /// `guardrail_blocked`.
     ///
     /// `Err` is for what comes before any target: an `n` the logical model does not allow,
     /// an unknown strategy.
@@ -546,16 +550,25 @@ impl Runtime {
             RouteRequest::Chat(r) => r.client.constraints.as_ref(),
             RouteRequest::Embeddings(r) => r.client.constraints.as_ref(),
         };
-        if let Some(c) = constraints {
+        let added = gate
+            .keep_local
+            .as_ref()
+            .filter(|_| !constraints.is_some_and(|c| c.local));
+        if constraints.is_some() || added.is_some() {
+            let mut c = constraints.cloned().unwrap_or_default();
+            c.local |= added.is_some();
             let mut removed = Vec::new();
             for s in open(&mut routed.steps) {
-                if let Some(r) = self.removal(request, c, &s.deployment_id) {
+                if let Some(r) = self.removal(request, &c, &s.deployment_id) {
                     removed.push(r.clone());
                     s.removed = Some(r);
                 }
             }
             if open(&mut routed.steps).next().is_none() {
-                routed.error = Some(unsatisfiable(model, &removed));
+                routed.error = Some(match added {
+                    Some(e) if removed.contains(&Removal::Local) => e.clone(),
+                    _ => unsatisfiable(model, &removed),
+                });
                 return Ok(routed);
             }
         }
@@ -610,23 +623,6 @@ impl Runtime {
             ));
         }
         Ok(routed)
-    }
-
-    /// The targets to try, best first: [`Runtime::route`] for the real request. A request
-    /// that the policies refuse leaves their ids in `denied_by`.
-    pub fn plan(
-        &self,
-        model: &LogicalModel,
-        request: RouteRequest<'_>,
-        gate: &Gate<'_>,
-        denied_by: &mut Vec<String>,
-    ) -> Result<Vec<Target>, CanonicalError> {
-        let routed = self.route(model, request, gate)?;
-        *denied_by = routed.denied_by;
-        match routed.error {
-            Some(e) => Err(e),
-            None => Ok(routed.targets),
-        }
     }
 
     /// The targets of the route whose deployment and provider are in the snapshot, in
@@ -888,6 +884,18 @@ pub struct Routed {
     pub error: Option<CanonicalError>,
     /// The policies that forbade every target, when they emptied the plan.
     pub denied_by: Vec<String>,
+}
+
+impl Routed {
+    /// The plan of a request refused before looking at any target.
+    pub fn refused(error: CanonicalError) -> Self {
+        Self {
+            targets: Vec::new(),
+            steps: Vec::new(),
+            error: Some(error),
+            denied_by: Vec::new(),
+        }
+    }
 }
 
 impl Runtime {

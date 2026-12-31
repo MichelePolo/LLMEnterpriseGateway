@@ -1,7 +1,7 @@
 # Specifica: guardrail
 
-**Stato: fase 9.2 in corso. Le regole si configurano dall'Admin API e arrivano ai nodi, che
-non le applicano ancora**
+**Stato: fase 9.2 in corso. Le regole si configurano dall'Admin API e i nodi le applicano
+alle richieste, non ancora alle risposte**
 ([ADR-0063](../adr/0063-guardrail-sul-contenuto.md),
 [schema](../../spec/schemas/guardrails/0.1/vectors.schema.json),
 [valutatore di riferimento](../../spec/tools/guardrails.py),
@@ -81,7 +81,8 @@ sulla risposta.
 
 Il nodo valuta le regole dopo aver letto la richiesta e prima di calcolare il piano, su Chat
 Completions, Messages, Responses, embedding, `count_tokens` e
-[anteprima](inference-api.md#anteprima).
+[anteprima](inference-api.md#anteprima). Un corpo oltre 64 KiB si legge su un thread a parte, al
+massimo uno ogni due core: il controllo viene prima dei rate limit e non deve rallentare gli altri.
 
 **Che testo legge.** `detectors` e `pattern` leggono il corpo **come è arrivato**, non la forma
 canonica: ogni valore stringa del JSON, uno per uno, e ogni numero intero scritto come testo.

@@ -19,7 +19,7 @@ use tracing::Instrument;
 use crate::chat::error_response;
 use crate::metering::Status;
 use crate::pipeline::{
-    Ctx, admit_embeddings, begin_attempt, embedding_span, invalid, limit, new_embedding_record,
+    Ctx, admit, begin_attempt, embedding_span, invalid, limit, new_embedding_record,
     record_failure, simple, span_error, span_success,
 };
 use crate::runtime::should_fall_back;
@@ -87,7 +87,8 @@ pub async fn embeddings(
         let request = RouteRequest::Embeddings(&request);
         return crate::dry_run::answer(&ctx, &runtime, &key, request, record, &body, true).await;
     }
-    let (targets, fallback_on) = match admit_embeddings(&runtime, &key, &request, &mut record) {
+    let route = RouteRequest::Embeddings(&request);
+    let (targets, fallback_on) = match admit(&ctx, &runtime, &key, route, &mut record).await {
         Ok(t) => match limit(&state, &runtime, &key, &mut record, &body).await {
             Ok(()) => t,
             Err(e) => return ctx.fail(record, &e),

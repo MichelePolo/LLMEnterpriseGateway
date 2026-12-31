@@ -113,6 +113,8 @@ struct Facts<'a> {
     translated: bool,
     /// The last deployment tried, when the organization discloses it.
     deployment: Option<&'a str>,
+    /// What the content rules found in the request, and how many entries are left out.
+    guardrails: (Vec<String>, usize),
 }
 
 /// `None` when the record carries no receipt.
@@ -130,7 +132,22 @@ fn facts(record: &UsageRecord) -> Option<Facts<'_>> {
             .last()
             .map(|a| a.deployment_id.as_str())
             .filter(|_| receipt.disclose),
+        guardrails: lgw_guardrails::receipt_labels(&record.guardrails),
     })
+}
+
+/// The `guardrails` member with its separator, and `guardrails_omitted`; empty without
+/// anything to say.
+fn guardrails_member((labels, omitted): &(Vec<String>, usize)) -> String {
+    if labels.is_empty() {
+        return String::new();
+    }
+    let listed: Vec<String> = labels.iter().map(|l| string(l)).collect();
+    let mut out = format!(", guardrails=({})", listed.join(" "));
+    if *omitted > 0 {
+        out.push_str(&format!(", guardrails_omitted={omitted}"));
+    }
+    out
 }
 
 /// The `warnings` member, and `warnings_omitted` beyond [`MAX_WARNINGS`]. The labels are far
@@ -150,12 +167,13 @@ fn warnings_member(w: &Warnings) -> String {
 pub fn header(record: &UsageRecord) -> Option<HeaderValue> {
     let f = facts(record)?;
     let mut out = format!(
-        "attempts={}, local={}, translated={}, mode={}, {}, config={}",
+        "attempts={}, local={}, translated={}, mode={}, {}{}, config={}",
         f.attempts,
         boolean(f.local),
         boolean(f.translated),
         f.receipt.mode.as_str(),
         warnings_member(&f.receipt.warnings),
+        guardrails_member(&f.guardrails),
         record.config_version,
     );
     if let Some(d) = f.deployment {
@@ -200,6 +218,8 @@ pub fn signed(
         // `sign` cuts them to what fits.
         warnings: f.receipt.warnings.labels().collect(),
         warnings_omitted: None,
+        guardrails_omitted: Some(f.guardrails.1).filter(|n| *n > 0),
+        guardrails: Some(f.guardrails.0).filter(|l| !l.is_empty()),
         config: record.config_version,
         deployment: f.deployment.map(str::to_string),
         constraints: record

@@ -90,6 +90,8 @@ pub struct UsageRecord {
     pub warnings: crate::receipt::Warnings,
     /// What the receipt needs, from the plan on (`x-gateway-receipt`), and the signed one.
     pub receipt: Option<crate::receipt::Receipt>,
+    /// What the content rules found, without the text (ADR-0063).
+    pub guardrails: lgw_spi::Findings,
     /// (test id, probe) for the requests of a capability test (ADR-0056).
     pub capability_test: Option<(String, &'static str)>,
 }
@@ -161,6 +163,9 @@ impl UsageRecord {
         let warnings = self.all_warnings();
         if !warnings.is_empty() {
             data["warnings"] = warnings.to_json();
+        }
+        if !self.guardrails.is_empty() {
+            data["guardrails"] = snake(&self.guardrails);
         }
         if let Some((id, family, model)) = &self.deployment {
             data["deployment"] =
@@ -434,6 +439,7 @@ pub(crate) mod tests {
             constraints: None,
             warnings: Default::default(),
             receipt: None,
+            guardrails: Default::default(),
             capability_test: None,
         }
     }

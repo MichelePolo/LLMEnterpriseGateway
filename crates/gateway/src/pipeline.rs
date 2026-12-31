@@ -15,6 +15,7 @@ use lgw_spi::RouteRequest;
 use tracing::{Span, field};
 
 use crate::capture::Capture;
+use crate::guardrails::{self, Verdict};
 use crate::metering::{Attempt, Metering, Status, UsageRecord, estimated_usage};
 use crate::receipt::{self, Receipt};
 use crate::runtime::{Gate, Routed, Runtime, Target};
@@ -226,6 +227,7 @@ fn blank_record(
         constraints: None,
         warnings: Default::default(),
         receipt: None,
+        guardrails: Default::default(),
         capability_test: None,
     }
 }
@@ -255,51 +257,41 @@ pub fn policy_context(request: &CanonicalRequest, dialect: Dialect) -> lgw_polic
     .at_unix(crate::unix_now_i64())
 }
 
-/// Model lookup, key permission, access policies and routing plan: the targets to try,
-/// best first, and when to move on to the next one. A request that the policies refuse
-/// leaves their ids in the record.
-pub fn admit(
-    runtime: &Runtime,
-    key: &ApiKey,
-    request: &CanonicalRequest,
-    record: &mut UsageRecord,
-) -> Result<(Vec<Target>, Vec<FallbackOn>), CanonicalError> {
-    admit_route(runtime, key, RouteRequest::Chat(request), record)
-}
-
-/// The same for an embedding request: the policies see the `embeddings` dialect, with no
-/// tools, images or output tokens.
-pub fn admit_embeddings(
-    runtime: &Runtime,
-    key: &ApiKey,
-    request: &EmbeddingRequest,
-    record: &mut UsageRecord,
-) -> Result<(Vec<Target>, Vec<FallbackOn>), CanonicalError> {
-    admit_route(runtime, key, RouteRequest::Embeddings(request), record)
-}
-
-fn admit_route(
+/// Model lookup, key permission, content rules, access policies and routing plan: the
+/// targets to try, best first, and when to move on to the next one. A request that the
+/// policies refuse leaves their ids in the record, and what the content rules found stays
+/// there in any case. The policies see an embedding request as the `embeddings` dialect,
+/// with no tools, images or output tokens.
+pub async fn admit(
+    ctx: &Ctx<'_>,
     runtime: &Runtime,
     key: &ApiKey,
     request: RouteRequest<'_>,
     record: &mut UsageRecord,
 ) -> Result<(Vec<Target>, Vec<FallbackOn>), CanonicalError> {
-    let (model, gate) = resolve(runtime, key, request, record)?;
-    Ok((
-        runtime.plan(model, request, &gate, &mut record.denied_by)?,
-        model.route.fallback_on.clone(),
-    ))
+    let (model, routed) = route(ctx, runtime, key, request, record).await?;
+    record.denied_by = routed.denied_by;
+    match routed.error {
+        Some(e) => Err(e),
+        None => Ok((routed.targets, model.route.fallback_on.clone())),
+    }
 }
 
-/// For the dry run: the logical model and the plan with how it came about, from the same
-/// lookups as [`admit`].
-pub fn route<'r>(
+/// The logical model and the plan with how it came about: [`admit`] takes the targets, the
+/// dry run shows the rest.
+pub async fn route<'r>(
+    ctx: &Ctx<'_>,
     runtime: &'r Runtime,
     key: &ApiKey,
     request: RouteRequest<'_>,
     record: &mut UsageRecord,
 ) -> Result<(&'r LogicalModel, Routed), CanonicalError> {
-    let (model, gate) = resolve(runtime, key, request, record)?;
+    let (model, mut gate) = resolve(runtime, key, request, record)?;
+    match guardrails::check(ctx, runtime, key, request, record).await? {
+        Verdict::Pass => {}
+        Verdict::KeepLocal(none_left) => gate.keep_local = Some(none_left),
+        Verdict::Blocked(e) => return Ok((model, Routed::refused(e))),
+    }
     Ok((model, runtime.route(model, request, &gate)?))
 }
 
@@ -353,6 +345,7 @@ fn resolve<'r, 'k>(
             api_key_id: &key.id,
         },
         context,
+        keep_local: None,
     };
     record.receipt = Some(Receipt {
         mode: constraints.map(|c| c.mode).unwrap_or_default(),

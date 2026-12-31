@@ -11,6 +11,7 @@ mod counters;
 mod dry_run;
 mod embeddings;
 mod faithful;
+mod guardrails;
 mod limits;
 mod messages;
 mod metering;
