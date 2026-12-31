@@ -1,7 +1,7 @@
 # ADR-0063: Guardrail sul contenuto: segnala, tieni in casa, blocca
 
-- **Stato:** Proposto
-- **Data:** 2026-12-31
+- **Stato:** Accettato
+- **Data:** 2026-12-31 (accettato lo stesso giorno)
 - **Decisori:** Michele Polo (scelte del 2026-12-31: tre azioni che non modificano mai il
   testo; controlli su dati, testo e strumenti eseguiti sul nodo, senza modelli; lo stream si
   controlla al volo e si interrompe; regole su organizzazione, progetto e chiave, che i

@@ -23,8 +23,8 @@ lavoro esplorativo dichiarato.
 ## Prossimo passo consigliato
 
 **La [9.2](#fase-92-guardrail), i guardrail.** L'ADR che risponde alle domande scritte là è
-l'[ADR-0063](adr/0063-guardrail-sul-contenuto.md), proposto il 2026-12-31. Dopo
-l'accettazione vengono i contratti, poi il codice. La [9.1](#fase-91-ricevute-firmate-fatta), le ricevute firmate, è fatta dal
+l'[ADR-0063](adr/0063-guardrail-sul-contenuto.md), accettato il 2026-12-31. Ora vengono i
+contratti, poi il codice. La [9.1](#fase-91-ricevute-firmate-fatta), le ricevute firmate, è fatta dal
 2026-12-31.
 
 Scelte di Michele del 2026-12-30:
@@ -2074,8 +2074,8 @@ risposta. Oggi le policy Cedar decidono chi va dove, ma nessuno guarda il testo.
 **Si parte da:** l'interfaccia `Filter`, definita in [spi.md](spec/spi.md#filter) ma non
 ancora chiamata dal nucleo. Accenderla serve anche alla cache semantica della 11.1.
 
-**Domande per l'ADR,** a cui risponde l'[ADR-0063](adr/0063-guardrail-sul-contenuto.md)
-(proposto):
+**Domande per l'ADR,** a cui risponde
+l'[ADR-0063](adr/0063-guardrail-sul-contenuto.md):
 
 - **Quali filtri per primi,** per esempio la redazione dei dati personali e le regole su
   testo e strumenti, e se un filtro può chiamare un modello, con che costo e che attesa.
@@ -2091,6 +2091,17 @@ ancora chiamata dal nucleo. Accenderla serve anche alla cache semantica della 11
 **Criterio di uscita:** in CI, con un provider finto, una richiesta bloccata non arriva a
 nessun provider, né tradotta né in inoltro fedele, e la ricevuta lo dice. Uno stream che
 viola una regola si interrompe con un errore leggibile nei tre dialetti.
+
+**Passi,** una pull request ciascuno:
+
+1. contratti: schemi (snapshot 0.12, evento, ricevuta, anteprima), OpenAPI dell'Admin API,
+   specifiche;
+2. la crate con regole e riconoscitori, e la SPI `Filter` corretta;
+3. il piano di controllo: risorsa `guardrails`, snapshot, ledger;
+4. il nodo, sulle richieste: tradotte, fedeli, embedding, `count_tokens` e anteprima;
+5. il nodo, sulle risposte: intere e in stream, nei tre dialetti;
+6. console e guida;
+7. la prova in CI del criterio di uscita, e la misura dei tempi sul codice finito.
 
 ### Fase 9.3: gateway MCP
 
