@@ -237,6 +237,7 @@ Anthropic), con codici HTTP coerenti:
 | `store: true` o `previous_response_id` su `/v1/responses` | 400 | `unsupported_feature`, solo senza stato nel primo rilascio |
 | Header `x-gateway-constraints` che non si legge | 400 | `constraints_invalid`, con il motivo nel messaggio ([sotto](#vincoli-della-richiesta)) |
 | Nessuna destinazione rispetta i vincoli | 400 | `constraints_unsatisfiable`, non ritentabile ([sotto](#vincoli-della-richiesta)) |
+| Un [guardrail](guardrails.md) blocca la richiesta o la risposta, o vuole un modello in casa che non c'è (fase 9.2) | 400 | `guardrail_blocked`, non ritentabile; in uno stream già iniziato, l'ultimo evento |
 | `x-gateway-dry-run` con un valore diverso da `?1` e `?0` (fase 8.1) | 400 | `invalid_request` |
 
 Il codice del gateway (`unsupported_feature`, `model_not_found`...) sta in `error.code` in
@@ -464,6 +465,8 @@ usare, ammissione (rate limit e budget).
 | `mode` | Token | La modalità applicata, `compatible` senza header |
 | `warnings` | Inner List di String | Gli avvisi nati sulla richiesta nell'ultimo tentativo, quello che risponde, come `codice:campo`, o `codice` senza campo; `()` se non ce ne sono. Il campo è senza indici (`messages[].content[]`) e ogni coppia compare una volta sola: cento blocchi di ragionamento scartati fanno un avviso. Per un [campo sconosciuto](#campi-sconosciuti) è il nome scritto dal client |
 | `warnings_omitted` | Integer | Solo se gli avvisi sono più di 32: quanti non sono in `warnings`, che ne elenca 32. Tiene corto l'header anche nel caso peggiore |
+| `guardrails` | Inner List di String | Fase 9.2, solo se c'è qualcosa da dire: le regole sul contenuto scattate sulla richiesta, come `azione:livello/nome` (livello `org`, `project` o `key`), e quello che non hanno potuto leggere, come `unread:tipo`. Al massimo 8 voci, nell'ordine `block`, `local`, `unread`, `flag` ([guardrail](guardrails.md)) |
+| `guardrails_omitted` | Integer | Solo se le voci sono più di 8: quante non sono in `guardrails` |
 | `config` | Integer | La versione dello snapshot in vigore, che dice quali policy valevano |
 | `deployment` | String | Solo se l'organizzazione mostra il deployment (`disclose_deployment_header`): l'ultimo tentato |
 
@@ -601,6 +604,8 @@ documento uguale in tutti i dialetti, anche con `stream: true`
   altrimenti ogni destinazione ha solo la sua posizione;
 - i vincoli letti, la modalità, la strategia della rotta (con una rotta pesata l'ordine è
   un'estrazione) e la versione dello snapshot;
+- con la fase 9.2, in `guardrails`, le regole sul contenuto che scatterebbero. Se una blocca,
+  `destinations` è vuoto ed `error` dice `guardrail_blocked`;
 - in `error`, l'errore che la richiesta vera riceverebbe senza chiamare provider, oppure
   `null`.
 
@@ -611,7 +616,7 @@ I passi che tolgono una destinazione, nell'ordine:
 | `capability` | Al deployment manca quello che la richiesta chiede: `chat`, `tools`, `streaming_tools` (strumenti in una richiesta in streaming, dallo snapshot 0.10), `supports_n` o `embeddings`, con i nomi delle capacità dell'Admin API; `adapter` se il nodo non ha l'adattatore del provider, per esempio un provider via Bifrost su un nodo senza Bifrost |
 | `vector_space` | Un deployment di embedding con un modello upstream diverso da quello del primo della rotta: un altro spazio vettoriale ([regola 2](canonical-model.md#embedding)) |
 | `policy` | Una policy d'accesso la vieta, con gli id |
-| `local`, `families`, `native` | Il vincolo con quel nome |
+| `local`, `families`, `native` | Il vincolo con quel nome; `local` anche per un [guardrail](guardrails.md) |
 | `strict` | La richiesta riceverebbe avvisi, con gli avvisi; senza avvisi quando l'adattatore non li sa dire prima della chiamata |
 | `circuit_open` | L'interruttore del deployment è aperto sul nodo che risponde (oggi il nodo non ne ha) |
 | `fallback` | Dopo la prima destinazione, con `fallback=?0` |

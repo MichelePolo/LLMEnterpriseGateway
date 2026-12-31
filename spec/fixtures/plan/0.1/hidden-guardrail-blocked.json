@@ -1,0 +1,26 @@
+{
+  "object": "gateway.plan",
+  "request_id": "req_01J8ZQ6D4E8F0G2H4J6K8M0N2Q",
+  "model": "assistente-clinico",
+  "dialect": "messages",
+  "config_version": 58,
+  "strategy": "priority",
+  "max_attempts": 2,
+  "mode": "compatible",
+  "guardrails": {
+    "matches": [
+      {
+        "level": "project",
+        "rule": "progetto-riservato",
+        "action": "block",
+        "on": "request",
+        "matches": 1
+      }
+    ]
+  },
+  "destinations": [],
+  "error": {
+    "code": "guardrail_blocked",
+    "message": "blocked by the guardrail project/progetto-riservato"
+  }
+}

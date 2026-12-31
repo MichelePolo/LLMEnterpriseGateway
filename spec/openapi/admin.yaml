@@ -104,6 +104,8 @@ tags:
     description: Budgets and rate limits at organization, project and key level.
   - name: Logging policy
     description: Payload logging policy with ceiling-style inheritance (ADR-0005).
+  - name: Guardrails
+    description: Rules on the content of requests and responses, which add up along the chain (ADR-0063).
   - name: Access policies
     description: Attribute-based access rules written as policy as code.
   - name: Configuration
@@ -2035,6 +2037,113 @@ paths:
         '4XX': {$ref: '#/components/responses/Problem'}
         default: {$ref: '#/components/responses/Problem'}
 
+  # -------------------------------------------------------------- guardrails
+  /organizations/{org_id}/guardrails:
+    parameters:
+      - $ref: '#/components/parameters/OrgId'
+    get:
+      operationId: getOrganizationGuardrails
+      tags: [Guardrails]
+      summary: Content rules of the organization, with those inherited from the levels above
+      x-required-role: project_viewer
+      responses:
+        '200': {$ref: '#/components/responses/Guardrails'}
+        '4XX': {$ref: '#/components/responses/Problem'}
+        default: {$ref: '#/components/responses/Problem'}
+    put:
+      operationId: setOrganizationGuardrails
+      tags: [Guardrails]
+      summary: Replace the content rules of the organization
+      description: |
+        Replaces the rules of this level only: those of the levels above stay in force and
+        cannot be changed here. `422 guardrail_invalid`, with a pointer to the rule, for a
+        pattern that does not compile, is too large once compiled or matches the empty
+        text, and for two rules with the same name. An empty list clears the level.
+      x-required-role: org_admin
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+        - $ref: '#/components/parameters/ChangeReason'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/GuardrailsInput'}
+      responses:
+        '200': {$ref: '#/components/responses/Guardrails'}
+        '4XX': {$ref: '#/components/responses/Problem'}
+        default: {$ref: '#/components/responses/Problem'}
+  /organizations/{org_id}/projects/{project_id}/guardrails:
+    parameters:
+      - $ref: '#/components/parameters/OrgId'
+      - $ref: '#/components/parameters/ProjectId'
+    get:
+      operationId: getProjectGuardrails
+      tags: [Guardrails]
+      summary: Content rules of the project, with those inherited from the levels above
+      x-required-role: project_viewer
+      responses:
+        '200': {$ref: '#/components/responses/Guardrails'}
+        '4XX': {$ref: '#/components/responses/Problem'}
+        default: {$ref: '#/components/responses/Problem'}
+    put:
+      operationId: setProjectGuardrails
+      tags: [Guardrails]
+      summary: Replace the content rules of the project
+      description: |
+        Replaces the rules of this level only: those of the levels above stay in force and
+        cannot be changed here. `422 guardrail_invalid`, with a pointer to the rule, for a
+        pattern that does not compile, is too large once compiled or matches the empty
+        text, and for two rules with the same name. An empty list clears the level.
+      x-required-role: project_admin
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+        - $ref: '#/components/parameters/ChangeReason'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/GuardrailsInput'}
+      responses:
+        '200': {$ref: '#/components/responses/Guardrails'}
+        '4XX': {$ref: '#/components/responses/Problem'}
+        default: {$ref: '#/components/responses/Problem'}
+  /organizations/{org_id}/projects/{project_id}/keys/{key_id}/guardrails:
+    parameters:
+      - $ref: '#/components/parameters/OrgId'
+      - $ref: '#/components/parameters/ProjectId'
+      - $ref: '#/components/parameters/KeyId'
+    get:
+      operationId: getKeyGuardrails
+      tags: [Guardrails]
+      summary: Content rules of the key, with those inherited from the levels above
+      x-required-role: project_viewer
+      responses:
+        '200': {$ref: '#/components/responses/Guardrails'}
+        '4XX': {$ref: '#/components/responses/Problem'}
+        default: {$ref: '#/components/responses/Problem'}
+    put:
+      operationId: setKeyGuardrails
+      tags: [Guardrails]
+      summary: Replace the content rules of the key
+      description: |
+        Replaces the rules of this level only: those of the levels above stay in force and
+        cannot be changed here. `422 guardrail_invalid`, with a pointer to the rule, for a
+        pattern that does not compile, is too large once compiled or matches the empty
+        text, and for two rules with the same name. An empty list clears the level.
+      x-required-role: project_admin
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+        - $ref: '#/components/parameters/ChangeReason'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/GuardrailsInput'}
+      responses:
+        '200': {$ref: '#/components/responses/Guardrails'}
+        '4XX': {$ref: '#/components/responses/Problem'}
+        default: {$ref: '#/components/responses/Problem'}
+
   # ---------------------------------------------------------- access policies
   /organizations/{org_id}/policies:
     parameters:
@@ -2917,6 +3026,14 @@ components:
       content:
         application/json:
           schema: {$ref: '#/components/schemas/LoggingPolicy'}
+    Guardrails:
+      description: Content rules of this level, and those inherited from the levels above.
+      headers:
+        ETag: {$ref: '#/components/headers/ETag'}
+        x-gateway-config-version: {$ref: '#/components/headers/ConfigVersion'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Guardrails'}
 
   schemas:
     # ----------------------------------------------------------------- common
@@ -3002,7 +3119,7 @@ components:
         code:
           type: string
           description: Stable machine-readable code, for example `limit_exceeds_parent`.
-          examples: [validation_failed, limit_exceeds_parent, policy_widens_parent, parameter_locked, policy_invalid, provider_in_use, precondition_failed, precondition_required, rate_limited, cost_confirmation_required, capability_test_in_progress]
+          examples: [validation_failed, limit_exceeds_parent, policy_widens_parent, parameter_locked, guardrail_invalid, policy_invalid, provider_in_use, precondition_failed, precondition_required, rate_limited, cost_confirmation_required, capability_test_in_progress]
         request_id:
           type: string
         errors:
@@ -5117,6 +5234,12 @@ components:
                     properties:
                       source: {$ref: '#/components/schemas/SettingSource'}
         logging: {$ref: '#/components/schemas/EffectiveLoggingPolicy'}
+        guardrails:
+          type: array
+          description: |
+            Content rules in force for the key, those of its organization first (ADR-0063).
+            Absent from a control plane older than snapshot 0.12.
+          items: {$ref: '#/components/schemas/EffectiveGuardrail'}
     SettingSource:
       type: object
       description: The level whose setting wins.
@@ -5223,6 +5346,178 @@ components:
           type: object
           description: For each parameter, the level that decided it.
           additionalProperties: {$ref: '#/components/schemas/SettingSource'}
+
+    # ------------------------------------------------------------- guardrails
+    GuardrailsInput:
+      type: object
+      description: |
+        Content rules of one level (ADR-0063, docs/spec/guardrails.md). A request is checked
+        against the rules of its organization, project and key together, so a level can only
+        add rules. Rules reach the nodes from snapshot 0.12.
+      required: [rules]
+      properties:
+        rules:
+          type: array
+          maxItems: 32
+          items: {$ref: '#/components/schemas/GuardrailRule'}
+      additionalProperties: false
+    Guardrails:
+      type: object
+      required: [rules, inherited]
+      properties:
+        rules:
+          type: array
+          maxItems: 32
+          items: {$ref: '#/components/schemas/GuardrailRule'}
+        inherited:
+          type: array
+          readOnly: true
+          description: Rules of the levels above, which also apply. Empty for an organization.
+          items: {$ref: '#/components/schemas/EffectiveGuardrail'}
+    EffectiveGuardrail:
+      type: object
+      required: [source, rule]
+      properties:
+        source: {$ref: '#/components/schemas/SettingSource'}
+        rule: {$ref: '#/components/schemas/GuardrailRule'}
+    GuardrailRule:
+      type: object
+      description: |
+        Looks for something in the request or in the response and, when it finds it, reports
+        it, keeps the request on premises or blocks. It never changes the text.
+      required: [name, check, 'on', action]
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          pattern: '^[a-z0-9][a-z0-9-]{0,47}$'
+          description: |
+            Unique in its level. It appears in errors, receipts and events: keep
+            confidential data out of it.
+        check: {$ref: '#/components/schemas/GuardrailCheck'}
+        'on':
+          type: array
+          description: Where it looks.
+          minItems: 1
+          uniqueItems: true
+          items:
+            enum: [request, response]
+        action:
+          enum: [flag, local, block]
+          description: |
+            `flag` goes on and records it. `local` leaves only destinations hosted on
+            premises, like the `local` constraint (ADR-0054), and is for requests only.
+            `block` answers `400 guardrail_blocked`, or stops the stream.
+      if:
+        properties:
+          action: {const: local}
+        required: [action]
+      then:
+        properties:
+          'on': {const: [request]}
+    GuardrailCheck:
+      description: What the rule looks for.
+      oneOf:
+        - type: object
+          required: [type, detectors]
+          additionalProperties: false
+          properties:
+            type: {const: detectors}
+            detectors:
+              type: array
+              description: |
+                Built-in detectors: well-known secret formats, email addresses, IBANs
+                (checksum verified), card numbers (checksum, and prefix and length of a
+                network), phone numbers with an international prefix.
+              minItems: 1
+              uniqueItems: true
+              items:
+                enum: [secret, email, iban, card, phone]
+        - type: object
+          required: [type, pattern]
+          additionalProperties: false
+          properties:
+            type: {const: pattern}
+            pattern:
+              type: string
+              description: |
+                Regular expression in the syntax of the Rust `regex` crate: linear time, no
+                backreferences and no lookaround. Stored in clear text.
+              minLength: 1
+              maxLength: 512
+        - type: object
+          required: [type, allow]
+          additionalProperties: false
+          properties:
+            type: {const: tools}
+            allow:
+              type: array
+              description: The only tools allowed. A name may end with `*`.
+              minItems: 1
+              maxItems: 64
+              uniqueItems: true
+              items:
+                type: string
+                minLength: 1
+                maxLength: 128
+                pattern: '^[^*\s]*\*?$'
+        - type: object
+          required: [type, deny]
+          additionalProperties: false
+          properties:
+            type: {const: tools}
+            deny:
+              type: array
+              description: Tools not allowed. A name may end with `*`.
+              minItems: 1
+              maxItems: 64
+              uniqueItems: true
+              items:
+                type: string
+                minLength: 1
+                maxLength: 128
+                pattern: '^[^*\s]*\*?$'
+    GuardrailReport:
+      type: object
+      description: What the guardrails found in a request, never the text (ADR-0063).
+      minProperties: 1
+      additionalProperties: false
+      properties:
+        matches:
+          type: array
+          minItems: 1
+          items: {$ref: '#/components/schemas/GuardrailMatch'}
+        unread:
+          allOf: [{$ref: '#/components/schemas/GuardrailUnread'}]
+          minItems: 1
+    GuardrailMatch:
+      type: object
+      description: A rule that matched.
+      required: [level, rule, action, 'on', matches]
+      additionalProperties: false
+      properties:
+        level:
+          enum: [organization, project, key]
+          description: The level that has the rule.
+        rule:
+          type: string
+          pattern: '^[a-z0-9][a-z0-9-]{0,47}$'
+        action:
+          enum: [flag, local, block]
+        'on':
+          enum: [request, response]
+        matches:
+          type: integer
+          description: How many times.
+          minimum: 1
+    GuardrailUnread:
+      type: array
+      description: |
+        Content of the request that the rules on text could not read: images, documents,
+        content encrypted by the provider, tokens computed by the client.
+      uniqueItems: true
+      items:
+        enum: [document, encrypted, image, tokens]
 
     # -------------------------------------------------------- access policies
     AccessPolicyFields:
@@ -5753,6 +6048,12 @@ components:
                 enum: [parameter_dropped, feature_approximated, opaque_reasoning_dropped, hosted_tool_removed]
               field:
                 type: string
+        guardrails:
+          allOf: [{$ref: '#/components/schemas/GuardrailReport'}]
+          description: |
+            Phase 9.2 (ADR-0063). Content rules that matched, on the request and on the
+            response, and what they could not read. Absent when there is nothing to say, and
+            before usage event 0.1.8.
         config_version:
           type: integer
           description: Version of the configuration snapshot in force, which tells which policies applied.

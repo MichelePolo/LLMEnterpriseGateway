@@ -259,9 +259,11 @@ def make_receipts(keys: dict) -> dict:
     full = {
         **base, "attempts": 2, "mode": "compatible", "warnings": ["parameter_dropped:generation.seed"],
         "deployment": "dep_vllmclinico", "constraints": {"local": True, "fallback": True, "mode": "compatible"},
+        "guardrails": ["local:org/iban-in-casa", "unread:image"],
     }
     many = {**full, "warnings": [f"parameter_dropped:unknown_field_with_a_long_name_{i:02}" for i in range(32)],
-            "warnings_omitted": 8}
+            "warnings_omitted": 8, "guardrails": [f"flag:org/a-rule-with-a-long-name-{i}" for i in range(8)],
+            "guardrails_omitted": 2}
     chat = {k: v for k, v in base.items() if k != "key"}
     away = {**base, "local": False, "attempts": 2}
     valid = sign(base, active)
@@ -367,11 +369,15 @@ def make_registrations() -> dict:
 
 
 def make_event(receipts: dict) -> dict:
-    """The constrained event of 0.1.4 as a node of 0.1.7 sends it, with its signed receipt."""
+    """The constrained event of 0.1.4 as a node of 0.1.8 sends it, with its guardrails and its signed receipt."""
     event = json.loads((ROOT / "spec/fixtures/events/0.1/usage-constrained-local.json").read_text())
     event["id"] = "evt_7e1f4a52-0c9d-4b83-9a6e-2d5c8b1f0e47"
     event["time"] = "2026-12-30T09:00:02.310Z"
     signed = next(v["receipt"] for v in receipts["vectors"] if v["name"] == "valid, with every optional claim")
+    event["data"]["guardrails"] = {
+        "matches": [{"level": "organization", "rule": "iban-in-casa", "action": "local", "on": "request", "matches": 1}],
+        "unread": ["image"],
+    }
     event["data"]["signed_receipt"] = signed
     return event
 

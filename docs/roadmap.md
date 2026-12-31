@@ -2095,7 +2095,7 @@ viola una regola si interrompe con un errore leggibile nei tre dialetti.
 **Passi,** una pull request ciascuno:
 
 1. contratti: schemi (snapshot 0.12, evento, ricevuta, anteprima), OpenAPI dell'Admin API,
-   specifiche;
+   [specifica](spec/guardrails.md), valutatore di riferimento e casi di prova;
 2. la crate con regole e riconoscitori, e la SPI `Filter` corretta;
 3. il piano di controllo: risorsa `guardrails`, snapshot, ledger;
 4. il nodo, sulle richieste: tradotte, fedeli, embedding, `count_tokens` e anteprima;

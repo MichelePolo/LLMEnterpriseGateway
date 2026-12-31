@@ -61,9 +61,18 @@ info:
       `spec/schemas/plan/0.1/plan.schema.json`.
     - `x-gateway-*` request headers are never forwarded to providers.
 
+    ## Guardrails (ADR-0063)
+
+    Phase 9.2, not in the nodes yet. Rules of the organization, the project and the key on
+    the content of requests and responses. A rule that blocks answers
+    `400 guardrail_blocked`, or ends a stream with an error event with the same code; the
+    receipt of a blocked request has `attempts=0`. The `guardrails` member of the receipt
+    lists the rules that matched on the request, never the text. Meaning of the rules:
+    `docs/spec/guardrails.md`.
+
     ## Signed receipt (ADR-0061)
 
-    Phase 9.1, not in the nodes yet. Next to `x-gateway-receipt`, the node sends the same
+    Since 0.14.0. Next to `x-gateway-receipt`, the node sends the same
     facts signed, so that whoever has the public keys verifies them later, without a
     network and without the gateway:
 
@@ -89,8 +98,8 @@ info:
       `Access-Control-Allow-Headers: authorization, content-type, anthropic-version,
       anthropic-beta, x-gateway-constraints` and `Access-Control-Max-Age: 600`;
     - responses carry `Access-Control-Allow-Origin` and `Access-Control-Expose-Headers:
-      x-gateway-request-id, request-id, retry-after, x-gateway-receipt` (and, once the
-      nodes sign receipts, `x-gateway-receipt-jws, x-gateway-receipt-salt`), and every
+      x-gateway-request-id, request-id, retry-after, x-gateway-receipt` (and, when
+      the node signs receipts, `x-gateway-receipt-jws, x-gateway-receipt-salt`), and every
       response on those paths carries `Vary: Origin`;
     - never `Access-Control-Allow-Credentials`: the token travels in a header, never in a
       cookie;
@@ -726,7 +735,7 @@ components:
 
   responses:
     OpenAIBadRequest:
-      description: Invalid body, or feature not supported by the selected deployment (`code` = `unsupported_feature`), or constraints header unreadable (`constraints_invalid`) or leaving no destination (`constraints_unsatisfiable`).
+      description: Invalid body, or feature not supported by the selected deployment (`code` = `unsupported_feature`), or constraints header unreadable (`constraints_invalid`) or leaving no destination (`constraints_unsatisfiable`), or blocked by a content rule (`guardrail_blocked`).
       headers:
         x-gateway-request-id: {$ref: '#/components/headers/GatewayRequestId'}
         x-gateway-receipt: {$ref: '#/components/headers/GatewayReceipt'}
@@ -791,7 +800,7 @@ components:
         application/json:
           schema: {$ref: '#/components/schemas/OpenAIErrorResponse'}
     AnthropicBadRequest:
-      description: Invalid body, or feature not supported by the selected deployment (`error.code` = `unsupported_feature`), or constraints header unreadable (`constraints_invalid`) or leaving no destination (`constraints_unsatisfiable`, with `x-should-retry` false).
+      description: Invalid body, or feature not supported by the selected deployment (`error.code` = `unsupported_feature`), or constraints header unreadable (`constraints_invalid`) or leaving no destination (`constraints_unsatisfiable`), or blocked by a content rule (`guardrail_blocked`); the last two with `x-should-retry` false.
       headers:
         x-gateway-request-id: {$ref: '#/components/headers/GatewayRequestId'}
         x-gateway-receipt: {$ref: '#/components/headers/GatewayReceipt'}
@@ -873,7 +882,8 @@ components:
         Gateway error codes, one for each canonical error category (table in
         docs/spec/canonical-mappings.md#errori), plus `request_too_large` for a body over
         the size limit, and `constraints_invalid` and `constraints_unsatisfiable` for the
-        request constraints (category `invalid_request`, ADR-0054). Some follow OpenAI's own codes (`rate_limit_exceeded`,
+        request constraints (category `invalid_request`, ADR-0054), and `guardrail_blocked` for
+        a content rule (category `content_filter`, ADR-0063). Some follow OpenAI's own codes (`rate_limit_exceeded`,
         `context_length_exceeded`), so OpenAI clients recognize them.
       enum:
         - invalid_api_key
@@ -892,6 +902,7 @@ components:
         - request_too_large
         - constraints_invalid
         - constraints_unsatisfiable
+        - guardrail_blocked
     OpenAIErrorResponse:
       type: object
       required: [error]

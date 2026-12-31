@@ -23,7 +23,8 @@ pubblico, chi lo implementa è sostituibile.
 Interfacce del nucleo, specificate in [spec/spi.md](../spec/spi.md):
 
 - **`ProviderAdapter`:** nuovo provider o tipo di endpoint (audio, immagini, rerank).
-- **`Filter`:** guardrail, redazione PII, cache semantica, arricchimento del prompt.
+- **`Filter`:** guardrail, cache semantica. Guarda e decide, non modifica
+  ([ADR-0063](../adr/0063-guardrail-sul-contenuto.md)).
 - **`RoutingStrategy`:** scelta del modello per costo, qualità misurata, A/B test.
 - **`EventSink`:** consumi e audit verso fatturazione, SIEM, data lake.
 

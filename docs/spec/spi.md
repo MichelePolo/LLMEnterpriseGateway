@@ -67,15 +67,22 @@ credenziale e header statici).
 ## `Filter`
 
 Interceptor della pipeline, ordinati per priorità e configurabili per tenant. Il trait
-esiste, ma il nucleo non lo chiama ancora e il primo rilascio non ha filtri.
+esiste, ma il nucleo non lo chiama ancora. I [guardrail](guardrails.md) della fase 9.2 sono i
+primi, e con loro l'interfaccia cambia
+([ADR-0063](../adr/0063-guardrail-sul-contenuto.md)): la tabella è quella nuova, SPI 0.7.0,
+incompatibile con la 0.6 ma senza nessuno che la implementi.
 
 | Fase | Quando | Può |
 | --- | --- | --- |
-| `on_request` | Prima del routing | Modificare la richiesta, rifiutarla, rispondere direttamente (cache) |
-| `on_response` | Dopo una risposta non in streaming | Modificare o bloccare la risposta |
-| `open_stream`, poi `StreamInterceptor::on_event` | All'apertura dello stream, poi per ogni evento | Modificare, trattenere o interrompere lo stream |
+| `on_request` | Prima del routing. Riceve la richiesta canonica, di chat o di embedding, e il corpo come è arrivato | Proseguire, tenere la richiesta in casa, rifiutarla, rispondere direttamente (cache) |
+| `on_response` | Dopo una risposta non in streaming | Proseguire o bloccare la risposta |
+| `open_stream`, poi `StreamInterceptor::on_event` | All'apertura dello stream, poi per ogni evento | Proseguire o interrompere lo stream |
 
-Esempi: redazione PII, guardrail, template di prompt, cache esatta, cache semantica.
+Ogni decisione porta con sé le regole scattate, per ricevuta ed evento di consumo. Un filtro
+non modifica né trattiene niente: nell'inoltro fedele parte il corpo del client, quindi una
+modifica varrebbe solo per le richieste tradotte.
+
+Esempi: guardrail, cache esatta, cache semantica.
 
 ## `RoutingStrategy`
 
