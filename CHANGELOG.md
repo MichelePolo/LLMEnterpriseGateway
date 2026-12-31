@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.16.0](https://github.com/MichelePolo/LLMEnterpriseGateway/compare/v0.15.0...v0.16.0) (2026-12-31)
+
+
+### Novità
+
+* guardrail del nodo sulle richieste (fase 9.2) ([#216](https://github.com/MichelePolo/LLMEnterpriseGateway/issues/216)) ([03fe768](https://github.com/MichelePolo/LLMEnterpriseGateway/commit/03fe768b4a9463fa6fb2e7de0669fdea5ee21c92))
+* guardrail del nodo sulle risposte (fase 9.2) ([#217](https://github.com/MichelePolo/LLMEnterpriseGateway/issues/217)) ([2bb24c9](https://github.com/MichelePolo/LLMEnterpriseGateway/commit/2bb24c9c005972f44f2160dc340c6e69cce9679c))
+* guardrail nel piano di controllo (fase 9.2) ([#214](https://github.com/MichelePolo/LLMEnterpriseGateway/issues/214)) ([af08176](https://github.com/MichelePolo/LLMEnterpriseGateway/commit/af08176c2c9450271b13f5e1ac28ada64741a377))
+* guardrail nella console e nella guida (fase 9.2) ([#213](https://github.com/MichelePolo/LLMEnterpriseGateway/issues/213)) ([1287227](https://github.com/MichelePolo/LLMEnterpriseGateway/commit/12872277b81d3b25cc0ca7eea9fa142c7432b47e))
+* regole e riconoscitori dei guardrail (fase 9.2) ([#212](https://github.com/MichelePolo/LLMEnterpriseGateway/issues/212)) ([62bc648](https://github.com/MichelePolo/LLMEnterpriseGateway/commit/62bc648ac604c258e32916fd65424ccb852155c1))
+
+
+### Correzioni
+
+* la rotazione di una chiave conserva limiti e politica di logging ([#219](https://github.com/MichelePolo/LLMEnterpriseGateway/issues/219)) ([41a0aeb](https://github.com/MichelePolo/LLMEnterpriseGateway/commit/41a0aeb8372bb634166b3328ef8946b718d62223))
+
 ## [0.15.0](https://github.com/MichelePolo/LLMEnterpriseGateway/compare/v0.14.0...v0.15.0) (2026-12-31)
 
 
