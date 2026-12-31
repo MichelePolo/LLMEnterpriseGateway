@@ -105,6 +105,18 @@ Un valore di `{+x}` non ha segmenti vuoti: né `a//b`, né `/a`, né `a/`. Unire
 cartella porta spesso fuori dalla cartella. Due eccezioni: può cominciare con `schema://`, e con
 una barra se nel modello lo precede solo lo schema (`file://{+path}`).
 
+Se l'host lo scrive il client e non il modello, deve avere una sola scrittura; altrimenti una
+regola su `file:///a` non vedrebbe `file://localhost/a`. Vale anche per lo schema con cui può
+cominciare un valore di `{+x}`:
+
+- con `file:` l'host è vuoto;
+- con `http`, `https`, `ws`, `wss` e `ftp` è un nome minuscolo o un IPv4 in quattro numeri, senza
+  porta, utente o punto finale;
+- gli altri schemi sono del server: in `users://{id}` quella parte è un identificativo.
+
+Dopo un `?` un valore non contiene `&`, `;`, `=` e `+`, se non codificati: non può aggiungere un
+parametro.
+
 Il server riceve l'indirizzo come l'ha scritto il client. Il controllo limita che cosa si può
 chiedere, non sostituisce quello del server: se per il server `SEGRETA.md` e `segreta.md` sono
 lo stesso file, il gateway non lo sa.

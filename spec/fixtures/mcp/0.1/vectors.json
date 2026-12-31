@@ -644,7 +644,11 @@
     "file:///docs/a/",
     "file:///docs/a%2F",
     "file:///docs/https:///a",
-    "file:///docs/https://x.example.com//a"
+    "file:///docs/https://x.example.com//a",
+    "file:///docs/https://X.example.com/a",
+    "file:///docs/HTTPS://x.example.com/a",
+    "file:///docs/https:/x.example.com/a",
+    "file:///docs/file://localhost/a"
    ]
   },
   {
@@ -671,14 +675,77 @@
   {
    "template": "file://{+path}",
    "admitted": [
-    "file:///home/a.md",
-    "file://server/a.md"
+    "file:///home/a.md"
    ],
    "refused": [
     "file:///",
     "file:////etc/passwd",
     "file:///home//a.md",
-    "file:///home/"
+    "file:///home/",
+    "file://server/a.md",
+    "file://localhost/home/a.md",
+    "file://LOCALHOST/home/a.md"
+   ]
+  },
+  {
+   "template": "https://{+url}",
+   "admitted": [
+    "https://x.example.com/a",
+    "https://127.0.0.1/a"
+   ],
+   "refused": [
+    "https://X.example.com/a",
+    "https://x.example.com:443/a",
+    "https://u@x.example.com/a",
+    "https://x.example.com./a",
+    "https://127.1/a",
+    "https://2130706433/a",
+    "https://127.0.0.01/a",
+    "https://%78.example.com:443/a"
+   ]
+  },
+  {
+   "template": "https://{area}.example.com/a",
+   "admitted": [
+    "https://it.example.com/a"
+   ],
+   "refused": [
+    "https://IT.example.com/a",
+    "https://u@it.example.com/a"
+   ]
+  },
+  {
+   "template": "users://{id}/profile",
+   "admitted": [
+    "users://42/profile",
+    "users://Anna/profile"
+   ],
+   "refused": [
+    "users:///profile"
+   ]
+  },
+  {
+   "template": "https://x.example.com/cerca?q={q}&lingua=it",
+   "admitted": [
+    "https://x.example.com/cerca?q=a&lingua=it",
+    "https://x.example.com/cerca?q=a%26b%3D1%3B&lingua=it",
+    "https://x.example.com/cerca?q=a%20b%2B&lingua=it"
+   ],
+   "refused": [
+    "https://x.example.com/cerca?q=a&admin=1&lingua=it",
+    "https://x.example.com/cerca?q=a;admin&lingua=it",
+    "https://x.example.com/cerca?q=a=b&lingua=it",
+    "https://x.example.com/cerca?q=a+b&lingua=it"
+   ]
+  },
+  {
+   "template": "cerca://tutto?dove={+dove}",
+   "admitted": [
+    "cerca://tutto?dove=a/b"
+   ],
+   "refused": [
+    "cerca://tutto?dove=a/b&admin=1",
+    "cerca://tutto?dove=file://localhost/a"
    ]
   }
  ],

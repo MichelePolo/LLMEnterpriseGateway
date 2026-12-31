@@ -10,6 +10,10 @@ const MAX_URI: usize = 2048;
 const SEGMENT: &str = r"(?:[^/?#%]|%(?:[013-9A-Fa-f][0-9A-Fa-f]|2[0-9A-Ea-e]))+";
 /// The value of a path is captured, to look at its segments.
 const PATH: &str = r"([^?#]+)";
+/// The same two after a `?`: a value adds no parameter of its own, and `+` is not a second
+/// way to write a space. Encoded, these characters are plain text.
+const QUERY_SEGMENT: &str = r"(?:[^/?#%&;=+]|%(?:[013-9A-Fa-f][0-9A-Fa-f]|2[0-9A-Ea-e]))+";
+const QUERY_PATH: &str = r"([^?#&;=+]+)";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Part {
@@ -70,12 +74,16 @@ impl Template {
         let mut pattern = String::from(r"\A");
         // For each path, whether only a bare `scheme://` comes before it.
         let mut rooted = Vec::new();
+        let mut query = false;
         for (at, part) in self.0.iter().enumerate() {
             match part {
-                Part::Literal(text) => pattern.push_str(&regex::escape(text)),
-                Part::Segment => pattern.push_str(SEGMENT),
+                Part::Literal(text) => {
+                    pattern.push_str(&regex::escape(text));
+                    query |= text.contains('?');
+                }
+                Part::Segment => pattern.push_str(if query { QUERY_SEGMENT } else { SEGMENT }),
                 Part::Path => {
-                    pattern.push_str(PATH);
+                    pattern.push_str(if query { QUERY_PATH } else { PATH });
                     rooted.push(matches!(
                         &self.0[at - 1],
                         Part::Literal(text) if after_scheme(text) == Some("")
@@ -84,6 +92,14 @@ impl Template {
             }
         }
         pattern.push_str(r"\z");
+        // The host is free of variables only when the first literal goes past it.
+        let written = matches!(
+            &self.0[0],
+            Part::Literal(text) if after_scheme(text).is_some_and(|rest| rest.contains(['/', '?', '#']))
+        );
+        if !written && !readable(uri).is_some_and(|text| one_host(&text)) {
+            return false;
+        }
         // A template too large to compile admits nothing.
         let Ok(regex) = Regex::new(&pattern) else {
             return false;
@@ -135,9 +151,47 @@ fn solid(value: &str, rooted: bool) -> bool {
     let Some(text) = readable(value) else {
         return false;
     };
+    if !one_host(&text) {
+        return false;
+    }
     let path = after_scheme(&text).unwrap_or(&text);
     let path = path.strip_prefix('/').filter(|_| rooted).unwrap_or(path);
     path.split('/').all(|segment| !segment.is_empty())
+}
+
+/// Whether the host of a decoded address has a single writing. `file://localhost/a` is
+/// `file:///a`, and `HTTPS://X.example.com:443` is `https://x.example.com`: a rule on one would
+/// miss the other. Schemes that do not name a host are the server's own, and pass.
+fn one_host(text: &str) -> bool {
+    let Some((scheme, rest)) = text.split_once(':') else {
+        return true;
+    };
+    let lower = scheme.to_ascii_lowercase();
+    if !matches!(
+        lower.as_str(),
+        "file" | "http" | "https" | "ws" | "wss" | "ftp"
+    ) {
+        return true;
+    }
+    let Some(rest) = rest.strip_prefix("//").filter(|_| scheme == lower) else {
+        return false;
+    };
+    let host = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    if lower == "file" {
+        return host.is_empty();
+    }
+    let named = host.split('.').all(|label| {
+        !label.is_empty()
+            && label
+                .bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'-' | b'_'))
+    });
+    // A last label that starts with a digit is read as an IPv4 address, `127.1` included.
+    let numeric = host
+        .rsplit('.')
+        .next()
+        .is_some_and(|label| label.starts_with(|c: char| c.is_ascii_digit()));
+    named && (!numeric || host.parse::<std::net::Ipv4Addr>().is_ok())
 }
 
 /// Whether every reader finds the same segments in the address, none of them `.` or `..`.
