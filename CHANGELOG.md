@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.15.0](https://github.com/MichelePolo/LLMEnterpriseGateway/compare/v0.14.0...v0.15.0) (2026-12-31)
+
+
+### Novità
+
+* ragionamento leggibile su Chat Completions (ADR-0062) ([#209](https://github.com/MichelePolo/LLMEnterpriseGateway/issues/209)) ([9b210af](https://github.com/MichelePolo/LLMEnterpriseGateway/commit/9b210af011a826f9168987446dae776bb9229d4e))
+
+
+### Correzioni
+
+* **gateway:** il log dice quale indirizzo sconosciuto è stato chiamato ([#207](https://github.com/MichelePolo/LLMEnterpriseGateway/issues/207)) ([00cc645](https://github.com/MichelePolo/LLMEnterpriseGateway/commit/00cc6455b482d5300b0dc0cd4d0d68e132c75064))
+
 ## [0.14.0](https://github.com/MichelePolo/LLMEnterpriseGateway/compare/v0.13.0...v0.14.0) (2026-12-31)
 
 
