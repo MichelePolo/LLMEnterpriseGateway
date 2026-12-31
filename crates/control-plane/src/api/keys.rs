@@ -388,6 +388,34 @@ struct RotateInput {
     overlap_seconds: Option<i64>,
 }
 
+/// What a key carries outside its own row: each table with its columns. A new table with a
+/// `key` level belongs here, or a rotation loses what it says.
+const KEY_SETTINGS: [(&str, &str); 3] = [
+    ("limit_sets", "budget, rate_limits"),
+    ("logging_policies", "policy"),
+    ("guardrail_sets", "rules"),
+];
+
+/// Gives the settings of a key to the one that replaces it: a rotation must not lift a limit,
+/// a restriction on what is recorded or a check on the content.
+async fn copy_settings(conn: &mut PgConnection, old: &str, new: &str) -> ApiResult<()> {
+    for (table, columns) in KEY_SETTINGS {
+        // Both names come from the fixed list above, never from the request.
+        let sql = format!(
+            "INSERT INTO {table} (level, target_id, organization_id, project_id, api_key_id,
+                                  {columns})
+             SELECT level, $2, organization_id, project_id, $2, {columns} FROM {table}
+             WHERE level = 'key' AND target_id = $1"
+        );
+        sqlx::query(sqlx::AssertSqlSafe(sql))
+            .bind(old)
+            .bind(new)
+            .execute(&mut *conn)
+            .await?;
+    }
+    Ok(())
+}
+
 pub async fn rotate(
     State(state): State<Arc<AppState>>,
     who: Principal,
@@ -446,7 +474,7 @@ pub async fn rotate(
     )
     .await?;
     let new_id: String = row.try_get("id")?;
-    crate::api::guardrails::copy_to_key(&mut tx, &key_id, &new_id).await?;
+    copy_settings(&mut tx, &key_id, &new_id).await?;
     let reason = change_reason(&headers);
     let v = audit::config_change(
         &mut tx,

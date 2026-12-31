@@ -7,7 +7,8 @@ Le chiavi API si creano nella pagina [Chiavi API](/keys), dentro un progetto. Un
 - si vede **una sola volta**, alla creazione: il gateway ne conserva solo un'impronta;
 - può avere una scadenza e un elenco di modelli consentiti;
 - si può ruotare: la vecchia resta valida per un periodo di sovrapposizione (24 ore di
-  default), poi scade;
+  default), poi scade. La nuova ha gli stessi limiti e le stesse regole, ma il suo consumo
+  riparte da zero;
 - si può revocare: smette di funzionare appena i nodi ricevono la nuova configurazione.
 
 ## Modelli

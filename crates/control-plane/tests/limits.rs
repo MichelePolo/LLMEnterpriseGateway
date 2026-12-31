@@ -5,7 +5,7 @@
 mod common;
 
 use common::harness;
-use lgw_config::{BudgetPeriod, LimitLevel};
+use lgw_config::{BudgetPeriod, LimitLevel, LoggingMode};
 use serde_json::{Value, json};
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
@@ -274,4 +274,81 @@ async fn limits_effective_settings_and_spend() {
     assert_eq!(r.status, 200, "{}", r.body);
     let snap = h.settled().await;
     assert!(snap.limits(LimitLevel::Key, &key).is_none());
+}
+
+/// Rotating a key must not be a way to lose what restricts it: without its own logging
+/// policy the new key would record the texts its project allows.
+#[tokio::test]
+async fn a_rotated_key_keeps_its_limits_and_logging_policy() {
+    let Some(h) = harness().await else { return };
+    let admin = json!({"administrator": {"email": "admin@example.com"}});
+    let r = h
+        .call("POST", "/admin/v1/setup", &h.setup_token, &[], Some(admin))
+        .await;
+    assert_eq!(r.status, 201, "{}", r.body);
+    let token = r.body["access_token"]["secret"].as_str().unwrap();
+    let base = format!(
+        "/admin/v1/organizations/{}",
+        r.body["organization_id"].as_str().unwrap()
+    );
+    let project = r.body["project_id"].as_str().unwrap();
+    let keys = format!("{base}/projects/{project}/keys");
+    let r = h
+        .call("POST", &keys, token, &[], Some(json!({"name": "app"})))
+        .await;
+    let old = r.body["id"].as_str().unwrap().to_string();
+
+    let limits = json!({
+        "budget": {"amount": {"amount": "5", "currency": "USD"}, "period": "month"},
+        "rate_limits": [{"metric": "requests", "limit": 30, "window_seconds": 60}]
+    });
+    for (path, body) in [
+        (format!("{base}/logging-policy"), json!({"mode": "full"})),
+        (
+            format!("{keys}/{old}/logging-policy"),
+            json!({"mode": "metadata_only"}),
+        ),
+        (format!("{keys}/{old}/limits"), limits),
+    ] {
+        let etag = h.etag(&path, token).await;
+        let r = h
+            .call("PUT", &path, token, &[("if-match", &etag)], Some(body))
+            .await;
+        assert_eq!(r.status, 200, "{path}: {}", r.body);
+    }
+
+    let etag = h.etag(&format!("{keys}/{old}"), token).await;
+    let headers = [("if-match", etag.as_str())];
+    let r = h
+        .call(
+            "POST",
+            &format!("{keys}/{old}/rotate"),
+            token,
+            &headers,
+            None,
+        )
+        .await;
+    assert_eq!(r.status, 201, "{}", r.body);
+    let new = r.body["id"].as_str().unwrap().to_string();
+
+    // The same on both, as an administrator reads them and as the nodes apply them.
+    for part in ["limits", "logging-policy"] {
+        let was = h
+            .call("GET", &format!("{keys}/{old}/{part}"), token, &[], None)
+            .await;
+        let is = h
+            .call("GET", &format!("{keys}/{new}/{part}"), token, &[], None)
+            .await;
+        assert_eq!(is.status, 200, "{}", is.body);
+        assert_eq!(is.body, was.body, "{part}");
+    }
+    let snap = h.settled().await;
+    for id in [&old, &new] {
+        let set = snap.limits(LimitLevel::Key, id).expect("limits of the key");
+        assert_eq!(set.budget.as_ref().unwrap().amount, "5");
+        assert_eq!(set.rate_limits[0].limit, 30);
+        let key = snap.document.keys.iter().find(|k| &k.id == id).unwrap();
+        let mode = key.logging.as_ref().unwrap().mode;
+        assert_eq!(mode, LoggingMode::MetadataOnly);
+    }
 }
