@@ -18,7 +18,7 @@ use lgw_canonical::{
 use lgw_config::secrets::NodeKey;
 use lgw_config::{AdapterKind, FallbackOn, LogicalModel, ProviderFamily, RouteTarget, Snapshot};
 use lgw_egress::{AllowEntry, Rules};
-use lgw_policy::{Engine, EngineError, Principal, RequestContext};
+use lgw_policy::{Engine, EngineError, Principal, RequestContext, Scope};
 use lgw_spi::{
     AdapterDescriptor, Candidate, Credential, Deployment, DeploymentHints, EventStream, Health,
     ProviderAdapter, RawRequest, RawResponse, RouteRequest, RoutingStrategy, Timeouts,
@@ -516,7 +516,10 @@ impl Runtime {
             return Ok(routed);
         }
 
-        if self.policies.applies_to(gate.who.organization_id) {
+        if self
+            .policies
+            .applies_to(gate.who.organization_id, Scope::Models)
+        {
             let mut forbidden = Vec::new();
             for s in open(&mut routed.steps) {
                 let ids = self.forbidden_by(model, gate, &s.deployment_id);

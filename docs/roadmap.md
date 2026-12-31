@@ -2145,7 +2145,7 @@ strumenti senza applicare i guardrail darebbe una sicurezza finta.
 1. contratti: [specifica](spec/mcp.md), OpenAPI, snapshot 0.13, evento, implementazione di
    riferimento e casi di prova. Fatto;
 2. la crate del protocollo, nuovo e vecchio, e le policy sugli strumenti, con lo schema Cedar
-   0.3: cambiarlo senza il doppio controllo renderebbe non valide policy già scritte;
+   0.3: cambiarlo senza il doppio controllo renderebbe non valide policy già scritte. Fatto;
 3. il piano di controllo: server, credenziali, catalogo, snapshot, ledger;
 4. la lettura del catalogo da un nodo;
 5. il nodo: elenchi e chiamate;

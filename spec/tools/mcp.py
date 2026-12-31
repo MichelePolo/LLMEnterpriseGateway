@@ -87,16 +87,21 @@ def matches(template, uri):
         return False
     if any(s in (".", "..") for s in re.split(r"[/?#]", text)):
         return False
-    pattern, paths = "", []
+    # The host is free of variables only when the first literal goes past it.
+    if not re.match(r"[A-Za-z][A-Za-z0-9+.-]*://[^/?#]*[/?#]", parts[0]) and not one_host(text):
+        return False
+    pattern, paths, query = "", [], ""
     for n, part in enumerate(parts):
         if isinstance(part, str):
             pattern += re.escape(part)
+            # After a `?` a value adds no parameter of its own, and `+` is not a space.
+            query = "&;=+" if "?" in part else query
         elif part[0] == "+":
-            pattern += r"([^?#]+)"
+            pattern += rf"([^?#{query}]+)"
             # Only after a bare `scheme://` a value may start with `/`.
             paths.append(re.fullmatch(r"[A-Za-z][A-Za-z0-9+.-]*://", parts[n - 1]) is not None)
         else:
-            pattern += r"(?:(?!%2[Ff])[^/?#])+"
+            pattern += rf"(?:(?!%2[Ff])[^/?#{query}])+"
     m = re.fullmatch(pattern, uri)
     return m is not None and all(solid(readable(v), rooted) for v, rooted in zip(m.groups(), paths))
 
@@ -104,8 +109,29 @@ def matches(template, uri):
 def solid(path, rooted):
     """No empty segment: `a//b`, `/a` and `a/` are other writings of `a/b` and `a`, and joining
     `/a` to a folder leaves the folder. An address may start with its `scheme://`."""
+    if not one_host(path):
+        return False
     path = re.sub(r"^[A-Za-z][A-Za-z0-9+.-]*://", "", path)
     return all((path.removeprefix("/") if rooted else path).split("/"))
+
+
+def one_host(text):
+    """Whether the host of a decoded address has a single writing: `file://localhost/a` is
+    `file:///a`, and `HTTPS://X.example.com:443` is `https://x.example.com`. Schemes that do
+    not name a host are the server's own, and pass."""
+    scheme, colon, rest = text.partition(":")
+    if not colon or scheme.lower() not in ("file", "http", "https", "ws", "wss", "ftp") or not scheme.isascii():
+        return True
+    if scheme != scheme.lower() or not rest.startswith("//"):
+        return False
+    host = re.split(r"[/?#]", rest[2:])[0]
+    if scheme == "file":
+        return host == ""
+    if not re.fullmatch(r"[a-z0-9_-]+(\.[a-z0-9_-]+)*", host):
+        return False
+    # A last label that starts with a digit is read as an IPv4 address, `127.1` included.
+    octet = r"(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])"
+    return not re.match(r"[0-9]", host.split(".")[-1]) or re.fullmatch(rf"{octet}(\.{octet}){{3}}", host) is not None
 
 
 # ----------------------------------------------------------------------- header values
