@@ -90,7 +90,7 @@ Domande rimaste dalla [fase 8](roadmap.md#fase-8-verificabilità-fatta), chiusa 
 
 ## Strumenti (MCP)
 
-Domande rimaste dalla [fase 9.3](roadmap.md#fase-93-gateway-mcp). Le scelte di fondo stanno
+Domande rimaste dalla [fase 9.3](roadmap.md#fase-93-gateway-mcp-fatta). Le scelte di fondo stanno
 nell'[ADR-0064](adr/0064-gateway-mcp.md):
 
 | Domanda | Blocca | Note |

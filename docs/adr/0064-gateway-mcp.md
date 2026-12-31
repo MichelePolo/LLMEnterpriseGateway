@@ -213,7 +213,7 @@ Lo snapshot passa alla 0.13. Un nodo ancora alla 0.12 lo rifiuta e continua con 
   bilanciatore cambia nodo. La console mostra quali server usano sessioni.
 - La prompt injection nei risultati resta possibile. Catalogo, policy e guardrail riducono che
   cosa può fare, non la riconoscono.
-- **Criterio di uscita** ([roadmap](../roadmap.md#fase-93-gateway-mcp)): Claude Code e Codex usano
+- **Criterio di uscita** ([roadmap](../roadmap.md#fase-93-gateway-mcp-fatta)): Claude Code e Codex usano
   lo strumento di un server MCP con la loro chiave e senza vedere la credenziale. Uno strumento
   vietato non compare e non si può chiamare. Ogni chiamata è nel ledger.
 - **Da aggiornare prima del codice:** una specifica nuova `mcp.md`, `configuration.md` con lo

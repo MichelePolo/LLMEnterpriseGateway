@@ -52,8 +52,8 @@ sequenceDiagram
 4. **Quote.** Il metering verifica budget e rate limit: in memoria con un nodo solo, nello
    store dei contatori con più nodi. Se la quota è esaurita risponde subito 429 con il
    tempo di attesa.
-5. **Filtri in ingresso.** Il punto d'estensione esiste, ma nessuno lo usa ancora. I
-   [guardrail](../spec/guardrails.md) della fase 9.2 gireranno prima dei passi 3 e 4, perché
+5. **Filtri in ingresso.** Il punto d'estensione è usato dai
+   [guardrail](../spec/guardrails.md), che girano prima dei passi 3 e 4, perché
    possono togliere destinazioni e una richiesta bloccata non deve consumare quota.
 6. **Routing.** Il router traduce il modello logico nella lista dei deployment della
    rotta, in ordine di priorità. Non c'è ancora un circuit breaker: un provider che non

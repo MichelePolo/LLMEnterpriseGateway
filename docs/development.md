@@ -758,6 +758,24 @@ quei file. Poi controlla che:
 Dura meno di un minuto. In CI gira con il `lgw` statico della prova del rilascio. Con
 `--measure` misura quanto costa la firma ([sopra](#costo-della-firma)).
 
+**La prova del gateway MCP.** Il criterio d'uscita della 9.3
+([roadmap](roadmap.md#fase-93-gateway-mcp-fatta)): un client usa lo strumento di un server MCP
+attraverso il gateway, senza vedere la credenziale del server.
+
+```bash
+python3 deploy/images/mcp_check.py --lgw dist/lgw
+python3 deploy/images/mcp_check.py --lgw dist/lgw --cli claude-code --cli codex
+```
+
+Nello stesso ambiente, due server MCP finti, uno per protocollo, offrono tre strumenti: due si
+approvano, e uno di questi lo vieta una policy. Lo script li chiama con i due protocolli dei
+client e controlla gli elenchi, le chiamate rifiutate, il ledger e che nessuna credenziale passi
+da una parte all'altra. Dura meno di un minuto.
+
+Con `--cli` lancia anche la CLI vera, con una HOME sua: la configurazione della persona non si
+legge. Il modello è finto, quindi non costa. In CI gira senza `--cli`: va ripetuto a mano quando
+cambia `/mcp`, `lgw client` o la versione di una CLI.
+
 ## Rilasci
 
 Versione, changelog, tag e GitHub Release li fa release-please

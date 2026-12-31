@@ -266,7 +266,14 @@ la persona li vede:
 - `--mcp-server <nome>` dà a Claude Code e a Codex un [server MCP](spec/mcp.md) del gateway.
   Provato il 2026-12-31 contro un server finto con Claude Code 2.1.358 (`--mcp-config` con
   `headersHelper`, che legge la chiave dal file) e Codex 0.180.0 (`-c mcp_servers.<nome>`):
-  tutti e due mandano la chiave e leggono l'elenco. Claude Code non cerca un login OAuth.
+  tutti e due mandano la chiave, leggono l'elenco e usano lo strumento; al modello arriva solo
+  quello permesso ([mcp_check.py](development.md#il-comando-lgw)). Claude Code non cerca un login
+  OAuth. La stessa prova riesce con un modello vero, `qwen4:64k` su Ollama. Codex mette gli
+  strumenti in un `namespace`: finché non è stato corretto, con un modello che non lo conosce
+  rispondeva `unsupported call`.
+- Con l'SDK MCP ufficiale per Python 2.4.1, come client e come server, nei due protocolli
+  (2026-12-31): elenchi, chiamate con avanzamento, risultati strutturati ed errori, risorse,
+  modelli di indirizzo e prompt passano dal gateway.
 - Aider carica i `.env` della home, del repository e della cartella sopra l'ambiente, e poi
   rilegge le opzioni; litellm, sotto Aider, legge `OPENAI_BASE_URL` prima di
   `OPENAI_API_BASE`, quella che Aider imposta. Provato: un `.env` del progetto con

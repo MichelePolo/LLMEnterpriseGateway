@@ -108,6 +108,10 @@ def failed(out: dict) -> str:
 
 
 class Receipts(Smoke):
+    # `mcp_check.py` starts from here too, with its own model.
+    provider_handler = Provider
+    deployment = {"name": "finto", "upstream_model": "finto"}
+
     def __init__(self, cp_image: str, gw_image: str, lgw: pathlib.Path):
         super().__init__(cp_image, gw_image)
         self.lgw = lgw.resolve()
@@ -118,7 +122,7 @@ class Receipts(Smoke):
         self.proof.mkdir(mode=0o700)
         self.cp_port = 0
         self.admin = self.org = self.key = ""
-        self.provider = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Provider)
+        self.provider = http.server.ThreadingHTTPServer(("127.0.0.1", 0), self.provider_handler)
         self.provider.daemon_threads = True
 
     def call(self, method: str, path: str, body=None, extra=None, token=True):
@@ -142,7 +146,7 @@ class Receipts(Smoke):
                                  "base_url": f"http://127.0.0.1:{port}"})
         _, deployment = self.call(
             "POST", f"/organizations/{org}/providers/{provider['id']}/deployments",
-            {"name": "finto", "upstream_model": "finto"})
+            self.deployment)
         self.call("POST", f"/organizations/{org}/models", {"name": MODEL, "route": {
             "strategy": "priority", "targets": [{"deployment_id": deployment["id"], "priority": 0}]}})
         _, projects = self.call("GET", f"/organizations/{org}/projects")
