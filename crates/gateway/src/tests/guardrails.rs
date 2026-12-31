@@ -346,7 +346,8 @@ fn answer(path: &str, pieces: &[&str]) -> (Value, String) {
         let whole = json!({"id": "resp_1", "object": "response", "status": "completed", "output": [item.clone()],
             "usage": {"input_tokens": 20, "output_tokens": 5}});
         let mut events = vec![
-            json!({"type": "response.created", "response": {"id": "resp_1"}}),
+            json!({"type": "response.created", "response": {"id": "resp_1", "object": "response",
+                "created_at": 1_767_000_000, "status": "in_progress", "model": "gpt-5.4-nano", "output": []}}),
             json!({"type": "response.output_item.added", "output_index": 0, "item": {"type": "message", "id": "m1", "role": "assistant", "content": []}}),
         ];
         events.extend(pieces.iter().map(|p| json!({"type": "response.output_text.delta", "item_id": "m1", "output_index": 0, "content_index": 0, "delta": p})));
@@ -356,6 +357,9 @@ fn answer(path: &str, pieces: &[&str]) -> (Value, String) {
             json!({"type": "response.output_item.done", "output_index": 0, "item": item}),
             json!({"type": "response.completed", "response": whole}),
         ]);
+        for (i, e) in events.iter_mut().enumerate() {
+            e["sequence_number"] = json!(i);
+        }
         return (whole, sse_of(&events));
     }
     let usage = json!({"prompt_tokens": 20, "completion_tokens": 5, "total_tokens": 25});
@@ -483,6 +487,28 @@ async fn a_blocked_response_never_reaches_the_client() {
     }
 }
 
+/// The last event is a `response.failed` that goes on from the others: same response, next
+/// number.
+fn assert_ends_as_codex_reads(out: &str) {
+    let events: Vec<Value> = out
+        .lines()
+        .filter_map(|l| l.strip_prefix("data: "))
+        .map(|d| serde_json::from_str(d).unwrap())
+        .collect();
+    let last = events.last().unwrap();
+    assert!(out.contains("event: response.failed\n"), "{out}");
+    assert_eq!(last["type"], "response.failed", "{last}");
+    assert_eq!(last["response"]["status"], "failed", "{last}");
+    let first = &events[0]["response"];
+    for field in ["id", "object", "created_at", "model"] {
+        assert!(!first[field].is_null(), "{field}: {first}");
+        assert_eq!(last["response"][field], first[field], "{field}");
+    }
+    for (i, e) in events.iter().enumerate() {
+        assert_eq!(e["sequence_number"], i, "{e}");
+    }
+}
+
 /// In a stream, what was sent before stays; the event that completes the match does not
 /// leave, the error of the dialect takes its place, and the provider is let go.
 #[tokio::test]
@@ -511,7 +537,14 @@ async fn a_stream_stops_at_the_event_that_completes_the_match() {
         } else {
             &e
         };
-        assert_eq!(e["code"], "guardrail_blocked", "{uri} {last}");
+        // Codex asks again after any code it does not know.
+        let code = if uri == "/v1/responses" {
+            assert_ends_as_codex_reads(&out);
+            "invalid_prompt"
+        } else {
+            "guardrail_blocked"
+        };
+        assert_eq!(e["code"], code, "{uri} {last}");
         assert_eq!(e["message"], "blocked by the guardrail org/aurora");
         for _ in 0..200 {
             if provider.closed.load(Ordering::SeqCst) > i {

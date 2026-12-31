@@ -9,8 +9,8 @@ use std::collections::{HashMap, HashSet};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use lgw_canonical::{
-    BlockKind, CanonicalError, CanonicalRequest, CanonicalResponse, ContentBlock, InputKind,
-    StopReason, StreamEvent, ToolDefinitionKind, Usage,
+    BlockKind, CanonicalError, CanonicalRequest, CanonicalResponse, ContentBlock, GatewayCode,
+    InputKind, StopReason, StreamEvent, ToolDefinitionKind, Usage,
 };
 use serde_json::{Value, json};
 
@@ -56,6 +56,18 @@ pub fn error_code(error: &CanonicalError) -> String {
         .ok()
         .and_then(|v| v.as_str().map(str::to_string))
         .unwrap_or_else(|| "internal".into())
+}
+
+/// The `error` of a `response.failed`. A stream stopped by a content rule must not be asked
+/// again, and the `200` has already gone: the code is the only thing that can say so. Codex
+/// asks again after any code it does not know, ours included, while `invalid_prompt`, one of
+/// OpenAI's own, is final. The message still names the rule.
+pub(crate) fn failed_error(error: &CanonicalError) -> Value {
+    let code = match error.code {
+        Some(GatewayCode::GuardrailBlocked) => "invalid_prompt".to_string(),
+        _ => error_code(error),
+    };
+    json!({"code": code, "message": error.message})
 }
 
 /// Names of the free-text tools the client declared: their calls are `custom_tool_call`.
@@ -487,7 +499,7 @@ impl StreamRenderer {
     fn fail(&mut self, error: &CanonicalError, out: &mut Vec<SseEvent>) {
         self.start(out);
         let mut response = self.response("failed");
-        response["error"] = json!({"code": error_code(error), "message": error.message});
+        response["error"] = failed_error(error);
         self.push(out, "response.failed", json!({"response": response}));
         self.ended = true;
     }

@@ -130,6 +130,11 @@ solo sulla richiesta.
   chiude la connessione verso il provider. Quello che era già partito resta al client. Il
   consumo si stima come per uno stream interrotto dal client.
 
+Nello stream di Responses l'evento è `response.failed` con il codice `invalid_prompt`, non
+`guardrail_blocked`: il `200` è già partito, e Codex ripete fino a cinque volte la richiesta
+dopo un codice che non conosce. `invalid_prompt` è di OpenAI e per Codex è definitivo. Il
+messaggio dice comunque la regola, ed evento di consumo e ledger non cambiano.
+
 Per ogni blocco e ogni regola il nodo tiene gli ultimi 4096 caratteri: una corrispondenza più
 lunga sfugge. Dopo una corrispondenza ricomincia da lì, così un indirizzo che cresce con
 l'evento dopo conta una volta sola.
@@ -163,8 +168,9 @@ Arrivano ai nodi con lo snapshot 0.12 ([configurazione](configuration.md#snapsho
 - **Non ferma chi vuole aggirarlo:** base64, lettere separate, testo spezzato fra due blocchi,
   un campo JSON ripetuto.
 - **Uno stream interrotto si può riprovare.** `guardrail_blocked` non è ritentabile, ma a
-  stream iniziato il `200` è già partito e alcuni client, come Codex, rimandano da soli la
-  richiesta: ogni volta il provider lavora, e il consumo si conta.
+  stream iniziato il `200` è già partito e alcuni client rimandano da soli la richiesta:
+  ogni volta il provider lavora, e il consumo si conta. Claude Code 2.1.358 riprova due
+  volte senza stream; Codex 0.180 si ferma alla prima ([sopra](#la-risposta)).
 - **Le citazioni non si leggono:** il testo che il provider riporta da una fonte dentro
   `citations` (Messages) o `annotations` (Responses). La risposta che le contiene sì.
 - **Un tipo di blocco o di evento che il gateway non conosce ancora** passa senza essere

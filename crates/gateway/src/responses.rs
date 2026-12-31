@@ -191,6 +191,14 @@ impl SideParser for ResponsesWatch {
     fn finish(&mut self) -> Vec<StreamEvent> {
         self.0.finish()
     }
+
+    /// Codex does not read our `error` event: it would ask again, without saying why.
+    fn blocked(&self, error: &CanonicalError) -> Option<Bytes> {
+        let data = self.0.failed(error);
+        Some(Bytes::from(format!(
+            "event: response.failed\ndata: {data}\n\n"
+        )))
+    }
 }
 
 /// The Responses in-stream `error` event, sent when the stream breaks after the first byte.
