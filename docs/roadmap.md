@@ -22,8 +22,9 @@ lavoro esplorativo dichiarato.
 
 ## Prossimo passo consigliato
 
-**La [9.2](#fase-92-guardrail), i guardrail.** Si comincia dall'ADR, che risponde alle domande
-scritte là. La [9.1](#fase-91-ricevute-firmate-fatta), le ricevute firmate, è fatta dal
+**La [9.2](#fase-92-guardrail), i guardrail.** L'ADR che risponde alle domande scritte là è
+l'[ADR-0063](adr/0063-guardrail-sul-contenuto.md), proposto il 2026-12-31. Dopo
+l'accettazione vengono i contratti, poi il codice. La [9.1](#fase-91-ricevute-firmate-fatta), le ricevute firmate, è fatta dal
 2026-12-31.
 
 Scelte di Michele del 2026-12-30:
@@ -2073,7 +2074,8 @@ risposta. Oggi le policy Cedar decidono chi va dove, ma nessuno guarda il testo.
 **Si parte da:** l'interfaccia `Filter`, definita in [spi.md](spec/spi.md#filter) ma non
 ancora chiamata dal nucleo. Accenderla serve anche alla cache semantica della 11.1.
 
-**Domande per l'ADR:**
+**Domande per l'ADR,** a cui risponde l'[ADR-0063](adr/0063-guardrail-sul-contenuto.md)
+(proposto):
 
 - **Quali filtri per primi,** per esempio la redazione dei dati personali e le regole su
   testo e strumenti, e se un filtro può chiamare un modello, con che costo e che attesa.

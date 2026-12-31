@@ -79,3 +79,4 @@ discussione.
 | [0060](0060-otel-locale.md) | Tracce per tentativo sul PC dello sviluppatore | Accettato |
 | [0061](0061-ricevute-firmate.md) | Ricevute firmate dal nodo, verificabili fuori dal gateway | Accettato |
 | [0062](0062-ragionamento-leggibile-su-chat-completions.md) | Ragionamento leggibile su Chat Completions, al client e di ritorno al modello | Accettato |
+| [0063](0063-guardrail-sul-contenuto.md) | Guardrail sul contenuto: segnala, tieni in casa, blocca | Proposto |
