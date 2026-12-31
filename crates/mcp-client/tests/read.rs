@@ -1,116 +1,33 @@
 //! The reading of a catalog against servers of the two generations, and against those that
 //! follow neither.
 
-use std::sync::{Arc, Mutex};
+mod common;
 
-use axum::Router;
-use axum::body::Bytes;
-use axum::extract::State;
-use axum::http::{HeaderMap, Method, StatusCode};
+use axum::http::{Method, StatusCode};
 use axum::response::{IntoResponse, Response};
+use common::*;
 use lgw_egress::AllowRule;
 use lgw_mcp::Protocol;
 use lgw_mcp_client::read::{ErrorCode, MAX_ELEMENTS};
 use lgw_mcp_client::{Outcome, ReadRequest};
 use serde_json::{Value, json};
 
-/// One request the server received.
-#[derive(Debug, Clone)]
-struct Seen {
-    method: Method,
-    headers: HeaderMap,
-    body: Value,
-}
-
-impl Seen {
-    fn header(&self, name: &str) -> &str {
-        self.headers.get(name).map_or("", |v| v.to_str().unwrap())
-    }
-    fn rpc(&self) -> &str {
-        self.body["method"].as_str().unwrap_or("")
+fn request(server: &Server) -> ReadRequest {
+    ReadRequest {
+        organization_id: "org_0000000001".into(),
+        server_id: "mcp_0000000001".into(),
+        url: server.url.clone(),
+        credential: Some("not-a-secret".into()),
+        credential_header: None,
+        egress_allowlist: vec![AllowRule {
+            cidr_or_host: "127.0.0.1/32".into(),
+            ports: vec![],
+        }],
     }
 }
 
-type Answer = Arc<dyn Fn(&Seen) -> Response + Send + Sync>;
-
-struct Server {
-    url: String,
-    seen: Arc<Mutex<Vec<Seen>>>,
-}
-
-impl Server {
-    async fn start(answer: impl Fn(&Seen) -> Response + Send + Sync + 'static) -> Self {
-        let seen: Arc<Mutex<Vec<Seen>>> = Arc::default();
-        let state = (seen.clone(), Arc::new(answer) as Answer);
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let url = format!("http://{}/mcp?team=a", listener.local_addr().unwrap());
-        let handler = |State((seen, answer)): State<(Arc<Mutex<Vec<Seen>>>, Answer)>,
-                       method: Method,
-                       headers: HeaderMap,
-                       body: Bytes| async move {
-            let one = Seen {
-                method,
-                headers,
-                body: serde_json::from_slice(&body).unwrap_or_default(),
-            };
-            let response = answer(&one);
-            seen.lock().unwrap().push(one);
-            response
-        };
-        let app = Router::new().fallback(handler).with_state(state);
-        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
-        Self { url, seen }
-    }
-
-    fn request(&self) -> ReadRequest {
-        ReadRequest {
-            organization_id: "org_0000000001".into(),
-            server_id: "mcp_0000000001".into(),
-            url: self.url.clone(),
-            credential: Some("not-a-secret".into()),
-            credential_header: None,
-            egress_allowlist: vec![AllowRule {
-                cidr_or_host: "127.0.0.1/32".into(),
-                ports: vec![],
-            }],
-        }
-    }
-
-    async fn read(&self) -> Outcome {
-        self.request().run().await
-    }
-
-    fn seen(&self) -> Vec<Seen> {
-        self.seen.lock().unwrap().clone()
-    }
-}
-
-fn json_answer(status: u16, body: Value) -> Response {
-    let status = StatusCode::from_u16(status).unwrap();
-    (status, axum::Json(body)).into_response()
-}
-
-fn result(seen: &Seen, result: Value) -> Response {
-    json_answer(
-        200,
-        json!({"jsonrpc": "2.0", "id": seen.body["id"], "result": result}),
-    )
-}
-
-fn error(seen: &Seen, status: u16, code: i64, data: Value) -> Response {
-    let error = json!({"code": code, "message": "words of the server", "data": data});
-    json_answer(
-        status,
-        json!({"jsonrpc": "2.0", "id": seen.body["id"], "error": error}),
-    )
-}
-
-fn events(messages: &[Value]) -> Response {
-    let mut body = String::from("id: 1\ndata:\n\n");
-    for m in messages {
-        body.push_str(&format!("event: message\ndata: {m}\n\n"));
-    }
-    ([("content-type", "text/event-stream; charset=utf-8")], body).into_response()
+async fn read(server: &Server) -> Outcome {
+    request(server).run().await
 }
 
 fn tool(name: &str) -> Value {
@@ -146,7 +63,7 @@ async fn a_server_of_the_new_protocol_gives_every_page() {
         _ => error(r, 404, -32601, Value::Null),
     })
     .await;
-    let out = server.read().await;
+    let out = read(&server).await;
     assert!(out.ok && out.check().is_ok(), "{out:?}");
     assert_eq!(out.protocol, Some(Protocol::V2026_07_28));
     assert_eq!((out.session, out.truncated), (Some(false), Some(false)));
@@ -217,7 +134,7 @@ async fn an_older_server_is_read_in_its_session_which_is_then_closed() {
         }
     })
     .await;
-    let mut request = server.request();
+    let mut request = request(&server);
     request.credential_header = Some("X-Api-Key".into());
     let out = request.run().await;
     assert!(out.ok, "{out:?}");
@@ -274,7 +191,7 @@ async fn the_older_protocol_is_found_whatever_the_server_says_of_the_new_one() {
             _ => StatusCode::ACCEPTED.into_response(),
         })
         .await;
-        let out = server.read().await;
+        let out = read(&server).await;
         assert!(out.ok, "{i}: {out:?}");
         assert_eq!(out.protocol, Some(Protocol::V2025_11_25), "{i}");
         assert_eq!((out.session, out.server_info), (Some(false), None), "{i}");
@@ -337,7 +254,7 @@ async fn failures_have_a_code_and_never_the_words_of_the_server() {
     ];
     for (answer, code, words, calls) in cases {
         let server = Server::start(answer).await;
-        let (found, message) = failure(&server.read().await);
+        let (found, message) = failure(&read(&server).await);
         assert_eq!(found, code, "{message}");
         assert!(message.contains(words), "{message}");
         assert!(!message.contains("words of the server"), "{message}");
@@ -345,7 +262,7 @@ async fn failures_have_a_code_and_never_the_words_of_the_server() {
     }
 
     let server = Server::start(|_| StatusCode::UNAUTHORIZED.into_response()).await;
-    let mut request = server.request();
+    let mut request = self::request(&server);
     request.credential = None;
     let (_, message) = failure(&request.run().await);
     assert_eq!(message, "The server asks for a credential.");
@@ -354,7 +271,7 @@ async fn failures_have_a_code_and_never_the_words_of_the_server() {
     request.url = "http://nessuno.invalid/mcp".into();
     assert_eq!(failure(&request.run().await).0, ErrorCode::DnsError);
     let free = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    request = server.request();
+    request = self::request(&server);
     request.url = format!("http://{}/mcp", free.local_addr().unwrap());
     drop(free);
     assert_eq!(failure(&request.run().await).0, ErrorCode::Unreachable);
@@ -374,7 +291,7 @@ async fn a_reading_stops_at_its_limits_and_says_so() {
         }
     })
     .await;
-    let out = endless.read().await;
+    let out = read(&endless).await;
     assert!(out.ok && out.check().is_ok(), "{:?}", out.error);
     assert_eq!((out.truncated, out.tools.len()), (Some(true), MAX_ELEMENTS));
 
@@ -389,7 +306,7 @@ async fn a_reading_stops_at_its_limits_and_says_so() {
         }
     })
     .await;
-    let out = heavy.read().await;
+    let out = read(&heavy).await;
     assert_eq!((out.truncated, out.tools.len()), (Some(true), 3));
     assert!(serde_json::to_vec(&out).unwrap().len() < 5 << 20);
 
@@ -399,7 +316,7 @@ async fn a_reading_stops_at_its_limits_and_says_so() {
         _ => result(r, json!({"tools": [], "x": "x".repeat(9 << 20)})),
     })
     .await;
-    let (code, message) = failure(&huge.read().await);
+    let (code, message) = failure(&read(&huge).await);
     assert_eq!(code, ErrorCode::UnexpectedResponse);
     assert!(message.contains("8 MiB"), "{message}");
 }

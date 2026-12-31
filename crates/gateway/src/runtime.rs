@@ -8,7 +8,7 @@ use std::sync::Arc;
 use async_trait::async_trait;
 
 use lgw_adapter_bifrost::{BifrostAdapter, BifrostConfig};
-use lgw_adapter_common::{CONNECT_ERROR, EGRESS_DENIED};
+use lgw_adapter_common::{CONNECT_ERROR, EGRESS_DENIED, HttpClients};
 use lgw_adapter_openai_compatible::OpenAiCompatibleAdapter;
 use lgw_canonical::{
     CanonicalError, CanonicalRequest, CanonicalResponse, ConstraintMode, DeploymentFamily, Dialect,
@@ -17,8 +17,9 @@ use lgw_canonical::{
 };
 use lgw_config::secrets::NodeKey;
 use lgw_config::{AdapterKind, FallbackOn, LogicalModel, ProviderFamily, RouteTarget, Snapshot};
-use lgw_egress::{AllowEntry, Rules};
-use lgw_policy::{Engine, EngineError, Principal, RequestContext, Scope};
+use lgw_egress::{AllowEntry, Refusal, Rules};
+use lgw_mcp_client::transport::{Failure, Upstream};
+use lgw_policy::{Engine, EngineError, McpElement, McpTarget, Principal, RequestContext, Scope};
 use lgw_spi::{
     AdapterDescriptor, Candidate, Credential, Deployment, DeploymentHints, EventStream, Health,
     ProviderAdapter, RawRequest, RawResponse, RouteRequest, RoutingStrategy, Timeouts,
@@ -116,20 +117,41 @@ enum SelfHosted {
     PerOrganization(HashMap<String, Arc<OpenAiCompatibleAdapter>>),
 }
 
+fn allowlist(list: &[lgw_config::EgressRule]) -> Arc<[AllowEntry]> {
+    list.iter()
+        .map(|r| AllowEntry {
+            cidr_or_host: r.cidr_or_host.clone(),
+            ports: r.ports.clone(),
+            organization_ids: r.organization_ids.clone(),
+            note: None,
+        })
+        .collect()
+}
+
+/// The HTTP clients towards the MCP servers, one set for each organization that has some: the
+/// egress rules depend on it (ADR-0038). Without rules in the snapshot nothing is allowed
+/// that needs one.
+fn mcp_clients(snapshot: &Snapshot) -> HashMap<String, HttpClients> {
+    let document = &snapshot.document;
+    let list = document.installation.egress_allowlist.as_deref();
+    let allowlist = allowlist(list.unwrap_or_default());
+    let mut clients = HashMap::new();
+    for server in &document.mcp_servers {
+        let org = &server.organization_id;
+        clients.entry(org.clone()).or_insert_with(|| {
+            let rules = Rules::new(allowlist.clone(), org);
+            HttpClients::direct(Some(rules))
+        });
+    }
+    clients
+}
+
 impl SelfHosted {
     fn new(snapshot: &Snapshot) -> Self {
         let Some(list) = &snapshot.document.installation.egress_allowlist else {
             return Self::Unchecked(Arc::new(OpenAiCompatibleAdapter::new()));
         };
-        let allowlist: Arc<[AllowEntry]> = list
-            .iter()
-            .map(|r| AllowEntry {
-                cidr_or_host: r.cidr_or_host.clone(),
-                ports: r.ports.clone(),
-                organization_ids: r.organization_ids.clone(),
-                note: None,
-            })
-            .collect();
+        let allowlist = allowlist(list);
         let adapters = snapshot
             .document
             .providers
@@ -168,8 +190,20 @@ pub struct Runtime {
     /// Access policies of the snapshot, compiled once (ADR-0026).
     policies: Engine,
     /// Provider credentials from the snapshot `secrets`, by provider id (ADR-0032).
-    credentials: HashMap<String, Credential>,
+    credentials: Credentials,
+    /// Clients towards the MCP servers, by organization.
+    mcp_clients: HashMap<String, HttpClients>,
 }
+
+/// The credentials of the snapshot this node could open.
+#[derive(Default)]
+struct Credentials {
+    providers: HashMap<String, Credential>,
+    mcp_servers: HashMap<String, Credential>,
+}
+
+/// Connection timeout towards an MCP server, in milliseconds.
+const MCP_CONNECT_MS: u64 = 5000;
 
 /// Who sends a request and what the access policies can read about it.
 pub struct Gate<'a> {
@@ -228,34 +262,40 @@ fn no_target(message: impl Into<String>, field: Option<&str>) -> CanonicalError 
     }
 }
 
-/// The provider credentials of `snapshot`, opened with the key of this node. A node that
-/// cannot open them still serves the snapshot: the providers that have a credential then
-/// answer `provider_not_configured` ([`Unconfigured`]), and the log says why at every
-/// snapshot (ADR-0032).
-fn credentials(snapshot: &Snapshot, key: Option<&NodeKey>) -> HashMap<String, Credential> {
+/// The credentials of `snapshot`, opened with the key of this node. A node that cannot open
+/// them still serves the snapshot: the providers that have a credential then answer
+/// `provider_not_configured` ([`Unconfigured`]), the MCP servers `server_unavailable`, and
+/// the log says why at every snapshot (ADR-0032).
+fn credentials(snapshot: &Snapshot, key: Option<&NodeKey>) -> Credentials {
     let Some(jwe) = &snapshot.document.secrets else {
-        return HashMap::new();
+        return Credentials::default();
     };
     let Some(key) = key else {
         tracing::error!(
             "the snapshot carries provider credentials but this node has no GATEWAY_NODE_TOKEN \
              to open them: providers with a credential answer provider_not_configured"
         );
-        return HashMap::new();
+        return Credentials::default();
+    };
+    let readable = |secrets: std::collections::BTreeMap<String, _>| {
+        let secrets = secrets.into_iter();
+        secrets
+            .map(|(id, s): (_, lgw_config::secrets::ProviderSecret)| {
+                (id, Credential::new(s.credential))
+            })
+            .collect()
     };
     match jwe.open(key) {
         Ok(opened) => {
-            tracing::info!(node = %opened.kid, providers = opened.content.providers.len(), "provider credentials opened");
-            opened
-                .content
-                .providers
-                .into_iter()
-                .map(|(id, s)| (id, Credential::new(s.credential)))
-                .collect()
+            tracing::info!(node = %opened.kid, providers = opened.content.providers.len(), mcp_servers = opened.content.mcp_servers.len(), "credentials opened");
+            Credentials {
+                providers: readable(opened.content.providers),
+                mcp_servers: readable(opened.content.mcp_servers),
+            }
         }
         Err(e) => {
-            tracing::error!(error = %e, "cannot open the provider credentials of the snapshot: providers with a credential answer provider_not_configured");
-            HashMap::new()
+            tracing::error!(error = %e, "cannot open the provider credentials of the snapshot: providers with a credential answer provider_not_configured, MCP servers server_unavailable");
+            Credentials::default()
         }
     }
 }
@@ -365,6 +405,7 @@ impl Runtime {
             .map(|s| s.base_url.clone());
         Ok(Self {
             self_hosted: SelfHosted::new(&snapshot),
+            mcp_clients: mcp_clients(&snapshot),
             snapshot,
             bifrost: bifrost_url.as_deref().map(bifrost_adapter),
             bifrost_url,
@@ -402,7 +443,7 @@ impl Runtime {
             }
             AdapterKind::Bifrost => self.bifrost.clone()?,
         };
-        let credential = self.credentials.get(&p.id).cloned();
+        let credential = self.credentials.providers.get(&p.id).cloned();
         if p.has_credential && credential.is_none() {
             adapter = Arc::new(Unconfigured {
                 inner: adapter,
@@ -724,6 +765,70 @@ impl Runtime {
                 s.removed = Some(Removal::VectorSpace);
             }
         }
+    }
+
+    /// The access policies that forbid an element of an MCP server at a Unix time; none when
+    /// it is allowed. `name` is the one of the element, or the decoded address that is read.
+    pub fn mcp_forbidden_by(
+        &self,
+        who: Principal<'_>,
+        server: &lgw_mcp::Server,
+        kind: lgw_mcp::Kind,
+        name: &str,
+        unix: i64,
+    ) -> Vec<String> {
+        let element = match kind {
+            lgw_mcp::Kind::Tool => McpElement::Tool(name),
+            lgw_mcp::Kind::Prompt => McpElement::Prompt(name),
+            lgw_mcp::Kind::Resource | lgw_mcp::Kind::ResourceTemplate => McpElement::Resource(name),
+        };
+        let target = McpTarget {
+            server_id: &server.id,
+            server: &server.name,
+            local: server.on_premises,
+            element,
+        };
+        let verdict = self.policies.check_mcp(who, target, unix);
+        for e in &verdict.errors {
+            tracing::warn!(server = %server.id, error = %e, "access policy rule skipped");
+        }
+        match verdict.allowed {
+            true => Vec::new(),
+            false => verdict.policy_ids,
+        }
+    }
+
+    /// An MCP server ready to call: its address with the egress rules of its organization, and
+    /// its credential. The server is never called without the credential it has.
+    pub fn mcp_upstream(&self, server: &lgw_mcp::Server) -> Result<Upstream, Failure> {
+        let credential = self.credentials.mcp_servers.get(&server.id);
+        if server.has_credential && credential.is_none() {
+            let what = "this node cannot read the credential of the server";
+            return Err(Failure::Unexpected(what.into()));
+        }
+        let clients = self.mcp_clients.get(&server.organization_id);
+        let clients = clients.ok_or(Failure::Egress("no egress rules".into()))?;
+        let client =
+            clients
+                .checked(MCP_CONNECT_MS, &server.url)
+                .map_err(|refusal| match refusal {
+                    Refusal::Denied(why) => Failure::Egress(why),
+                    Refusal::Unresolved(_) => Failure::Dns,
+                    Refusal::Invalid(_) => Failure::Unexpected("the address is not valid".into()),
+                })?;
+        let header = server.credential_header.as_deref();
+        Upstream::new(
+            client,
+            &server.url,
+            header,
+            credential.map(Credential::expose),
+        )
+    }
+
+    /// The same for the server with this id, if the snapshot has it.
+    pub fn mcp_upstream_of(&self, id: &str) -> Option<Upstream> {
+        let mut servers = self.snapshot.document.mcp_servers.iter();
+        self.mcp_upstream(servers.find(|s| s.id == id)?).ok()
     }
 
     /// The access policies that forbid the deployment for this request; none when it is

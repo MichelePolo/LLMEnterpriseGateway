@@ -2278,6 +2278,7 @@ dependencies = [
  "lgw-dialect-responses",
  "lgw-egress",
  "lgw-guardrails",
+ "lgw-mcp",
  "lgw-mcp-client",
  "lgw-policy",
  "lgw-provider-probe",
@@ -2334,6 +2335,7 @@ name = "lgw-mcp-client"
 version = "0.16.1"
 dependencies = [
  "axum",
+ "futures",
  "lgw-adapter-common",
  "lgw-config",
  "lgw-egress",

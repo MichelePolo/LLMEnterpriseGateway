@@ -4,7 +4,8 @@
 use std::collections::{BTreeMap, HashMap};
 
 use lgw_mcp::{
-    Answer, Call, Element, Kind, Server, admits, answer, decode, encode, keep, outbound, problem,
+    Answer, Call, Element, Kind, Server, Stop, admits, answer, decode, deliver, encode, keep,
+    legacy_request, outbound, problem,
 };
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -21,6 +22,8 @@ struct Vectors {
     header_values: Vec<HeaderValue>,
     exchanges: Vec<Exchange>,
     outbound: Vec<Sent>,
+    replies: Vec<Reply>,
+    stops: Vec<Stopped>,
 }
 
 #[derive(Deserialize)]
@@ -80,6 +83,24 @@ struct Sent {
 struct Wanted {
     headers: BTreeMap<String, String>,
     body: Value,
+}
+
+#[derive(Deserialize)]
+struct Reply {
+    name: String,
+    server: String,
+    request: Value,
+    reply: Value,
+    delivered: Value,
+}
+
+#[derive(Deserialize)]
+struct Stopped {
+    name: String,
+    request: Value,
+    code: Stop,
+    text: String,
+    delivered: Value,
 }
 
 fn vectors() -> Vectors {
@@ -263,4 +284,66 @@ fn a_refusal_says_which_element_was_hidden() {
         template
     );
     assert_eq!(hidden(fixed, "file:///etc/passwd"), None);
+}
+
+#[test]
+fn what_the_client_receives() {
+    let vectors = vectors();
+    for v in &vectors.replies {
+        let server = &vectors.servers[&v.server];
+        let call = call(server, &v.request);
+        let reply = match v.reply["result"].as_object() {
+            Some(result) => Ok(result.clone()),
+            None => {
+                let error = &v.reply["error"];
+                let message = error["message"].as_str().unwrap().to_string();
+                Err((error["code"].as_i64().unwrap(), message))
+            }
+        };
+        let got = match deliver(server, server.protocol.unwrap(), &call, reply) {
+            Ok(delivery) => call.delivered(delivery),
+            Err(stop) => json!(stop),
+        };
+        assert_eq!(got, v.delivered, "{}", v.name);
+    }
+    for v in &vectors.stops {
+        let call = call(&vectors.servers["github"], &v.request);
+        assert_eq!(call.stopped(v.code, &v.text), v.delivered, "{}", v.name);
+    }
+}
+
+#[test]
+fn an_older_server_gets_the_token_of_the_node() {
+    let vectors = vectors();
+    let body = |meta: Value| {
+        json!({"jsonrpc": "2.0", "id": "a", "method": "tools/call", "params": {
+            "name": "search_issues", "arguments": {"query": "x"}, "other": 1, "_meta": meta}})
+    };
+    let server = &vectors.servers["wiki"];
+    let sent = |meta| legacy_request(&call(server, &body(meta)), 5);
+    let mut params = json!({"name": "search_issues", "arguments": {"query": "x"}});
+    let wanted = |params: &Value| json!({"jsonrpc": "2.0", "id": 5, "method": "tools/call", "params": params});
+    assert_eq!(sent(json!({"traceparent": "x"})), wanted(&params));
+    params["_meta"] = json!({"progressToken": 5});
+    assert_eq!(sent(json!({"progressToken": "mine"})), wanted(&params));
+}
+
+#[test]
+fn progress_comes_back_with_the_token_of_the_client() {
+    let vectors = vectors();
+    let server = &vectors.servers["wiki"];
+    let body = |meta: Value| {
+        json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+            "params": {"name": "search_issues", "_meta": meta}})
+    };
+    let progress = |meta: Value, params: Value| {
+        call(server, &body(meta)).progress(params.as_object().unwrap())
+    };
+    let sent = json!({"progressToken": 1, "progress": 0.5, "total": 2, "message": "m", "_meta": {}, "x": 1});
+    let mine = json!({"progressToken": "mine"});
+    let kept = json!({"progressToken": "mine", "progress": 0.5, "total": 2, "message": "m"});
+    let wanted = json!({"jsonrpc": "2.0", "method": "notifications/progress", "params": kept});
+    assert_eq!(progress(mine.clone(), sent.clone()), Some(wanted));
+    assert_eq!(progress(json!({}), sent), None);
+    assert_eq!(progress(mine, json!({"progress": "half"})), None);
 }

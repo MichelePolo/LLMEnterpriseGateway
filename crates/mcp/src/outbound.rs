@@ -29,7 +29,7 @@ pub fn call_params(call: &Call) -> Map<String, Value> {
 }
 
 /// The capability declared to the server, when questions to the person are possible.
-fn elicitation<'a>(server: &Server, call: &'a Call) -> Option<&'a Value> {
+pub(crate) fn elicitation<'a>(server: &Server, call: &'a Call) -> Option<&'a Value> {
     call.elicitation.as_ref().filter(|_| server.elicitation)
 }
 
@@ -115,4 +115,14 @@ pub fn outbound(server: &Server, call: &Call, version: &str) -> Outbound {
             "params": params,
         }),
     }
+}
+
+/// The request for a server of the older protocol, with an id no other request of the
+/// session has. The version and the session go in the headers.
+pub fn legacy_request(call: &Call, id: u64) -> Value {
+    let mut params = call_params(call);
+    if call.progress_token.is_some() {
+        params.insert("_meta".into(), json!({"progressToken": id}));
+    }
+    json!({"jsonrpc": "2.0", "id": id, "method": call.operation.method(), "params": params})
 }

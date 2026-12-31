@@ -13,6 +13,7 @@ mod embeddings;
 mod faithful;
 mod guardrails;
 mod limits;
+mod mcp;
 mod messages;
 mod metering;
 mod metrics;
@@ -68,6 +69,8 @@ pub struct AppState {
     limiter: Arc<limits::Limiter>,
     /// The key that signs the receipts (ADR-0061).
     receipt_keys: Arc<receipt_key::ReceiptKeys>,
+    /// Sessions and protocols of the MCP servers, which outlive a snapshot.
+    mcp: lgw_mcp_client::Caller,
     /// Set at the first shutdown signal: `/readyz` answers 503 from then on.
     retiring: Arc<AtomicBool>,
 }
@@ -79,6 +82,7 @@ impl AppState {
             metering,
             limiter: Arc::new(limits::Limiter::new()),
             receipt_keys: Arc::default(),
+            mcp: Default::default(),
             retiring: Arc::new(AtomicBool::new(false)),
         }
     }
@@ -91,7 +95,9 @@ impl AppState {
 
     /// Swaps the snapshot in use; requests in flight keep the one they started with.
     pub fn replace(&self, runtime: Runtime) {
-        *self.runtime.write().expect("runtime lock poisoned") = Some(Arc::new(runtime));
+        let runtime = Arc::new(runtime);
+        *self.runtime.write().expect("runtime lock poisoned") = Some(runtime.clone());
+        self.mcp.follow(|id| runtime.mcp_upstream_of(id));
     }
 
     /// The snapshot in use, if any, even past the limit without contact. Cheap: a read
@@ -219,6 +225,7 @@ fn app(state: Arc<AppState>) -> Router {
             )),
         )
         .route("/v1/models/{model}", get(get_model))
+        .route("/mcp/{server}", post(mcp::mcp))
         .layer(DefaultBodyLimit::max(browser::MAX_BODY_BYTES))
         .layer(axum::middleware::from_fn(browser::too_large))
         // Outside the 413 rewrite, so its answer gets the header too.
@@ -515,6 +522,7 @@ async fn main() -> anyhow::Result<()> {
         }
         None => tracing::warn!("no control plane configured: serving the local snapshot file only"),
     }
+    tokio::spawn(mcp::run_sessions(state.clone()));
     let listener = tokio::net::TcpListener::bind(boot.listen).await?;
     tracing::info!(addr = %boot.listen, spi = lgw_spi::SPI_VERSION, "gateway listening");
     let ended = retire::serve(
@@ -525,6 +533,9 @@ async fn main() -> anyhow::Result<()> {
         signals,
     )
     .await?;
+    if ended == retire::Ended::Drained {
+        state.mcp.close().await;
+    }
     // The events of the last requests go to disk; then, unless a second signal asked to
     // stop at once, one last delivery to the control plane.
     state.metering.flush(Duration::from_secs(5)).await;

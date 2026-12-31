@@ -95,6 +95,7 @@ pub async fn anthropic_request_id(req: Request, next: Next) -> Response {
 /// Anthropic, is left as it is.
 pub async fn too_large(req: Request, next: Next) -> Response {
     let anthropic = req.uri().path().starts_with("/v1/messages");
+    let mcp = req.uri().path().starts_with("/mcp/");
     let resp = next.run(req).await;
     let json_body = resp
         .headers()
@@ -105,6 +106,9 @@ pub async fn too_large(req: Request, next: Next) -> Response {
         return resp;
     }
     let request_id = format!("req_{}", uuid::Uuid::now_v7().simple());
+    if mcp {
+        return crate::mcp::too_large(&request_id);
+    }
     let message = "Il corpo della richiesta supera il limite di 32 MiB";
     let body = if anthropic {
         json!({"type": "error", "error": {"type": "request_too_large", "message": message, "code": "request_too_large"}, "request_id": request_id})
