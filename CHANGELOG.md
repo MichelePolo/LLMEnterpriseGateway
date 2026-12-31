@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.14.0](https://github.com/MichelePolo/LLMEnterpriseGateway/compare/v0.13.0...v0.14.0) (2026-12-31)
+
+
+### Novità
+
+* chiavi delle ricevute firmate nel piano di controllo ([#200](https://github.com/MichelePolo/LLMEnterpriseGateway/issues/200)) ([68bd226](https://github.com/MichelePolo/LLMEnterpriseGateway/commit/68bd22619fec9e7b60894d0438adeaf3d1dac3a9))
+* **console:** chiavi delle ricevute firmate e guida d'uso ([#204](https://github.com/MichelePolo/LLMEnterpriseGateway/issues/204)) ([91ba439](https://github.com/MichelePolo/LLMEnterpriseGateway/commit/91ba4390f43df2f1eadc07791bb40d39d82ded19))
+* lgw receipt verify, la verifica delle ricevute firmate ([#203](https://github.com/MichelePolo/LLMEnterpriseGateway/issues/203)) ([664eefa](https://github.com/MichelePolo/LLMEnterpriseGateway/commit/664eefa5be451f7561978eb507bbdca23e39a837))
+* ricevute firmate dal nodo ([#202](https://github.com/MichelePolo/LLMEnterpriseGateway/issues/202)) ([5dfdb4b](https://github.com/MichelePolo/LLMEnterpriseGateway/commit/5dfdb4ba9cc25f390b7843f97344e9964ac13a47))
+
 ## [0.13.0](https://github.com/MichelePolo/LLMEnterpriseGateway/compare/v0.12.0...v0.13.0) (2026-12-30)
 
 
