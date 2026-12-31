@@ -80,3 +80,4 @@ discussione.
 | [0061](0061-ricevute-firmate.md) | Ricevute firmate dal nodo, verificabili fuori dal gateway | Accettato |
 | [0062](0062-ragionamento-leggibile-su-chat-completions.md) | Ragionamento leggibile su Chat Completions, al client e di ritorno al modello | Accettato |
 | [0063](0063-guardrail-sul-contenuto.md) | Guardrail sul contenuto: segnala, tieni in casa, blocca | Accettato |
+| [0064](0064-gateway-mcp.md) | Gateway MCP: server registrati, catalogo approvato | Accettato |
