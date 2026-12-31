@@ -5,7 +5,7 @@
 use serde_json::{Map, Value, json};
 
 /// Version of the output schema, spec/schemas/lgw/0.1.
-pub const SCHEMA_VERSION: &str = "0.1.6";
+pub const SCHEMA_VERSION: &str = "0.1.7";
 /// Version of this `lgw`: the one of the workspace, which release-please moves. The test
 /// of `upgrade` builds two versions from the same sources with `LGW_BUILD_VERSION`.
 pub const LGW_VERSION: &str = match option_env!("LGW_BUILD_VERSION") {
@@ -45,6 +45,7 @@ codes! {
     SecretFileUnreadable = "secret.file_unreadable" => 2,
     SecretFileExposed = "secret.file_exposed" => 2,
     ClientModelUnknown = "client.model_unknown" => 2,
+    ClientMcpServerUnknown = "client.mcp_server_unknown" => 2,
     ApiRequestRefused = "api.request_refused" => 2,
     ApiFieldMissing = "api.field_missing" => 2,
     FieldMissing = "field.missing" => 2,

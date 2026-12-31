@@ -34,8 +34,8 @@ dalla 0.6.0 alla 0.10.0:
 
 In corso la [fase 9](docs/roadmap.md#fase-9-fiducia-e-strumenti): le ricevute firmate,
 verificabili anche fuori dal gateway, e i guardrail, le regole su dati personali, segreti e
-strumenti, ci sono ([guardrails.md](docs/spec/guardrails.md)); segue un gateway per gli
-strumenti MCP.
+strumenti, ci sono ([guardrails.md](docs/spec/guardrails.md)). Il gateway per gli strumenti MCP è
+scritto ([mcp.md](docs/spec/mcp.md)) e aspetta la prova con le CLI vere.
 
 ## Cosa fa
 

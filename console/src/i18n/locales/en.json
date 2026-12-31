@@ -20,7 +20,8 @@
     "observability": "Observability",
     "usage": "Usage",
     "audit": "Audit",
-    "settings": "Installation"
+    "settings": "Installation",
+    "mcpServers": "MCP servers"
   },
   "theme": {
     "label": "Theme",
@@ -651,6 +652,11 @@
         "title": "Models",
         "description": "The logical models the key may use, in a body valid for both OpenAI and Anthropic.",
         "base": "OpenAI clients read them under /v1; Claude Code and the Anthropic SDK start from the gateway URL."
+      },
+      "mcp": {
+        "title": "MCP servers",
+        "description": "Tools, resources and prompts of the registered MCP servers, with the same API key as the models.",
+        "base": "The server address in the MCP client, HTTP transport: replace {server} with the name of the server."
       }
     },
     "operation": {
@@ -678,7 +684,8 @@
       "anthropic-sdk": "Anthropic SDK",
       "keys-and-limits": "Models, keys and limits",
       "constraints": "Constraints, receipt and dry run",
-      "signed-receipts": "Signed receipts"
+      "signed-receipts": "Signed receipts",
+      "mcp-servers": "MCP servers"
     },
     "alert": {
       "note": "Note",
@@ -711,7 +718,8 @@
       "success": "Succeeded",
       "denied": "Denied",
       "failed": "Failed"
-    }
+    },
+    "details": "Details"
   },
   "settings": {
     "description": "Installation-wide settings, reserved to the installation administrator.",
@@ -986,7 +994,14 @@
       "parameter_locked": "The organization locked this parameter for the levels below.",
       "policy_invalid": "The rules do not compile against the gateway Cedar schema: fix the errors shown.",
       "guardrail_invalid": "A rule is not valid: fix the errors shown.",
-      "chat_disabled": "The console chat is turned off for this organization."
+      "chat_disabled": "The console chat is turned off for this organization.",
+      "mcp_server_name_taken": "An MCP server with this name already exists.",
+      "mcp_server_limit": "The organization already has the maximum of 50 MCP servers.",
+      "mcp_definition_changed": "The server changed a definition after you saw it. Read it again before approving it.",
+      "mcp_element_not_approvable": "An element cannot be approved: it is gone or its definition has a problem.",
+      "mcp_catalog_too_large": "Too many approved elements: at most 200 per server and 512 KiB of definitions.",
+      "mcp_server_changed": "The address or the credential changed during the reading. Read the catalog again.",
+      "credential_header_not_allowed": "This header is reserved to the protocol or the transport: choose another one."
     }
   },
   "placeholder": {
@@ -1014,7 +1029,8 @@
     "identity_provider": "identity provider",
     "invitation": "invitation",
     "session": "session",
-    "access_policy": "access policy"
+    "access_policy": "access policy",
+    "mcp_server": "MCP server"
   },
   "access": {
     "description": "Who can sign in to the organization's console and with which roles: identity providers, members and invitations.",
@@ -1186,7 +1202,12 @@
     "open": "Open trace {{number}} in Jaeger",
     "metrics": "Metrics",
     "fallback": "Fallback",
-    "signedReceipt": "Copy the signed receipt"
+    "signedReceipt": "Copy the signed receipt",
+    "show": {
+      "label": "What to show",
+      "models": "Model requests",
+      "mcp": "MCP calls"
+    }
   },
   "usage": {
     "description": "Requests, tokens and costs recorded by the node metering, by organization, project, key and model.",
@@ -1565,7 +1586,9 @@
       "noStreaming": "No streaming for the project",
       "officeHours": "Remote models during office hours only",
       "maxTokens": "Cap on output tokens",
-      "localLogprobs": "Logprobs only toward local models"
+      "localLogprobs": "Logprobs only toward local models",
+      "mcpTool": "Forbid an MCP tool to the project",
+      "mcpRemote": "No tool of MCP servers hosted elsewhere"
     },
     "editor": {
       "createTitle": "New policy",
@@ -1575,7 +1598,12 @@
       "checking": "Checking…",
       "valid_one": "Valid: {{count}} rule",
       "valid_other": "Valid: {{count}} rules",
-      "at": "Line {{line}}, column {{column}}:"
+      "at": "Line {{line}}, column {{column}}:",
+      "appliesTo": {
+        "models": "Applies to models, not to MCP servers",
+        "mcp": "Applies to MCP servers, not to models",
+        "both": "Applies to models and to MCP servers"
+      }
     },
     "test": {
       "title": "Test",
@@ -1721,5 +1749,207 @@
     },
     "missing": "The chat calls the gateway at that address.",
     "modelsFailed": "Could not read the models from the gateway."
+  },
+  "mcp": {
+    "description": "MCP servers that clients reach through the gateway, with the credential kept here. A client sees only the elements you approve.",
+    "add": "Add server",
+    "deleted": "MCP server deleted",
+    "deleteTitle": "Delete {{name}}?",
+    "deleteDescription": "The server, its credential and its approvals are deleted. Clients stop seeing it as soon as the nodes receive the new configuration.",
+    "empty": {
+      "title": "No MCP servers",
+      "description": "Add a server that speaks MCP over HTTP. Then read its catalog and approve what clients may use."
+    },
+    "adminOnly": {
+      "title": "Administrators only",
+      "description": "MCP servers can be seen and changed only with the organization administrator role."
+    },
+    "field": {
+      "name": "Name",
+      "url": "Server address",
+      "clientUrl": "Address for clients",
+      "credential": "Credential",
+      "credentialHeader": "Credential header",
+      "onPremises": "Where the server runs",
+      "projects": "Projects",
+      "elements": "Elements",
+      "lastRead": "Last reading",
+      "status": "Status",
+      "timeout": "Longest duration of a call",
+      "elicitation": "The server may ask the person questions",
+      "enabled": "Enabled",
+      "protocol": "Protocol",
+      "software": "Introduces itself as"
+    },
+    "projects": {
+      "all": "All projects",
+      "none": "No project",
+      "count_one": "{{count}} project",
+      "count_other": "{{count}} projects",
+      "noneHint": "No project uses this server: for clients it does not exist. Assign it with “Edit”."
+    },
+    "credentialAs": "{{masked}} in {{header}}",
+    "seconds_one": "{{count}} second",
+    "seconds_other": "{{count}} seconds",
+    "form": {
+      "createTitle": "New MCP server",
+      "editTitle": "Edit {{name}}",
+      "description": "The credential is encrypted and never shown again. The client's key never reaches the server.",
+      "nameHint": "Part of the address for clients and of guardrail rules: lowercase letters, digits, - and _, without two _ in a row. It cannot change later.",
+      "nameFixed": "The name cannot change: clients and guardrails use it.",
+      "urlHint": "HTTP address of the MCP endpoint, path included. Private networks must be allowed in Installation.",
+      "onPremisesPlaceholder": "Choose…",
+      "onPremisesHint": "Guardrails and policies treat only a server hosted in house as local.",
+      "credentialHint": "The nodes send it to the server with every call.",
+      "credentialKeep": "Configured (ends with {{last}}). Leave empty to keep it.",
+      "credentialAgain": "You changed the address or the header: the credential is needed again, because it is never sent anywhere else.",
+      "credentialRemove": "Remove the credential",
+      "headerHint": "Empty: Authorization: Bearer. Otherwise the name of the header that carries the credential as it is.",
+      "allProjects": "All projects, future ones included",
+      "pickProjects": "Projects that use the server",
+      "noProjects": "No projects in the organization.",
+      "elicitationHint": "Works only with servers and clients of version 2026-07-28 of the protocol.",
+      "advanced": "Header, duration and questions",
+      "timeout": "Longest duration of a call (seconds)"
+    },
+    "read": {
+      "button": "Read the catalog",
+      "reading": "Reading…",
+      "done": "Catalog read",
+      "never": "Never read",
+      "ok": "Succeeded",
+      "failed": "Failed",
+      "from": {
+        "node": "from a node",
+        "control_plane": "from the control plane"
+      },
+      "failedTitle": "The last reading failed",
+      "failedKeep": "The elements below come from the reading of {{when}}. The approved ones stay in use.",
+      "failedNone": "No reading has ever succeeded.",
+      "session": "The server keeps a session: its state may be lost when a node restarts or when a call reaches another node.",
+      "truncated": "The server declares more elements than a reading takes: you see only some of them.",
+      "error": {
+        "unreachable": "The server does not answer.",
+        "dns_error": "The server name does not resolve.",
+        "tls_error": "The server certificate is not valid.",
+        "unauthorized": "The server refuses the credential.",
+        "not_found": "There is no MCP endpoint at this address.",
+        "timeout": "The server did not answer in time.",
+        "egress_denied": "The egress rules do not allow this address.",
+        "unexpected_response": "The answer does not follow the MCP protocol."
+      }
+    },
+    "state": {
+      "new": "To approve",
+      "approved": "Approved",
+      "changed": "Changed",
+      "missing": "Gone"
+    },
+    "stateCount": {
+      "new_one": "{{count}} to approve",
+      "new_other": "{{count}} to approve",
+      "approved_one": "{{count}} approved",
+      "approved_other": "{{count}} approved",
+      "changed_one": "{{count}} changed",
+      "changed_other": "{{count}} changed",
+      "missing_one": "{{count}} gone",
+      "missing_other": "{{count}} gone"
+    },
+    "kind": {
+      "tool": "Tools",
+      "resource": "Resources",
+      "resource_template": "Address templates",
+      "prompt": "Prompts"
+    },
+    "catalog": {
+      "title": "Catalog",
+      "description": "What the server declares. The server writes the names and texts, and they reach the model: read them before approving.",
+      "neverTitle": "Catalog never read",
+      "neverDescription": "Read the catalog to see the tools, resources and prompts of the server.",
+      "emptyTitle": "The server declares nothing",
+      "emptyDescription": "The last reading found no tools, resources or prompts.",
+      "filter": "Show",
+      "filters": {
+        "all": "All elements",
+        "pending": "To approve or changed",
+        "approved": "Approved",
+        "missing": "Gone"
+      },
+      "noMatch": "No element matches this filter.",
+      "select": "Select {{name}}",
+      "selectAll": "Select all those to approve",
+      "approveSelected_one": "Approve {{count}} selected",
+      "approveSelected_other": "Approve {{count}} selected",
+      "approve": "Approve",
+      "approveChange": "Approve the new definition",
+      "revoke": "Withdraw approval",
+      "approved": "Approval saved",
+      "revoked": "Approval withdrawn",
+      "revokeTitle": "Withdraw the approval of {{name}}?",
+      "revokeDescription": "Clients no longer see it and can no longer call it as soon as the nodes receive the new configuration.",
+      "approvedBy": "Approved {{when}} by {{who}}",
+      "definition": "Definition",
+      "difference": "Differences: − approved, + declared now",
+      "added": "added",
+      "removed": "removed",
+      "changedHint": "Clients still see the approved definition.",
+      "missingHint": "The server no longer declares it. Clients still see the approved definition.",
+      "hidden": "Contains invisible characters, shown as \\u{…}. A server can use them to hide instructions from the reader.",
+      "instructions": "General instructions of the server",
+      "instructionsHint": "The client may give them to the model together with the tools.",
+      "problem": {
+        "invalid_name": "Cannot be approved: the name is not valid.",
+        "invalid_schema": "Cannot be approved: the parameter schema is not valid.",
+        "invalid_parameter_header": "Cannot be approved: a parameter uses a header that is not allowed.",
+        "invalid_uri": "Cannot be approved: the address is not valid.",
+        "unsupported_template": "Cannot be approved: the address template is not supported.",
+        "too_large": "Cannot be approved: the definition is too large.",
+        "duplicate": "Cannot be approved: the server declares it twice."
+      }
+    },
+    "calls": {
+      "empty": "No MCP calls for these filters",
+      "description": "Calls to MCP servers, refused ones included. Arguments and results are never recorded.",
+      "status": "Outcome",
+      "anyStatus": "Any",
+      "outside": "element outside the catalog",
+      "sizes": "{{request}} sent, {{response}} received",
+      "statuses": {
+        "success": "Succeeded",
+        "tool_error": "Tool error",
+        "input_required": "Question to the person",
+        "denied": "Refused",
+        "error": "Server error",
+        "client_aborted": "Interrupted by the client"
+      },
+      "operation": {
+        "call_tool": "tool",
+        "read_resource": "resource",
+        "get_prompt": "prompt"
+      },
+      "code": {
+        "unknown_item": "unknown element",
+        "policy": "forbidden by a policy",
+        "guardrail_blocked": "stopped by a guardrail",
+        "rate_limited": "limit exceeded",
+        "server_unavailable": "server unreachable",
+        "server_unauthorized": "credential refused by the server",
+        "server_invalid_response": "invalid answer from the server",
+        "server_error": "server error",
+        "response_too_large": "answer too large",
+        "input_not_allowed": "question to the person not allowed",
+        "timeout": "timed out"
+      }
+    },
+    "usage": {
+      "title": "Calls to MCP servers",
+      "description": "Counted apart, without a cost.",
+      "server": "Server",
+      "item": "Element",
+      "calls": "Calls",
+      "errors": "Errors",
+      "denied": "Refused",
+      "duration": "Average duration"
+    }
   }
 }

@@ -41,7 +41,7 @@ contratto.
 | `api` | | `<metodo> <percorso>`, `--body-file`, `--secret-in`, `--secret-out`, `--idempotency-key`, `--if-match`, `--field`, `--set` |
 | `uninstall` | con `--purge-data` | `--purge-data`: toglie anche database, backup e segreti |
 | `field` | | `<puntatore>`: legge un documento JSON da stdin e ne stampa un valore ([sotto](#lgw-field)) |
-| `client` | | `<cli>` (`claude-code`, `codex`, `aider`, `opencode`, `pi`), `--key-file`, obbligatoria; `--url`, `--model` (ripetibile), `--default-model`, `--bin-dir`, `--config-dir` ([sotto](#lgw-client)) |
+| `client` | | `<cli>` (`claude-code`, `codex`, `aider`, `opencode`, `pi`), `--key-file`, obbligatoria; `--url`, `--model` (ripetibile), `--default-model`, `--mcp-server` (ripetibile), `--bin-dir`, `--config-dir` ([sotto](#lgw-client)) |
 | `confine` | | `--image` e `--key-file`, obbligatorie; `--url`, `--env` (ripetibile), `--allow` (ripetibile), `--gateway-unavailable`, `--token-file`, `--key-id`, `--admin-url`, `--require-local`, poi `--` e il comando ([sotto](#lgw-confine)) |
 | `diagnose` | | `--since <durata>`, predefinito `1h` ([sotto](#lgw-diagnose)) |
 | `verify` | | `--allow-remote`, `--baseline <file>` ([sotto](#lgw-verify)) |
@@ -347,6 +347,11 @@ token di amministrazione.
   Claude Code e Codex) ricevono il più piccolo fra i modelli scelti: un modello più grande
   compatta prima del necessario, nessuno va oltre il suo contesto. Un modello sotto i 64k
   token di contesto, o senza un contesto noto, dà l'avviso `client.small_context`.
+- **I server MCP.** `--mcp-server <nome>` dà alla CLI un [server MCP](mcp.md) del gateway, con la
+  stessa chiave. Solo per `claude-code` e `codex`: con le altre CLI è `usage.invalid`, prima di ogni richiesta. Il gateway
+  non ha un elenco dei server per le chiavi, quindi il nome lo dice la persona, e `lgw` lo prova
+  con un `initialize`: un server che la chiave non può usare è `client.mcp_server_unknown`, e non
+  si scrive niente. Nella CLI il server ha lo stesso nome. Quelli della persona restano; senza l'opzione, una nuova esecuzione toglie quelli del gateway.
 - **Dove scrive.** Il lanciatore in `--bin-dir`, predefinita `~/.local/bin`; i file della
   CLI in `--config-dir`/`<cli>`, con `--config-dir` predefinita
   `$XDG_CONFIG_HOME/lgw/clients` (`~/.config/lgw/clients`). Le cartelle che crea hanno
@@ -377,15 +382,15 @@ Cosa scrive per ogni CLI ([clients.md](../clients.md) dice con quale versione è
 
 | `<cli>` | Lanciatore | File in `<config-dir>/<cli>/` | Come resta fuori la configurazione della persona | La chiave |
 | --- | --- | --- | --- | --- |
-| `claude-code` | `claude-lgw` | `settings.json`, `home/` | `CLAUDE_CONFIG_DIR` su `home/`, senza login; le impostazioni in `--settings`, che vincono anche su quelle del progetto | `apiKeyHelper`, che legge il file; il lanciatore toglie `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN` e `CLAUDE_CODE_OAUTH_TOKEN`, che la precederebbero |
-| `codex` | `codex-lgw` | nessuno | Provider, modello, contesto e soglia di compattazione con `-c`, sopra il `config.toml` della persona; credenziali effimere (`cli_auth_credentials_store`); statistiche, controllo degli aggiornamenti e ricerca web spenti | Nell'ambiente, `LGW_CLIENT_KEY` per `env_key`: Codex toglie le variabili `*KEY*` ai comandi che esegue |
+| `claude-code` | `claude-lgw` | `settings.json`, `mcp.json`, `home/` | `CLAUDE_CONFIG_DIR` su `home/`, senza login; le impostazioni in `--settings`, che vincono anche su quelle del progetto; i server MCP del gateway con `--mcp-config` | `apiKeyHelper`, che legge il file, e per i server MCP `headersHelper`; il lanciatore toglie `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN` e `CLAUDE_CODE_OAUTH_TOKEN`, che la precederebbero |
+| `codex` | `codex-lgw` | nessuno | Provider, modello, contesto e soglia di compattazione con `-c`, sopra il `config.toml` della persona; credenziali effimere (`cli_auth_credentials_store`); statistiche, controllo degli aggiornamenti e ricerca web spenti; i server MCP del gateway con `-c` | Nell'ambiente, `LGW_CLIENT_KEY` per `env_key` e `bearer_token_env_var`: Codex toglie le variabili `*KEY*` ai comandi che esegue |
 | `aider` | `aider-lgw` | `conf.yml`, `gateway.env`, `model-settings.yml`, `metadata.json` | `--config` con il suo file, che Aider legge insieme a quelli della persona e del progetto; l'indirizzo in `gateway.env` (`--env-file`), che Aider carica dopo i `.env` della persona e del progetto e sopra l'ambiente: in ogni variabile che litellm legge per l'indirizzo (`OPENAI_BASE_URL` prima di `OPENAI_API_BASE`, e `AIDER_OPENAI_API_BASE`), con `USE_LITELLM_PROXY` spento; l'indirizzo anche in `model-settings.yml` (`--model-settings-file`), che Aider legge dopo le model settings della persona e del progetto: `api_base` e `base_url` (che litellm preferisce ad `api_base`) in `aider/extra_params`, che vale per ogni modello sopra i suoi parametri e sopra le variabili d'ambiente; senza uno dei due file il lanciatore non parte; statistiche spente per la sola sessione (`analytics: false`) | Nell'ambiente, `AIDER_OPENAI_API_KEY`: Aider non sa leggerla altrimenti. I comandi proposti dal modello li esegue solo con il consenso della persona; quelli della configurazione di Aider del progetto (`lint-cmd`) e i programmi che avvia (git) ricevono l'ambiente senza chiedere: per questo il lanciatore si ferma davanti alla configurazione di Aider di un progetto ([sotto](#aider-e-i-progetti)) |
 | `opencode` | `opencode-lgw` | `opencode.json` | Il suo file nel formato 1.x in `OPENCODE_CONFIG_CONTENT`, che viene dopo la configurazione della persona e quella del progetto; solo il provider `lgw` abilitato, così un modello scelto altrove fallisce invece di uscire dal gateway; condivisione delle sessioni e aggiornamenti spenti; il modello anche per i compiti minori (`small_model`). Per ogni modello contesto e uscita insieme, o nessuno dei due: senza l'uscita, un quarto del contesto, al massimo 32000 | `{file:...}` nel suo file |
 | `pi` | `pi-lgw` | `models.json`, `settings.json` | `PI_CODING_AGENT_DIR` sulla sua cartella; `PI_OFFLINE`, niente richieste a `pi.dev` all'avvio | `!cat` del file in `models.json` |
 
 Il risultato porta `cli`, `url`, il percorso del `launcher`, la `config_dir` (per Codex,
 che non ha file, `lgw` non la crea), i `models`
-con i loro dati, il `default_model`, i `files` scritti con `changed` per ognuno, `run`
+con i loro dati, il `default_model`, gli `mcp_servers` se chiesti, i `files` scritti con `changed` per ognuno, `run`
 (il comando da lanciare) e `cli_found`.
 
 ### Aider e i progetti
@@ -919,6 +924,7 @@ significato cambia, si crea un codice nuovo.
 | `secret.file_unreadable` | 2 | Un file di `--secret-in` o di un'opzione `-file` non si legge o è vuoto. `details.file` lo nomina |
 | `secret.file_exposed` | 2 | Il file di `--key-file`, o di `--token-file` di `confine`, si legge anche da altri utenti. `details.file` lo nomina |
 | `client.model_unknown` | 2 | Un modello di `--model` o `--default-model` non è fra quelli che la chiave vede, o non sa fare chat. `details.model` lo nomina |
+| `client.mcp_server_unknown` | 2 | Un server di `--mcp-server` non esiste, è spento o non è assegnato al progetto della chiave, o il gateway è precedente ai server MCP. `details.server` lo nomina |
 | `api.request_refused` | 2 | L'Admin API ha risposto con un `4xx`. `details.status` e `details.problem` riportano la risposta |
 | `api.field_missing` | 2 | Il risultato di `lgw api` non ha il campo di `--field`. La richiesta è stata eseguita: `details.status` ne dà lo stato, `details.field` il puntatore |
 | `verify.baseline_invalid` | 2 | Il file di `--baseline` non si legge, o non è un'uscita di `lgw verify`. `details.file` lo nomina |

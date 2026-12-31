@@ -1,7 +1,7 @@
 # Specifica: gateway MCP
 
-**Stato: contratto 0.1 (fase 9.3), in corso: piano di controllo e nodo sono fatti; mancano console,
-guida e `lgw client`**
+**Stato: contratto 0.1 (fase 9.3), implementato: piano di controllo, nodo, console e `lgw client`.
+Manca la prova del criterio di uscita con le CLI vere**
 ([ADR-0064](../adr/0064-gateway-mcp.md),
 [definizioni](../../spec/schemas/mcp/0.1/vectors.schema.json),
 [implementazione di riferimento](../../spec/tools/mcp.py),
@@ -140,6 +140,7 @@ lo stesso file, il gateway non lo sa.
 
 `POST /mcp/{nome}`, con la chiave in `Authorization: Bearer` o `x-api-key`. Il corpo è un solo
 messaggio JSON-RPC, con il [limite degli altri endpoint](inference-api.md#limite-delle-richieste).
+Il Caddy che scrive `lgw` manda ai nodi `/v1/*` e `/mcp/*`; un altro proxy deve fare lo stesso.
 
 | Caso | Risposta |
 | --- | --- |

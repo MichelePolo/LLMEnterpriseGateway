@@ -18,6 +18,7 @@ import { Label } from '@/components/ui/label'
 import { NativeSelect } from '@/components/ui/native-select'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { tokenStore } from '@/auth/token-store'
+import { McpUsage } from '@/pages/mcp/mcp-usage'
 import { NoOrganization } from '@/pages/no-organization'
 import { RecordedPayloads } from '@/pages/payloads'
 
@@ -350,6 +351,7 @@ function Usage({ orgId }: { orgId: string }) {
           }
         </QueryState>
       )}
+      <McpUsage orgId={orgId} projectId={project || undefined} from={range.from} to={range.to} />
       {isPayloadReader && <RecordedPayloads orgId={orgId} projectId={project || undefined} from={range.from} to={range.to} />}
       <p className="text-muted-foreground text-xs">{t('usage.utcNote')}</p>
     </>

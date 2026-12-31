@@ -336,11 +336,18 @@ fn answers(
     status: u16,
     body: &'static str,
 ) -> (u16, std::thread::JoinHandle<Vec<String>>) {
+    answers_in_order(vec![(status, body); count])
+}
+
+fn answers_in_order(
+    replies: Vec<(u16, &'static str)>,
+) -> (u16, std::thread::JoinHandle<Vec<String>>) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
     let handle = std::thread::spawn(move || {
-        (0..count)
-            .map(|_| {
+        replies
+            .into_iter()
+            .map(|(status, body)| {
                 let (mut stream, _) = listener.accept().unwrap();
                 let mut reader = BufReader::new(stream.try_clone().unwrap());
                 let mut head = String::new();
@@ -1030,6 +1037,102 @@ fn client_checks_key_url_and_models_before_writing_anything() {
     assert_eq!(error(&v), (Some("client.no_models".into()), Some(4)), "{v}");
 
     assert!(!home.join(".local").exists() && !home.join(".config").exists());
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn client_gives_mcp_servers_only_after_trying_them() {
+    const HELLO: &str = r#"{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2025-11-25","capabilities":{"tools":{}},"serverInfo":{"name":"github","version":"0.1"}}}"#;
+    let (dir, key) = person("client-mcp", "claude");
+    let home = dir.join("home");
+    let fakebin = dir.join("fakebin");
+    let path = format!("{}:/usr/bin:/bin", fakebin.display());
+    let k = key.to_str().unwrap().to_string();
+    let attempt = |cli: &str, port: u16, servers: &[&str]| {
+        let url = format!("http://127.0.0.1:{port}");
+        let mut args = vec!["client", cli, "--json", "--key-file", &k, "--url", &url];
+        for s in servers {
+            args.extend_from_slice(&["--mcp-server", s]);
+        }
+        object(&lgw_as(&home, &path, &args))
+    };
+
+    // The other CLIs: refused before any request.
+    for cli in ["aider", "opencode", "pi"] {
+        let v = attempt(cli, 1, &["github"]);
+        assert_eq!(v["error"]["code"], "usage.invalid", "{v}");
+    }
+    // Not there for this key, or a gateway that has never heard of MCP.
+    let (port, _r) = answers_in_order(vec![(200, MODELS), (404, "{}")]);
+    let v = attempt("claude-code", port, &["github"]);
+    assert_eq!(v["error"]["code"], "client.mcp_server_unknown", "{v}");
+    assert_eq!(v["exit_code"], 2);
+    assert_eq!(v["error"]["details"]["server"], "github");
+    // A name that cannot exist never becomes part of an address.
+    let (port, _r) = one_answer(200, MODELS);
+    let v = attempt("codex", port, &["../v1/models"]);
+    assert_eq!(v["error"]["code"], "client.mcp_server_unknown", "{v}");
+    // Something else answering.
+    let (port, _r) = answers_in_order(vec![(200, MODELS), (200, "{}")]);
+    let v = attempt("codex", port, &["github"]);
+    assert_eq!(v["error"]["code"], "client.unreachable", "{v}");
+    assert!(!home.join(".local").exists() && !home.join(".config").exists());
+
+    // Named twice, tried and written once.
+    let (port, requests) = answers_in_order(vec![(200, MODELS), (200, HELLO)]);
+    let v = attempt("claude-code", port, &["github", "github"]);
+    assert_eq!(v["ok"], true, "{v}");
+    assert_eq!(v["result"]["mcp_servers"], json!(["github"]));
+    let tried = requests.join().unwrap().remove(1);
+    assert!(tried.starts_with("POST /mcp/github "), "{tried}");
+    assert!(tried.contains(r#""method":"initialize""#), "{tried}");
+    let folder = PathBuf::from(v["result"]["config_dir"].as_str().unwrap());
+    let text = std::fs::read_to_string(folder.join("mcp.json")).unwrap();
+    assert!(!text.contains(FAKE_KEY));
+
+    // What Claude Code would run for the headers gives the key as it is in the file.
+    let mcp: Value = serde_json::from_str(&text).unwrap();
+    let helper = mcp["mcpServers"]["github"]["headersHelper"]
+        .as_str()
+        .unwrap();
+    let out = Command::new("/bin/sh")
+        .args(["-c", helper])
+        .output()
+        .unwrap();
+    assert_eq!(
+        serde_json::from_slice::<Value>(&out.stdout).unwrap(),
+        json!({"Authorization": format!("Bearer {FAKE_KEY}")})
+    );
+    let seen = dir.join("seen");
+    let run = Command::new(v["result"]["launcher"].as_str().unwrap())
+        .args(["-p", "hello"])
+        .env("PATH", &path)
+        .env("HOME", &home)
+        .env("LGW_TEST_SEEN", &seen)
+        .output()
+        .unwrap();
+    assert!(run.status.success());
+    let seen = std::fs::read_to_string(&seen).unwrap();
+    let start = format!(
+        "ARGS\n--mcp-config\n{}\n--settings\n",
+        folder.join("mcp.json").display()
+    );
+    assert!(seen.starts_with(&start), "{seen}");
+
+    // Without the option the servers go away.
+    let (port, _r) = one_answer(200, MODELS);
+    let v = attempt("claude-code", port, &[]);
+    assert_eq!(
+        (&v["ok"], &v["changed"]),
+        (&json!(true), &json!(true)),
+        "{v}"
+    );
+    assert!(v["result"].get("mcp_servers").is_none());
+    assert!(
+        !std::fs::read_to_string(folder.join("mcp.json"))
+            .unwrap()
+            .contains("github")
+    );
     std::fs::remove_dir_all(dir).unwrap();
 }
 

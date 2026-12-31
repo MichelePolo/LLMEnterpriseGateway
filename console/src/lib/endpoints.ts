@@ -21,7 +21,7 @@ export type Endpoint = {
   }
 }[InferencePath]
 
-export type UseCaseKey = 'anthropic' | 'responses' | 'chat' | 'embeddings' | 'models'
+export type UseCaseKey = 'anthropic' | 'responses' | 'chat' | 'embeddings' | 'models' | 'mcp'
 
 export interface UseCase {
   key: UseCaseKey
@@ -29,7 +29,7 @@ export interface UseCase {
    * What the client is configured with, after the gateway URL: Claude Code and the
    * Anthropic SDK append `/v1/...` themselves, the OpenAI SDK and Codex want it.
    */
-  base: '' | '/v1'
+  base: '' | '/v1' | '/mcp/{server}'
   endpoints: Endpoint[]
   /** The guides that explain how to configure the clients of this use case. */
   guides: DocSlug[]
@@ -71,6 +71,12 @@ export const USE_CASES: UseCase[] = [
       { method: 'get', path: '/v1/models/{model}', operation: 'retrieveModel' },
     ],
     guides: ['keys-and-limits'],
+  },
+  {
+    key: 'mcp',
+    base: '/mcp/{server}',
+    endpoints: [{ method: 'post', path: '/mcp/{server}', operation: 'callMcpServer' }],
+    guides: ['mcp-servers'],
   },
 ]
 

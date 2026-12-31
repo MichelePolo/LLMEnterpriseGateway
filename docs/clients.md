@@ -263,6 +263,10 @@ la persona li vede:
   provider `lgw` e spegne la condivisione: un agente del progetto con un modello di un
   altro provider fallisce (`ProviderModelNotFoundError`) invece di uscire dal gateway. I
   plugin e i server MCP della persona e del progetto restano, come per Codex.
+- `--mcp-server <nome>` dà a Claude Code e a Codex un [server MCP](spec/mcp.md) del gateway.
+  Provato il 2026-12-31 contro un server finto con Claude Code 2.1.358 (`--mcp-config` con
+  `headersHelper`, che legge la chiave dal file) e Codex 0.180.0 (`-c mcp_servers.<nome>`):
+  tutti e due mandano la chiave e leggono l'elenco. Claude Code non cerca un login OAuth.
 - Aider carica i `.env` della home, del repository e della cartella sopra l'ambiente, e poi
   rilegge le opzioni; litellm, sotto Aider, legge `OPENAI_BASE_URL` prima di
   `OPENAI_API_BASE`, quella che Aider imposta. Provato: un `.env` del progetto con

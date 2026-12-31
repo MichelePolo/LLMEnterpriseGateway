@@ -2,6 +2,7 @@ import { useInfiniteQuery } from '@tanstack/react-query'
 import { Activity, ExternalLink, RefreshCw, Search } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Link, useSearchParams } from 'react-router'
 
 import { adminApi, call, type Schemas } from '@/api/client'
 import { useOrganization } from '@/auth/organization'
@@ -17,6 +18,7 @@ import { Label } from '@/components/ui/label'
 import { NativeSelect } from '@/components/ui/native-select'
 import { useFormat } from '@/lib/format'
 import { GuardrailReport } from '@/pages/limits/guardrails'
+import { McpCalls } from '@/pages/mcp/mcp-calls'
 import { NoOrganization } from '@/pages/no-organization'
 
 const JAEGER = 'http://127.0.0.1:26686'
@@ -26,7 +28,31 @@ type Period = keyof typeof periods
 export function ObservabilityPage() {
   const { current } = useOrganization()
   if (!current) return <NoOrganization />
-  return <Requests orgId={current.organization_id} key={current.organization_id} />
+  return <Observability orgId={current.organization_id} key={current.organization_id} />
+}
+
+function Observability({ orgId }: { orgId: string }) {
+  const { t } = useTranslation()
+  const [params] = useSearchParams()
+  const mcp = params.get('show') === 'mcp'
+  return (
+    <div className="grid gap-6">
+      <PageHeader title={t('nav.observability')} description={t('observability.description')} />
+      <nav aria-label={t('observability.show.label')} className="flex flex-wrap gap-2">
+        {(['models', 'mcp'] as const).map((k) => {
+          const active = (k === 'mcp') === mcp
+          return (
+            <Button key={k} asChild size="sm" variant={active ? 'secondary' : 'ghost'}>
+              <Link to={k === 'mcp' ? '?show=mcp' : '?'} aria-current={active ? 'page' : undefined}>
+                {t(`observability.show.${k}`)}
+              </Link>
+            </Button>
+          )
+        })}
+      </nav>
+      {mcp ? <McpCalls orgId={orgId} /> : <Requests orgId={orgId} />}
+    </div>
+  )
 }
 
 function Requests({ orgId }: { orgId: string }) {
@@ -52,11 +78,7 @@ function Requests({ orgId }: { orgId: string }) {
   })
   const local = ['127.0.0.1', 'localhost', '[::1]'].includes(location.hostname)
   return (
-    <div className="grid gap-6">
-      <PageHeader title={t('nav.observability')} description={t('observability.description')}
-        actions={<Button variant="outline" disabled={list.isFetching} onClick={() => setFilter({ ...filter, end: Date.now() })}>
-          <RefreshCw />{t('observability.refresh')}
-        </Button>} />
+    <>
       <form className="flex flex-wrap items-end gap-3" onSubmit={(e) => {
         e.preventDefault()
         setFilter({ period, id: search.trim(), end: Date.now() })
@@ -72,6 +94,9 @@ function Requests({ orgId }: { orgId: string }) {
           <Input id="request-id" type="search" value={search} onChange={(e) => setSearch(e.target.value)} />
         </div>
         <Button type="submit"><Search />{t('observability.apply')}</Button>
+        <Button type="button" variant="outline" disabled={list.isFetching} onClick={() => setFilter({ ...filter, end: Date.now() })}>
+          <RefreshCw />{t('observability.refresh')}
+        </Button>
       </form>
       <QueryState query={list}>
         {({ pages }) => {
@@ -107,7 +132,7 @@ function Requests({ orgId }: { orgId: string }) {
           )
         }}
       </QueryState>
-    </div>
+    </>
   )
 }
 

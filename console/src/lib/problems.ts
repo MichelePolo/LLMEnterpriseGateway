@@ -49,6 +49,13 @@ export const KNOWN_CODES = [
   'last_identity_provider',
   'already_member',
   'invitation_pending',
+  'mcp_server_name_taken',
+  'mcp_server_limit',
+  'mcp_definition_changed',
+  'mcp_element_not_approvable',
+  'mcp_catalog_too_large',
+  'mcp_server_changed',
+  'credential_header_not_allowed',
   'chat_disabled',
   'internal_error',
 ] as const

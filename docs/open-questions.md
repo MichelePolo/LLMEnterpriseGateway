@@ -87,3 +87,14 @@ Domande rimaste dalla [fase 8](roadmap.md#fase-8-verificabilità-fatta), chiusa 
 | `families` basta, o servono anche i provider dell'organizzazione (due provider della stessa famiglia con contratti diversi)? | No | Gli id dei provider sono configurazione dell'organizzazione, le famiglie un elenco del contratto |
 | `lgw confine` con un compose dell'applicazione, oltre a `--image` | No | Molte applicazioni hanno già un compose con database e servizi; il primo passo è un'immagine sola con `--allow` |
 | I tentativi verso indirizzi IP scritti nel codice: la prova li blocca ma non li nomina | No | Per nominarli la sentinella dovrebbe fare da instradatore della rete interna |
+
+## Strumenti (MCP)
+
+Domande rimaste dalla [fase 9.3](roadmap.md#fase-93-gateway-mcp). Le scelte di fondo stanno
+nell'[ADR-0064](adr/0064-gateway-mcp.md):
+
+| Domanda | Blocca | Note |
+| --- | --- | --- |
+| OAuth verso i server MCP: una credenziale per persona, con il suo consenso | No | Oggi un server ha una credenziale sola, statica, per tutta l'organizzazione. I server che accettano solo OAuth non si possono registrare |
+| Ricevuta firmata per una chiamata a uno strumento | No | Oggi la chiamata è nel ledger e in Osservabilità, ma non ha una prova verificabile fuori dal gateway |
+| Un elenco dei server MCP che una chiave può usare, come `GET /v1/models` per i modelli | No | Oggi il nome lo dice l'admin, e `lgw client --mcp-server` lo prova. Un elenco direbbe a ogni chiave quali server esistono per il suo progetto |

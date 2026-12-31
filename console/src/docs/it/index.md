@@ -48,6 +48,12 @@ il successivo. I modelli che una chiave può usare li elenca `GET /v1/models` o 
 [Modelli](/models). Errori, limiti e header di risposta sono in
 [Modelli, chiavi e limiti](/docs/keys-and-limits).
 
+## Strumenti
+
+Un agente può usare anche i server MCP registrati nel gateway, con la stessa chiave: ogni server
+ha il suo indirizzo, `{{gateway_url}}/mcp/<nome>`. Come si configurano i client è in
+[Server MCP](/docs/mcp-servers).
+
 ## Dove vanno i dati
 
 Un'applicazione può dire dove una richiesta può andare (per esempio solo verso modelli

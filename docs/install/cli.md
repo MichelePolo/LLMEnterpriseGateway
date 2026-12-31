@@ -91,6 +91,9 @@ resta nel suo file: il lanciatore la rilegge a ogni avvio, e tu non la apri.
 lgw client "$CLI" --json --key-file ~/lgw-input/key-cli-"$CLI"
 ```
 
+Se la persona vuole anche un server MCP del gateway, con `claude-code` o `codex` aggiungi
+`--mcp-server <nome>`, dopo averlo preparato con [mcp.md](mcp.md).
+
 Senza `--url`, `lgw client` usa l'URL pubblico dell'installazione di `LGW_DIR`. Prende i
 modelli che sanno usare gli strumenti; per sceglierne altri, o il modello di partenza,
 ripeti con `--model` e `--default-model`.

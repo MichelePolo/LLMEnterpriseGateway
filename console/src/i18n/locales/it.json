@@ -20,7 +20,8 @@
     "observability": "Osservabilità",
     "usage": "Consumi",
     "audit": "Audit",
-    "settings": "Installazione"
+    "settings": "Installazione",
+    "mcpServers": "Server MCP"
   },
   "theme": {
     "label": "Tema",
@@ -651,6 +652,11 @@
         "title": "Modelli",
         "description": "I modelli logici che la chiave può usare, in un corpo valido sia per OpenAI sia per Anthropic.",
         "base": "I client OpenAI li leggono sotto /v1; Claude Code e l'SDK Anthropic partono dall'URL del gateway."
+      },
+      "mcp": {
+        "title": "Server MCP",
+        "description": "Strumenti, risorse e prompt dei server MCP registrati, con la stessa chiave API dei modelli.",
+        "base": "L'indirizzo del server nel client MCP, trasporto HTTP: al posto di {server} va il nome del server."
       }
     },
     "operation": {
@@ -678,7 +684,8 @@
       "anthropic-sdk": "SDK Anthropic",
       "keys-and-limits": "Modelli, chiavi e limiti",
       "constraints": "Vincoli, ricevuta e anteprima",
-      "signed-receipts": "Ricevute firmate"
+      "signed-receipts": "Ricevute firmate",
+      "mcp-servers": "Server MCP"
     },
     "alert": {
       "note": "Nota",
@@ -711,7 +718,8 @@
       "success": "Riuscito",
       "denied": "Negato",
       "failed": "Fallito"
-    }
+    },
+    "details": "Dettagli"
   },
   "settings": {
     "description": "Impostazioni di tutta l'installazione, riservate all'amministratore di installazione.",
@@ -986,7 +994,14 @@
       "parameter_locked": "L'organizzazione ha bloccato questo parametro per i livelli sotto.",
       "policy_invalid": "Le regole non compilano con lo schema Cedar del gateway: correggi gli errori indicati.",
       "guardrail_invalid": "Una regola non è valida: correggi gli errori indicati.",
-      "chat_disabled": "La chat della console è spenta per questa organizzazione."
+      "chat_disabled": "La chat della console è spenta per questa organizzazione.",
+      "mcp_server_name_taken": "Esiste già un server MCP con questo nome.",
+      "mcp_server_limit": "L'organizzazione ha già il massimo di 50 server MCP.",
+      "mcp_definition_changed": "Il server ha cambiato una definizione dopo che l'hai vista. Rileggila prima di approvarla.",
+      "mcp_element_not_approvable": "Un elemento non si può approvare: non c'è più o la sua definizione ha un problema.",
+      "mcp_catalog_too_large": "Troppi elementi approvati: al massimo 200 per server e 512 KiB di definizioni.",
+      "mcp_server_changed": "Indirizzo o credenziale sono cambiati durante la lettura. Leggi di nuovo il catalogo.",
+      "credential_header_not_allowed": "Questo header è riservato al protocollo o al trasporto: scegline un altro."
     }
   },
   "placeholder": {
@@ -1014,7 +1029,8 @@
     "identity_provider": "identity provider",
     "invitation": "invito",
     "session": "sessione",
-    "access_policy": "policy di accesso"
+    "access_policy": "policy di accesso",
+    "mcp_server": "server MCP"
   },
   "access": {
     "description": "Chi entra nella console dell'organizzazione e con quali ruoli: identity provider, membri e inviti.",
@@ -1186,7 +1202,12 @@
     "open": "Apri traccia {{number}} in Jaeger",
     "metrics": "Metriche",
     "fallback": "Fallback",
-    "signedReceipt": "Copia la ricevuta firmata"
+    "signedReceipt": "Copia la ricevuta firmata",
+    "show": {
+      "label": "Che cosa mostrare",
+      "models": "Richieste ai modelli",
+      "mcp": "Chiamate MCP"
+    }
   },
   "usage": {
     "description": "Richieste, token e costi registrati dal metering dei nodi, per organizzazione, progetto, chiave e modello.",
@@ -1565,7 +1586,9 @@
       "noStreaming": "Niente streaming per il progetto",
       "officeHours": "Modelli remoti solo in orario d'ufficio",
       "maxTokens": "Limite ai token in uscita",
-      "localLogprobs": "I logprobs solo verso i modelli locali"
+      "localLogprobs": "I logprobs solo verso i modelli locali",
+      "mcpTool": "Vieta uno strumento MCP al progetto",
+      "mcpRemote": "Nessuno strumento dei server MCP fuori casa"
     },
     "editor": {
       "createTitle": "Nuova policy",
@@ -1575,7 +1598,12 @@
       "checking": "Controllo in corso…",
       "valid_one": "Valida: {{count}} regola",
       "valid_other": "Valida: {{count}} regole",
-      "at": "Riga {{line}}, colonna {{column}}:"
+      "at": "Riga {{line}}, colonna {{column}}:",
+      "appliesTo": {
+        "models": "Vale per i modelli, non per i server MCP",
+        "mcp": "Vale per i server MCP, non per i modelli",
+        "both": "Vale per i modelli e per i server MCP"
+      }
     },
     "test": {
       "title": "Prova",
@@ -1721,5 +1749,207 @@
     },
     "missing": "La chat chiama il gateway a quell'indirizzo.",
     "modelsFailed": "Impossibile leggere i modelli dal gateway."
+  },
+  "mcp": {
+    "description": "Server MCP che i client raggiungono attraverso il gateway, con la credenziale tenuta qui. Un client vede solo gli elementi che approvi.",
+    "add": "Aggiungi server",
+    "deleted": "Server MCP eliminato",
+    "deleteTitle": "Eliminare {{name}}?",
+    "deleteDescription": "Il server, la sua credenziale e le approvazioni vengono eliminati. I client smettono di vederlo appena i nodi ricevono la nuova configurazione.",
+    "empty": {
+      "title": "Nessun server MCP",
+      "description": "Aggiungi un server che parla MCP su HTTP. Poi leggi il suo catalogo e approva che cosa i client possono usare."
+    },
+    "adminOnly": {
+      "title": "Riservato agli amministratori",
+      "description": "I server MCP si vedono e si modificano solo con il ruolo di amministratore dell'organizzazione."
+    },
+    "field": {
+      "name": "Nome",
+      "url": "Indirizzo del server",
+      "clientUrl": "Indirizzo per i client",
+      "credential": "Credenziale",
+      "credentialHeader": "Header della credenziale",
+      "onPremises": "Dove gira il server",
+      "projects": "Progetti",
+      "elements": "Elementi",
+      "lastRead": "Ultima lettura",
+      "status": "Stato",
+      "timeout": "Durata massima di una chiamata",
+      "elicitation": "Il server può fare domande alla persona",
+      "enabled": "Attivo",
+      "protocol": "Protocollo",
+      "software": "Si presenta come"
+    },
+    "projects": {
+      "all": "Tutti i progetti",
+      "none": "Nessun progetto",
+      "count_one": "{{count}} progetto",
+      "count_other": "{{count}} progetti",
+      "noneHint": "Nessun progetto usa questo server: per i client non esiste. Assegnalo con «Modifica»."
+    },
+    "credentialAs": "{{masked}} in {{header}}",
+    "seconds_one": "{{count}} secondo",
+    "seconds_other": "{{count}} secondi",
+    "form": {
+      "createTitle": "Nuovo server MCP",
+      "editTitle": "Modifica {{name}}",
+      "description": "La credenziale viene cifrata e non viene più mostrata. Al server non arriva mai la chiave del client.",
+      "nameHint": "Fa parte dell'indirizzo per i client e delle regole dei guardrail: minuscole, cifre, - e _, senza due _ di fila. Poi non si cambia.",
+      "nameFixed": "Il nome non si cambia: è nell'indirizzo dei client e nei guardrail.",
+      "urlHint": "Indirizzo HTTP dell'endpoint MCP, completo del percorso. Le reti private vanno consentite in Installazione.",
+      "onPremisesPlaceholder": "Scegli…",
+      "onPremisesHint": "Guardrail e policy trattano come locale solo un server in casa.",
+      "credentialHint": "I nodi la mandano al server a ogni chiamata.",
+      "credentialKeep": "Configurata (termina con {{last}}). Lascia vuoto per non cambiarla.",
+      "credentialAgain": "Hai cambiato indirizzo o header: serve di nuovo la credenziale, perché non viene mai spedita altrove.",
+      "credentialRemove": "Togli la credenziale",
+      "headerHint": "Vuoto: Authorization: Bearer. Altrimenti il nome dell'header che porta la credenziale così com'è.",
+      "allProjects": "Tutti i progetti, anche quelli futuri",
+      "pickProjects": "Progetti che usano il server",
+      "noProjects": "Nessun progetto nell'organizzazione.",
+      "elicitationHint": "Funziona solo con server e client della versione 2026-07-28 del protocollo.",
+      "advanced": "Header, durata e domande",
+      "timeout": "Durata massima di una chiamata (secondi)"
+    },
+    "read": {
+      "button": "Leggi il catalogo",
+      "reading": "Lettura in corso…",
+      "done": "Catalogo letto",
+      "never": "Mai letto",
+      "ok": "Riuscita",
+      "failed": "Fallita",
+      "from": {
+        "node": "da un nodo",
+        "control_plane": "dal piano di controllo"
+      },
+      "failedTitle": "L'ultima lettura non è riuscita",
+      "failedKeep": "Gli elementi qui sotto vengono dalla lettura del {{when}}. Quelli approvati restano in uso.",
+      "failedNone": "Nessuna lettura è mai riuscita.",
+      "session": "Il server tiene una sessione: il suo stato si può perdere quando un nodo riparte o quando la chiamata arriva a un altro nodo.",
+      "truncated": "Il server dichiara più elementi di quanti una lettura ne prenda: ne vedi solo una parte.",
+      "error": {
+        "unreachable": "Il server non risponde.",
+        "dns_error": "Il nome del server non si risolve.",
+        "tls_error": "Il certificato del server non è valido.",
+        "unauthorized": "Il server rifiuta la credenziale.",
+        "not_found": "A questo indirizzo non c'è un endpoint MCP.",
+        "timeout": "Il server non ha risposto in tempo.",
+        "egress_denied": "L'indirizzo non è consentito dalle regole di uscita.",
+        "unexpected_response": "La risposta non segue il protocollo MCP."
+      }
+    },
+    "state": {
+      "new": "Da approvare",
+      "approved": "Approvato",
+      "changed": "Cambiato",
+      "missing": "Sparito"
+    },
+    "stateCount": {
+      "new_one": "{{count}} da approvare",
+      "new_other": "{{count}} da approvare",
+      "approved_one": "{{count}} approvato",
+      "approved_other": "{{count}} approvati",
+      "changed_one": "{{count}} cambiato",
+      "changed_other": "{{count}} cambiati",
+      "missing_one": "{{count}} sparito",
+      "missing_other": "{{count}} spariti"
+    },
+    "kind": {
+      "tool": "Strumenti",
+      "resource": "Risorse",
+      "resource_template": "Modelli di indirizzo",
+      "prompt": "Prompt"
+    },
+    "catalog": {
+      "title": "Catalogo",
+      "description": "Che cosa dichiara il server. I nomi e i testi li scrive il server e arrivano al modello: leggili prima di approvarli.",
+      "neverTitle": "Catalogo mai letto",
+      "neverDescription": "Leggi il catalogo per vedere strumenti, risorse e prompt del server.",
+      "emptyTitle": "Il server non dichiara niente",
+      "emptyDescription": "L'ultima lettura non ha trovato strumenti, risorse o prompt.",
+      "filter": "Mostra",
+      "filters": {
+        "all": "Tutti gli elementi",
+        "pending": "Da approvare o cambiati",
+        "approved": "Approvati",
+        "missing": "Spariti"
+      },
+      "noMatch": "Nessun elemento con questo filtro.",
+      "select": "Seleziona {{name}}",
+      "selectAll": "Seleziona tutti quelli da approvare",
+      "approveSelected_one": "Approva {{count}} selezionato",
+      "approveSelected_other": "Approva {{count}} selezionati",
+      "approve": "Approva",
+      "approveChange": "Approva la nuova definizione",
+      "revoke": "Ritira l'approvazione",
+      "approved": "Approvazione salvata",
+      "revoked": "Approvazione ritirata",
+      "revokeTitle": "Ritirare l'approvazione di {{name}}?",
+      "revokeDescription": "I client non lo vedono più e non possono più chiamarlo appena i nodi ricevono la nuova configurazione.",
+      "approvedBy": "Approvato {{when}} da {{who}}",
+      "definition": "Definizione",
+      "difference": "Differenze: − approvata, + dichiarata ora",
+      "added": "aggiunta",
+      "removed": "tolta",
+      "changedHint": "I client vedono ancora la definizione approvata.",
+      "missingHint": "Il server non lo dichiara più. I client vedono ancora la definizione approvata.",
+      "hidden": "Contiene caratteri invisibili, mostrati come \\u{…}. Un server può usarli per nascondere istruzioni al lettore.",
+      "instructions": "Istruzioni generali del server",
+      "instructionsHint": "Il client le può dare al modello insieme agli strumenti.",
+      "problem": {
+        "invalid_name": "Non si può approvare: il nome non è valido.",
+        "invalid_schema": "Non si può approvare: lo schema dei parametri non è valido.",
+        "invalid_parameter_header": "Non si può approvare: un parametro usa un header non ammesso.",
+        "invalid_uri": "Non si può approvare: l'indirizzo non è valido.",
+        "unsupported_template": "Non si può approvare: il modello di indirizzo non è supportato.",
+        "too_large": "Non si può approvare: la definizione è troppo grande.",
+        "duplicate": "Non si può approvare: il server lo dichiara due volte."
+      }
+    },
+    "calls": {
+      "empty": "Nessuna chiamata MCP per questi filtri",
+      "description": "Le chiamate ai server MCP, anche quelle rifiutate. Argomenti e risultati non vengono mai registrati.",
+      "status": "Esito",
+      "anyStatus": "Qualunque",
+      "outside": "elemento fuori dal catalogo",
+      "sizes": "{{request}} inviati, {{response}} ricevuti",
+      "statuses": {
+        "success": "Riuscita",
+        "tool_error": "Errore dello strumento",
+        "input_required": "Domanda alla persona",
+        "denied": "Rifiutata",
+        "error": "Errore del server",
+        "client_aborted": "Interrotta dal client"
+      },
+      "operation": {
+        "call_tool": "strumento",
+        "read_resource": "risorsa",
+        "get_prompt": "prompt"
+      },
+      "code": {
+        "unknown_item": "elemento sconosciuto",
+        "policy": "vietata da una policy",
+        "guardrail_blocked": "fermata da un guardrail",
+        "rate_limited": "limite superato",
+        "server_unavailable": "server non raggiungibile",
+        "server_unauthorized": "credenziale rifiutata dal server",
+        "server_invalid_response": "risposta non valida del server",
+        "server_error": "errore del server",
+        "response_too_large": "risposta troppo grande",
+        "input_not_allowed": "domanda alla persona non consentita",
+        "timeout": "tempo scaduto"
+      }
+    },
+    "usage": {
+      "title": "Chiamate ai server MCP",
+      "description": "Contate a parte, senza costo.",
+      "server": "Server",
+      "item": "Elemento",
+      "calls": "Chiamate",
+      "errors": "Errori",
+      "denied": "Rifiutate",
+      "duration": "Durata media"
+    }
   }
 }

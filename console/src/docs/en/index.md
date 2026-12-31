@@ -47,6 +47,12 @@ model: the gateway routes it to one of its deployments and, when one fails, to t
 The models a key may use are listed by `GET /v1/models` and on the [Models](/models) page.
 Errors, limits and response headers are in [Models, keys and limits](/docs/keys-and-limits).
 
+## Tools
+
+An agent can also use the MCP servers registered in the gateway, with the same key: each server
+has its own address, `{{gateway_url}}/mcp/<name>`. How to configure the clients is in
+[MCP servers](/docs/mcp-servers).
+
 ## Where the data goes
 
 An application can say where a request may go (for example only to models hosted on
