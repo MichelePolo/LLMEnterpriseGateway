@@ -13,14 +13,14 @@ use sqlx::Row;
 use sqlx::postgres::PgRow;
 use time::{Duration, OffsetDateTime};
 
-use crate::api::usage::scope;
+use crate::api::usage::{scope, window};
 use crate::auth::Principal;
 use crate::error::{ApiError, ApiResult};
 use crate::http::{PageParams, page, parse_ts, ts};
 use crate::state::AppState;
 
 /// The widest window between `from` and `to`.
-const MAX_RANGE: Duration = Duration::days(31);
+pub(crate) const MAX_RANGE: Duration = Duration::days(31);
 
 #[derive(Debug, Deserialize)]
 pub struct ReceiptQuery {
@@ -133,24 +133,23 @@ fn attempts(details: Option<&Value>) -> Value {
     Value::Array(list)
 }
 
+/// The position of the last item of a page of events: its time and event id, unique.
+pub(crate) fn after_event(page: &PageParams) -> ApiResult<Option<(OffsetDateTime, String)>> {
+    let Some(cursor) = page.after()? else {
+        return Ok(None);
+    };
+    let (t, id) = cursor
+        .split_once('|')
+        .ok_or_else(|| ApiError::validation("/cursor", "invalid cursor"))?;
+    Ok(Some((parse_ts("/cursor", t)?, id.to_string())))
+}
+
 pub async fn list(
     State(state): State<Arc<AppState>>,
     who: Principal,
     Query(q): Query<ReceiptQuery>,
 ) -> ApiResult<Response> {
-    let from = parse_ts(
-        "/from",
-        q.from
-            .as_deref()
-            .ok_or_else(|| ApiError::validation("/from", "required"))?,
-    )?;
-    let to = match q.to.as_deref() {
-        Some(t) => parse_ts("/to", t)?,
-        None => OffsetDateTime::now_utc(),
-    };
-    if to <= from {
-        return Err(ApiError::validation("/to", "must be after from"));
-    }
+    let (from, to) = window(q.from.as_deref(), q.to.as_deref())?;
     if to - from > MAX_RANGE {
         return Err(ApiError::unprocessable(
             "range_too_large",
@@ -167,16 +166,7 @@ pub async fn list(
         Some(_) => return Err(ApiError::validation("/local", "true or false")),
     };
     let limit = q.page.limit()?;
-    // The cursor holds the position of the last item: its time and event id, unique.
-    let after = match q.page.after()? {
-        None => None,
-        Some(c) => {
-            let (t, id) = c
-                .split_once('|')
-                .ok_or_else(|| ApiError::validation("/cursor", "invalid cursor"))?;
-            Some((parse_ts("/cursor", t)?, id.to_string()))
-        }
-    };
+    let after = after_event(&q.page)?;
     let scope = scope(
         &state,
         &who,

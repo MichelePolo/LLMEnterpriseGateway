@@ -20,6 +20,8 @@ pub struct Event<'a> {
     pub version_before: Option<i64>,
     pub version_after: Option<i64>,
     pub reason: Option<&'a str>,
+    /// Facts that no other field can say, as the contract lists them.
+    pub details: Option<&'a Value>,
 }
 
 impl<'a> Event<'a> {
@@ -34,6 +36,7 @@ impl<'a> Event<'a> {
             version_before: None,
             version_after: None,
             reason: None,
+            details: None,
         }
     }
 
@@ -54,6 +57,11 @@ impl<'a> Event<'a> {
 
     pub fn reason(mut self, reason: Option<&'a str>) -> Self {
         self.reason = reason;
+        self
+    }
+
+    pub fn details(mut self, details: &'a Value) -> Self {
+        self.details = Some(details);
         self
     }
 
@@ -87,8 +95,8 @@ pub async fn write_with_meta(
     sqlx::query(
         "INSERT INTO audit_events (id, organization_id, project_id, actor, action, resource_type,
             resource_id, outcome, source_ip, user_agent, request_id, config_version_before,
-            config_version_after, reason)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)",
+            config_version_after, reason, details)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)",
     )
     .bind(new_id("aud"))
     .bind(e.organization_id)
@@ -104,6 +112,7 @@ pub async fn write_with_meta(
     .bind(e.version_before)
     .bind(e.version_after)
     .bind(e.reason)
+    .bind(e.details)
     .execute(conn)
     .await?;
     Ok(())

@@ -284,5 +284,5 @@ del dialetto. Senza redazione, uno stream che non si ricompone si salva come tes
 
 Descritto in [security.md](security.md#audit). Non passa dal buffer degli eventi: lo
 scrive il piano di controllo in PostgreSQL, nella stessa transazione della modifica. Fa
-eccezione `inference.denied`, il rifiuto di una policy sul nodo, che il piano di controllo
-ricava dagli eventi di consumo quando arrivano. Non ha ancora una retention: le voci restano.
+eccezione il rifiuto di una policy sul nodo, `inference.denied` per i modelli e `mcp.denied` per
+i server MCP, che il piano di controllo ricava dagli eventi quando arrivano. Non ha ancora una retention: le voci restano.

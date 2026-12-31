@@ -31,7 +31,7 @@ Risorsa `/organizations/{org}/mcp-servers` dell'Admin API
 | Campo | Regola |
 | --- | --- |
 | `name` | `^[a-z0-9]([a-z0-9_-]{0,61}[a-z0-9])?$`, senza `__`, unico nell'organizzazione. Non si cambia: sta negli indirizzi dei client e nelle regole dei guardrail |
-| `url` | `http` o `https`, dentro le [regole di uscita](../adr/0038-controlli-di-rete-a-ogni-connessione.md). Cambiarlo richiede di riscrivere la credenziale |
+| `url` | `http` o `https`, dentro le [regole di uscita](../adr/0038-controlli-di-rete-a-ogni-connessione.md). Senza frammento, utente e password. Un segreto nella query si vede: va in `credential`. Cambiarlo richiede di riscrivere la credenziale |
 | `credential`, `credential_header` | Senza header parte come `Authorization: Bearer`; con un header, il valore così com'è. Non sono ammessi `Host`, `Cookie`, `Connection`, gli header `Content-*`, `Accept*`, `Mcp-*` e quelli di trasporto |
 | `on_premises` | Il server è in casa. Obbligatorio: nessun valore di partenza |
 | `all_projects`, `project_ids` | Chi lo usa. All'inizio nessuno |
@@ -55,7 +55,9 @@ comprese, perché l'admin deve vedere tutto quello che poi arriva al modello.
 | `tool` | `name`, `title`, `description`, `inputSchema`, `outputSchema`, `annotations` |
 | `resource` | `uri`, `name`, `title`, `description`, `mimeType`, `size`, `annotations` |
 | `resource_template` | `uriTemplate`, `name`, `title`, `description`, `mimeType`, `annotations` |
-| `prompt` | `name`, `title`, `description`, `arguments` |
+| `prompt` | `name`, `title`, `description`, `arguments` (di ognuno `name`, `title`, `description`, `required`) |
+
+Si scarta anche un campo facoltativo del tipo sbagliato, e un argomento senza nome.
 
 La **chiave** di un elemento è il suo `name`, `uri` o `uriTemplate`.
 
@@ -72,12 +74,12 @@ uscire l'elemento dagli elenchi al prossimo snapshot.
 
 | `problem` | Motivo |
 | --- | --- |
-| `invalid_name` | Nome di strumento o prompt fuori da `^[A-Za-z0-9_.-]{1,128}$` |
+| `invalid_name` | Nome di strumento o prompt fuori da `^[A-Za-z0-9_.-]{1,128}$`; risorsa o modello senza nome |
 | `invalid_schema` | `inputSchema` non è uno schema di tipo `object` |
 | `invalid_parameter_header` | Un `x-mcp-header` che non segue le regole della specifica |
 | `invalid_uri` | Indirizzo senza schema, con spazi o caratteri di controllo, codificato male o due volte, o oltre 2048 caratteri |
 | `unsupported_template` | Modello con operatori diversi da `{x}` e `{+x}`, con due variabili attaccate, con la stessa variabile due volte o senza uno schema scritto per intero |
-| `too_large` | Definizione oltre 64 KiB |
+| `too_large` | Definizione oltre 64 KiB, o con più di 64 livelli annidati |
 | `duplicate` | Chiave ripetuta nello stesso elenco |
 
 Un server ha al massimo 200 elementi approvati e 512 KiB di definizioni approvate
@@ -292,6 +294,8 @@ producono eventi.
 - `item` c'è solo se l'elemento è nel catalogo approvato: un nome inventato può contenere
   qualunque testo. Per una risorsa letta con un modello è il **modello**.
 - Mai argomenti, risultati, indirizzi letti o messaggi del server.
+- Per ogni policy che ha vietato la chiamata il piano di controllo scrive una voce di audit
+  `mcp.denied`, con la chiave come attore.
 
 Il limite `mcp_calls` conta le chiamate arrivate al passo 4. Non entra in `requests`, e i budget
 non lo guardano.

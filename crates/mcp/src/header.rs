@@ -17,6 +17,30 @@ fn wrapped(value: &str) -> Option<&str> {
     value.strip_prefix(OPEN)?.strip_suffix(CLOSE)
 }
 
+/// Headers of the transport, of the connection and of the protocol, besides those that start
+/// with one of [`RESERVED_PREFIXES`]: a credential in one of them would break the call.
+const RESERVED: [&str; 12] = [
+    "connection",
+    "cookie",
+    "expect",
+    "forwarded",
+    "host",
+    "keep-alive",
+    "last-event-id",
+    "te",
+    "trailer",
+    "transfer-encoding",
+    "upgrade",
+    "user-agent",
+];
+const RESERVED_PREFIXES: [&str; 4] = ["accept", "content-", "mcp-", "proxy-"];
+
+/// Whether the credential of a server may travel in a header of this name.
+pub fn may_carry_credential(header: &str) -> bool {
+    let name = header.to_ascii_lowercase();
+    !RESERVED.contains(&name.as_str()) && !RESERVED_PREFIXES.iter().any(|p| name.starts_with(p))
+}
+
 /// The value as a header carries it: as it is, or in Base64 between `=?base64?` and `?=`.
 pub fn encode(value: &str) -> String {
     let edges = value.starts_with([' ', '\t']) || value.ends_with([' ', '\t']);

@@ -23,6 +23,7 @@ lgw-capability-tests.workspace = true
 lgw-config.workspace = true
 lgw-dialect-chat.workspace = true
 lgw-guardrails.workspace = true
+lgw-mcp.workspace = true
 lgw-policy.workspace = true
 anyhow.workspace = true
 axum.workspace = true

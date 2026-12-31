@@ -6498,7 +6498,7 @@ components:
         actor: {$ref: '#/components/schemas/Actor'}
         action:
           type: string
-          examples: [key.created, key.revoked, provider.updated, payload.read, member.payload_reader_granted, login.succeeded, config.rolled_back, capability_test.launched, deployment.capabilities_applied]
+          examples: [key.created, key.revoked, provider.updated, payload.read, mcp_server.approved, mcp.denied, member.payload_reader_granted, login.succeeded, config.rolled_back, capability_test.launched, deployment.capabilities_applied]
         resource:
           type: object
           required: [type]
@@ -6522,6 +6522,12 @@ components:
           type: [integer, 'null']
         reason:
           type: [string, 'null']
+        details:
+          type: object
+          description: |
+            Facts of the action that the other fields cannot say; absent for most actions.
+            `mcp_server.approved` and `mcp_server.approval_revoked` have `elements` (`kind`,
+            `key` and `digest` of each) and `instructions_digest`.
     AuditEventPage:
       type: object
       required: [data, next_cursor]

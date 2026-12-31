@@ -1,4 +1,4 @@
-//! Provider credentials in the snapshot (ADR-0032, docs/spec/configuration.md, section
+//! Provider and MCP server credentials in the snapshot (ADR-0032, docs/spec/configuration.md, section
 //! «Credenziali dei provider»; reference implementation `spec/tools/snapshot_secrets.py`).
 //!
 //! The credentials travel as one JWE (RFC 7516, general JSON serialization): the content is
@@ -22,7 +22,7 @@ use sha2::Sha256;
 
 /// JSON Schema of the plaintext content, checked after every opening.
 pub const SECRETS_SCHEMA: &str =
-    include_str!("../../../spec/schemas/snapshot/0.12/secrets.schema.json");
+    include_str!("../../../spec/schemas/snapshot/0.13/secrets.schema.json");
 
 /// Longest credential the content schema accepts, in characters.
 pub const MAX_CREDENTIAL_CHARS: usize = 8192;
@@ -111,12 +111,15 @@ pub struct RecipientHeader {
     pub kid: String,
 }
 
-/// The plaintext of `secrets`: the credential of each provider that has one. It lives only in
-/// memory; `Debug` lists the provider ids, never the credentials.
+/// The plaintext of `secrets`: the credential of each provider and MCP server that has one. It
+/// lives only in memory; `Debug` lists the ids, never the credentials.
 #[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SecretsContent {
     pub providers: BTreeMap<String, ProviderSecret>,
+    /// By MCP server id (0.13, ADR-0064).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub mcp_servers: BTreeMap<String, ProviderSecret>,
 }
 
 impl SecretsContent {
@@ -126,17 +129,29 @@ impl SecretsContent {
             .get(provider_id)
             .map(|p| p.credential.as_str())
     }
+
+    /// The credential of an MCP server, if it has one.
+    pub fn mcp_credential(&self, server_id: &str) -> Option<&str> {
+        self.mcp_servers
+            .get(server_id)
+            .map(|s| s.credential.as_str())
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.providers.is_empty() && self.mcp_servers.is_empty()
+    }
 }
 
 impl fmt::Debug for SecretsContent {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("SecretsContent")
             .field("providers", &self.providers.keys().collect::<Vec<_>>())
+            .field("mcp_servers", &self.mcp_servers.keys().collect::<Vec<_>>())
             .finish()
     }
 }
 
-/// The secret of one provider.
+/// The secret of one provider or MCP server.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ProviderSecret {
@@ -319,7 +334,7 @@ impl Jwe {
 mod tests {
     use super::*;
 
-    const FIXTURE: &str = include_str!("../../../spec/fixtures/snapshot/0.12/example.json");
+    const FIXTURE: &str = include_str!("../../../spec/fixtures/snapshot/0.13/example.json");
 
     fn fixture_jwe() -> Jwe {
         let doc: serde_json::Value = serde_json::from_str(FIXTURE).unwrap();
@@ -334,6 +349,7 @@ mod tests {
                     credential: "sk-ant-test".into(),
                 },
             )]),
+            mcp_servers: BTreeMap::new(),
         }
     }
 
@@ -354,6 +370,8 @@ mod tests {
                 opened.content.credential("prv_ollama0001"),
                 Some("fixture-vllm-token-not-a-secret")
             );
+            let server = opened.content.mcp_servers.keys().next().unwrap();
+            assert!(opened.content.mcp_credential(server).is_some());
         }
         let other = jwe.open(&NodeKey::from_token("lgw_node_other"));
         assert!(matches!(other, Err(SecretsError::NotRecipient)));

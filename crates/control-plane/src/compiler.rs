@@ -19,6 +19,8 @@ use time::OffsetDateTime;
 use tokio::sync::watch;
 
 use crate::api::installation::node_key_context;
+use crate::api::mcp_catalog;
+use crate::api::mcp_servers;
 use crate::api::models::ModelInput;
 use crate::api::pricing::PriceEntry;
 use crate::api::providers::{self, Capabilities as AdminCaps};
@@ -43,6 +45,7 @@ struct ItemSchemas {
     price: jsonschema::Validator,
     limit: jsonschema::Validator,
     guardrails: jsonschema::Validator,
+    mcp_server: jsonschema::Validator,
 }
 
 impl ItemSchemas {
@@ -60,6 +63,7 @@ impl ItemSchemas {
             price: item("Price")?,
             limit: item("LimitSet")?,
             guardrails: item("GuardrailSet")?,
+            mcp_server: item("McpServer")?,
         })
     }
 }
@@ -75,7 +79,12 @@ fn fits<T: serde::Serialize>(
         return false;
     };
     strip_nulls(&mut v);
-    match validator.validate(&v) {
+    matches_schema(validator, kind, id, &v)
+}
+
+/// [`fits`] for an item already in JSON.
+fn matches_schema(validator: &jsonschema::Validator, kind: &str, id: &str, item: &Value) -> bool {
+    match validator.validate(item) {
         Ok(()) => true,
         Err(e) => {
             tracing::warn!(kind, id, error = %e, "item left out of the snapshot: it does not match the schema");
@@ -202,6 +211,20 @@ fn strip_nulls(v: &mut Value) {
     }
 }
 
+/// [`strip_nulls`] on a whole snapshot, except the definitions of the MCP servers: a `null`
+/// there belongs to the server's schema, and an administrator approved it.
+fn strip_snapshot_nulls(snapshot: &mut Value) {
+    let Some(members) = snapshot.as_object_mut() else {
+        return;
+    };
+    members.retain(|_, v| !v.is_null());
+    for (name, v) in members {
+        if name != "mcp_servers" {
+            strip_nulls(v);
+        }
+    }
+}
+
 fn snapshot_caps(c: &AdminCaps, family: &str, default_context_window: Option<u32>) -> Capabilities {
     let e = c.effective(family, default_context_window);
     let b = |v: Option<bool>| v.unwrap_or(false);
@@ -227,18 +250,23 @@ fn snapshot_caps(c: &AdminCaps, family: &str, default_context_window: Option<u32
     }
 }
 
-/// The credential of a provider, opened with the master key; `None`, with the reason in the
-/// log, if it cannot travel in the snapshot. Its provider keeps `has_credential`, so nodes
-/// answer `provider_not_configured` rather than call it without its key.
-fn provider_credential(vault: &Vault, id: &str, sealed: &[u8]) -> Option<String> {
-    let Ok(plain) = vault.open(&providers::credential_context(id), sealed) else {
-        tracing::error!(provider = %id, "provider credential does not decrypt: wrong GATEWAY_MASTER_KEY?");
+/// The credential of provider or MCP server `id`, opened with the master key; `None`, with
+/// the reason in the log, if it cannot travel in the snapshot. Its owner keeps
+/// `has_credential`, so nodes refuse rather than call it without its key.
+fn credential(vault: &Vault, context: &str, id: &str, sealed: &[u8]) -> Option<ProviderSecret> {
+    let Ok(plain) = vault.open(context, sealed) else {
+        tracing::error!(id, "credential does not decrypt: wrong GATEWAY_MASTER_KEY?");
         return None;
     };
     match String::from_utf8(plain) {
-        Ok(c) if !c.is_empty() && c.chars().count() <= MAX_CREDENTIAL_CHARS => Some(c),
+        Ok(c) if !c.is_empty() && c.chars().count() <= MAX_CREDENTIAL_CHARS => {
+            Some(ProviderSecret { credential: c })
+        }
         _ => {
-            tracing::error!(provider = %id, "provider credential left out of the snapshot: empty, not UTF-8 or longer than {MAX_CREDENTIAL_CHARS} characters");
+            tracing::error!(
+                id,
+                "credential left out of the snapshot: empty, not UTF-8 or longer than {MAX_CREDENTIAL_CHARS} characters"
+            );
             None
         }
     }
@@ -283,7 +311,7 @@ fn seal_secrets(
     content: &SecretsContent,
     recipients: &[(String, NodeKey)],
 ) -> Option<Jwe> {
-    if content.providers.is_empty() || recipients.is_empty() {
+    if content.is_empty() || recipients.is_empty() {
         return None;
     }
     if let Some(prev) = previous {
@@ -385,10 +413,9 @@ async fn compile(state: &AppState, only_if_changed: bool) -> anyhow::Result<Opti
             on_premises: Some(r.try_get("on_premises")?),
         };
         if fits(&schemas.provider, "provider", &id, &item) {
-            if let Some(c) = sealed.and_then(|s| provider_credential(&state.vault, &id, &s)) {
-                credentials
-                    .providers
-                    .insert(id.clone(), ProviderSecret { credential: c });
+            let context = providers::credential_context(&id);
+            if let Some(c) = sealed.and_then(|s| credential(&state.vault, &context, &id, &s)) {
+                credentials.providers.insert(id.clone(), c);
             }
             providers_out.push(item);
         }
@@ -599,6 +626,23 @@ async fn compile(state: &AppState, only_if_changed: bool) -> anyhow::Result<Opti
         .filter(|g| fits(&schemas.guardrails, "guardrails", &g.id, g))
         .collect::<Vec<_>>();
 
+    let mut mcp_out = Vec::new();
+    for (server, sealed) in mcp_catalog::for_snapshot(&mut tx).await? {
+        let id = server.id.clone();
+        if let Err(e) = egress::check(&settings, &server.organization_id, &server.url).await {
+            tracing::warn!(server = %id, reason = %e.detail, "MCP server left out of the snapshot by the egress rules");
+            continue;
+        }
+        let item = serde_json::to_value(&server)?;
+        if matches_schema(&schemas.mcp_server, "mcp_server", &id, &item) {
+            let context = mcp_servers::credential_context(&id);
+            if let Some(c) = sealed.and_then(|s| credential(&state.vault, &context, &id, &s)) {
+                credentials.mcp_servers.insert(id, c);
+            }
+            mcp_out.push(server);
+        }
+    }
+
     let bifrost = providers_out
         .iter()
         .any(|p| p.adapter == AdapterKind::Bifrost);
@@ -648,12 +692,13 @@ async fn compile(state: &AppState, only_if_changed: bool) -> anyhow::Result<Opti
         limits: limits_out,
         policies: access_policies(&mut tx).await?,
         guardrails: guardrails_out,
+        mcp_servers: mcp_out,
         organizations: organizations(&mut tx).await?,
     };
     // The node refuses a snapshot whose policies do not compile: check here first.
     lgw_policy::Engine::build(&doc.policies)?;
     let mut value = serde_json::to_value(&doc)?;
-    strip_nulls(&mut value);
+    strip_snapshot_nulls(&mut value);
     if only_if_changed && stored.is_some_and(|s| same_content(&s, &value)) {
         return Ok(None);
     }
@@ -826,6 +871,7 @@ mod tests {
                 },
             )]
             .into(),
+            ..Default::default()
         };
         let nodes = |ids: &[&str]| -> Vec<(String, NodeKey)> {
             ids.iter()
