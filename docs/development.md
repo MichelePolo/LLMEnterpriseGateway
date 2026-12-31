@@ -302,6 +302,27 @@ strada e per modo; la tabella dà il più basso e il più alto dei tre giri:
 - **La misura del 2026-12-12.** Dava 0,05 ms a p50 senza streaming, con un altro provider
   finto e senza uno script da ripetere: questi numeri la sostituiscono.
 
+#### Tempi dei guardrail
+
+```bash
+cargo run --release -p lgw-guardrails --example timing    # pochi secondi
+```
+
+[timing.rs](../crates/guardrails/examples/timing.rs) esegue le regole nel processo, senza
+nodo, su documenti e sorgenti di questo repository. Mediana di 200 giri, il 2026-12-31 sul PC
+di sviluppo (il 95° percentile è quasi uguale):
+
+| Che cosa legge | Tutti i riconoscitori | Più 10 espressioni |
+| --- | --- | --- |
+| Una richiesta di 10 KB | 0,02 ms | 0,03 ms |
+| Una richiesta di 100 KB | 0,3 ms | 0,4 ms |
+| Una richiesta di 1 MB | 6 ms | 6,7 ms |
+| Un frammento di stream, con la coda piena | 0,007 ms | 0,018 ms |
+
+Sono meno della stima dell'[ADR-0063](adr/0063-guardrail-sul-contenuto.md#7-quanto-costa).
+Non comprendono la lettura del JSON, che il nodo ripete quando c'è una regola. Un'espressione
+più complessa costa di più, sempre in tempo lineare.
+
 #### Costo della firma
 
 Il nodo firma la ricevuta di ogni risposta

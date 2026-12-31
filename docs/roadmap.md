@@ -16,16 +16,15 @@ lavoro esplorativo dichiarato.
 | 6. MVP | Tutte le funzioni del perimetro del primo rilascio ([vision.md](vision.md#perimetro)), in sei sotto-fasi | Un criterio per sotto-fase (sotto) | Fatto il 2026-12-16 (6.3 provata con Google, 6.4 sul PC il 2026-12-14, 6.5 e 6.6 il 2026-12-16; xAI solo con un provider finto, la prova vera passa alla 7.6) |
 | 7. Primo rilascio | Aggiornamenti senza fermare il traffico, credenziali dall'Admin API, chat nella console, sicurezza, più nodi, pacchetto e guida d'installazione per agenti ([ADR-0030](adr/0030-installazione-eseguibile-da-un-agente.md)), misure finali, configurazione iniziale in locale con Ollama e le CLI di coding ([ADR-0052](adr/0052-configurazione-iniziale-in-locale.md)) | Un criterio per sotto-fase (sotto); il primo rilascio pubblico chiude la fase | Fatto il 2026-12-21 con la 0.5.0, il primo rilascio pubblico. Due prove di Michele, Codex nella prova con un agente (7.5) e xAI con la chiave vera (7.6), sono [rinviate](#prove-rinviate) dal 2026-12-30. Le tracce verso Bifrost sono fatte dal 2026-12-26 |
 | 8. Verificabilità | Vincoli dichiarati dall'applicazione e ricevuta di ogni richiesta ([ADR-0054](adr/0054-vincoli-della-richiesta-e-ricevuta.md)), prova di confinamento con `lgw confine` ([ADR-0055](adr/0055-prova-di-confinamento.md)), prove di capacità, operazioni da agente, inoltro dei campi sconosciuti | Un criterio per sotto-fase (sotto); un'applicazione reale usa vincoli e ricevute e passa la prova di confinamento nella sua CI | Fatto il 2026-12-30, scelta di Michele, che usa il gateway ogni giorno sul suo PC. Le cinque sotto-fasi sono uscite dalla 0.6.0 alla 0.10.0. La dimostrazione che parte dal README e il resto della prova sull'applicazione reale sono [rinviati](#prove-rinviate) |
-| 9. Fiducia e strumenti | Ricevute firmate, guardrail, gateway MCP | Un criterio per sotto-fase ([sotto](#fase-9-fiducia-e-strumenti)) | In corso: la 9.1 è fatta dal 2026-12-31; ora la 9.2 |
+| 9. Fiducia e strumenti | Ricevute firmate, guardrail, gateway MCP | Un criterio per sotto-fase ([sotto](#fase-9-fiducia-e-strumenti)) | In corso: la 9.1 e la 9.2 sono fatte dal 2026-12-31; ora la 9.3 |
 | 10. Azienda | Versioni e rollback della configurazione, proxy aziendali in uscita, SCIM | Un criterio per sotto-fase ([sotto](#fase-10-azienda)) | Da fare |
 | 11. Qualità ed efficienza | Cache semantica, routing per qualità misurata | Un criterio per sotto-fase ([sotto](#fase-11-qualità-ed-efficienza)) | Da fare |
 
 ## Prossimo passo consigliato
 
-**La [9.2](#fase-92-guardrail), i guardrail.** L'ADR che risponde alle domande scritte là è
-l'[ADR-0063](adr/0063-guardrail-sul-contenuto.md), accettato il 2026-12-31. Ora vengono i
-contratti, poi il codice. La [9.1](#fase-91-ricevute-firmate-fatta), le ricevute firmate, è fatta dal
-2026-12-31.
+**La [9.3](#fase-93-gateway-mcp), il gateway MCP.** Comincia da un ADR che risponde alle
+domande scritte là. La [9.1](#fase-91-ricevute-firmate-fatta), le ricevute firmate, e la
+[9.2](#fase-92-guardrail-fatta), i guardrail, sono fatte dal 2026-12-31.
 
 Scelte di Michele del 2026-12-30:
 
@@ -2066,7 +2065,7 @@ prima di una rotazione resta valida.
 
 Soddisfatto il 2026-12-31 (passo 6).
 
-### Fase 9.2: guardrail
+### Fase 9.2: guardrail (fatta)
 
 Regole sul contenuto: che cosa può entrare in una richiesta e che cosa può uscire in una
 risposta. Oggi le policy Cedar decidono chi va dove, ma nessuno guarda il testo.
@@ -2102,7 +2101,14 @@ viola una regola si interrompe con un errore leggibile nei tre dialetti.
 4. il nodo, sulle richieste: tradotte, fedeli, embedding, `count_tokens` e anteprima. Fatto;
 5. il nodo, sulle risposte: intere e in stream, nei tre dialetti. Fatto;
 6. console e guida ([guardrail.md](install/guardrail.md)). Fatto;
-7. la prova in CI del criterio di uscita, e la misura dei tempi sul codice finito.
+7. la prova in CI del criterio di uscita, e la [misura dei tempi](development.md#tempi-dei-guardrail)
+   sul codice finito. Fatto.
+
+**Come si è chiusa (2026-12-31).** In CI, con provider finti che contano le chiamate, le prove
+`a_blocked_request_reaches_no_provider` e `a_stream_stops_at_the_event_that_completes_the_match`
+coprono il criterio su ogni endpoint e nei tre dialetti, tradotti e in inoltro fedele. Le
+stesse regole girano sulle immagini vere con la pagina [guardrail.md](install/guardrail.md)
+della guida. Restano i limiti scritti nella [specifica](spec/guardrails.md#limiti-da-conoscere).
 
 ### Fase 9.3: gateway MCP
 
