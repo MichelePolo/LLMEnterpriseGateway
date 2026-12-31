@@ -2101,7 +2101,7 @@ viola una regola si interrompe con un errore leggibile nei tre dialetti.
    è rilasciato: un nodo che riceve le regole e non le applica darebbe una sicurezza finta;
 4. il nodo, sulle richieste: tradotte, fedeli, embedding, `count_tokens` e anteprima. Fatto;
 5. il nodo, sulle risposte: intere e in stream, nei tre dialetti. Fatto;
-6. console e guida;
+6. console e guida ([guardrail.md](install/guardrail.md)). Fatto;
 7. la prova in CI del criterio di uscita, e la misura dei tempi sul codice finito.
 
 ### Fase 9.3: gateway MCP

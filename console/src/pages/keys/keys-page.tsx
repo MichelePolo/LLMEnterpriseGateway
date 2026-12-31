@@ -1,4 +1,4 @@
-import { Ban, FileText, Gauge, KeyRound, ListChecks, MoreHorizontal, Pencil, Plus, RefreshCw } from 'lucide-react'
+import { Ban, FileText, Gauge, KeyRound, ListChecks, MoreHorizontal, Pencil, Plus, RefreshCw, ShieldCheck } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -18,6 +18,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { useFormat } from '@/lib/format'
 import { useAction } from '@/lib/use-action'
 import { EffectiveSettingsDialog, LimitsDialog } from '@/pages/limits/limits'
+import { GuardrailsDialog } from '@/pages/limits/guardrails'
 import { LoggingPolicyDialog } from '@/pages/limits/logging'
 import { NoOrganization } from '@/pages/no-organization'
 
@@ -53,6 +54,7 @@ function Keys({ orgId }: { orgId: string }) {
   const [revoking, setRevoking] = useState<ApiKey | null>(null)
   const [limitsOf, setLimitsOf] = useState<ApiKey | null>(null)
   const [loggingOf, setLoggingOf] = useState<ApiKey | null>(null)
+  const [guardrailsOf, setGuardrailsOf] = useState<ApiKey | null>(null)
   const [effectiveOf, setEffectiveOf] = useState<ApiKey | null>(null)
 
   const revoke = useAction({
@@ -171,6 +173,10 @@ function Keys({ orgId }: { orgId: string }) {
                                 <FileText aria-hidden />
                                 {t('logging.edit')}
                               </DropdownMenuItem>
+                              <DropdownMenuItem onSelect={() => setGuardrailsOf(k)}>
+                                <ShieldCheck aria-hidden />
+                                {t('guardrails.edit')}
+                              </DropdownMenuItem>
                               <DropdownMenuItem onSelect={() => setEffectiveOf(k)}>
                                 <ListChecks aria-hidden />
                                 {t('limits.effective.open')}
@@ -215,6 +221,13 @@ function Keys({ orgId }: { orgId: string }) {
           target={{ level: 'key', orgId, projectId: loggingOf.project_id, keyId: loggingOf.id, name: loggingOf.name }}
           open
           onOpenChange={(o) => !o && setLoggingOf(null)}
+        />
+      )}
+      {guardrailsOf && (
+        <GuardrailsDialog
+          target={{ level: 'key', orgId, projectId: guardrailsOf.project_id, keyId: guardrailsOf.id, name: guardrailsOf.name }}
+          open
+          onOpenChange={(o) => !o && setGuardrailsOf(null)}
         />
       )}
       {effectiveOf && (

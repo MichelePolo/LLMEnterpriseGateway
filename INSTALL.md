@@ -51,7 +51,7 @@ Sono i soli momenti in cui ti fermi e chiedi alla persona.
 | **H1** | Prima di installare | L'host, l'URL pubblico, il DNS che punta all'host e il TLS: `acme`, `files` (certificato e chiave in due file) o `off` (dietro un altro proxy, o per una prova). L'email dell'amministratore |
 | **H2** | Prima di aggiungere un provider | Quale provider e quali modelli. La chiave del provider, che la persona scrive in un file di `~/lgw-input/`: tu non la vedi |
 | **H3** | Se si vuole il login nella console | La registrazione del client OIDC presso l'identity provider; il segreto del client in un file di `~/lgw-input/`. È facoltativa: senza, si entra con un token personale |
-| **H4** | Prima di listini e budget | Prezzi e budget sono scelte di business: tu proponi, la persona conferma |
+| **H4** | Prima di listini, budget e guardrail | Prezzi, budget e regole sul contenuto sono scelte di business: tu proponi, la persona conferma |
 | **H5** | Prima di un'operazione irreversibile, o che tocca chi sta fuori | Ripristino di un backup, ritorno alla versione precedente, disinstallazione con i dati, cambio di URL pubblico o TLS. Questi comandi senza `--confirm` mostrano solo il piano: mostralo alla persona e ripeti con `--confirm` solo con il suo sì |
 | **H6** | Prima di configurare una CLI di coding | Quale CLI, fra quelle installate e quelle consigliate. Installare una CLI è un'azione della persona |
 
@@ -80,6 +80,7 @@ Sono i soli momenti in cui ti fermi e chiedi alla persona.
 | [in-locale.md](docs/install/in-locale.md) | Il gateway sul computer della persona, con il suo Ollama: le risposte di H1 e H2 |
 | [accesso.md](docs/install/accesso.md) | Login OIDC nella console (H3) e token personali |
 | [listini-e-budget.md](docs/install/listini-e-budget.md) | Prezzi dei modelli e budget (H4) |
+| [guardrail.md](docs/install/guardrail.md) | Regole sul contenuto: segnalare dati personali, tenerli in casa, bloccare segreti e strumenti (H4) |
 | [url-pubblico-e-tls.md](docs/install/url-pubblico-e-tls.md) | DNS, certificati, proxy davanti a Caddy; cambiare URL pubblico o TLS (H5) |
 | [aggiornamento.md](docs/install/aggiornamento.md) | Passare a una versione nuova, verificare con `lgw verify` che i modelli rispondano come prima, o tornare indietro (H5) |
 | [backup-e-ripristino.md](docs/install/backup-e-ripristino.md) | Backup del database e ripristino (H5) |

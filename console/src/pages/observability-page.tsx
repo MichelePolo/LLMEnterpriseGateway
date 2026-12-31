@@ -16,6 +16,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { NativeSelect } from '@/components/ui/native-select'
 import { useFormat } from '@/lib/format'
+import { GuardrailReport } from '@/pages/limits/guardrails'
 import { NoOrganization } from '@/pages/no-organization'
 
 const JAEGER = 'http://127.0.0.1:26686'
@@ -126,6 +127,7 @@ function RequestRow({ row, enabled }: { row: Schemas['Receipt']; enabled: boolea
         <p className="text-muted-foreground">{fmt.dateTime(row.recorded_at)} · {t(`payloads.dialect.${row.dialect}`)}</p>
         <code className="block select-all text-xs break-all">{row.request_id}</code>
         {row.signed_receipt && <CopyButton value={row.signed_receipt} label={t('observability.signedReceipt')} />}
+        {row.guardrails && <GuardrailReport report={row.guardrails} />}
       </div>
       <ol aria-label={t('observability.attempts')} className="grid gap-2">
         {!row.attempts.length && <li className="text-muted-foreground">{t('observability.none')}</li>}

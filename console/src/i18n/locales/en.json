@@ -984,6 +984,7 @@
       "policy_widens_parent": "A lower level can only restrict the logging policy of the level above.",
       "parameter_locked": "The organization locked this parameter for the levels below.",
       "policy_invalid": "The rules do not compile against the gateway Cedar schema: fix the errors shown.",
+      "guardrail_invalid": "A rule is not valid: fix the errors shown.",
       "chat_disabled": "The console chat is turned off for this organization."
     }
   },
@@ -1337,6 +1338,79 @@
       "since": "Since {{date}}",
       "source": "Level",
       "note": "Spend comes from the ledger: requests of the last few seconds may be missing. Periods in UTC."
+    }
+  },
+  "guardrails": {
+    "title": "Guardrails",
+    "edit": "Guardrails",
+    "saved": "Guardrails saved",
+    "none": "No rules",
+    "add": "Add a rule",
+    "remove": "Remove rule {{number}}",
+    "rule": "Rule {{number}}",
+    "inherited": "Rules of the levels above, which also apply here",
+    "field": {
+      "name": "Name",
+      "kind": "What it looks for",
+      "check": "Looks for",
+      "on": "Where it looks",
+      "action": "When found"
+    },
+    "kind": {
+      "detectors": "Personal data and secrets",
+      "pattern": "A regular expression",
+      "deny": "Forbidden tools",
+      "allow": "Only these tools"
+    },
+    "detector": {
+      "secret": "Keys and secrets",
+      "email": "Email",
+      "iban": "IBAN",
+      "card": "Payment cards",
+      "phone": "Phone numbers"
+    },
+    "on": {
+      "request": "request",
+      "response": "response"
+    },
+    "action": {
+      "flag": "Flag",
+      "local": "Keep on premises",
+      "block": "Block"
+    },
+    "actionHint": {
+      "flag": "The request goes on and the match is recorded.",
+      "local": "Only models hosted on premises. For requests only.",
+      "block": "The client gets an error. A stream stops."
+    },
+    "summary": {
+      "deny": "Forbidden: {{tools}}",
+      "allow": "Only: {{tools}}"
+    },
+    "form": {
+      "detectors": "Detectors",
+      "nameHint": "Lowercase letters, digits and hyphens. Whoever gets the error reads it: no confidential data.",
+      "patternHint": "Syntax of the Rust regex crate, at most 512 characters. Kept in clear text in the configuration.",
+      "toolsHint": "One per line. A name may end with *, for example mcp__github__*."
+    },
+    "dialog": {
+      "title": "Guardrails of {{name}}",
+      "description": {
+        "organization": "Rules on the content of requests and responses, for the whole organization. Projects and keys can only add more.",
+        "project": "They apply to the keys of the project, together with those of the organization.",
+        "key": "They apply to this key only, together with those of the project and the organization."
+      },
+      "note": "When several rules match, the most severe action wins. Start with “Flag”, see what matches in Observability, then move to “Block”: emails and phone numbers are common in source code, and a text that blocks stays in the conversation."
+    },
+    "report": {
+      "match": "{{action}}: {{rule}} · {{side}} · {{count}}",
+      "unread": "Not read: {{what}}"
+    },
+    "unread": {
+      "document": "documents",
+      "encrypted": "encrypted content",
+      "image": "images",
+      "tokens": "tokens"
     }
   },
   "logging": {

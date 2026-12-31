@@ -26,6 +26,16 @@ Budget e limiti di frequenza valgono a cascata su organizzazione, progetto e chi
 richiesta deve rispettarli tutti e tre. Quando un limite è superato il gateway risponde
 `429` con l'header `Retry-After`, sempre in secondi interi.
 
+## Regole sul contenuto
+
+Organizzazione, progetto e chiave possono avere regole su quello che passa: dati personali,
+segreti, testi, strumenti. Una regola può segnalare, tenere la richiesta sui modelli in casa o
+bloccarla. L'errore dice quale regola, mai il testo trovato. Uno stream già iniziato si
+interrompe con un evento d'errore che ha lo stesso codice.
+
+Ripetere la richiesta non serve. In una conversazione il testo vietato resta nella storia che il
+client rimanda: conviene aprirne una nuova.
+
 ## Errori
 
 Gli errori hanno il formato del dialetto chiamato (oggetto `error` di OpenAI o di Anthropic).
@@ -38,6 +48,7 @@ Il codice del gateway, quando c'è, sta in `error.code`.
 | Modello logico inesistente | 404 |
 | Corpo non valido, funzione non supportata (`unsupported_feature`) | 400 |
 | Vincoli non validi (`constraints_invalid`) o che non lasciano destinazioni (`constraints_unsatisfiable`) | 400 |
+| Una regola sul contenuto ha fermato la richiesta o la risposta (`guardrail_blocked`) | 400 |
 | Quota o limite di frequenza superati | 429, con `Retry-After` |
 | Tutti i deployment del modello falliti | 502 o 503 |
 | Timeout verso il provider | 504 |
