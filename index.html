@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>LLM Enterprise Gateway</title>
-<meta name="description" content="Verify local and cloud LLM routing with request receipts, confinement tests in CI and real model capability checks.">
+<meta name="description" content="Control model and MCP access, inspect readable reasoning, verify signed receipts and test confinement in CI.">
 <meta name="theme-color" content="#ffffff">
 <script>
 (() => {
@@ -505,6 +505,79 @@ nav{gap:clamp(14px,1.7vw,28px)}
 }
 
 @media (max-width:480px){.actions .btn{flex:1 1 auto}.actions{gap:9px}.settings,.experiment,.labBody,.terminal{min-width:0}.chain>span,.parts>span,.aux>span{overflow-wrap:anywhere}}
+
+.release a[aria-label]{white-space:nowrap}
+.lead .release{flex-wrap:wrap;gap:8px 13px}
+.lead .mcp-launch{display:inline-flex;align-items:center;gap:9px;color:white;background:#2351dc;padding:8px 13px;border-radius:8px;font-size:.92rem;font-weight:650;line-height:1.35}
+.lead .mcp-launch:hover{background:#193caf}
+.mcp-launch b{font-size:.72rem;text-transform:uppercase;letter-spacing:.065em;border-right:1px solid #ffffff73;padding-right:10px}
+.lead .launch-links{display:flex;flex-wrap:wrap;align-items:center;gap:7px 17px;margin-top:18px;font-size:.92rem;font-weight:585}
+.launch-links a,.fund a[href^="#"]{color:var(--blue)}
+.launch-links a:hover,.fund a:hover{text-decoration:underline}
+#links .new-nav{font-weight:690;color:var(--blue)}
+.new-block{padding:76px 0}
+#reasoning,#ricevute,#guardrails,#mcp{scroll-margin-top:12px}
+#reasoning h2,.safeguards h2{font-size:clamp(1.95rem,3.2vw,2.77rem);text-wrap:balance}
+.reason-grid,.mcp-access,.safeguards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:center;gap:clamp(24px,5vw,70px)}
+.reason-grid{grid-template-columns:minmax(0,45fr) minmax(0,55fr)}
+.reason-grid>div,.mcp-access>div,.safeguards>div{min-width:0;overflow-wrap:anywhere}
+.reason-note,.mcp-access p{margin-top:12px}
+.reason-preview,.mcp-screen,.mcp-tools{border-radius:18px;border:1px solid var(--stroke);box-shadow:var(--shadow);overflow:hidden;background:var(--surface)}
+.reason-bar,.mcp-tools>div{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:.89rem;font-weight:560}
+.reason-bar{padding:13px 20px;background:var(--raised);border-bottom:1px solid var(--line);color:var(--text)}
+.reason-bar .switcher button{padding:7px 10px;font-size:.88rem}
+.reason-body{padding:24px}
+.reason-question{display:block;width:fit-content;margin:0 0 20px auto;background:var(--soft);color:var(--ink);border-radius:14px 14px 2px 14px;padding:10px 14px}
+.reason-text{padding:3px 0 3px 16px;border-left:3px solid var(--blue);margin:0 0 18px}
+.reason-text b,.mcp-tools>div>code{color:var(--blue)}
+.reason-body b{font-size:.92rem;font-weight:650}
+.reason-foot{font-size:.91rem;padding:15px 24px;border-top:1px solid var(--line);background:var(--raised)}
+.new-block pre{white-space:pre-wrap;overflow-wrap:anywhere;color:#dcedff;background:#101b30;border-radius:12px;font-size:.9rem;line-height:1.6;padding:17px}
+.safeguards{align-items:start;border-bottom:1px solid var(--line)}
+.safeguards pre,.safeguards .switcher,.mcp-servers{margin:19px 0 0;flex-wrap:wrap}
+.safeguards pre{margin-bottom:16px}
+#rule-result{padding:16px 18px;margin-top:13px;background:var(--soft);border-radius:12px;color:var(--ink)}
+#mcp{background:var(--surface);border-bottom:1px solid var(--line);padding:76px 0}
+#mcp .subtitle{max-width:83ch}
+.mcp-screen{margin:28px 0 32px}
+#mcp-open{display:block;cursor:zoom-in}
+#mcp-open:focus-visible{outline-offset:-4px}
+#mcp-image{display:block;width:100%;height:auto}
+#mcp-open>span{display:flex;align-items:center;justify-content:flex-end;gap:8px;color:var(--blue);font-size:.9rem;font-weight:590;background:var(--raised);border-top:1px solid var(--line);padding:12px 19px}
+.mcp-access{gap:4%}
+.mcp-servers button{padding:10px 12px}
+.mcp-tools{padding:22px;background:var(--raised)}
+.mcp-tools>div>code{font-size:.95rem}
+.mcp-tools>div>span{color:var(--text)}
+.mcp-tools ul{list-style:none;padding:0;display:flex;flex-wrap:wrap;gap:6px;margin:14px 0 0}
+.mcp-tools li{border:1px solid var(--line);background:var(--surface);padding:4px 8px;border-radius:7px;font-size:.88rem;min-width:0}
+.mcp-tools li:before{content:'✓';margin-right:7px;color:var(--green)}
+.mcp-lane{display:flex;align-items:center;justify-content:center;gap:10px 16px;flex-wrap:wrap;border-top:1px solid var(--line);padding:16px 12px;text-align:center;color:var(--text)}
+.mcp-lane a{font-weight:650;color:var(--blue);overflow-wrap:anywhere}
+@media(min-width:901px) and (max-width:1060px){header .bar nav{gap:9px}header .bar .gh{display:none}header .bar nav a{white-space:nowrap;font-size:.79rem}header .bar .brand{font-size:.96rem}}
+@media(min-width:901px) and (max-width:950px){header .bar{width:98%}header .bar nav{gap:7px}header .bar .tools{gap:6px}}
+@media(max-width:900px){
+ .reason-grid,.mcp-access,.safeguards{grid-template-columns:100%;gap:25px}
+ .new-block,#mcp{padding:52px 0}
+ .safeguards{gap:38px}
+ .bar nav.open{max-height:calc(100dvh - 63px);overflow:auto}
+}
+@media(max-width:560px){
+ .lead .mcp-launch{font-size:.85rem;padding:7px 10px}
+ .lead .launch-links{font-size:.88rem}
+ .reason-bar,.reason-foot,.reason-body,.mcp-tools{padding:16px}
+ .reason-bar .switcher,.mcp-servers{width:100%}
+ .reason-bar .switcher button{flex:1 1 auto;padding:8px 4px}
+ .mcp-servers{display:grid;grid-template-columns:1fr 1.25fr}
+ .mcp-servers button{padding:10px 3px;font-size:.87rem}
+ .safeguards .switcher button{padding:9px 7px;font-size:.86rem}
+ .mcp-screen{margin:20px 0}
+ #mcp-open>span{justify-content:center;text-align:center}
+ #mcp-open i{display:none}
+ .mcp-lane{display:grid}
+ .mcp-lane i{transform:rotate(90deg)}
+ .new-block pre{padding:12px;font-size:.82rem}
+}
 .usage-gallery{padding:74px 0;border-bottom:1px solid var(--line)}
 .usage-tabs{margin-top:24px;flex-wrap:wrap}
 .usage-gallery figure{margin:20px 0 0;background:var(--raised);border:1px solid var(--stroke);border-radius:18px;overflow:hidden;box-shadow:var(--shadow)}
@@ -678,6 +751,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 <nav id="links">
 <a href="#proof" data-en="Verification">Verificabilità</a>
 <a href="#demo">Demo</a>
+<a class="new-nav" href="#mcp">MCP</a>
 <a href="#architecture" data-en="Architecture">Architettura</a>
 <a href="#features" data-en="Features">Funzionalità</a>
 <a href="#consumi">Console</a>
@@ -693,9 +767,10 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 <section class="hero">
 <div class="wrap intro">
 <div class="lead">
-<div class="release"><a href="https://github.com/MichelePolo/LLMEnterpriseGateway/releases/tag/v0.13.0"><i data-i="tag"></i>v0.13.0</a><span>Open source <b>·</b> Apache 2.0</span></div>
+<div class="release"><a class="mcp-launch" href="#mcp"><b data-en="New">Novità</b><span data-en="v0.17.0 · MCP gateway">v0.17.0 · Gateway MCP</span> ↓</a><span>Open source <b>·</b> Apache 2.0</span></div>
 <h1>LLM Enterprise<br><span>Gateway</span></h1>
-<p  data-en="Connect your app to local and cloud models through one API. Verify where data goes and catch requests that bypass the gateway in CI.">Collega la tua app a modelli locali e cloud con una sola API. Verifica dove vanno i dati e scopri in CI se il codice aggira il gateway.</p><div class="actions"><a href="#demo" data-demo="1" class="btn primary"><i data-i="play"></i><span data-en="Test confinement">Prova il confinamento</span></a><a href="#architecture" class="btn"><i data-i="route"></i><span data-en="Architecture">Architettura</span></a></div>
+<p  data-en="Connect your app to local and cloud models. Choose which MCP tools agents can use, verify where data goes and catch bypasses in CI.">Collega la tua app a modelli locali e cloud. Scegli quali strumenti MCP può usare un agente, verifica dove vanno i dati e scopri in CI se il codice aggira il gateway.</p><div class="actions"><a href="#demo" data-demo="1" class="btn primary"><i data-i="play"></i><span data-en="Test confinement">Prova il confinamento</span></a><a href="#architecture" class="btn"><i data-i="route"></i><span data-en="Architecture">Architettura</span></a></div>
+<div class="launch-links"><a href="#reasoning" data-en="Visible reasoning ↓">Reasoning visibile ↓</a><a href="#guardrails" data-en="Guardrails ↓">Guardrail ↓</a><a href="#ricevute" data-en="Signed receipts ↓">Ricevute firmate ↓</a></div>
 </div>
 <div class="visual"><svg class="art" viewBox="0 0 660 510" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><defs>
 <pattern id="grid" width="72" height="41.56" patternUnits="userSpaceOnUse"><path d="M0 0L72 41.56M72 0L0 41.56" stroke="#90a5d9" stroke-opacity=".35" stroke-width=".8"/></pattern>
@@ -751,6 +826,90 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 </div>
 <aside class="finding"><i data-i="shield"></i><div><h3  data-en="12 attempts before the first prompt">12 tentativi prima della prima domanda</h3><p  data-en="In a real test, an app tried to reach api.anthropic.com:443 to check login at startup. We made that check optional. With the check disabled, the CI test passed.">Durante un test reale, un’app ha provato a contattare api.anthropic.com:443 per controllare il login all’avvio. Abbiamo reso facoltativo il controllo e lo abbiamo disattivato nella prova in CI, che ora passa.</p><a data-file="docs/roadmap.md#fase-82-prova-di-confinamento-fatta"><span  data-en="Read the case study (Italian)">Leggi il caso documentato</span> ↗</a></div></aside><div class="source"><a data-file="examples/confine/README.md"><i data-i="github"></i><span data-en="Run the Python example">Esegui l’esempio Python</span></a><a data-file="docs/spec/inference-api.md#ricevuta" data-en="Receipt format">Formato della ricevuta</a></div>
 </div></section>
+<section id="mcp" class="pale">
+ <div class="wrap">
+  <div class="kicker"><i data-i="route"></i><span data-en="New in v0.17.0 · MCP gateway">Novità della v0.17.0 · Gateway MCP</span></div>
+  <h2 data-en="Choose which tools your agent can use">Scegli quali strumenti può usare l’agente</h2>
+  <p class="subtitle" data-en="Register an MCP (Model Context Protocol) server over HTTP, assign it to a project and approve individual tools, resources and prompts. The client uses its gateway key. Any server credential stays with the gateway.">Registra un server MCP (Model Context Protocol) via HTTP, assegnalo a un progetto e approva singoli strumenti, risorse e prompt. Il client usa la chiave del gateway. L’eventuale credenziale del server resta nel gateway.</p>
+  <div class="mcp-screen">
+   <a id="mcp-open" href="console/mcp-light.webp" target="_blank" rel="noopener noreferrer">
+    <img id="mcp-image" width="1210" height="442" loading="lazy" decoding="async" alt="Server MCP">
+    <span><span data-en="Open full screenshot ↗">Apri schermata a dimensione originale ↗</span></span>
+   </a>
+  </div>
+  <div class="mcp-access">
+   <div>
+    <h3 data-en="What can the client see?">Cosa vede il client?</h3>
+    <p data-en="Explore four servers tested with the gateway. The list shows approved tools for this configuration. Policies and guardrails can narrow it further.">Esplora quattro server provati con il gateway. L’elenco mostra gli strumenti approvati in questa configurazione. Policy e guardrail possono restringerlo ancora.</p>
+    <div class="switcher mcp-servers" role="group" aria-label="Server MCP">
+     <button data-mcp="exa">Exa</button><button data-mcp="microsoft-learn">Microsoft Learn</button><button data-mcp="context7">Context7</button><button data-mcp="deepwiki">DeepWiki</button>
+    </div>
+   </div>
+   <div class="mcp-tools" aria-live="polite">
+    <div><code id="mcp-url"></code><span id="mcp-count"></span></div>
+    <p id="mcp-example"></p><ul id="mcp-list"></ul>
+   </div>
+  </div>
+  <details class="otel-guide">
+   <summary><i data-i="terminal"></i><span data-en="Connect Codex or Claude Code to an MCP server">Collega Codex o Claude Code a un server MCP</span></summary>
+   <div>
+   <p data-en="After assigning Exa to the project, add --mcp-server exa to lgw client codex or lgw client claude-code. Repeat the flag for each server. This example assumes a local installation with a configured model and key.">Dopo aver assegnato Exa al progetto, aggiungi --mcp-server exa a lgw client codex o lgw client claude-code. Ripeti l’opzione per ogni server. L’esempio presuppone un’installazione locale con modello e chiave già configurati.</p>
+   <pre><code>lgw client codex --key-file ~/.config/lgw/keys/codex \
+  --url http://127.0.0.1:9088 \
+  --default-model qwen4-locale --mcp-server exa</code></pre>
+   <p data-en="A local model can still call external tools. Exa receives the search query when the agent uses it.">Anche con un modello locale, l’agente può usare strumenti esterni. Quando esegue una ricerca con Exa, la query arriva a Exa.</p>
+   </div>
+  </details>
+  <div class="source"><a data-file="docs/clients.md#server-mcp-pubblici-provati" data-en="Read the test results (Italian) ↗">Leggi gli esiti delle prove ↗</a><a data-file="docs/spec/mcp.md" data-en="MCP gateway specification (Italian) ↗">Specifica del gateway MCP ↗</a></div>
+ </div></section>
+<section id="reasoning" class="wrap new-block">
+ <div class="kicker"><i data-i="pulse"></i>Chat Completions · v0.15.0</div>
+ <div class="reason-grid">
+  <div>
+   <h2 data-en="Reasoning is visible in the chat">Il reasoning arriva fino alla chat</h2>
+   <p class="subtitle" data-en="When the model shares readable reasoning or a summary, the gateway sends it separately from the answer. Clients such as Pi and OpenCode can display it as it streams in and send it back in the conversation history.">Quando il modello fornisce un ragionamento leggibile o una sintesi, il gateway lo consegna separatamente dalla risposta. Client come Pi e OpenCode possono mostrarlo in streaming e rimandarlo nella cronologia.</p>
+   <p class="reason-note" data-en="The gateway leaves out the field when the provider supplies no readable text. Encrypted reasoning stays private.">Se il provider non invia testo leggibile, il campo rimane assente. Il ragionamento cifrato resta inaccessibile.</p>
+   <a class="guideLink" data-file="docs/adr/0062-ragionamento-leggibile-su-chat-completions.md" data-en="How reasoning_content works (Italian) ↗">Come funziona reasoning_content ↗</a>
+  </div>
+  <div class="reason-preview">
+   <div class="reason-bar"><span data-en="Simulated example">Esempio simulato</span>
+    <div class="switcher" role="group" aria-label="Chat Completions">
+     <button data-reason="0">Chat</button><button data-reason="1">Stream</button><button data-reason="2" data-en="Next turn">Turno successivo</button>
+    </div>
+   </div>
+   <div class="reason-body" aria-live="polite">
+    <p class="reason-question" data-en="Did the request stay local?">La richiesta è rimasta in locale?</p>
+    <div id="reason-chat">
+     <div class="reason-text"><b data-en="Model summary">Sintesi del modello</b><p data-en="The receipt lists two attempts. One reached an external provider.">La ricevuta indica due tentativi. Uno ha raggiunto un provider esterno.</p></div>
+     <b data-en="Answer">Risposta</b><p data-en="No. The gateway also contacted the cloud.">No. Il gateway ha contattato anche il cloud.</p>
+    </div>
+    <div id="reason-wire" hidden><pre><code id="reason-code"></code></pre></div>
+   </div>
+   <p class="reason-foot" id="reason-foot"></p>
+  </div>
+ </div></section>
+<section class="wrap new-block safeguards" id="controlli">
+ <div id="guardrails">
+  <div class="kicker"><i data-i="lock"></i>Guardrail · v0.16.0</div>
+  <h2 data-en="What if a request contains an IBAN?">Se la richiesta contiene un IBAN?</h2>
+  <p data-en="Try the three actions for a rule that detects an IBAN in a request. Rules can also check secrets, personal data and tool calls in model responses.">Prova le tre azioni di una regola che rileva un IBAN nella richiesta. I guardrail possono controllare anche segreti, dati personali e chiamate a strumenti nelle risposte del modello.</p>
+  <div class="switcher" role="group" aria-label="Guardrail">
+   <button data-rule="flag" data-en="Flag">Segnala</button><button data-rule="local" data-en="Local only">Solo locale</button><button data-rule="block" data-en="Block">Blocca</button>
+  </div>
+  <p id="rule-result" role="status"></p>
+  <a class="guideLink" data-file="docs/spec/guardrails.md" data-en="Rules and limitations (Italian) ↗">Regole e limiti dei controlli ↗</a>
+ </div>
+ <div id="ricevute">
+  <div class="kicker"><i data-i="shield"></i><span data-en="Signed receipts · v0.14.0">Ricevute firmate · v0.14.0</span></div>
+  <h2 data-en="Verify a receipt offline">Verifica la ricevuta anche offline</h2>
+  <p data-en="With a registered signing key, the node can sign its account of the request. Keep the signed receipt, the salt and the exact request bytes. A reviewer with the public keys can check the signature and match it to the request.">Il nodo con una chiave registrata può firmare la ricevuta. Conserva la ricevuta firmata, il sale e i byte esatti della richiesta. Chi ha le chiavi pubbliche può verificare la firma e il legame con la richiesta.</p>
+  <pre><code>lgw receipt verify ricevuta.jws \
+  --keys chiavi.json --body richiesta.json \
+  --salt "$SALE" --require-local</code></pre>
+  <p data-en="The local check requires at least one attempt and all destinations to be local. Use lgw confine to test for calls that bypass the gateway.">Con --require-local serve almeno un tentativo e tutte le destinazioni devono essere locali. Per rilevare chiamate che aggirano il gateway usa lgw confine.</p>
+  <a class="guideLink" data-file="docs/spec/lgw.md#lgw-receipt-verify" data-en="Verification guide (Italian) ↗">Guida alla verifica ↗</a>
+ </div></section>
+
 <section class="wrap architecture" id="architecture">
 <div class="kicker"><i data-i="route"></i><span data-en="Software architecture">Architettura software</span></div>
 <h2 data-en="Where does the gateway fit?">Dove si colloca il gateway?</h2>
@@ -783,12 +942,13 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 </div>
 <div class="rail"><span data-en="App or CLI">App o CLI</span> → <span class="ext"><b>01</b> Edge · Caddy / Ingress</span> ↓</div>
 <div class="plane core"><h3><svg viewBox="0 0 44 46" class="mark" aria-hidden="true"><path d="M22 2 43 12.5 22 23 1 12.5Z M1 18l21 10.5L43 18v6L22 34.5 1 24zM1 29.5 22 40l21-10.5v5L22 45 1 34.5z" fill="currentColor"/></svg> <span data-en="Data plane · one or more Rust nodes">Piano dati · uno o più nodi Rust</span></h3>
-<div class="chain"><span><b>02</b>Inference API</span><span><b>03</b>Policy Enforcement</span><span class="future"><b>04</b><span data-en="Filter pipeline">Pipeline di filtri</span></span><span><b>05</b>Router</span><span><b>06</b>Provider Adapter</span></div>
+<div class="chain"><span><b>02</b>Inference API</span><span><b>03</b>Policy Enforcement</span><span><b>04</b><span data-en="Content guardrails">Guardrail sui contenuti</span></span><span><b>05</b>Router</span><span><b>06</b>Provider Adapter</span></div>
 <div class="aux"><span><b>07</b><span data-en="Metering and quotas">Consumi e quote</span></span><span class="ext" data-en="↔ Valkey · multiple nodes">↔ Valkey · più nodi</span><span class="future"><b>08</b>Health checker</span></div></div>
 <div class="lanes">
 <div><small data-en="06 ↓ Local route">06 ↓ Rotta locale</small><strong data-en="Native OpenAI-compatible adapter">Adattatore nativo OpenAI-compatible</strong><span class="ext">↓ Ollama · vLLM · LM Studio</span></div>
 <div><small data-en="06 ↓ Cloud route">06 ↓ Rotta cloud</small><strong data-en="Our Bifrost adapter">Il nostro adattatore Bifrost</strong><span class="ext">↓ Bifrost · Go sidecar</span><span class="ext">↓ Anthropic · OpenAI · Google · xAI</span></div>
 </div>
+<div class="mcp-lane"><strong data-en="MCP client">Client MCP</strong><i aria-hidden="true">→</i><a href="#mcp" data-en="Gateway node · /mcp/{name} · catalog, policies and limits">Nodo gateway · /mcp/{nome} · catalogo, policy e limiti</a><i aria-hidden="true">→</i><span class="ext" data-en="External MCP server">Server MCP esterno</span></div>
 <div class="plane obs"><h3 data-en="Observability · off the request path">Osservabilità · fuori dal percorso della richiesta</h3>
 <div><span data-en="07 → Disk buffer → Usage ledger and receipts">07 → Buffer su disco → Registro consumi e ricevute</span><span class="ext">PostgreSQL</span></div>
 <div><span data-en="14 → Audit log and optional encrypted payloads">14 → Audit e contenuti cifrati facoltativi</span><span class="ext">PostgreSQL</span></div>
@@ -796,10 +956,10 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 </div></div>
 <div class="notes"><div><h3 data-en="What about LiteLLM?">E LiteLLM?</h3>
 <p data-en="Bifrost and LiteLLM are independent open-source projects. We did not build either proxy. Only Bifrost runs in this deployment, behind a replaceable adapter. LiteLLM was considered as an alternative.">Bifrost e LiteLLM sono progetti open source indipendenti. Non abbiamo sviluppato nessuno dei due proxy. In questa architettura usiamo solo Bifrost, dietro un adattatore sostituibile. Abbiamo valutato LiteLLM come alternativa.</p></div>
-<div><h3 data-en="Target architecture and current release">A regime e nella versione attuale</h3><p data-en="The diagram shows logical components. The filter pipeline (04) and active health checks (08) are planned. Today the console derives provider health from the usage ledger. Nodes continue serving with their last signed snapshot if the control plane goes offline.">Lo schema mostra componenti logici. La pipeline di filtri (04) e le sonde attive (08) sono previste. Oggi la console ricava la salute dei provider dai consumi. Se il piano di controllo si ferma, i nodi continuano a usare l’ultimo snapshot firmato.</p></div></div>
+<div><h3 data-en="Target architecture and current release">A regime e nella versione attuale</h3><p data-en="The node checks content with guardrails (04). MCP calls go directly from the node to the approved server. Active health checks (08) are planned. The console currently derives provider health from usage records.">Il nodo controlla i contenuti con i guardrail (04) e inoltra le chiamate MCP direttamente al server autorizzato. Le sonde attive (08) sono previste. Oggi la console ricava la salute dei provider dai consumi.</p></div></div>
 <div class="source"><a data-file="docs/architecture/overview.md" data-en="Original diagram (Italian) ↗">Schema originale ↗</a><a data-file="docs/architecture/components.md" data-en="All 16 components (Italian) ↗">I 16 componenti ↗</a><a data-file="docs/adr/0001-piano-dati-ibrido-bifrost.md" data-en="Why Bifrost (Italian) ↗">Perché Bifrost ↗</a></div>
 </div>
-</section><section id="features" class="pale"><div class="wrap"><div class="kicker"><i data-i="server"></i><span  data-en="Infrastructure">Infrastruttura</span></div><h2  data-en="Core features">Funzionalità fondamentali</h2><a class="guideLink" href="#consumi" data-en="Explore the usage dashboard ↓">Esplora il pannello Consumi ↓</a><div class="fund"><div><h3><i data-i="code"></i><span  data-en="APIs and models">API e modelli</span></h3><ul><li  data-en="Chat Completions, Responses, Messages">Chat Completions, Responses, Messages</li><li  data-en="Embeddings and model catalog">Embedding e catalogo modelli</li><li  data-en="Local models and cloud providers">Modelli locali e provider cloud</li><li  data-en="Streaming and tool calls">Streaming e chiamate a strumenti</li><li  data-en="Deployment priority and fallback">Priorità e fallback tra deployment</li></ul></div><div><h3><i data-i="lock"></i><span  data-en="Access and cost">Accessi e costi</span></h3><ul><li  data-en="Organizations, projects and API keys">Organizzazioni, progetti e chiavi API</li><li  data-en="OIDC sign-in, roles and audit">Login OIDC, ruoli e audit</li><li  data-en="Per-destination Cedar policies">Policy Cedar per destinazione</li><li  data-en="Hierarchical budgets, quotas and rate limits">Budget, quote e limiti a cascata</li><li  data-en="Price lists and usage ledger">Listini e registro dei consumi</li></ul></div><div><h3><i data-i="server"></i><span  data-en="Operations and reliability">Gestione e affidabilità</span></h3><ul><li  data-en="Bilingual web console with chat">Console web bilingue con chat</li><li><a href="#osservabilita" data-en="Jaeger traces and Prometheus metrics">Tracce Jaeger e metriche Prometheus</a></li><li  data-en="Multiple nodes and signed configuration">Più nodi e configurazione firmata</li><li  data-en="Zero-downtime upgrades">Aggiornamenti senza fermare il traffico</li><li  data-en="Install, back up and restore with lgw">Installazione, backup e ripristino con lgw</li></ul></div></div></div></section><section id="consumi" class="wrap usage-gallery">
+</section><section id="features" class="pale"><div class="wrap"><div class="kicker"><i data-i="server"></i><span  data-en="Infrastructure">Infrastruttura</span></div><h2  data-en="Core features">Funzionalità fondamentali</h2><a class="guideLink" href="#consumi" data-en="Explore the usage dashboard ↓">Esplora il pannello Consumi ↓</a><div class="fund"><div><h3><i data-i="code"></i><span  data-en="APIs and models">API e modelli</span></h3><ul><li  data-en="Chat Completions, Responses, Messages">Chat Completions, Responses, Messages</li><li  data-en="Embeddings and model catalog">Embedding e catalogo modelli</li><li  data-en="Local models and cloud providers">Modelli locali e provider cloud</li><li  data-en="Streaming and tool calls">Streaming e chiamate a strumenti</li><li><a href="#mcp" data-en="MCP servers and project catalogs">Server MCP e cataloghi per progetto</a></li><li  data-en="Deployment priority and fallback">Priorità e fallback tra deployment</li><li><a href="#reasoning" data-en="Visible reasoning in streams">Reasoning visibile anche in streaming</a></li></ul></div><div><h3><i data-i="lock"></i><span  data-en="Access and cost">Accessi e costi</span></h3><ul><li  data-en="Organizations, projects and API keys">Organizzazioni, progetti e chiavi API</li><li  data-en="OIDC sign-in, roles and audit">Login OIDC, ruoli e audit</li><li  data-en="Per-destination Cedar policies">Policy Cedar per destinazione</li><li  data-en="Hierarchical budgets, quotas and rate limits">Budget, quote e limiti a cascata</li><li  data-en="Price lists and usage ledger">Listini e registro dei consumi</li><li><a href="#guardrails" data-en="Request and response guardrails">Guardrail su richieste e risposte</a></li></ul></div><div><h3><i data-i="server"></i><span  data-en="Operations and reliability">Gestione e affidabilità</span></h3><ul><li  data-en="Bilingual web console with chat">Console web bilingue con chat</li><li><a href="#ricevute" data-en="Offline verification of signed receipts">Ricevute firmate verificabili offline</a></li><li><a href="#osservabilita" data-en="Jaeger traces and Prometheus metrics">Tracce Jaeger e metriche Prometheus</a></li><li  data-en="Multiple nodes and signed configuration">Più nodi e configurazione firmata</li><li  data-en="Zero-downtime upgrades">Aggiornamenti senza fermare il traffico</li><li  data-en="Install, back up and restore with lgw">Installazione, backup e ripristino con lgw</li></ul></div></div></div></section><section id="consumi" class="wrap usage-gallery">
   <div class="kicker"><i data-i="pulse"></i><span data-en="Web console">Console web</span></div>
 
   <h2 id="console-title" data-en="Inside the console">Dentro la console</h2>
@@ -910,7 +1070,7 @@ lgw-local otel status</code></pre>
 <p class="subtitle" data-en="Control your PC and home from a chat on your phone. RemoteSully routes messages through the gateway to a local Qwen model.">Una chat sul telefono per comandare il PC e gestire la casa. RemoteSully invia i messaggi a Qwen in locale attraverso il gateway.</p>
 <div class="feature"><i data-i="lock"></i><div><h3 data-en="Keep inference at home">Inferenza in casa</h3><p data-en="With local mode on, the gateway rules out cloud models, even when Qwen is unavailable.">Con il vincolo local attivo, il gateway esclude i modelli cloud anche quando Qwen non risponde.</p></div></div>
 <div class="feature"><i data-i="shield"></i><div><h3 data-en="Permissions stay with the app">I permessi restano all’app</h3><p data-en="Qwen suggests a tool. RemoteSully checks permissions, asks for confirmation for high-risk actions and records the outcome.">Qwen propone uno strumento. RemoteSully verifica i permessi, chiede conferma per le azioni a rischio alto e registra l’esito.</p></div></div>
-<details><summary data-en="How does MCP fit in?">Che ruolo ha MCP?</summary><p data-en="RemoteSully exposes plugin capabilities as tools using MCP-style definitions. Its specification also describes a planned bridge to external MCP servers.">RemoteSully presenta le funzioni dei plugin come strumenti con una struttura ispirata a MCP. La specifica prevede anche un futuro ponte verso server MCP esterni.</p></details>
+<details><summary data-en="How does MCP fit in?">Che ruolo ha MCP?</summary><p data-en="RemoteSully exposes plugin capabilities as tools using MCP-style definitions. That is a feature of the app. Separately, the gateway lets MCP clients call approved tools on HTTP servers.">RemoteSully presenta le funzioni dei plugin come strumenti con una struttura ispirata a MCP. Questa funzione appartiene all’app. Il gateway offre anche un accesso distinto agli strumenti approvati dei server MCP via HTTP.</p></details>
 </div>
 <div class="device">
 <div class="chat"><div class="chatHead"><i data-i="home"></i><strong>RemoteSully</strong><span>Qwen · <span data-en="Local">Locale</span></span></div>
@@ -960,6 +1120,8 @@ lgw-local otel status</code></pre>
 <a data-file="docs/applications.md"><i data-i="code"></i><h3 data-en="Test your app">Verifica la tua app</h3><p data-en="Check receipts and run confinement tests in your CI.">Leggi le ricevute e prova il confinamento nella tua CI.</p></a>
 </div>
 <div class="resources"><a href="#consumi" data-en="Usage dashboard">Pannello Consumi</a><a href="#osservabilita" data-en="Traces and metrics">Tracce e metriche</a><a href="#features" data-en="Gateway features">Funzionalità del gateway</a>
+<a href="https://github.com/MichelePolo/LLMEnterpriseGateway/releases/tag/v0.17.0" data-en="What’s new in v0.17.0">Novità della v0.17.0</a>
+<a data-file="docs/spec/mcp.md" data-en="MCP gateway">Gateway MCP</a><a href="#reasoning" data-en="Visible reasoning">Reasoning visibile</a>
 <a data-file="docs/README.md" data-en="Documentation">Documentazione</a>
 <a data-file="docs/architecture/overview.md" data-en="Architecture">Architettura</a>
 <a data-file="docs/clients.md" data-en="Coding tools">CLI di coding</a>
@@ -1004,6 +1166,7 @@ let scenario=1,enabled=true,hasRun=false,pending=false,action=0,decision=0,timer
 let cli=0,meal=0,chef=0,planOpen=false,path=0,copyCliTimer;
 const darkMode=matchMedia('(prefers-color-scheme: dark)');
 function applyTheme(dark){
+ mcpTheme(dark);
  document.documentElement.dataset.theme=dark?'dark':'light';
  const label=dark?t('Passa al tema chiaro','Use light theme'):t('Passa al tema scuro','Use dark theme');
  $('#theme').title=label;
@@ -1064,6 +1227,63 @@ function showMeal(){
 all('[data-meal]').forEach(b=>b.onclick=()=>{meal=+b.dataset.meal;showMeal()});
 all('[data-chef]').forEach(b=>b.onclick=()=>{chef=+b.dataset.chef;showMeal()});
 $('#readPlan').onclick=()=>{planOpen=!planOpen;showMeal()};
+
+
+let selectedReason=0, selectedServer='exa', selectedRule='local';
+const servers={
+ exa:[['web_search_exa'],5,'Cerca sul web tramite Exa. Gli altri cinque elementi attendono approvazione.','Search the web through Exa. Five more items are awaiting approval.'],
+ 'microsoft-learn':[['microsoft_docs_search','microsoft_docs_fetch','microsoft_code_sample_search'],0,'Cerca nella documentazione Microsoft. Nella prova è stata eseguita solo la ricerca nei documenti.','Search Microsoft documentation. Only the document search was run in this test.'],
+ context7:[['resolve-library-id','query-docs'],2,'Trova la libreria e poi consulta la documentazione con il suo identificativo.','Find the library, then query its documentation using the returned ID.'],
+ deepwiki:[['ask_wiki_question','read_wiki_structure'],1,'Esplora la struttura di una wiki o fai una domanda su un repository pubblico.','Browse a wiki outline or ask about a public repository.']
+};
+function mcpTheme(dark){
+ const image=$('#mcp-image');
+ const url=dark?'console/mcp-dark.webp':'console/mcp-light.webp';
+ image.width=dark?1232:1210;
+ image.height=dark?424:442;
+ image.alt=t('Console del gateway con Exa, Microsoft Learn, Context7 e DeepWiki. Otto elementi approvati e otto in attesa.','Gateway console showing Exa, Microsoft Learn, Context7 and DeepWiki. Eight approved items and eight pending.');
+ if(image.getAttribute('src')!==url)image.src=url;
+ $('#mcp-open').href=url;
+}
+function renderServer(){
+ const [tools,pending,it,en]=servers[selectedServer];
+ all('[data-mcp]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.mcp===selectedServer)));
+ set('#mcp-url','POST /mcp/'+selectedServer);
+ set('#mcp-count',t(tools.length+(tools.length===1?' approvato':' approvati')+' · '+pending+' in attesa',tools.length+' approved · '+pending+' pending'));
+ set('#mcp-example',t(it,en));
+ $('#mcp-list').replaceChildren(...tools.map(name=>{
+   const item=document.createElement('li'),code=document.createElement('code');
+   code.textContent=name;item.append(code);return item;
+ }));
+}
+function renderReason(){
+ all('[data-reason]').forEach(b=>b.setAttribute('aria-pressed',String(+b.dataset.reason===selectedReason)));
+ $('#reason-chat').hidden=selectedReason!==0;
+ $('#reason-wire').hidden=!selectedReason;
+ const summary=$('.reason-text p').textContent,answer=$('#reason-chat > p').textContent;
+ if(selectedReason===1){
+   const event=delta=>'data: '+JSON.stringify({choices:[{index:0,delta}]});
+   set('#reason-code',[event({reasoning_content:summary}),event({content:answer})].join('\n\n'));
+ }else if(selectedReason===2){
+   set('#reason-code',JSON.stringify({role:'assistant',reasoning_content:summary,content:answer},null,2));
+ }
+ set('#reason-foot',[
+   t('La sintesi arriva in message.reasoning_content. La risposta rimane in message.content.','The summary arrives in message.reasoning_content. The answer stays in message.content.'),
+   t('Estratto dello stream. Il client può mostrare delta.reasoning_content prima di ricevere la risposta.','Stream excerpt. The client can display delta.reasoning_content before the answer arrives.'),
+   t('Il client reinvia il messaggio nella cronologia. Il gateway inoltra il reasoning ai server OpenAI-compatibili con capacità reasoning.','The client sends the message back in the history. The gateway forwards the reasoning to OpenAI-compatible servers with the reasoning capability.')
+ ][selectedReason]);
+}
+function renderRule(){
+ all('[data-rule]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.rule===selectedRule)));
+ set('#rule-result',{
+   flag:t('La richiesta prosegue. La ricevuta indica la regola scattata e omette l’IBAN.','The request continues. The receipt names the triggered rule and omits the IBAN.'),
+   local:t('Il gateway esclude le rotte cloud. Se non rimane un modello locale idoneo, blocca la richiesta.','The gateway excludes cloud routes. If no eligible local model remains, it blocks the request.'),
+   block:t('Il gateway restituisce 400 guardrail_blocked. Nessun provider riceve la richiesta.','The gateway returns 400 guardrail_blocked. No provider receives the request.')
+ }[selectedRule]);
+}
+all('[data-reason]').forEach(b=>b.onclick=()=>{selectedReason=+b.dataset.reason;renderReason()});
+all('[data-mcp]').forEach(b=>b.onclick=()=>{selectedServer=b.dataset.mcp;renderServer()});
+all('[data-rule]').forEach(b=>b.onclick=()=>{selectedRule=b.dataset.rule;renderRule()});
 
 function usageGallery(section,slides){
  const root=document.querySelector(section), trace=section==='#osservabilita';
@@ -1141,6 +1361,7 @@ function lang(){
  words.forEach(n=>n.textContent=t(n.dataset.it,n.dataset.en));
  $('#lang').title=t('Switch to English','Passa all’italiano');
  $('#lang').setAttribute('aria-label',$('#lang').title);
+ renderReason();renderRule();renderServer();
  applyTheme(document.documentElement.dataset.theme==='dark');routeMap();showCli();showMeal();render();chat();
 }
 $('#lang').onclick=()=>{english=!english;try{localStorage.setItem('lgw-lang',english?'en':'it')}catch{}lang()};
@@ -1263,7 +1484,7 @@ lang();updateNav();
 
 // Keep deep links aligned when the embedded font changes the height of earlier sections.
 const initialSection=document.getElementById(location.hash.slice(1));
-if(initialSection?.matches('section')){
+if(initialSection?.matches('section,#ricevute,#guardrails')){
  let interrupted=false;
  const cancel=()=>{interrupted=true};
  const events=['pointerdown','keydown','wheel','touchstart'];
