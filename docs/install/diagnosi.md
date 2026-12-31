@@ -166,7 +166,7 @@ sono della persona: tenere il modello caricato più a lungo sul server (per Olla
 ## Errori 501 nel log del nodo
 
 ```text
-ERROR tower_http::trace::on_failure: response failed classification=Status code: 501 Not Implemented latency=0 ms
+WARN gateway: no such path: a client called an address this gateway does not have method=GET path="/api/tags"
 ```
 
 Un client ha chiamato un indirizzo che il gateway non ha. La richiesta si ferma lì: non
@@ -176,7 +176,7 @@ c'entrano, e riavviarlo non serve: la causa è nel client, o nella sua configura
 Di solito è una di queste:
 
 - **`GET /api/tags`, a intervalli regolari.** Il client controlla se il server è Ollama. Se
-  dopo il rifiuto passa a `GET /v1/models`, funziona, e resta solo una riga d'errore per ogni
+  dopo il rifiuto passa a `GET /v1/models`, funziona, e resta solo una riga nel log per ogni
   controllo. Se invece non trova modelli, è configurato per Ollama: va impostato come server
   compatibile OpenAI, con l'URL del gateway e `/v1`.
 - **`HEAD /api/hello`, all'avvio.** È la sonda di Claude Code, che poi prosegue: innocua.
@@ -184,7 +184,9 @@ Di solito è una di queste:
   `/chat/completions`: l'URL di base nel client è sbagliato. Qui le richieste falliscono
   tutte.
 
-La riga non dice quale indirizzo, né chi l'ha chiamato. Per trovarlo:
+La riga dice quale indirizzo, senza i parametri, ma non chi l'ha chiamato. Fino alla 0.14.0
+non dice nemmeno l'indirizzo: è `response failed classification=Status code: 501 Not
+Implemented`. Per trovare il client:
 
 1. **Guarda la cadenza.** Righe a distanza fissa, per esempio ogni 30 secondi, sono un
    programma che controlla; righe sparse seguono l'uso di una persona.
