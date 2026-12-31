@@ -271,6 +271,17 @@ un ripristino recupera i dati ma non i segreti (per esempio quello del client Go
 database e cancella i token emessi. Le chiavi dei provider stanno nel database: dopo un
 `reset` si danno di nuovo a `install` o dalla console.
 
+### Righe 501 nel log del nodo
+
+`lgw-local logs gateway` può mostrare righe `501 Not Implemented`: un programma chiama un
+indirizzo che il gateway non ha. Come trovarlo è in
+[diagnosi.md](install/diagnosi.md#errori-501-nel-log-del-nodo); qui la porta del nodo è 9088.
+
+Il caso trovato il 2026-12-31: una riga ogni 30 secondi, da un'applicazione di Michele che a
+ogni aggiornamento dell'elenco dei modelli chiede `GET /api/tags`, per sapere se il server è
+Ollama, e dopo il 501 legge `GET /v1/models`. L'applicazione funziona e il gateway non ha
+niente da correggere: basta che ricordi la prima risposta.
+
 ### Console dal piano di controllo (7.3)
 
 Dalla 7.3 il piano di controllo serve la console dal suo binario, con le intestazioni di

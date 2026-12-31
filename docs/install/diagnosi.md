@@ -163,6 +163,48 @@ lgw api PATCH "/organizations/$org/providers/$prv" \
 sono della persona: tenere il modello caricato più a lungo sul server (per Ollama,
 `OLLAMA_KEEP_ALIVE`), o scegliere un modello più leggero.
 
+## Errori 501 nel log del nodo
+
+```text
+ERROR tower_http::trace::on_failure: response failed classification=Status code: 501 Not Implemented latency=0 ms
+```
+
+Un client ha chiamato un indirizzo che il gateway non ha. La richiesta si ferma lì: non
+arriva a nessun provider, non consuma e non lascia una ricevuta. Il nodo e i modelli non
+c'entrano, e riavviarlo non serve: la causa è nel client, o nella sua configurazione.
+
+Di solito è una di queste:
+
+- **`GET /api/tags`, a intervalli regolari.** Il client controlla se il server è Ollama. Se
+  dopo il rifiuto passa a `GET /v1/models`, funziona, e resta solo una riga d'errore per ogni
+  controllo. Se invece non trova modelli, è configurato per Ollama: va impostato come server
+  compatibile OpenAI, con l'URL del gateway e `/v1`.
+- **`HEAD /api/hello`, all'avvio.** È la sonda di Claude Code, che poi prosegue: innocua.
+- **Un indirizzo con `/v1` ripetuto o mancante**, come `/v1/v1/models` o
+  `/chat/completions`: l'URL di base nel client è sbagliato. Qui le richieste falliscono
+  tutte.
+
+La riga non dice quale indirizzo, né chi l'ha chiamato. Per trovarlo:
+
+1. **Guarda la cadenza.** Righe a distanza fissa, per esempio ogni 30 secondi, sono un
+   programma che controlla; righe sparse seguono l'uso di una persona.
+2. **Trova il programma**, se gira sullo stesso computer. Metti in `porta` quella del
+   gateway: il comando guarda per 40 secondi, perché una connessione breve sfugge a una
+   lettura sola, e mostra nome e pid. Vede solo i programmi del tuo utente:
+
+   ```sh
+   porta=443
+   for i in $(seq 200); do
+     ss -Htnp state established "( dport = :$porta )"; sleep 0.2
+   done | grep -o 'users:.*' | sort | uniq -c
+   ```
+
+3. **Prova l'indirizzo sospetto** con `curl`: se il gateway non lo ha, risponde `501` con il
+   codice `not_implemented`. Un `401` o un `404` vengono da un altro problema.
+
+La correzione è nel client: riportala alla persona. Un client che controlla se il server è
+Ollama può farlo una volta sola e ricordare la risposta.
+
 ## I log
 
 ```sh
