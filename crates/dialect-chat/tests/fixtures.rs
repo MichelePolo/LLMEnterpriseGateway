@@ -702,10 +702,9 @@ fn egress_sends_reasoning_back_only_where_it_is_taken() {
         },
     ] {
         let out = egress::build_request(&req, "m", target).unwrap();
-        assert!(
-            out.body["messages"][1].get("reasoning_content").is_none(),
-            "{target:?}"
-        );
+        for name in ["reasoning", "reasoning_content"] {
+            assert!(out.body["messages"][1].get(name).is_none(), "{target:?}");
+        }
         assert!(
             !out.warnings
                 .iter()
@@ -768,7 +767,9 @@ fn signed_reasoning_reaches_the_client_but_never_a_compatible_server() {
         ..Target::default()
     };
     let out = egress::build_request(&req, "m", compatible).unwrap();
-    assert!(out.body["messages"][1].get("reasoning_content").is_none());
+    for name in ["reasoning", "reasoning_content"] {
+        assert!(out.body["messages"][1].get(name).is_none(), "{name}");
+    }
     assert_eq!(
         out.warnings[0].code,
         lgw_canonical::WarningCode::OpaqueReasoningDropped

@@ -78,4 +78,4 @@ discussione.
 | [0059](0059-tracce-del-nodo-e-di-bifrost.md) | Tracce del nodo e di Bifrost verso lo stesso collector | Accettato |
 | [0060](0060-otel-locale.md) | Tracce per tentativo sul PC dello sviluppatore | Accettato |
 | [0061](0061-ricevute-firmate.md) | Ricevute firmate dal nodo, verificabili fuori dal gateway | Accettato |
-| [0062](0062-ragionamento-leggibile-su-chat-completions.md) | Ragionamento leggibile su Chat Completions, al client e di ritorno al modello | Proposto |
+| [0062](0062-ragionamento-leggibile-su-chat-completions.md) | Ragionamento leggibile su Chat Completions, al client e di ritorno al modello | Accettato |

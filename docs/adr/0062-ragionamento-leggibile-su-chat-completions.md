@@ -1,9 +1,10 @@
 # ADR-0062: Ragionamento leggibile su Chat Completions, al client e di ritorno al modello
 
-- **Stato:** Proposto
+- **Stato:** Accettato
 - **Data:** 2026-12-31
-- **Decisori:** da decidere (Michele Polo); proposta di PhotoAtomic, dettagli proposti
-  dall'agente
+- **Decisori:** Michele Polo; proposta di PhotoAtomic, dettagli proposti dall'agente. In
+  revisione si sono aggiunti il secondo nome del campo verso il provider e la regola sul
+  ragionamento di un altro modello
 
 ## Contesto
 
@@ -48,7 +49,8 @@ ragionamento; xAI su Chat Completions lo conta ma non lo mostra.
 
 Su Chat Completions il ragionamento **leggibile** viaggia nel campo `reasoning_content`, nei
 due sensi: il nodo lo scrive nella risposta al client e lo legge sui messaggi `assistant`
-della cronologia. Verso il provider lo riporta solo ai server compatibili che lo usano. Il
+della cronologia. Verso il provider lo riporta solo ai server compatibili che ragionano, anche
+con il nome `reasoning`, il solo che Ollama legge. Il
 ragionamento cifrato o firmato resta escluso, come oggi.
 
 ### 1. Verso il client
@@ -77,17 +79,35 @@ ragionamento cifrato o firmato resta escluso, come oggi.
 
 ### 3. Verso il provider
 
-Il messaggio `assistant` del corpo Chat Completions porta `reasoning_content` con il testo
-dei suoi blocchi `reasoning` senza parte opaca quando, insieme:
+Il messaggio `assistant` del corpo Chat Completions porta il testo dei suoi blocchi
+`reasoning` senza parte opaca quando, insieme:
 
 - il deployment è servito dall'adattatore OpenAI-compatibile: le famiglie
   `openai_compatible`, `vllm`, `ollama` e `lmstudio`, che la SPI vede tutte come
   `openai_compatible`;
 - il deployment ha la capacità `reasoning`.
 
-Un server che non conosce il campo lo ignora: i server compatibili leggono i messaggi
-senza rifiutare i campi in più. vLLM e llama.cpp lo passano ai template di chat. Ollama
-usa `reasoning` e qui lo ignora, da verificare.
+Il testo va in due campi uguali, `reasoning_content` e `reasoning`, perché i server non
+usano lo stesso nome e il nodo li vede tutti come una famiglia sola:
+
+| Server | `reasoning_content` | `reasoning` |
+| --- | --- | --- |
+| DeepSeek, Kimi | Lo chiedono | Non documentato |
+| llama.cpp | Lo legge | Lo passa al template di chat, come ogni campo in più |
+| vLLM | Accettato, ma deprecato: lo rinomina `reasoning` | Lo legge; se ci sono tutti e due, vale questo |
+| Ollama | Lo ignora | Lo legge |
+
+Le righe di llama.cpp e vLLM vengono dal loro codice del 2026-12-31. Quella di Ollama è
+misurata con la 0.40.26: con lo stesso testo di 200 parole i token di ingresso restano 88 con
+`reasoning_content` e diventano 294 con `reasoning`. Un server che non conosce un campo di
+solito lo ignora; se uno lo rifiuterà, la strada è la capacità scartata fra le alternative.
+
+**Il ragionamento di un altro modello.** Senza firma il nodo non sa chi ha prodotto il testo.
+Se il client cambia modello, o un ripiego cambia deployment, il ragionamento di un modello
+arriva a un altro come se fosse suo: per esempio quello di Claude a DeepSeek. Il nodo lo
+passa lo stesso, come già fa con `content` e con le chiamate a strumenti della cronologia,
+che hanno lo stesso problema. Un vincolo sulla destinazione, come `local`, vale per l'intera
+richiesta e quindi anche per il ragionamento.
 
 Verso le rotte di Bifrost il ragionamento leggibile resta fuori senza avviso, come oggi:
 
@@ -117,7 +137,8 @@ Il ragionamento cifrato verso Chat Completions continua a scartarsi con
 | --- | --- |
 | Lasciare tutto com'è | DeepSeek e Kimi perdono il filo nelle catene di strumenti; l'API di DeepSeek rifiuta la richiesta |
 | Solo verso il client, senza ritorno | Risolve la visualizzazione, non la qualità: il modello continua a non vedere il proprio ragionamento |
-| Campo `reasoning` (Ollama, OpenRouter) invece di `reasoning_content` | Pi e OpenCode leggono prima `reasoning_content`, e DeepSeek e Kimi lo chiedono con questo nome. Il dialetto continua a leggere `reasoning` dai provider |
+| Solo il campo `reasoning` (Ollama, OpenRouter) | Pi e OpenCode leggono prima `reasoning_content`, e DeepSeek e Kimi lo chiedono con questo nome. Verso il client c'è solo `reasoning_content`; verso il provider ci sono tutti e due. Il dialetto continua a leggere `reasoning` dai provider |
+| Solo `reasoning_content` anche verso il provider | Ollama lo ignora senza dirlo: il ragionamento partirebbe e nessuno lo leggerebbe |
 | Una capacità nuova del deployment per il ritorno | Una versione dello snapshot e una voce della console per un comportamento che dipende dall'adattatore, come le altre regole di `Target`. Resta la strada se un server rifiuterà il campo |
 | Scriverlo solo su richiesta del client (un campo o un header) | Le CLI non lo chiederebbero: leggono il campo se c'è. I client che non lo conoscono lo ignorano |
 | Solo verso `openai_compatible` e `vllm` | La SPI vede tutti i server in casa come `openai_compatible`: distinguerli chiederebbe la famiglia dello snapshot nella SPI, per un campo che gli altri ignorano |

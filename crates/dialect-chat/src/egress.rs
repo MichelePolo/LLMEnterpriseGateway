@@ -42,10 +42,10 @@ pub struct Target {
     /// with a warning, and the cache key without one, like cache markers: it changes
     /// what is cached, not the answer.
     pub verbosity_and_cache_key: bool,
-    /// Takes the readable reasoning of past assistant turns in `reasoning_content`
-    /// (ADR-0062): the servers of the OpenAI-compatible adapter, whose models may expect
-    /// it back (DeepSeek, Kimi, the chat templates of vLLM and llama.cpp). Written only
-    /// when the deployment also reasons.
+    /// Takes the readable reasoning of past assistant turns (ADR-0062): the servers of the
+    /// OpenAI-compatible adapter, whose models may expect it back. Written only when the
+    /// deployment also reasons, under both names in use: DeepSeek, Kimi and llama.cpp read
+    /// `reasoning_content`, Ollama only `reasoning`, vLLM either one.
     pub reasoning_history: bool,
     /// Receives the forwarded fields that need the capability `logprobs` (ADR-0058): the
     /// deployment has it and the route carries them, which Bifrost's unified route does not.
@@ -286,6 +286,7 @@ pub fn build_request(
                     && target.reasoning
                     && let Some(r) = readable_reasoning(&m.content, false)
                 {
+                    msg.insert("reasoning".into(), Value::String(r.clone()));
                     msg.insert("reasoning_content".into(), Value::String(r));
                 }
                 for (j, b) in m.content.iter().enumerate() {

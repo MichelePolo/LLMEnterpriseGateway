@@ -6,6 +6,7 @@
     },
     {
       "content": null,
+      "reasoning": "La versione sta in Cargo.toml: lo leggo.",
       "reasoning_content": "La versione sta in Cargo.toml: lo leggo.",
       "role": "assistant",
       "tool_calls": [

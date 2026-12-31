@@ -167,9 +167,10 @@ due sensi ([ADR-0062](../adr/0062-ragionamento-leggibile-su-chat-completions.md)
 - **Dal client.** Sui messaggi `assistant` una stringa non vuota diventa un blocco
   `reasoning` senza parte opaca, primo del messaggio. `""` e `null` non lasciano blocchi;
   un altro tipo dà 400 con il campo.
-- **Verso il provider.** Il messaggio `assistant` riporta `reasoning_content` con il
-  ragionamento senza parte opaca solo dall'adattatore OpenAI-compatibile e solo verso un
-  deployment con la capacità `reasoning`. Le rotte di Bifrost non lo portano, senza
+- **Verso il provider.** Il messaggio `assistant` riporta il ragionamento senza parte opaca
+  solo dall'adattatore OpenAI-compatibile e solo verso un deployment con la capacità
+  `reasoning`. Lo stesso testo va in `reasoning_content` e in `reasoning`, il solo nome che
+  Ollama legge. Il nodo non sa quale modello l'ha prodotto e lo passa comunque. Le rotte di Bifrost non lo portano, senza
   avviso. Il ragionamento cifrato o firmato si scarta con `opaque_reasoning_dropped`, come
   prima.
 - **Messages e Responses tradotti** non cambiano: il ragionamento di un'altra famiglia non
