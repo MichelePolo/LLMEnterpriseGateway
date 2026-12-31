@@ -333,7 +333,7 @@ impl ProviderAdapter for BifrostAdapter {
             req.id.clone(),
             req.model.clone(),
             Self::origin(d),
-            &out.freeform_tools,
+            &out.tools,
         );
         parsed.warnings = with_warnings(out.warnings, parsed.warnings);
         Ok(parsed)
@@ -418,7 +418,7 @@ impl ProviderAdapter for BifrostAdapter {
             req.id.clone(),
             req.model.clone(),
             Self::origin(d),
-            out.freeform_tools,
+            out.tools,
         );
         let mut warnings = Some(out.warnings);
         let events = sse(

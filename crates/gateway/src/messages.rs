@@ -11,7 +11,7 @@
 //! mode: canonical request through their adapter, response rendered as Messages
 //! (docs/spec/canonical-mappings.md#messages-servito-da-unaltra-famiglia).
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -21,7 +21,7 @@ use axum::response::{IntoResponse, Response};
 use bytes::Bytes;
 use lgw_canonical::{
     CanonicalError, CanonicalRequest, CanonicalResponse, ClientContext, Dialect, ErrorCategory,
-    ProviderFamily, ProviderOrigin, StreamEvent, Tenant,
+    ProviderFamily, ProviderOrigin, StreamEvent, Tenant, ToolNames,
 };
 use lgw_dialect_messages::StreamParser;
 use lgw_dialect_messages::ingress::{StreamRenderer, error_type, render_response, stream_error};
@@ -213,7 +213,7 @@ pub async fn messages(
                 req.id.clone(),
                 req.model.clone(),
                 origin_of(t),
-                HashSet::new(),
+                ToolNames::default(),
             )))
         },
         watcher: |t, req| {
@@ -385,5 +385,5 @@ fn sse_error(err: &CanonicalError) -> Bytes {
 /// A complete Messages body in canonical form.
 fn read(v: &Value, t: &Target, req: &CanonicalRequest) -> CanonicalResponse {
     let (id, model) = (req.id.clone(), req.model.clone());
-    lgw_dialect_messages::parse_response(v, id, model, origin_of(t), &HashSet::new())
+    lgw_dialect_messages::parse_response(v, id, model, origin_of(t), &ToolNames::default())
 }

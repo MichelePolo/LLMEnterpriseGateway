@@ -1,0 +1,25 @@
+{
+  "schema_version": "0.2.0",
+  "case": "15-tool-namespaces",
+  "description": "Gli strumenti MCP di Codex stanno in un namespace per server: due server con uno strumento dello stesso nome, tradotti verso provider senza namespace.",
+  "dialects": [
+    "responses",
+    "messages",
+    "chat_completions"
+  ],
+  "files": {
+    "responses.request.json": "richiesta di Codex",
+    "canonical.request.json": "forma canonica attesa",
+    "chat_completions.provider-request.translated.json": "richiesta verso un backend Chat Completions",
+    "messages.provider-request.translated.json": "richiesta verso Anthropic",
+    "chat_completions.provider-response.json": "risposta del backend, con il nome appiattito",
+    "messages.provider-response.json": "la stessa risposta da Anthropic",
+    "canonical.response.json": "risposta canonica, con nome e namespace di prima"
+  },
+  "expectations": [
+    "Verso OpenAI i namespace passano nativi.",
+    "Verso gli altri dialetti ogni nome diventa namespace__nome, nelle definizioni, nelle chiamate passate e in tool_choice: i due search restano distinti.",
+    "La chiamata che torna con il nome appiattito riprende nome e namespace del client, e verso Codex function_call porta il campo namespace: senza, Codex risponde «unsupported call».",
+    "Un nome che la richiesta non dichiara resta com'è."
+  ]
+}

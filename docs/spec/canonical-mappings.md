@@ -106,6 +106,12 @@ cache dei prompt di Anthropic non dipende dalla forma testuale, quindi non ci so
 | `defer_loading` | ✗ | `defer_loading` = (con il relativo header beta) | `defer_loading` = (solo con `tool_search` di OpenAI; senza, caricati subito ~) |
 | `cache` | ✗ | `cache_control` = | ✗ |
 
+Il nome appiattito vale ovunque lo legga il provider: definizioni, chiamate dei turni passati e
+`tool_choice`. Quando il provider chiama lo strumento, la risposta canonica riprende nome e
+`namespace` del client, e `function_call` porta il campo `namespace`. Codex mette ogni server MCP
+in un gruppo `mcp__<server>`: il nome appiattito è lo stesso che usa Claude Code. Un nome che la
+richiesta non dichiara resta com'è.
+
 ## Eventi di stream
 
 | Canonico | Chat Completions (chunk) | Anthropic Messages (SSE) | Responses (SSE) |

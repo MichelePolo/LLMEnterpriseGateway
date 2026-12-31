@@ -1,0 +1,31 @@
+{
+  "id": "chatcmpl-15",
+  "object": "chat.completion",
+  "created": 1760000000,
+  "model": "qwen-coder",
+  "choices": [
+    {
+      "index": 0,
+      "message": {
+        "role": "assistant",
+        "content": null,
+        "tool_calls": [
+          {
+            "id": "call_n2",
+            "type": "function",
+            "function": {
+              "name": "mcp__github__search",
+              "arguments": "{\"query\":\"foo\"}"
+            }
+          }
+        ]
+      },
+      "finish_reason": "tool_calls"
+    }
+  ],
+  "usage": {
+    "prompt_tokens": 20,
+    "completion_tokens": 5,
+    "total_tokens": 25
+  }
+}

@@ -7,14 +7,14 @@
 //! are listed in `dropped_fields` but not lost. When another family serves it, the
 //! response is rendered here (docs/spec/canonical-mappings.md#messages-servito-da-unaltra-famiglia).
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use lgw_canonical::{
     BlockKind, CacheMarker, CanonicalError, CanonicalRequest, CanonicalResponse, ClientContext,
     ContentBlock, ErrorCategory, GenerationParams, HostedTool, InputKind, MediaSource, Message,
     OutputFormat, ProviderFamily, ProviderOrigin, ReasoningEffort, ReasoningMode, ReasoningParams,
     Role, StopReason, StreamEvent, TextBlock, TextType, ToolChoice, ToolChoiceMode, ToolDefinition,
-    ToolDefinitionKind, ToolInput, ToolKind, Usage,
+    ToolDefinitionKind, ToolInput, ToolKind, ToolNames, Usage,
 };
 use serde_json::{Value, json};
 
@@ -172,7 +172,7 @@ fn block(v: &Value, field: &str, origin: &ProviderOrigin) -> Result<ContentBlock
             cache: None,
             ext: None,
         },
-        _ => to_block(v, origin, &HashSet::new())
+        _ => to_block(v, origin, &ToolNames::default())
             .ok_or_else(|| invalid(format!("unsupported content block type {kind:?}"), field))?,
     };
     set_cache(&mut out, cache(v));

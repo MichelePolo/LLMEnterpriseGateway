@@ -1,0 +1,114 @@
+{
+  "id": "req_15",
+  "model": "gpt-x-codex",
+  "messages": [
+    {
+      "role": "user",
+      "content": [
+        {
+          "type": "text",
+          "text": "Dove si parla di foo?"
+        }
+      ]
+    },
+    {
+      "role": "assistant",
+      "content": [
+        {
+          "type": "tool_use",
+          "call_id": "call_n1",
+          "name": "search",
+          "namespace": "mcp__wiki",
+          "input": {
+            "kind": "json",
+            "raw": "{\"query\":\"foo\"}",
+            "value": {
+              "query": "foo"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "role": "tool",
+      "content": [
+        {
+          "type": "tool_result",
+          "call_id": "call_n1",
+          "tool_kind": "function",
+          "content": [
+            {
+              "type": "text",
+              "text": "Niente"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "tools": [
+    {
+      "kind": "function",
+      "name": "search",
+      "namespace": "mcp__wiki",
+      "description": "Cerca nella wiki",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "query"
+        ]
+      },
+      "strict": false
+    },
+    {
+      "kind": "function",
+      "name": "search",
+      "namespace": "mcp__github",
+      "description": "Cerca nel codice",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "query"
+        ]
+      },
+      "strict": false
+    },
+    {
+      "kind": "function",
+      "name": "exec_command",
+      "description": "Esegue un comando",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "cmd": {
+            "type": "string"
+          }
+        }
+      },
+      "strict": false
+    }
+  ],
+  "tool_choice": {
+    "tool": "search",
+    "namespace": "mcp__github"
+  },
+  "stream": false,
+  "client": {
+    "dialect": "responses",
+    "api_key_id": "key_test_01",
+    "tenant": {
+      "organization_id": "org_default",
+      "project_id": "prj_default"
+    }
+  }
+}

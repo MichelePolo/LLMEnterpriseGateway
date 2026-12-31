@@ -1,0 +1,33 @@
+{
+  "id": "resp_15",
+  "model": "gpt-x-codex",
+  "choices": [
+    {
+      "index": 0,
+      "stop_reason": "tool_use",
+      "output": {
+        "role": "assistant",
+        "content": [
+          {
+            "type": "tool_use",
+            "call_id": "call_n2",
+            "name": "search",
+            "namespace": "mcp__github",
+            "input": {
+              "kind": "json",
+              "raw": "{\"query\":\"foo\"}",
+              "value": {
+                "query": "foo"
+              }
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "usage": {
+    "input_tokens": 20,
+    "output_tokens": 5,
+    "source": "provider"
+  }
+}

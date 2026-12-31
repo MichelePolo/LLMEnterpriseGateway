@@ -317,7 +317,7 @@ pub mod chat {
             req.id.clone(),
             req.model.clone(),
             origin(d, family),
-            &out.freeform_tools,
+            &out.tools,
             &out.returned,
         )?;
         parsed.warnings = with_warnings(out.warnings, parsed.warnings);
@@ -348,7 +348,7 @@ pub mod chat {
             req.model.clone(),
             origin(d, family),
             multi,
-            out.freeform_tools,
+            out.tools,
         )
         .returning(out.returned);
         let mut warnings = Some(out.warnings);

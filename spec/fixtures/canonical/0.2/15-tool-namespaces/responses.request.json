@@ -1,0 +1,98 @@
+{
+  "model": "gpt-x-codex",
+  "store": false,
+  "stream": false,
+  "tools": [
+    {
+      "type": "namespace",
+      "name": "mcp__wiki",
+      "description": "Tools in the mcp__wiki namespace.",
+      "tools": [
+        {
+          "type": "function",
+          "name": "search",
+          "description": "Cerca nella wiki",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "query": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "query"
+            ]
+          },
+          "strict": false
+        }
+      ]
+    },
+    {
+      "type": "namespace",
+      "name": "mcp__github",
+      "description": "Tools in the mcp__github namespace.",
+      "tools": [
+        {
+          "type": "function",
+          "name": "search",
+          "description": "Cerca nel codice",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "query": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "query"
+            ]
+          },
+          "strict": false
+        }
+      ]
+    },
+    {
+      "type": "function",
+      "name": "exec_command",
+      "description": "Esegue un comando",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "cmd": {
+            "type": "string"
+          }
+        }
+      },
+      "strict": false
+    }
+  ],
+  "tool_choice": {
+    "type": "function",
+    "name": "search",
+    "namespace": "mcp__github"
+  },
+  "input": [
+    {
+      "type": "message",
+      "role": "user",
+      "content": [
+        {
+          "type": "input_text",
+          "text": "Dove si parla di foo?"
+        }
+      ]
+    },
+    {
+      "type": "function_call",
+      "call_id": "call_n1",
+      "name": "search",
+      "namespace": "mcp__wiki",
+      "arguments": "{\"query\":\"foo\"}"
+    },
+    {
+      "type": "function_call_output",
+      "call_id": "call_n1",
+      "output": "Niente"
+    }
+  ]
+}

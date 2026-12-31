@@ -67,7 +67,9 @@ anche `web_search_20260318` e `web_search_preview`.
 scrive il client, ma è il tipo a dire che cosa farà il provider.
 
 Uno strumento in un `namespace` di Responses ha il nome appiattito, `namespace__nome`, come
-negli altri dialetti: `mcp__github__*` vale per Claude Code e per Codex.
+negli altri dialetti: `mcp__github__*` vale per Claude Code e per Codex. Codex però scrive `_` al
+posto di `-` nel nome del server: per un server `my-wiki` servono `mcp__my-wiki__*` e
+`mcp__my_wiki__*`.
 
 Un server MCP remoto di Responses (`type: "mcp"`) offre tutti gli strumenti
 `mcp__<server_label>__…`, e `deny` scatta se ne vieta anche uno solo. Ma l'etichetta la scrive il

@@ -254,7 +254,7 @@ fn input(
                 ContentBlock::ToolUse {
                     call_id: call_id()?,
                     name: str_of(item, "name").unwrap_or_default().to_string(),
-                    namespace: None,
+                    namespace: str_of(item, "namespace").map(str::to_string),
                     input: ToolInput {
                         kind: InputKind::Text,
                         raw: str_of(item, "input").unwrap_or_default().to_string(),
@@ -455,7 +455,7 @@ fn tool_choice(v: Option<&Value>) -> Result<Option<ToolChoice>, CanonicalError> 
         Some(o) => match (str_of(o, "type"), str_of(o, "name")) {
             (Some("function" | "custom"), Some(name)) => Some(ToolChoice::Tool(NamedToolChoice {
                 tool: name.into(),
-                namespace: None,
+                namespace: str_of(o, "namespace").map(str::to_string),
             })),
             // allowed_tools and hosted tool choices have no canonical form: provider default.
             _ => Some(ToolChoice::Mode(ToolChoiceMode::Auto)),

@@ -1,0 +1,90 @@
+{
+  "model": "qwen-coder",
+  "tools": [
+    {
+      "type": "function",
+      "function": {
+        "name": "mcp__wiki__search",
+        "description": "Cerca nella wiki",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "query": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "query"
+          ]
+        },
+        "strict": false
+      }
+    },
+    {
+      "type": "function",
+      "function": {
+        "name": "mcp__github__search",
+        "description": "Cerca nel codice",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "query": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "query"
+          ]
+        },
+        "strict": false
+      }
+    },
+    {
+      "type": "function",
+      "function": {
+        "name": "exec_command",
+        "description": "Esegue un comando",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "cmd": {
+              "type": "string"
+            }
+          }
+        },
+        "strict": false
+      }
+    }
+  ],
+  "tool_choice": {
+    "type": "function",
+    "function": {
+      "name": "mcp__github__search"
+    }
+  },
+  "messages": [
+    {
+      "role": "user",
+      "content": "Dove si parla di foo?"
+    },
+    {
+      "role": "assistant",
+      "content": null,
+      "tool_calls": [
+        {
+          "id": "call_n1",
+          "type": "function",
+          "function": {
+            "name": "mcp__wiki__search",
+            "arguments": "{\"query\":\"foo\"}"
+          }
+        }
+      ]
+    },
+    {
+      "role": "tool",
+      "tool_call_id": "call_n1",
+      "content": "Niente"
+    }
+  ]
+}

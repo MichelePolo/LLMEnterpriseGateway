@@ -14,6 +14,7 @@ mod error;
 mod request;
 mod response;
 mod stream;
+mod tool_names;
 
 pub use constraints::*;
 pub use embedding::*;
@@ -21,6 +22,7 @@ pub use error::*;
 pub use request::*;
 pub use response::*;
 pub use stream::*;
+pub use tool_names::*;
 
 /// Version of the canonical model implemented by this crate.
 pub const SCHEMA_VERSION: &str = "0.2.3";
