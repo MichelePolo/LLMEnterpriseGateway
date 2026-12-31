@@ -17,6 +17,7 @@ use serde_json::Value;
 use tracing::Instrument;
 
 use crate::constraints;
+use crate::guardrails::{self, approximate_size};
 use crate::metering::Status;
 use crate::pipeline::{
     Ctx, StreamMeter, admit, begin_attempt, invalid, limit, new_record, provider_span,
@@ -156,6 +157,7 @@ pub async fn chat_completions(
                 .await
             {
                 Ok(resp) => {
+                    let size = approximate_size(&resp.usage);
                     let stop = resp.choices.first().map(|c| c.stop_reason);
                     span_success(&span, &t.deployment.upstream_model, &resp.usage, stop);
                     if let Some(id) = &resp.provider_response_id {
@@ -165,10 +167,14 @@ pub async fn chat_completions(
                         tracing::info!(request_id, warnings = ?w, "translation warnings");
                         record.warnings.extend(w);
                     }
-                    let issued = ctx.answered(&mut record, t, &span);
                     record.usage = Some(resp.usage.clone());
-                    record.status = Status::Success;
                     record.stop_reason = stop;
+                    let resp = match guardrails::check_response(&mut record, resp, size).await {
+                        Ok(r) => r,
+                        Err(e) => return ctx.withheld(record, t, &span, &e),
+                    };
+                    let issued = ctx.answered(&mut record, t, &span);
+                    record.status = Status::Success;
                     record.http_status = Some(200);
                     record.duration_ms = ctx.started.elapsed().as_millis() as u64;
                     let rendered = ingress::render_response(&resp, unix_now());
@@ -261,7 +267,7 @@ fn stream_response(
             if st.done {
                 return None;
             }
-            let ev = match st.inner.next().await {
+            let mut ev = match st.inner.next().await {
                 Some(Ok(ev)) => ev,
                 Some(Err(error)) => StreamEvent::Error { error },
                 None if st.meter.is_open() => StreamEvent::Error {
@@ -273,6 +279,11 @@ fn stream_response(
                 },
                 None => return None,
             };
+            if let Some(error) = st.meter.check(&ev) {
+                // The provider stops here too.
+                st.inner = futures::stream::empty().boxed();
+                ev = StreamEvent::Error { error };
+            }
             if let StreamEvent::Extension { ext, .. } = &ev
                 && lgw_dialect_chat::forwarded::response_fields(ext)
                     .next()

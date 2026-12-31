@@ -17,6 +17,7 @@ use tracing::Instrument;
 
 use crate::REQUEST_ID_HEADER;
 use crate::chat::sse_response;
+use crate::guardrails::{self, approximate_size};
 use crate::metering::{Status, UsageRecord};
 use crate::pipeline::{Ctx, StreamMeter, simple, span_success};
 use crate::runtime::Target;
@@ -92,11 +93,16 @@ pub async fn attempt(
                 tracing::info!(request_id = %ctx.request_id, warnings = ?w, "translation warnings");
                 record.warnings.extend(w);
             }
-            let issued = ctx.answered(&mut record, t, &span);
             record.translated = true;
             record.usage = Some(resp.usage.clone());
-            record.status = Status::Success;
             record.stop_reason = stop;
+            let size = approximate_size(&resp.usage);
+            let resp = match guardrails::check_response(&mut record, resp, size).await {
+                Ok(r) => r,
+                Err(e) => return Ok(ctx.withheld(record, t, &span, &e)),
+            };
+            let issued = ctx.answered(&mut record, t, &span);
+            record.status = Status::Success;
             record.http_status = Some(200);
             record.duration_ms = ctx.started.elapsed().as_millis() as u64;
             let rendered = (tr.render)(&resp, &ctx.request_id, request);
@@ -140,7 +146,7 @@ fn stream(
             if st.done {
                 return None;
             }
-            let ev = match st.inner.next().await {
+            let mut ev = match st.inner.next().await {
                 Some(Ok(ev)) => ev,
                 Some(Err(error)) => StreamEvent::Error { error },
                 None if st.meter.is_open() => StreamEvent::Error {
@@ -152,6 +158,11 @@ fn stream(
                 },
                 None => return None,
             };
+            if let Some(error) = st.meter.check(&ev) {
+                // The provider stops here too.
+                st.inner = futures::stream::empty().boxed();
+                ev = StreamEvent::Error { error };
+            }
             let bytes = st.renderer.on_event(&ev);
             st.meter.capture(&bytes);
             st.meter.observe(&ev);

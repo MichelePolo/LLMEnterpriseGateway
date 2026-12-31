@@ -2,7 +2,9 @@
 //! parsed to canonical form for keys, routing and metering, but the provider receives the
 //! client's own body (only `model` becomes the deployment's) and the client receives the
 //! provider's body unchanged, streamed as it arrives. A copy of the stream is parsed on
-//! the side to fill the usage event and the span.
+//! the side to fill the usage event and the span. When content rules look at the response,
+//! that copy comes first: the client gets the same bytes, one whole event at a time, once
+//! the rules have seen them (ADR-0063).
 //!
 //! A deployment that cannot take the dialect unchanged is served in translated mode
 //! ([`crate::translated`]) when the dialect has it; fallback moves between the two modes.
@@ -12,12 +14,12 @@ use std::collections::BTreeMap;
 use axum::body::Body;
 use axum::http::{HeaderValue, header};
 use axum::response::Response;
-use bytes::Bytes;
+use bytes::{Bytes, BytesMut};
 use futures::StreamExt;
-use lgw_adapter_common::SseSplitter;
+use lgw_adapter_common::{SseEvent, SseSplitter, WholeEvent, WholeEvents};
 use lgw_canonical::{
-    CanonicalError, CanonicalRequest, Dialect, ErrorCategory, ProviderFamily, ProviderOrigin,
-    StopReason, StreamEvent, Usage,
+    CanonicalError, CanonicalRequest, CanonicalResponse, Dialect, ErrorCategory, ProviderFamily,
+    ProviderOrigin, StopReason, StreamEvent, Usage,
 };
 use lgw_config::ApiKey;
 use lgw_spi::{ByteStream, RawBody, RawRequest, RouteRequest};
@@ -26,6 +28,7 @@ use serde_json::value::RawValue;
 use tracing::Instrument;
 
 use crate::chat::sse_response;
+use crate::guardrails;
 use crate::metering::{Status, UsageRecord};
 use crate::pipeline::{
     Ctx, StreamMeter, admit, begin_attempt, invalid, limit, new_record, provider_span,
@@ -57,6 +60,11 @@ pub struct Dialectal {
     /// Client headers the provider needs.
     pub headers: BTreeMap<String, String>,
     pub side_parser: fn(&Target, &CanonicalRequest) -> Box<dyn SideParser>,
+    /// The same for a stream the content rules look at: everything an event says comes out
+    /// with that event.
+    pub watcher: fn(&Target, &CanonicalRequest) -> Box<dyn SideParser>,
+    /// A complete provider body in canonical form, for the content rules.
+    pub read: fn(&Value, &Target, &CanonicalRequest) -> CanonicalResponse,
     pub summarize: fn(&Value, &Target, &CanonicalRequest) -> FullSummary,
     /// The dialect's in-stream error event, for a stream that breaks after the first byte.
     pub sse_error: fn(&CanonicalError) -> Bytes,
@@ -413,9 +421,9 @@ async fn forward(
         Ok(resp) => resp,
         Err(e) => return Err(Box::new((e, record))),
     };
-    let issued = ctx.answered(&mut record, t, &span);
-    let mut out = match resp.body {
+    let (mut out, issued) = match resp.body {
         RawBody::Stream(bytes) => {
+            let issued = ctx.answered(&mut record, t, &span);
             let meter = StreamMeter::new(
                 record,
                 ctx.state.metering.clone(),
@@ -424,18 +432,19 @@ async fn forward(
                 ctx.started,
                 body.len(),
             );
-            relay(
-                &ctx.request_id,
-                bytes,
-                (d.side_parser)(t, request),
-                meter,
-                d.sse_error,
-                t.deployment.family,
-            )
+            let side = if meter.is_watched() {
+                (d.watcher)(t, request)
+            } else {
+                (d.side_parser)(t, request)
+            };
+            let family = t.deployment.family;
+            let out = relay(&ctx.request_id, bytes, side, meter, d.sse_error, family);
+            (out, issued)
         }
         RawBody::Full(bytes) => {
-            if let Ok(v) = serde_json::from_slice::<Value>(&bytes) {
-                let s = (d.summarize)(&v, t, request);
+            let json = serde_json::from_slice::<Value>(&bytes).ok();
+            if let Some(v) = &json {
+                let s = (d.summarize)(v, t, request);
                 span_success(&span, &t.deployment.upstream_model, &s.usage, s.stop);
                 if let Some(id) = &s.response_id {
                     span.record("gen_ai.response.id", id.as_str());
@@ -443,6 +452,16 @@ async fn forward(
                 record.usage = Some(s.usage);
                 record.stop_reason = s.stop;
             }
+            if record.response_rules.is_some() {
+                let checked = match json.map(|v| (d.read)(&v, t, request)) {
+                    Some(r) => guardrails::check_response(&mut record, r, bytes.len()).await,
+                    None => Err(unreadable()),
+                };
+                if let Err(e) = checked {
+                    return Ok(ctx.withheld(record, t, &span, &e));
+                }
+            }
+            let issued = ctx.answered(&mut record, t, &span);
             record.status = Status::Success;
             record.http_status = Some(200);
             record.duration_ms = ctx.started.elapsed().as_millis() as u64;
@@ -450,18 +469,36 @@ async fn forward(
                 c.push_response(&bytes);
             }
             ctx.state.metering.record(&mut record);
-            full_response(&ctx.request_id, &resp.content_type, bytes)
+            let out = full_response(&ctx.request_id, &resp.content_type, bytes);
+            (out, issued)
         }
     };
     out.headers_mut().extend(issued);
     Ok(out)
 }
 
+/// The content rules look at what the provider sends, and this cannot be read.
+fn unreadable() -> CanonicalError {
+    simple(
+        ErrorCategory::ProviderError,
+        "the provider sent something the guardrails cannot read",
+        None,
+    )
+}
+
+/// How the bytes of a faithful stream are cut on their way to the client.
+enum Events {
+    /// As they arrive.
+    AsTheyCome(SseSplitter),
+    /// One event at a time, for the content rules.
+    Whole(WholeEvents),
+}
+
 /// A faithful stream: bytes go to the client as they arrive, and a copy is parsed for the
 /// usage event.
 struct Relay {
     inner: ByteStream,
-    splitter: SseSplitter,
+    events: Events,
     side: Box<dyn SideParser>,
     meter: StreamMeter,
     sse_error: fn(&CanonicalError) -> Bytes,
@@ -470,13 +507,54 @@ struct Relay {
 }
 
 impl Relay {
-    /// Reads a chunk for the usage before it goes to the client. An event over the limit
-    /// of the splitter stops the stream: the chunk is not passed on.
-    fn observe_chunk(&mut self, chunk: &[u8]) -> Result<(), CanonicalError> {
-        let events = self
-            .splitter
-            .push(chunk)
-            .map_err(|_| lgw_adapter_common::event_too_large(self.family))?;
+    /// Reads a chunk and returns what goes to the client: the chunk itself or, when content
+    /// rules look at the stream, the events it completes. An event over the limit of the
+    /// splitter stops the stream: the chunk is not passed on.
+    fn pass(&mut self, chunk: Bytes) -> Bytes {
+        let family = self.family;
+        let too_large = |_| lgw_adapter_common::event_too_large(family);
+        match &mut self.events {
+            Events::AsTheyCome(splitter) => match splitter.push(&chunk).map_err(too_large) {
+                Ok(events) => {
+                    self.observe(&chunk, events);
+                    chunk
+                }
+                Err(e) => self.fail(e),
+            },
+            Events::Whole(whole) => match whole.push(&chunk).map_err(too_large) {
+                Ok(events) => self.pass_events(events),
+                Err(e) => self.fail(e),
+            },
+        }
+    }
+
+    /// The events the content rules let through; at the first they do not, the error.
+    fn pass_events(&mut self, events: Vec<WholeEvent>) -> Bytes {
+        let mut out = BytesMut::new();
+        for (raw, event) in events {
+            let mut said = vec![];
+            if let Some(ev) = event.filter(|e| e.data.trim() != "[DONE]") {
+                let Ok(v) = serde_json::from_str::<Value>(&ev.data) else {
+                    out.extend_from_slice(&self.fail(unreadable()));
+                    break;
+                };
+                said = self.side.on_event(&v);
+            }
+            if let Some(e) = said.iter().find_map(|c| self.meter.check(c)) {
+                out.extend_from_slice(&self.fail(e));
+                break;
+            }
+            self.meter.capture(&raw);
+            for c in &said {
+                self.meter.observe(c);
+            }
+            out.extend_from_slice(&raw);
+        }
+        out.freeze()
+    }
+
+    /// Reads for the usage what goes to the client.
+    fn observe(&mut self, chunk: &[u8], events: Vec<SseEvent>) {
         self.meter.capture(chunk);
         for ev in events {
             let Ok(v) = serde_json::from_str::<Value>(&ev.data) else {
@@ -486,12 +564,13 @@ impl Relay {
                 self.meter.observe(&c);
             }
         }
-        Ok(())
     }
 
-    /// Ends the stream with `error`, told to the client in its dialect.
+    /// Ends the stream with `error`, told to the client in its dialect. The provider stops
+    /// here too.
     fn fail(&mut self, error: CanonicalError) -> Bytes {
         self.done = true;
+        self.inner = futures::stream::empty().boxed();
         let bytes = (self.sse_error)(&error);
         self.meter.capture(&bytes);
         self.meter.observe(&StreamEvent::Error { error });
@@ -522,7 +601,11 @@ fn relay(
 ) -> Response {
     let st = Relay {
         inner,
-        splitter: SseSplitter::default(),
+        events: if meter.is_watched() {
+            Events::Whole(WholeEvents::default())
+        } else {
+            Events::AsTheyCome(SseSplitter::default())
+        },
         side,
         meter,
         sse_error,
@@ -530,20 +613,22 @@ fn relay(
         done: false,
     };
     let body = futures::stream::unfold(st, |mut st| async move {
-        if st.done {
-            return None;
-        }
-        match st.inner.next().await {
-            Some(Ok(chunk)) => match st.observe_chunk(&chunk) {
-                Ok(()) => Some((Ok::<_, std::convert::Infallible>(chunk), st)),
-                Err(error) => Some((Ok(st.fail(error)), st)),
-            },
-            Some(Err(error)) => Some((Ok(st.fail(error)), st)),
-            None => {
-                st.done = true;
-                st.observe_end()
-                    .map(|e| ((st.sse_error)(&e), st))
-                    .map(|(b, st)| (Ok(b), st))
+        loop {
+            if st.done {
+                return None;
+            }
+            let bytes = match st.inner.next().await {
+                Some(Ok(chunk)) => st.pass(chunk),
+                Some(Err(error)) => st.fail(error),
+                None => {
+                    st.done = true;
+                    let error = st.observe_end()?;
+                    (st.sse_error)(&error)
+                }
+            };
+            // Half an event waits for the rest.
+            if !bytes.is_empty() {
+                return Some((Ok::<_, std::convert::Infallible>(bytes), st));
             }
         }
     });

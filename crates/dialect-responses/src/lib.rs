@@ -8,7 +8,8 @@
 //!   translated request needs it (reasoning with function tools), and its response and
 //!   stream back to canonical.
 //! - Provider side, read-only ([`observe`]): usage and outcome of a Responses stream or
-//!   body, for metering a faithful response.
+//!   body, for metering a faithful response; [`watch`]: all its content too, for the content
+//!   rules on it.
 //! - Client side, on the way back ([`render`]): a canonical response or stream shown to a
 //!   Responses client when the deployment does not speak Responses (translated mode).
 //!
@@ -18,3 +19,4 @@ pub mod egress;
 pub mod ingress;
 pub mod observe;
 pub mod render;
+pub mod watch;

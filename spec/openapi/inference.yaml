@@ -63,7 +63,7 @@ info:
 
     ## Guardrails (ADR-0063)
 
-    Phase 9.2, for now on requests only. Rules of the organization, the project and the key on
+    Phase 9.2. Rules of the organization, the project and the key on
     the content of requests and responses. A rule that blocks answers
     `400 guardrail_blocked`, or ends a stream with an error event with the same code; the
     receipt of a blocked request has `attempts=0`. The `guardrails` member of the receipt

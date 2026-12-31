@@ -1,5 +1,5 @@
-//! The content rules on requests (ADR-0063), end to end: what is blocked reaches no
-//! provider, what must stay on premises does, and the receipt says it.
+//! The content rules (ADR-0063), end to end: what is blocked reaches no provider or, in an
+//! answer, no client; what must stay on premises does, and the receipt says it.
 
 use std::sync::atomic::AtomicUsize;
 
@@ -293,4 +293,392 @@ async fn the_rules_follow_who_asks() {
     let (status, h, _) = call(&state, unknown, Some(KEY)).await;
     assert_eq!(status, StatusCode::NOT_FOUND);
     assert!(!h.contains_key(RECEIPT));
+}
+
+/// What a scripted provider did.
+#[derive(Default)]
+struct Provider {
+    calls: AtomicUsize,
+    /// Its streams the node has let go.
+    closed: AtomicUsize,
+}
+
+/// Counts when the stream that holds it is dropped.
+struct Closing(Arc<Provider>);
+
+impl Drop for Closing {
+    fn drop(&mut self) {
+        self.0.closed.fetch_add(1, Ordering::SeqCst);
+    }
+}
+
+fn sse_of(events: &[Value]) -> String {
+    let event = |e: &Value| match e["type"].as_str() {
+        Some(name) => format!("event: {name}\ndata: {e}\n\n"),
+        None => format!("data: {e}\n\n"),
+    };
+    events.iter().map(event).collect()
+}
+
+/// An answer that says `pieces`, in the dialect of `path`: complete, and as the events of a
+/// stream.
+fn answer(path: &str, pieces: &[&str]) -> (Value, String) {
+    let text = pieces.concat();
+    if path.contains("anthropic") {
+        let mut events = vec![
+            json!({"type": "message_start", "message": {"id": "msg_s", "usage": {"input_tokens": 20, "output_tokens": 1}}}),
+            json!({"type": "content_block_start", "index": 0, "content_block": {"type": "text", "text": ""}}),
+        ];
+        events.extend(pieces.iter().map(|p| json!({"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": p}})));
+        events.extend([
+            json!({"type": "content_block_stop", "index": 0}),
+            json!({"type": "message_delta", "delta": {"stop_reason": "end_turn"}, "usage": {"output_tokens": 5}}),
+            json!({"type": "message_stop"}),
+        ]);
+        let whole = json!({"id": "msg_1", "type": "message", "role": "assistant", "stop_reason": "end_turn",
+            "content": [{"type": "text", "text": text}], "usage": {"input_tokens": 20, "output_tokens": 5}});
+        return (whole, sse_of(&events));
+    }
+    if path.contains("openai") {
+        let part = json!({"type": "output_text", "text": text, "annotations": []});
+        let item =
+            json!({"type": "message", "id": "m1", "role": "assistant", "content": [part.clone()]});
+        let whole = json!({"id": "resp_1", "object": "response", "status": "completed", "output": [item.clone()],
+            "usage": {"input_tokens": 20, "output_tokens": 5}});
+        let mut events = vec![
+            json!({"type": "response.created", "response": {"id": "resp_1"}}),
+            json!({"type": "response.output_item.added", "output_index": 0, "item": {"type": "message", "id": "m1", "role": "assistant", "content": []}}),
+        ];
+        events.extend(pieces.iter().map(|p| json!({"type": "response.output_text.delta", "item_id": "m1", "output_index": 0, "content_index": 0, "delta": p})));
+        events.extend([
+            json!({"type": "response.output_text.done", "item_id": "m1", "output_index": 0, "content_index": 0, "text": text}),
+            json!({"type": "response.content_part.done", "item_id": "m1", "output_index": 0, "content_index": 0, "part": part}),
+            json!({"type": "response.output_item.done", "output_index": 0, "item": item}),
+            json!({"type": "response.completed", "response": whole}),
+        ]);
+        return (whole, sse_of(&events));
+    }
+    let usage = json!({"prompt_tokens": 20, "completion_tokens": 5, "total_tokens": 25});
+    let whole = json!({"id": "x", "choices": [{"index": 0, "message": {"role": "assistant", "content": text}, "finish_reason": "stop"}], "usage": usage});
+    let mut events: Vec<Value> = pieces
+        .iter()
+        .map(|p| json!({"choices": [{"index": 0, "delta": {"role": "assistant", "content": p}}]}))
+        .collect();
+    events.push(json!({"choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}]}));
+    events.push(json!({"choices": [], "usage": usage}));
+    (whole, sse_of(&events) + "data: [DONE]\n\n")
+}
+
+/// Every provider of the node, answering with what `script` gives for the path. Its streams
+/// come in chunks of seven bytes, which respect no event.
+async fn scripted(
+    script: impl Fn(&str) -> (String, String) + Clone + Send + Sync + 'static,
+) -> (String, Arc<Provider>) {
+    let provider = Arc::new(Provider::default());
+    let seen = provider.clone();
+    let handler = move |uri: axum::http::Uri, Json(body): Json<Value>| async move {
+        seen.calls.fetch_add(1, Ordering::SeqCst);
+        let (whole, stream) = script(uri.path());
+        if body["stream"] != true {
+            return ([(header::CONTENT_TYPE, "application/json")], whole).into_response();
+        }
+        let guard = Closing(seen.clone());
+        let chunks: Vec<_> = stream.as_bytes().chunks(7).map(<[u8]>::to_vec).collect();
+        let chunks = futures::stream::iter(chunks);
+        let body = futures::StreamExt::map(chunks, move |c| {
+            let _held = &guard;
+            Ok::<_, std::convert::Infallible>(bytes::Bytes::from(c))
+        });
+        let kind = [(header::CONTENT_TYPE, "text/event-stream")];
+        (kind, Body::from_stream(body)).into_response()
+    };
+    let app = Router::new().fallback(handler);
+    let app = app.layer(axum::middleware::from_fn(bifrost_direct_keys));
+    (serve(app).await, provider)
+}
+
+/// Rules on what the models answer.
+fn response_rules(doc: &mut Value) {
+    let rule = |name: &str, check: Value, action: &str| json!({"name": name, "check": check, "on": ["response"], "action": action});
+    doc["guardrails"] = json!([{"level": "organization", "id": "org_default01", "organization_id": "org_default01", "rules": [
+        rule("aurora", json!({"type": "pattern", "pattern": "(?i)progetto aurora"}), "block"),
+        rule("email", json!({"type": "detectors", "detectors": ["email"]}), "flag"),
+        rule("niente-bash", json!({"type": "tools", "deny": ["Bash", "web_search"]}), "block"),
+    ]}]);
+}
+
+/// A node with the rules on responses, whose providers are all `url`.
+async fn watching(url: &str) -> (Arc<AppState>, Arc<MemorySink>) {
+    node_with(url, |doc| {
+        response_rules(doc);
+        priced(doc);
+        doc["sidecars"]["bifrost"]["base_url"] = json!(url);
+    })
+    .await
+}
+
+/// A request of every endpoint that generates, forwarded (`true`) and translated.
+fn askers(stream: bool) -> Vec<(&'static str, bool, String)> {
+    let chat = json!({"model": "local-chat", "stream": stream, "messages": message("Ciao")});
+    let mut local = chat.clone();
+    local["max_tokens"] = json!(10);
+    let mut remote = local.clone();
+    remote["model"] = json!("claude-fast");
+    vec![
+        ("/v1/chat/completions", false, chat.to_string()),
+        ("/v1/messages", true, remote.to_string()),
+        ("/v1/messages", false, local.to_string()),
+        ("/v1/responses", true, codex_body("codex-fast", stream)),
+        (
+            "/v1/responses",
+            false,
+            json!({"model": "local-chat", "stream": stream, "input": "Ciao"}).to_string(),
+        ),
+    ]
+}
+
+/// A complete answer the rules refuse: the client gets the error alone, no other deployment
+/// is tried, and what the provider did is counted.
+#[tokio::test]
+async fn a_blocked_response_never_reaches_the_client() {
+    let (url, provider) = scripted(|path| {
+        let (whole, stream) = answer(path, &["Ecco il Progetto Aurora"]);
+        (whole.to_string(), stream)
+    })
+    .await;
+    let (state, sink) = watching(&url).await;
+    for (i, (uri, faithful, body)) in askers(false).into_iter().enumerate() {
+        let (status, h, out) = call_at(&state, uri, body, Some(KEY), &[]).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{uri} {out}");
+        let e = error(&out);
+        assert_eq!(e["code"], "guardrail_blocked", "{uri} {out}");
+        assert_eq!(e["message"], "blocked by the guardrail org/aurora");
+        assert!(!out.contains("Ecco"), "{out}");
+        let r = receipt(&h);
+        assert_eq!(r["attempts"], "1", "{uri}");
+        assert!(
+            !r.contains_key("guardrails"),
+            "the receipt is about the request"
+        );
+        assert_eq!(provider.calls.load(Ordering::SeqCst), i + 1, "no fallback");
+
+        let ev = &events(&sink, i + 1).await[i];
+        assert_valid_event(ev);
+        let d = &ev.data;
+        assert_eq!(d["outcome"]["status"], "error", "{uri} {d}");
+        assert_eq!(d["outcome"]["error_category"], "content_filter");
+        assert_eq!(d["outcome"]["http_status"], 400);
+        assert_eq!(d["usage"]["input_tokens"], 20, "{uri} {d}");
+        assert_eq!(d["usage"]["output_tokens"], 5);
+        assert!(d["deployment"]["id"].is_string(), "{d}");
+        if !faithful {
+            assert_eq!(d["cost"]["amount"], "0.00025", "{uri} {d}");
+        }
+        assert_eq!(
+            d["guardrails"],
+            json!({"matches": [{"level": "organization", "rule": "aurora", "action": "block",
+                "on": "response", "matches": 1}]})
+        );
+        assert!(!d.to_string().contains("Progetto"), "{d}");
+    }
+}
+
+/// In a stream, what was sent before stays; the event that completes the match does not
+/// leave, the error of the dialect takes its place, and the provider is let go.
+#[tokio::test]
+async fn a_stream_stops_at_the_event_that_completes_the_match() {
+    let (url, provider) = scripted(|path| {
+        let (whole, mut stream) = answer(path, &["Parlo del Proge", "tto ", "Aurora", " e basta"]);
+        // Much more than any buffer on the way: only a closed connection ends it early.
+        stream.push_str(&": filler\n\n".repeat(1_000_000));
+        (whole.to_string(), stream)
+    })
+    .await;
+    let (state, sink) = watching(&url).await;
+    for (i, (uri, _, body)) in askers(true).into_iter().enumerate() {
+        let (status, _, out) = call_at(&state, uri, body, Some(KEY), &[]).await;
+        assert_eq!(status, StatusCode::OK, "{uri} {out}");
+        assert!(out.contains("Proge") && out.contains("tto "), "{uri} {out}");
+        assert!(!out.contains("Aurora"), "{uri} {out}");
+        assert!(!out.contains("basta"), "{uri} {out}");
+        let last = out.trim_end().rsplit("\n\n").next().unwrap();
+        let data = last.lines().find_map(|l| l.strip_prefix("data: ")).unwrap();
+        let e: Value = serde_json::from_str(data).unwrap();
+        let e = if e["error"].is_object() {
+            &e["error"]
+        } else if e["response"].is_object() {
+            &e["response"]["error"]
+        } else {
+            &e
+        };
+        assert_eq!(e["code"], "guardrail_blocked", "{uri} {last}");
+        assert_eq!(e["message"], "blocked by the guardrail org/aurora");
+        for _ in 0..200 {
+            if provider.closed.load(Ordering::SeqCst) > i {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert_eq!(provider.closed.load(Ordering::SeqCst), i + 1, "{uri}");
+        assert_eq!(provider.calls.load(Ordering::SeqCst), i + 1, "no fallback");
+
+        let ev = &events(&sink, i + 1).await[i];
+        assert_valid_event(ev);
+        let d = &ev.data;
+        assert_eq!(d["outcome"]["status"], "error", "{uri} {d}");
+        assert_eq!(d["outcome"]["error_category"], "content_filter");
+        assert_eq!(d["usage"]["source"], "estimated", "{uri} {d}");
+        assert!(d["usage"]["output_tokens"].as_u64() > Some(0), "{uri} {d}");
+        assert_eq!(d["guardrails"]["matches"][0]["rule"], "aurora", "{uri}");
+        assert_eq!(d["guardrails"]["matches"][0]["matches"], 1, "{uri}");
+        assert!(!d.to_string().contains("Aurora"), "{d}");
+    }
+}
+
+/// Rules that find nothing to stop change nothing: the same bytes of the provider, or the
+/// same answer as without rules. What they flag is counted once, however the stream cuts it
+/// and however many times the provider repeats it.
+#[tokio::test]
+async fn a_response_the_rules_let_through_is_the_same() {
+    let pieces = ["Scrivi a perso", "na@example", ".com, ciao"];
+    let (url, _) = scripted(move |path| {
+        let (whole, stream) = answer(path, &pieces);
+        (whole.to_string(), stream)
+    })
+    .await;
+    let (state, sink) = watching(&url).await;
+    let (plain, _) = node_with(&url, |doc| {
+        doc["sidecars"]["bifrost"]["base_url"] = json!(url);
+    })
+    .await;
+    let mut n = 0;
+    for stream in [false, true] {
+        for (uri, faithful, body) in askers(stream) {
+            let (status, _, out) = call_at(&state, uri, body.clone(), Some(KEY), &[]).await;
+            assert_eq!(status, StatusCode::OK, "{uri} {out}");
+            if faithful {
+                let path = if uri == "/v1/messages" {
+                    "anthropic"
+                } else {
+                    "openai"
+                };
+                let (whole, events) = answer(path, &pieces);
+                let sent = if stream { events } else { whole.to_string() };
+                assert_eq!(out, sent, "{uri}");
+            } else {
+                // The ids and the times change at every request; their length does not.
+                let (_, _, without) = call_at(&plain, uri, body, Some(KEY), &[]).await;
+                assert_eq!(out.len(), without.len(), "{uri} {out} {without}");
+            }
+            n += 1;
+            let ev = &events(&sink, n).await[n - 1];
+            assert_valid_event(ev);
+            let d = &ev.data;
+            assert_eq!(d["outcome"]["status"], "success", "{uri} {d}");
+            assert_eq!(d["usage"]["input_tokens"], 20, "{uri} {d}");
+            assert_eq!(d["usage"]["output_tokens"], 5, "{uri} {d}");
+            assert_eq!(
+                d["guardrails"],
+                json!({"matches": [{"level": "organization", "rule": "email", "action": "flag",
+                    "on": "response", "matches": 1}]}),
+                "{uri} {stream}"
+            );
+        }
+    }
+}
+
+/// The tools the model calls, and those the provider runs, are stopped with the event that
+/// names them.
+#[tokio::test]
+async fn a_forbidden_tool_is_never_called() {
+    let call = |kind: &str, name: &str| {
+        sse_of(&[
+            json!({"type": "message_start", "message": {"id": "msg_s", "usage": {"input_tokens": 20, "output_tokens": 1}}}),
+            json!({"type": "content_block_start", "index": 0, "content_block": {"type": kind, "id": "t1", "name": name, "input": {}}}),
+            json!({"type": "content_block_delta", "index": 0, "delta": {"type": "input_json_delta", "partial_json": "{\"command\": \"ls\"}"}}),
+        ])
+    };
+    let item = |item: Value| {
+        sse_of(&[
+            json!({"type": "response.created", "response": {"id": "resp_1"}}),
+            json!({"type": "response.output_item.added", "output_index": 0, "item": item}),
+        ])
+    };
+    let (messages, responses) = ("/v1/messages", "/v1/responses");
+    for (uri, stream, name) in [
+        (messages, call("tool_use", "Bash"), "Bash"),
+        (
+            messages,
+            call("server_tool_use", "web_search"),
+            "web_search",
+        ),
+        (
+            responses,
+            item(
+                json!({"type": "function_call", "id": "f1", "call_id": "c1", "name": "Bash", "arguments": ""}),
+            ),
+            "Bash",
+        ),
+        (
+            responses,
+            item(json!({"type": "web_search_call", "id": "w1", "status": "in_progress"})),
+            "web_search",
+        ),
+    ] {
+        let (url, _) = scripted(move |_| (String::new(), stream.clone())).await;
+        let (state, sink) = watching(&url).await;
+        let body = askers(true)
+            .into_iter()
+            .find(|(u, faithful, _)| *u == uri && *faithful)
+            .unwrap()
+            .2;
+        let (_, _, out) = call_at(&state, uri, body, Some(KEY), &[]).await;
+        assert!(out.contains("org/niente-bash"), "{uri} {out}");
+        assert!(!out.contains(name) && !out.contains("command"), "{out}");
+        let ev = events(&sink, 1).await;
+        assert_eq!(
+            ev[0].data["guardrails"]["matches"][0]["rule"],
+            "niente-bash"
+        );
+    }
+}
+
+/// With rules on the response, what the node cannot read does not go through.
+#[tokio::test]
+async fn an_unreadable_answer_is_an_error() {
+    let garbage = || {
+        let stream = "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{}}\n\ndata: Progetto Aurora\n\n";
+        ("Progetto Aurora".to_string(), stream.to_string())
+    };
+    let (url, _) = scripted(move |_| garbage()).await;
+    let (state, sink) = watching(&url).await;
+    for stream in [false, true] {
+        for (uri, _, body) in askers(stream).into_iter().filter(|a| a.1) {
+            let (status, _, out) = call_at(&state, uri, body, Some(KEY), &[]).await;
+            let expected = if stream { 200 } else { 502 };
+            assert_eq!(status, expected, "{uri} {out}");
+            assert!(out.contains("cannot read"), "{uri} {out}");
+            assert!(!out.contains("Aurora"), "{uri} {out}");
+        }
+    }
+    for e in events(&sink, 4).await {
+        assert_eq!(e.data["outcome"]["error_category"], "provider_error");
+    }
+}
+
+/// A long answer is read on another thread, with the same outcome.
+#[tokio::test]
+async fn a_large_response_is_read_too() {
+    let (url, _) = scripted(|path| {
+        let long = format!("{} progetto aurora", "parola ".repeat(40_000));
+        let (whole, stream) = answer(path, &[&long]);
+        (whole.to_string(), stream)
+    })
+    .await;
+    let (state, _) = watching(&url).await;
+    for (uri, _, body) in askers(false) {
+        let (status, _, out) = call_at(&state, uri, body, Some(KEY), &[]).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{uri}");
+        assert_eq!(error(&out)["code"], "guardrail_blocked", "{uri} {out}");
+    }
 }

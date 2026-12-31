@@ -1,7 +1,7 @@
 # Specifica: guardrail
 
 **Stato: fase 9.2 in corso. Le regole si configurano dall'Admin API e i nodi le applicano
-alle richieste, non ancora alle risposte**
+alle richieste e alle risposte; mancano la console e la guida**
 ([ADR-0063](../adr/0063-guardrail-sul-contenuto.md),
 [schema](../../spec/schemas/guardrails/0.1/vectors.schema.json),
 [valutatore di riferimento](../../spec/tools/guardrails.py),
@@ -124,6 +124,7 @@ solo sulla richiesta.
 
 - **Risposta intera:** si controlla prima di mandarla. Un blocco dà `400 guardrail_blocked`;
   consumo e costo si contano, perché il provider ha lavorato.
+  La ricevuta ha `attempts=1`, e non si prova un'altra destinazione.
 - **Stream:** si controlla ogni evento prima di mandarlo. Quello che completa la violazione non
   parte. Al suo posto parte l'evento d'errore del dialetto, con lo stesso codice, e il nodo
   chiude la connessione verso il provider. Quello che era già partito resta al client. Il
@@ -135,7 +136,8 @@ l'evento dopo conta una volta sola.
 
 Nell'inoltro fedele, se una regola guarda le risposte, il nodo manda al client solo eventi SSE
 interi, con gli stessi byte del provider. Senza regole sulle risposte passa i pezzi come
-arrivano.
+arrivano. Con una regola sulle risposte, quello che il nodo non sa leggere (un corpo o un
+evento che non è JSON) non passa: `provider_error`.
 
 ## Che cosa resta scritto
 
@@ -160,6 +162,13 @@ Arrivano ai nodi con lo snapshot 0.12 ([configurazione](configuration.md#snapsho
   Allo stesso modo `local` tiene in casa il resto della conversazione.
 - **Non ferma chi vuole aggirarlo:** base64, lettere separate, testo spezzato fra due blocchi,
   un campo JSON ripetuto.
+- **Uno stream interrotto si può riprovare.** `guardrail_blocked` non è ritentabile, ma a
+  stream iniziato il `200` è già partito e alcuni client, come Codex, rimandano da soli la
+  richiesta: ogni volta il provider lavora, e il consumo si conta.
+- **Le citazioni non si leggono:** il testo che il provider riporta da una fonte dentro
+  `citations` (Messages) o `annotations` (Responses). La risposta che le contiene sì.
+- **Un server MCP remoto di Responses**, sulla risposta, è lo strumento `mcp`: si vieta con
+  quel nome.
 - **`email` e `phone` scattano spesso** nel codice sorgente, e `email` quasi sempre con le CLI
   di coding, che mettono indirizzi nelle istruzioni di sistema.
 - Conviene cominciare con `flag`, guardare i numeri e poi passare a `local` o `block`.

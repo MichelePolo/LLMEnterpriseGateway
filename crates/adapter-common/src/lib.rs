@@ -698,6 +698,11 @@ impl SseSplitter {
         Ok(out)
     }
 
+    /// Nothing of the next event has come yet.
+    fn between_events(&self) -> bool {
+        self.size == 0
+    }
+
     fn take(&mut self, bytes: &[u8]) -> Result<(), SseError> {
         self.size += bytes.len();
         if self.size > MAX_EVENT_BYTES {
@@ -780,6 +785,44 @@ struct AbortOnDrop(tokio::task::JoinHandle<()>);
 impl Drop for AbortOnDrop {
     fn drop(&mut self) {
         self.0.abort();
+    }
+}
+
+/// The bytes of one event as they came, and what they say. `None` for a comment.
+pub type WholeEvent = (Vec<u8>, Option<SseEvent>);
+
+/// Splits a stream into its events, each with the bytes it came in: for a relay that looks
+/// at an event before passing it on. Put together again, the bytes are those of the stream.
+#[derive(Debug, Default)]
+pub struct WholeEvents {
+    splitter: SseSplitter,
+    /// The bytes since the last event.
+    raw: Vec<u8>,
+}
+
+impl WholeEvents {
+    /// Feeds a chunk; returns what it completed. A comment, or an event without data, has
+    /// only its bytes.
+    pub fn push(&mut self, chunk: &[u8]) -> Result<Vec<WholeEvent>, SseError> {
+        let mut out = vec![];
+        let mut rest = chunk;
+        while !rest.is_empty() {
+            let mut end = rest
+                .iter()
+                .position(|b| matches!(b, b'\n' | b'\r'))
+                .map_or(rest.len(), |i| i + 1);
+            if rest[..end].ends_with(b"\r") && rest.get(end) == Some(&b'\n') {
+                end += 1;
+            }
+            let (line, tail) = rest.split_at(end);
+            rest = tail;
+            let event = self.splitter.push(line)?.pop();
+            self.raw.extend_from_slice(line);
+            if self.splitter.between_events() {
+                out.push((std::mem::take(&mut self.raw), event));
+            }
+        }
+        Ok(out)
     }
 }
 
@@ -1079,5 +1122,34 @@ mod tests {
             "{}",
             written(&w)
         );
+    }
+
+    /// However the chunks cut it, a relay gets whole events and the same bytes.
+    #[test]
+    fn whole_events_keep_the_bytes_of_the_stream() {
+        for end in ["\n", "\r\n", "\r"] {
+            let stream =
+                "event: a\ndata: 1\n\n: comment\n\ndata: 2\ndata: 3\n\n".replace('\n', end);
+            for size in 1..stream.len() {
+                let mut whole = WholeEvents::default();
+                let (mut bytes, mut data) = (vec![], vec![]);
+                for chunk in stream.as_bytes().chunks(size) {
+                    for (raw, event) in whole.push(chunk).unwrap() {
+                        let raw = String::from_utf8(raw).unwrap();
+                        if let Some(e) = event {
+                            assert!(raw.contains(&e.data[..1]), "{raw:?} {e:?}");
+                            data.push(e.data);
+                        }
+                        bytes.push(raw);
+                    }
+                }
+                assert_eq!(bytes.concat(), stream, "{end:?} {size}");
+                assert_eq!(data, ["1", "2\n3"], "{end:?} {size}");
+            }
+        }
+        // Half an event stays here.
+        let mut whole = WholeEvents::default();
+        assert!(whole.push(b"data: 1\n").unwrap().is_empty());
+        assert_eq!(whole.push(b"\n").unwrap().len(), 1);
     }
 }

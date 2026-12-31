@@ -11,11 +11,11 @@ use lgw_canonical::{
     StreamEvent, Usage,
 };
 use lgw_config::{ApiKey, FallbackOn, LogicalModel};
-use lgw_spi::RouteRequest;
+use lgw_spi::{ResponseDecision, RouteRequest, StreamInterceptor};
 use tracing::{Span, field};
 
 use crate::capture::Capture;
-use crate::guardrails::{self, Verdict};
+use crate::guardrails::{self, ResponseRules, Verdict};
 use crate::metering::{Attempt, Metering, Status, UsageRecord, estimated_usage};
 use crate::receipt::{self, Receipt};
 use crate::runtime::{Gate, Routed, Runtime, Target};
@@ -139,6 +139,20 @@ impl Ctx<'_> {
         (self.render)(&self.request_id, err)
     }
 
+    /// `t` answered, and the content rules keep its answer from the client: they get `err`,
+    /// without a fallback. The provider did its work, so the usage and the cost already in
+    /// the record count.
+    pub fn withheld(
+        &self,
+        mut record: UsageRecord,
+        t: &Target,
+        span: &Span,
+        err: &CanonicalError,
+    ) -> Response {
+        record_success(&mut record, t, span);
+        self.fail(record, err)
+    }
+
     /// Records the failure and renders it.
     pub fn fail(&self, mut record: UsageRecord, err: &CanonicalError) -> Response {
         tracing::info!(request_id = %self.request_id, category = %category_name(err.category), message = %err.message, "request failed");
@@ -228,6 +242,7 @@ fn blank_record(
         warnings: Default::default(),
         receipt: None,
         guardrails: Default::default(),
+        response_rules: None,
         capability_test: None,
     }
 }
@@ -529,6 +544,8 @@ pub struct StreamMeter {
     started: Instant,
     input_chars: usize,
     output_chars: usize,
+    /// The content rules that look at this stream.
+    watch: Option<Box<dyn StreamInterceptor>>,
 }
 
 impl StreamMeter {
@@ -541,6 +558,7 @@ impl StreamMeter {
         input_chars: usize,
     ) -> Self {
         Self {
+            watch: record.response_rules.as_ref().and_then(ResponseRules::open),
             record: Some(record),
             metering,
             span,
@@ -556,10 +574,32 @@ impl StreamMeter {
         self.record.is_some()
     }
 
+    /// True when content rules look at this stream: nothing may go to the client before
+    /// [`Self::check`] has seen it.
+    pub fn is_watched(&self) -> bool {
+        self.watch.is_some()
+    }
+
+    /// Runs the content rules on an event before it goes to the client. With an error, the
+    /// event stays here, the client gets the error in its place and the stream ends.
+    pub fn check(&mut self, ev: &StreamEvent) -> Option<CanonicalError> {
+        match self.watch.as_mut()?.on_event(ev) {
+            ResponseDecision::Continue => None,
+            ResponseDecision::Abort(e) => {
+                // The provider wrote it all the same.
+                self.output_chars += written(ev);
+                Some(e)
+            }
+        }
+    }
+
     fn finish(&mut self, status: Status, usage: Usage, error: Option<&CanonicalError>) {
         let Some(mut record) = self.record.take() else {
             return;
         };
+        if let Some(w) = &self.watch {
+            record.guardrails.matches.extend(w.findings().matches);
+        }
         match error {
             Some(e) => {
                 span_error(&self.span, e);
@@ -595,13 +635,10 @@ impl StreamMeter {
         };
         let elapsed = self.started.elapsed().as_millis() as u64;
         match ev {
-            StreamEvent::TextDelta { text, .. } | StreamEvent::ReasoningDelta { text, .. } => {
-                self.output_chars += text.len();
-                record.time_to_first_token_ms.get_or_insert(elapsed);
-                record.first_chunk.get_or_insert_with(Instant::now);
-            }
-            StreamEvent::ToolInputDelta { raw, .. } => {
-                self.output_chars += raw.len();
+            StreamEvent::TextDelta { .. }
+            | StreamEvent::ReasoningDelta { .. }
+            | StreamEvent::ToolInputDelta { .. } => {
+                self.output_chars += written(ev);
                 record.time_to_first_token_ms.get_or_insert(elapsed);
                 record.first_chunk.get_or_insert_with(Instant::now);
             }
@@ -623,6 +660,17 @@ impl StreamMeter {
             }
             _ => {}
         }
+    }
+}
+
+/// Characters of the output an event carries, for the estimate of a stream cut short.
+fn written(ev: &StreamEvent) -> usize {
+    match ev {
+        StreamEvent::TextDelta { text, .. } | StreamEvent::ReasoningDelta { text, .. } => {
+            text.len()
+        }
+        StreamEvent::ToolInputDelta { raw, .. } => raw.len(),
+        _ => 0,
     }
 }
 

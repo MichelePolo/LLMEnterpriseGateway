@@ -275,3 +275,49 @@ fn verbosity_and_the_service_tier_are_warnings_toward_anthropic() {
     fields.sort();
     assert_eq!(fields, ["generation.service_tier", "generation.verbosity"]);
 }
+
+/// A parser for a relay says everything with the event that carries it: the text of the
+/// event that opens a block, the arguments and the results of the provider's tools.
+#[test]
+fn a_relay_parser_holds_nothing_back() {
+    let origin =
+        serde_json::from_value(serde_json::json!({"family": "anthropic", "deployment": "d"}));
+    let mut p = StreamParser::for_relay("r".into(), "m".into(), origin.unwrap());
+    let mut said = |ev: Value| p.on_event(&ev);
+    let start = |index: u32, block: Value| serde_json::json!({"type": "content_block_start", "index": index, "content_block": block});
+    let text = said(start(
+        0,
+        serde_json::json!({"type": "text", "text": "Ciao"}),
+    ));
+    assert!(matches!(&text[1], StreamEvent::TextDelta { text, .. } if text == "Ciao"));
+    let thinking = said(start(
+        1,
+        serde_json::json!({"type": "thinking", "thinking": "hm"}),
+    ));
+    assert!(matches!(&thinking[1], StreamEvent::ReasoningDelta { text, .. } if text == "hm"));
+    let whole = said(start(
+        2,
+        serde_json::json!({"type": "tool_use", "id": "t", "name": "Read", "input": {"a": 1}}),
+    ));
+    assert!(matches!(&whole[1], StreamEvent::ToolInputDelta { raw, .. } if raw == r#"{"a":1}"#));
+    said(start(
+        3,
+        serde_json::json!({"type": "server_tool_use", "id": "s", "name": "web_search", "input": {}}),
+    ));
+    let part = said(
+        serde_json::json!({"type": "content_block_delta", "index": 3,
+        "delta": {"type": "input_json_delta", "partial_json": "{\"query\""}}),
+    );
+    assert!(matches!(&part[0], StreamEvent::ToolInputDelta { raw, .. } if raw == "{\"query\""));
+    let result = said(start(
+        4,
+        serde_json::json!({"type": "web_search_tool_result", "tool_use_id": "s",
+        "content": [{"type": "web_search_result", "title": "Un titolo"}]}),
+    ));
+    assert!(
+        matches!(&result[1], StreamEvent::BlockEnd { .. }),
+        "{result:?}"
+    );
+    // Nor does it say it twice.
+    assert!(said(serde_json::json!({"type": "content_block_stop", "index": 4})).is_empty());
+}
