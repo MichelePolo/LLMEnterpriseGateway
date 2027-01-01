@@ -1037,7 +1037,8 @@ async fn a_deactivated_member_is_out_by_every_way_in() {
         json!([{"project_id": project, "count": 1}])
     );
 
-    let version = h.version();
+    // The new key is still being published: wait, or its snapshot would look like ours.
+    let version = h.settled().await.version();
     let r = patch(&h, &token, &member, json!({"active": false})).await;
     assert_eq!(r.status, 200, "{}", r.body);
     assert_eq!(r.body["active"], false);
@@ -1048,7 +1049,11 @@ async fn a_deactivated_member_is_out_by_every_way_in() {
         json!(["org_admin"]),
         "kept, without effect"
     );
-    assert_eq!(h.version(), version, "people are not in the snapshot");
+    assert_eq!(
+        h.settled().await.version(),
+        version,
+        "people are not in the snapshot"
+    );
 
     // The session, the token, the login with a mapped group, an invitation.
     assert_eq!(read(&h, &session, "/admin/v1/me").await.status, 401);
