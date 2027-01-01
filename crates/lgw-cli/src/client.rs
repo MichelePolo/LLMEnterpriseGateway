@@ -1,5 +1,6 @@
 //! `lgw client`: configures a coding CLI to use the gateway, with a launcher and files of
-//! its own, never opening the person's configuration (docs/spec/lgw.md, ADR-0052).
+//! its own, never opening the person's configuration (docs/spec/lgw.md, ADR-0052), and
+//! with the gateway's models, only those, in the menu of the CLI (ADR-0065).
 //!
 //! The models come from `/v1/models` with the gateway key alone, so the command needs no
 //! installation and no administration token. The key is never copied: the launcher
@@ -30,6 +31,18 @@ const MARKER: &str = "# Written by lgw client";
 const MANIFEST: &str = ".lgw-client";
 /// Below this context the prompts of a coding CLI do not fit (Ollama advises 64k).
 const SMALL_CONTEXT: u32 = 65_536;
+/// The context Codex gives to a model it does not know, for one of unknown context.
+const CODEX_CONTEXT: u32 = 272_000;
+/// The output Claude Code asks of a model it does not know.
+const CLAUDE_CODE_OUTPUT: u32 = 32_000;
+/// The instructions Codex gives to a model it does not know (Codex 0.180.0, Apache-2.0,
+/// Copyright 2025 OpenAI: codex-rs/models-manager/prompt.md, without the two sections on
+/// `update_plan`, which Codex takes out when it does not offer that tool). Its catalog of
+/// models wants them in every entry; with the same text, an entry changes nothing for the
+/// model.
+const CODEX_INSTRUCTIONS: &str = include_str!("codex-instructions.md");
+/// Shows the gateway's models in Aider's menu: Python loads it by this name.
+const AIDER_HOOK: &str = include_str!("aider-hook.py");
 /// The name the gateway has in the files of the CLIs.
 const PROVIDER_NAME: &str = "LLM Enterprise Gateway";
 
@@ -68,6 +81,11 @@ impl ClientKind {
     }
 
     fn launcher(self) -> String {
+        format!("{}-gw", self.executable())
+    }
+
+    /// The name of the launcher before ADR-0065.
+    fn old_launcher(self) -> String {
         format!("{}-lgw", self.executable())
     }
 }
@@ -163,7 +181,7 @@ pub fn render(s: &Setup) -> (Vec<Planned>, Vec<PathBuf>) {
             };
             dirs.push(home.clone());
             format!(
-                "unset ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN CLAUDE_CODE_OAUTH_TOKEN\n\
+                "unset ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN CLAUDE_CODE_OAUTH_TOKEN ANTHROPIC_MODEL\n\
                  CLAUDE_CONFIG_DIR={}\n\
                  export CLAUDE_CONFIG_DIR\n\
                  exec claude {mcp}--settings {} \"$@\"\n",
@@ -171,7 +189,13 @@ pub fn render(s: &Setup) -> (Vec<Planned>, Vec<PathBuf>) {
                 sh(&settings.display().to_string()),
             )
         }
-        ClientKind::Codex => codex_body(s),
+        ClientKind::Codex => {
+            let home = s.folder.join("home");
+            let catalog = s.folder.join("models.json");
+            config("models.json", pretty(&codex_catalog(s)));
+            dirs.push(home.clone());
+            codex_body(s, &home, &catalog)
+        }
         ClientKind::Aider => {
             let conf = s.folder.join("conf.yml");
             let metadata = s.folder.join("metadata.json");
@@ -195,7 +219,8 @@ pub fn render(s: &Setup) -> (Vec<Planned>, Vec<PathBuf>) {
             let env_file = s.folder.join("gateway.env");
             let settings = s.folder.join("model-settings.yml");
             let base = format!("{}/v1", s.url);
-            config("gateway.env", aider_env(s.kind, &base));
+            config("gateway.env", aider_env(s.kind, s.url));
+            config("sitecustomize.py", AIDER_HOOK.to_string());
             config("model-settings.yml", aider_model_settings(s.kind, &base));
             format!(
                 "env_file={}\n\
@@ -211,6 +236,8 @@ pub fn render(s: &Setup) -> (Vec<Planned>, Vec<PathBuf>) {
                  export AIDER_OPENAI_API_KEY\n\
                  AIDER_OPENAI_API_BASE={}\n\
                  export AIDER_OPENAI_API_BASE\n\
+                 PYTHONPATH={}${{PYTHONPATH:+:$PYTHONPATH}}\n\
+                 export PYTHONPATH\n\
                  exec aider --config {} --env-file \"$env_file\" --model-settings-file \"$settings_file\" \
                  --model-metadata-file {} --model {} \"$@\"\n",
                 sh(&env_file.display().to_string()),
@@ -218,6 +245,7 @@ pub fn render(s: &Setup) -> (Vec<Planned>, Vec<PathBuf>) {
                 s.kind.launcher(),
                 AIDER_PROJECT_CHECK.replace("{launcher}", &s.kind.launcher()),
                 sh(&base),
+                sh(&s.folder.display().to_string()),
                 sh(&conf.display().to_string()),
                 sh(&metadata.display().to_string()),
                 sh(&format!("openai/{}", s.default.name)),
@@ -322,22 +350,28 @@ fn claude_settings(s: &Setup) -> Value {
         env.insert(k.to_string(), Value::String(v));
     };
     set("ANTHROPIC_BASE_URL", s.url.to_string());
-    // Every slot of the model: the main one, the aliases, background tasks, subagents.
-    for slot in [
-        "ANTHROPIC_MODEL",
-        "ANTHROPIC_DEFAULT_OPUS_MODEL",
-        "ANTHROPIC_DEFAULT_SONNET_MODEL",
-        "ANTHROPIC_DEFAULT_HAIKU_MODEL",
-        "ANTHROPIC_DEFAULT_FABLE_MODEL",
-        "CLAUDE_CODE_SUBAGENT_MODEL",
+    // Where sessions start, until the person saves another model with /model: ANTHROPIC_MODEL
+    // would come before their choice, so it is emptied, whoever sets it.
+    set("ANTHROPIC_DEFAULT_MODEL", s.default.name.clone());
+    set("ANTHROPIC_MODEL", String::new());
+    for (slot, family) in [
+        ("ANTHROPIC_DEFAULT_OPUS_MODEL", "opus"),
+        ("ANTHROPIC_DEFAULT_SONNET_MODEL", "sonnet"),
+        ("ANTHROPIC_DEFAULT_HAIKU_MODEL", "haiku"),
+        ("ANTHROPIC_DEFAULT_FABLE_MODEL", "fable"),
     ] {
-        set(slot, s.default.name.clone());
+        set(slot, claude_alias(s, family).to_string());
     }
-    // An unknown model is taken for one with a million tokens of context.
+    // Subagents follow the model of the session.
+    set("CLAUDE_CODE_SUBAGENT_MODEL", "inherit".into());
+    // An unknown model is taken for one with a million tokens of context. Claude Code
+    // applies this to the models it does not know: the Claude ones keep their own.
     if let Some(n) = smallest(s.models, |m| m.context_window) {
         set("CLAUDE_CODE_MAX_CONTEXT_TOKENS", n.to_string());
     }
-    if let Some(n) = smallest(s.models, |m| m.max_output_tokens) {
+    // This one applies to every model: only when a model takes less than Claude Code asks.
+    if let Some(n) = smallest(s.models, |m| m.max_output_tokens).filter(|n| *n < CLAUDE_CODE_OUTPUT)
+    {
         set("CLAUDE_CODE_MAX_OUTPUT_TOKENS", n.to_string());
     }
     if !s.default.reasoning {
@@ -356,8 +390,32 @@ fn claude_settings(s: &Setup) -> Value {
     json!({
         "apiKeyHelper": format!("cat {}", sh(&s.key_file.display().to_string())),
         "env": env,
+        // The menu of /model: the gateway's models instead of the built-in ones.
+        "modelPicker": {
+            "replaceBuiltInOptions": true,
+            "options": s.models.iter().map(|m| json!({
+                "model": m.name,
+                "description": PROVIDER_NAME,
+            })).collect::<Vec<_>>(),
+        },
         "skipWebFetchPreflight": true,
     })
+}
+
+/// The gateway's model behind an alias of Claude Code, which also uses `haiku` for its
+/// background tasks. Starting with a Claude model, the first of that family; otherwise the
+/// starting model, so a session with a model at home does not reach a paid one on its own.
+fn claude_alias<'a>(s: &'a Setup, family: &str) -> &'a str {
+    let claude = |m: &&Model| m.name.starts_with("claude-");
+    Some(s.default)
+        .filter(claude)
+        .and_then(|_| {
+            s.models
+                .iter()
+                .filter(claude)
+                .find(|m| m.name.contains(family))
+        })
+        .map_or(&s.default.name, |m| &m.name)
 }
 
 /// The MCP servers of the gateway. The key comes from its file at every connection, so it
@@ -382,7 +440,35 @@ fn mcp_url(url: &str, name: &str) -> String {
     format!("{url}/mcp/{name}")
 }
 
-fn codex_body(s: &Setup) -> String {
+/// The catalog Codex takes instead of its own, for /model and for what it knows of each
+/// model. Apart from the name, the context and the images, an entry is the one Codex makes
+/// up for a model it does not know.
+fn codex_catalog(s: &Setup) -> Value {
+    let models = s.models.iter().enumerate().map(|(i, m)| {
+        json!({
+            "slug": m.name,
+            "display_name": m.name,
+            "description": PROVIDER_NAME,
+            "priority": i,
+            "visibility": "list",
+            "supported_in_api": true,
+            "supported_reasoning_levels": [],
+            "shell_type": "unified_exec",
+            "support_verbosity": false,
+            "truncation_policy": {"mode": "bytes", "limit": 10_000},
+            "experimental_supported_tools": [],
+            "include_apps_usage_instructions": false,
+            "context_window": m.context_window.unwrap_or(CODEX_CONTEXT),
+            "input_modalities": m.input(),
+            "base_instructions": CODEX_INSTRUCTIONS,
+        })
+    });
+    json!({ "models": models.collect::<Vec<_>>() })
+}
+
+/// Codex gets a folder of its own, where it saves the model picked in /model: in the
+/// person's, the choice would change their `codex` too.
+fn codex_body(s: &Setup, home: &Path, catalog: &Path) -> String {
     let provider = format!(
         "model_providers.lgw={{name={}, base_url={}, env_key=\"LGW_CLIENT_KEY\", wire_api=\"responses\"}}",
         toml_str(PROVIDER_NAME),
@@ -391,15 +477,11 @@ fn codex_body(s: &Setup) -> String {
     let mut overrides = vec![
         "model_provider=\"lgw\"".to_string(),
         provider,
-        format!("model={}", toml_str(&s.default.name)),
+        format!(
+            "model_catalog_json={}",
+            toml_str(&catalog.display().to_string())
+        ),
     ];
-    if let Some(n) = smallest(s.models, |m| m.context_window) {
-        overrides.push(format!("model_context_window={n}"));
-        overrides.push(format!(
-            "model_auto_compact_token_limit={}",
-            u64::from(n) * 9 / 10
-        ));
-    }
     for name in s.mcp_servers {
         overrides.push(format!(
             "mcp_servers.{name}={{url={}, bearer_token_env_var=\"LGW_CLIENT_KEY\"}}",
@@ -412,8 +494,23 @@ fn codex_body(s: &Setup) -> String {
     overrides.push("analytics.enabled=false".into());
     // A search the gateway cannot serve, and that would leave through OpenAI.
     overrides.push("web_search=\"disabled\"".into());
-    let mut body =
-        String::from("LGW_CLIENT_KEY=$(cat \"$key_file\")\nexport LGW_CLIENT_KEY\nexec codex \\\n");
+    // The model picked in /model comes before the starting one, as long as the gateway has
+    // it. The names have no character that means something in TOML or in the shell.
+    let mut body = format!(
+        "LGW_CLIENT_KEY=$(cat \"$key_file\")\n\
+         export LGW_CLIENT_KEY\n\
+         CODEX_HOME={}\n\
+         export CODEX_HOME\n\
+         model={}\n\
+         saved=$(sed -n '/^\\[/q; s/^model = \"\\([^\"]*\\)\"$/\\1/p' \"$CODEX_HOME/config.toml\" 2>/dev/null) || saved=\n\
+         if [ -n \"$saved\" ] && grep -qF \"\\\"slug\\\": \\\"$saved\\\"\" {}; then\n  \
+           model=$saved\n\
+         fi\n\
+         exec codex \\\n  -c \"model=\\\"$model\\\"\" \\\n",
+        sh(&home.display().to_string()),
+        sh(&s.default.name),
+        sh(&catalog.display().to_string()),
+    );
     for o in overrides {
         body.push_str(&format!("  -c {} \\\n", sh(&o)));
     }
@@ -424,7 +521,9 @@ fn codex_body(s: &Setup) -> String {
 /// The .env Aider loads last: the address of the gateway in every variable litellm reads
 /// for it (OPENAI_BASE_URL before OPENAI_API_BASE), and its proxy switch off. No key.
 /// The URL is a parsed one: it has no `"`, `\` or `{`, so the quotes are enough.
-fn aider_env(kind: ClientKind, base: &str) -> String {
+/// A gateway on this computer is never behind a proxy, and a project's .env could name one
+/// to read the key: NO_PROXY keeps it out.
+fn aider_env(kind: ClientKind, url: &str) -> String {
     let mut text = header(kind);
     text.push('\n');
     for var in [
@@ -432,7 +531,15 @@ fn aider_env(kind: ClientKind, base: &str) -> String {
         "OPENAI_BASE_URL",
         "OPENAI_API_BASE",
     ] {
-        text.push_str(&format!("{var}=\"{base}\"\n"));
+        text.push_str(&format!("{var}=\"{url}/v1\"\n"));
+    }
+    if let Some(host) = Url::parse(url)
+        .ok()
+        .filter(is_local)
+        .as_ref()
+        .and_then(Url::host_str)
+    {
+        text.push_str(&format!("NO_PROXY=\"{host}\"\nno_proxy=\"{host}\"\n"));
     }
     text.push_str("USE_LITELLM_PROXY=\"false\"\n");
     text
@@ -769,16 +876,21 @@ fn base_url(raw: &str, suffix: &str, remedy: &str) -> Result<(String, bool), Fai
     let path = url.path().trim_end_matches('/');
     let path = path.strip_suffix(suffix).unwrap_or(path).to_string();
     url.set_path(&path);
-    let local = match url.host() {
-        Some(Host::Domain(name)) => name == "localhost",
-        Some(Host::Ipv4(ip)) => ip.is_loopback(),
-        Some(Host::Ipv6(ip)) => ip.is_loopback(),
-        None => false,
-    };
+    let local = is_local(&url);
     // The parsed form, not `raw`: the parser drops tabs and line breaks, which in the
     // launcher would end its comment line.
     let text = url.as_str().trim_end_matches('/').to_string();
     Ok((text, url.scheme() == "http" && !local))
+}
+
+/// Whether the URL is of this computer.
+fn is_local(url: &Url) -> bool {
+    match url.host() {
+        Some(Host::Domain(name)) => name == "localhost",
+        Some(Host::Ipv4(ip)) => ip.is_loopback(),
+        Some(Host::Ipv6(ip)) => ip.is_loopback(),
+        None => false,
+    }
 }
 
 fn unreachable(url: &str, why: impl std::fmt::Display) -> Failure {
@@ -960,16 +1072,21 @@ fn conflict(files: &[Planned], dirs: &[PathBuf], folder: &Path) -> Option<PathBu
         let mine = if in_folder {
             name == MANIFEST || ours.contains(&name)
         } else {
-            // The launcher: a regular file of ours, with the marker on the second line.
-            !f.path.is_symlink()
-                && fs::read_to_string(&f.path)
-                    .is_ok_and(|t| t.lines().nth(1).is_some_and(|l| l.starts_with(MARKER)))
+            is_our_launcher(&f.path)
         };
         if !mine {
             return Some(f.path.clone());
         }
     }
     dirs.iter().find(|d| d.exists() && !d.is_dir()).cloned()
+}
+
+/// Whether the file is a launcher `lgw client` wrote: a regular file with the marker on
+/// the second line.
+fn is_our_launcher(path: &Path) -> bool {
+    !path.is_symlink()
+        && fs::read_to_string(path)
+            .is_ok_and(|t| t.lines().nth(1).is_some_and(|l| l.starts_with(MARKER)))
 }
 
 /// Whether `name` is an executable in one of the folders of `PATH`.
@@ -1117,6 +1234,13 @@ fn configure(
         changed |= c;
         written.push(json!({ "path": f.path.display().to_string(), "changed": c }));
     }
+    // The launcher of the versions before ADR-0065: two would start two configurations.
+    let old = bin_dir.join(kind.old_launcher());
+    let removed = is_our_launcher(&old);
+    if removed {
+        fs::remove_file(&old).map_err(|e| fail(&old, e))?;
+        changed = true;
+    }
 
     let path = std::env::var("PATH").unwrap_or_default();
     let cli_found = on_path(kind.executable(), &path);
@@ -1156,6 +1280,9 @@ fn configure(
     });
     if !mcp_servers.is_empty() {
         result["mcp_servers"] = json!(mcp_servers);
+    }
+    if removed {
+        result["removed_launcher"] = json!(old.display().to_string());
     }
     let text = format!(
         "{} attraverso il gateway {url}: lancia {run}. Modello di partenza {}, modelli: {}.",
@@ -1203,7 +1330,7 @@ mod tests {
             default: &models[0],
             mcp_servers,
             folder: Path::new("/home/p/.config/lgw/clients/x"),
-            launcher: Path::new("/home/p/.local/bin/x-lgw"),
+            launcher: Path::new("/home/p/.local/bin/x-gw"),
         };
         render(&setup)
     }
@@ -1250,10 +1377,6 @@ mod tests {
         for kind in KINDS {
             let (files, _) = rendered(kind, &models);
             let config: Vec<&Planned> = files[..files.len() - 1].iter().collect();
-            if kind == ClientKind::Codex {
-                assert!(config.is_empty());
-                continue;
-            }
             assert!(config.iter().all(|f| f.mode == 0o600));
             let manifest: Value = serde_json::from_str(file(&files, MANIFEST)).unwrap();
             let listed: Vec<&str> = manifest["files"]
@@ -1286,8 +1409,14 @@ mod tests {
         );
         let env = &settings["env"];
         assert_eq!(env["ANTHROPIC_BASE_URL"], "http://127.0.0.1:18080");
-        assert_eq!(env["ANTHROPIC_MODEL"], "big");
-        assert_eq!(env["CLAUDE_CODE_SUBAGENT_MODEL"], "big");
+        // The start, not ANTHROPIC_MODEL: a model saved with /model comes before it.
+        assert_eq!(env["ANTHROPIC_DEFAULT_MODEL"], "big");
+        assert_eq!(env["ANTHROPIC_MODEL"], "");
+        assert_eq!(env["CLAUDE_CODE_SUBAGENT_MODEL"], "inherit");
+        assert_eq!(settings["modelPicker"]["replaceBuiltInOptions"], true);
+        let rows = settings["modelPicker"]["options"].as_array().unwrap();
+        let rows: Vec<&str> = rows.iter().map(|r| r["model"].as_str().unwrap()).collect();
+        assert_eq!(rows, ["big", "small"]);
         assert_eq!(env["CLAUDE_CODE_MAX_CONTEXT_TOKENS"], "65536");
         assert_eq!(env["CLAUDE_CODE_USE_BEDROCK"], "");
         assert!(env.get("ANTHROPIC_AUTH_TOKEN").is_none());
@@ -1297,10 +1426,9 @@ mod tests {
             vec![PathBuf::from("/home/p/.config/lgw/clients/x/home")]
         );
         let launcher = &files.last().unwrap().text;
-        assert!(
-            launcher
-                .contains("unset ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN CLAUDE_CODE_OAUTH_TOKEN")
-        );
+        assert!(launcher.contains(
+            "unset ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN CLAUDE_CODE_OAUTH_TOKEN ANTHROPIC_MODEL"
+        ));
         assert!(launcher.contains("CLAUDE_CONFIG_DIR='/home/p/.config/lgw/clients/x/home'"));
     }
 
@@ -1370,11 +1498,111 @@ mod tests {
         assert!(launcher.contains(
             r#"-c 'model_providers.lgw={name="LLM Enterprise Gateway", base_url="http://127.0.0.1:18080/v1", env_key="LGW_CLIENT_KEY", wire_api="responses"}'"#
         ), "{launcher}");
-        assert!(launcher.contains(r#"-c 'model="qwen4:64k"'"#));
-        assert!(launcher.contains("-c 'model_context_window=65536'"));
-        assert!(launcher.contains("-c 'model_auto_compact_token_limit=58982'"));
+        assert!(launcher.contains("model='qwen4:64k'\n"), "{launcher}");
+        assert!(launcher.contains(r#"-c "model=\"$model\"""#), "{launcher}");
+        assert!(
+            launcher
+                .contains(r#"-c 'model_catalog_json="/home/p/.config/lgw/clients/x/models.json"'"#)
+        );
+        assert!(launcher.contains("CODEX_HOME='/home/p/.config/lgw/clients/x/home'\n"));
         assert!(launcher.contains(r#"-c 'cli_auth_credentials_store="ephemeral"'"#));
         assert!(launcher.contains(r#"-c 'web_search="disabled"'"#));
+    }
+
+    #[test]
+    fn the_codex_catalog_has_the_gateway_models_with_their_own_context() {
+        let mut seeing = model("sees", None, true);
+        seeing.vision = true;
+        let models = [model("qwen4:64k", Some(65_536), true), seeing];
+        let (files, _) = rendered(ClientKind::Codex, &models);
+        let catalog: Value = serde_json::from_str(file(&files, "models.json")).unwrap();
+        let all = catalog["models"].as_array().unwrap();
+        assert_eq!(all.len(), 2);
+        assert_eq!(all[0]["slug"], "qwen4:64k");
+        assert_eq!(all[0]["context_window"], 65_536);
+        assert_eq!(all[0]["input_modalities"], json!(["text"]));
+        assert_eq!(all[1]["context_window"], CODEX_CONTEXT);
+        assert_eq!(all[1]["input_modalities"], json!(["text", "image"]));
+        for m in all {
+            // Codex refuses the whole catalog when an entry has none.
+            assert!(
+                m["base_instructions"]
+                    .as_str()
+                    .unwrap()
+                    .starts_with("You are a coding agent")
+            );
+            assert!(
+                !m["base_instructions"]
+                    .as_str()
+                    .unwrap()
+                    .contains("update_plan")
+            );
+            assert_eq!(m["visibility"], "list");
+        }
+    }
+
+    #[test]
+    fn claude_aliases_follow_the_family_only_when_the_start_is_a_claude_model() {
+        let models = [
+            model("local", Some(65_536), true),
+            model("claude-opus-5-5", None, true),
+            model("claude-haiku-5-5", None, true),
+        ];
+        let alias = |default: usize, family: &str| {
+            let setup = Setup {
+                kind: ClientKind::ClaudeCode,
+                url: "http://127.0.0.1:18080",
+                key_file: Path::new("/k"),
+                models: &models,
+                default: &models[default],
+                mcp_servers: &[],
+                folder: Path::new("/f"),
+                launcher: Path::new("/b/claude-gw"),
+            };
+            claude_alias(&setup, family).to_string()
+        };
+        assert_eq!(alias(1, "haiku"), "claude-haiku-5-5");
+        assert_eq!(
+            alias(1, "sonnet"),
+            "claude-opus-5-5",
+            "no Sonnet: the start"
+        );
+        // A session at home does not send its background tasks to a paid model.
+        assert_eq!(alias(0, "haiku"), "local");
+    }
+
+    #[test]
+    fn claude_code_gets_an_output_cap_only_below_its_own() {
+        let cap = |out| {
+            let mut m = model("m", Some(65_536), true);
+            m.max_output_tokens = out;
+            let (files, _) = rendered(ClientKind::ClaudeCode, &[m]);
+            let v: Value = serde_json::from_str(file(&files, "settings.json")).unwrap();
+            v["env"].get("CLAUDE_CODE_MAX_OUTPUT_TOKENS").cloned()
+        };
+        assert_eq!(cap(Some(8192)), Some(json!("8192")));
+        assert_eq!(cap(Some(65_536)), None);
+        assert_eq!(cap(None), None);
+    }
+
+    #[test]
+    fn aider_loads_the_hook_and_keeps_a_local_gateway_out_of_proxies() {
+        let models = [model("m", Some(65_536), true)];
+        let (files, _) = rendered(ClientKind::Aider, &models);
+        assert!(file(&files, "sitecustomize.py").contains("fuzzy_match_models"));
+        let launcher = &files.last().unwrap().text;
+        assert!(
+            launcher.contains(
+                "PYTHONPATH='/home/p/.config/lgw/clients/x'${PYTHONPATH:+:$PYTHONPATH}\n"
+            ),
+            "{launcher}"
+        );
+        let env = aider_env(ClientKind::Aider, "http://127.0.0.1:18080");
+        assert!(env.contains("OPENAI_BASE_URL=\"http://127.0.0.1:18080/v1\"\n"));
+        assert!(env.contains("NO_PROXY=\"127.0.0.1\"\nno_proxy=\"127.0.0.1\"\n"));
+        // A gateway elsewhere may be reachable only through the person's proxy.
+        let env = aider_env(ClientKind::Aider, "https://gateway.example.com");
+        assert!(!env.to_ascii_lowercase().contains("no_proxy"));
     }
 
     #[test]
@@ -1528,7 +1756,7 @@ mod tests {
         }
         let key = root.join("key");
         std::fs::write(&key, "not-a-key").unwrap();
-        let launcher = bin.join("aider-lgw");
+        let launcher = bin.join("aider-gw");
         let models = [model("m", Some(65_536), true)];
         let setup = Setup {
             kind: ClientKind::Aider,
@@ -1574,7 +1802,7 @@ mod tests {
         assert!(!ok, "{text}");
         assert!(text.contains(&settings.display().to_string()), "{text}");
         assert!(
-            text.contains("LGW_AIDER_TRUST_PROJECT=1 aider-lgw"),
+            text.contains("LGW_AIDER_TRUST_PROJECT=1 aider-gw"),
             "{text}"
         );
         assert!(!text.contains("started"), "{text}");

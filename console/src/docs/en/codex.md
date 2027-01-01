@@ -38,8 +38,8 @@ env -u OPENAI_API_KEY CODEX_HOME="$HOME/.codex-gateway" codex
 > [!NOTE]
 > With the `lgw` command of a release,
 > `lgw client codex --url {{gateway_url}} --key-file <file with the key>` prepares the
-> `codex-lgw` command, which passes the gateway configuration on the command line: your
-> `config.toml` and your login stay as they were.
+> `codex-gw` command, with a folder of its own: your `config.toml` and your login stay as they
+> were, and `/model` shows the gateway's models.
 
 ## Endpoints used
 

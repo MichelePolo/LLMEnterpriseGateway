@@ -68,7 +68,7 @@ discussione.
 | [0049](0049-licenza-agpl.md) | Licenza AGPL-3.0 per il primo rilascio pubblico, Apache-2.0 per i contratti | Accettato, in parte superato da 0050 e 0051 |
 | [0050](0050-repository-pubblico-da-subito.md) | Repository, release e immagini pubblici da subito | Accettato |
 | [0051](0051-licenza-apache.md) | Licenza Apache-2.0 per tutto il progetto | Accettato |
-| [0052](0052-configurazione-iniziale-in-locale.md) | Configurazione iniziale in locale, con Ollama e le CLI di coding | Accettato, punto 2 superato da 0053 |
+| [0052](0052-configurazione-iniziale-in-locale.md) | Configurazione iniziale in locale, con Ollama e le CLI di coding | Accettato, punto 2 superato da 0053, punto 4 modificato da 0065 |
 | [0053](0053-ollama-sullo-stesso-computer-dal-loopback.md) | Ollama sullo stesso computer raggiunto dal loopback | Accettato |
 | [0054](0054-vincoli-della-richiesta-e-ricevuta.md) | Vincoli dichiarati dall'applicazione e ricevuta di ogni richiesta | Accettato |
 | [0055](0055-prova-di-confinamento.md) | Prova di confinamento di un'applicazione con `lgw confine` | Accettato |
@@ -81,3 +81,4 @@ discussione.
 | [0062](0062-ragionamento-leggibile-su-chat-completions.md) | Ragionamento leggibile su Chat Completions, al client e di ritorno al modello | Accettato |
 | [0063](0063-guardrail-sul-contenuto.md) | Guardrail sul contenuto: segnala, tieni in casa, blocca | Accettato |
 | [0064](0064-gateway-mcp.md) | Gateway MCP: server registrati, catalogo approvato | Accettato |
+| [0065](0065-una-famiglia-di-lanciatori-con-i-modelli-del-gateway.md) | Una sola famiglia di lanciatori, con i modelli del gateway nel menu | Accettato |

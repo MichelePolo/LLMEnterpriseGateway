@@ -125,10 +125,25 @@ amministratore).
 ## Uso
 
 ```bash
-claude-gw            # Claude Code, configurazione in ~/.config/lgw/claude-code
-codex-gw             # Codex, CODEX_HOME in ~/.config/lgw/codex
-aider-gw             # Aider su Chat Completions (LGW_AIDER_MODEL, default claude-sonnet-5-5)
+claude-gw            # Claude Code
+codex-gw             # Codex
+aider-gw             # Aider, su Chat Completions
 ```
+
+Li scrive `lgw client`, come su qualunque altro computer
+([contratto](spec/lgw.md#lgw-client),
+[ADR-0065](adr/0065-una-famiglia-di-lanciatori-con-i-modelli-del-gateway.md)): `lgw-local` lo
+chiama quando installa e a ogni `promote`. In `/model` ci sono i modelli del gateway. Claude Code e
+Codex hanno anche i [server MCP](#server-mcp) del progetto `default`.
+
+```bash
+lgw-local clients                # li riscrive, dopo un modello o un server MCP nuovo
+lgw-local clients qwen4-locale   # e sceglie il modello di partenza, che resta per i promote dopo
+```
+
+Senza un modello di partenza vale il primo del gateway. Per una sola sessione basta
+`--model <modello>` (`-m` in Codex). Le configurazioni stanno in `~/.config/lgw/clients/`, le
+chiavi in `~/.config/lgw/keys/`.
 
 Gli indirizzi da dare agli altri client sono nella pagina **Endpoint** della console,
 raggruppati per caso d'uso e pronti da copiare; le guide d'uso, con gli esempi già
@@ -137,43 +152,20 @@ mostrano è l'URL del gateway, un'impostazione dell'installazione: `lgw-local in
 imposta a `http://127.0.0.1:9088`. Su un'installazione precedente si imposta una volta
 dalla console, in Installazione › URL del gateway.
 
-I wrapper usano una configurazione separata da quella abituale: con la propria, Claude
+I lanciatori usano una configurazione separata da quella abituale: con la propria, Claude
 Code manderebbe il token del login claude.ai al posto della chiave del gateway, e Codex
 il login ChatGPT. Il token di un abbonamento (Pro, Max) non deve mai passare dal gateway:
-i termini d'uso lo vietano. `claude-gw` fissa i nomi dei modelli Opus, Sonnet e Haiku
-(`ANTHROPIC_DEFAULT_*_MODEL`) sui modelli logici del gateway.
+i termini d'uso lo vietano.
 
-`aider-gw` impedisce al progetto di mandare la chiave a un altro indirizzo. A ogni avvio
-scrive in `~/.config/lgw/` due file suoi:
+`aider-gw` si ferma davanti a un progetto con una sua configurazione di Aider
+([perché](spec/lgw.md#aider-e-i-progetti)); se il progetto è fidato, si avvia con
+`LGW_AIDER_TRUST_PROJECT=1 aider-gw`. Un `.env` del progetto invece non lo ferma: su un progetto
+che non conosci, guardalo prima.
 
-- `aider-gw.env`, con l'indirizzo del gateway e i proxy della shell da cui parte. Lo passa
-  con `--env-file`: Aider lo carica dopo i `.env` della home e del progetto;
-- `aider-gw.model.settings.yml`, che fissa `api_base` e `base_url` per tutti i modelli.
-  Lo passa con `--model-settings-file`: Aider lo legge per ultimo, e litellm lo preferisce
-  a qualunque variabile, anche a quelle impostate con `set-env`.
-
-Restano i file del progetto che Aider carica: `.env`, `.aider.conf.yml` e
-`.aider.model.settings.yml`, nella cartella e nella radice del repository. Se si passano
-file o cartelle, Aider li cerca anche nella radice del loro repository. Questi file
-possono eseguire comandi con la chiave nell'ambiente (`lint-cmd`, `test-cmd`, le
-variabili lette da git e dai programmi che Aider avvia) o passare altri parametri a
-litellm. Il wrapper non prova a capire quale repository sceglierà Aider: cerca i tre file
-in tutte le cartelle, dalla cartella corrente e da ogni argomento fino a `/`. Se ne trova
-uno, o se un percorso passa per una cartella git (il suo `core.worktree` può indicare
-un'altra cartella), non parte. Se il progetto è fidato, si avvia con
-`LGW_AIDER_TRUST_PROJECT=1 aider-gw`. I file della home sono dell'utente e non lo fermano.
-
-Dalla fase 6.5b `claude-gw --model local-chat` lavora su gemma servito da Ollama: il
-gateway traduce Messages per le famiglie diverse da Anthropic
-([regole](spec/canonical-mappings.md#messages-servito-da-unaltra-famiglia)). Le richieste
-secondarie che Claude Code manda al modello Haiku restano su `claude-haiku-5-5`, fissato
-dal wrapper.
-
-Dalla fase 6.5c anche Codex lavora su modelli non OpenAI, per esempio
-`codex-gw -m claude-haiku-5-5` o `codex-gw -m qwen4-locale`
-([regole](spec/canonical-mappings.md#responses-servito-da-unaltra-famiglia)). Codex
-avvisa che non conosce i metadati del modello, ma funziona. Con gemma no: scrive le
-chiamate agli strumenti nel testo invece di eseguirle.
+Claude Code e Codex lavorano anche su modelli di altre famiglie: il gateway traduce Messages
+([regole](spec/canonical-mappings.md#messages-servito-da-unaltra-famiglia)) e Responses
+([regole](spec/canonical-mappings.md#responses-servito-da-unaltra-famiglia)). Con gemma Codex non
+funziona: il modello scrive le chiamate agli strumenti nel testo invece di eseguirle.
 
 Dalla fase 6.5e il gateway serve anche `/v1/embeddings`. Basta un deployment con la capacità
 Embeddings (per un modello Ollama come `nomic-embed-text` la ricerca dei modelli la accende
@@ -194,10 +186,10 @@ comandi, che non chiedono un'installazione:
 - `lgw confine`, per provare che un'applicazione parla solo con il gateway
   ([applications.md](applications.md)), con `--url http://127.0.0.1:9088` e
   `--admin-url http://127.0.0.1:9173`;
-- `lgw client`, per le CLI che i lanciatori `*-gw` non coprono, OpenCode e Pi, e per i
-  [server MCP](#server-mcp), con `--url http://127.0.0.1:9088` ([clients.md](clients.md)).
+- `lgw client`, per le altre CLI, OpenCode e Pi, con `--url http://127.0.0.1:9088`
+  ([clients.md](clients.md)).
 
-Per Claude Code, Codex e Aider restano `claude-gw`, `codex-gw` e `aider-gw`. I comandi per
+I comandi per
 un server (`lgw status`, `lgw api`, `lgw upgrade`...) cercano l'installazione in `/opt/lgw`
 e sul PC rispondono `install.not_found`: l'ambiente quotidiano lo gestisce `lgw-local`.
 
@@ -209,17 +201,8 @@ Dal 2026-12-31 il progetto `default` ha quattro [server MCP](spec/mcp.md) gratui
 [clients.md](clients.md#server-mcp-pubblici-provati). Stanno nel database, quindi restano dopo un
 aggiornamento.
 
-`codex-gw` non li conosce. Li ha `codex-lgw`, un lanciatore a parte, che parte da `qwen4-locale`:
-
-```bash
-lgw client codex --key-file ~/.config/lgw/keys/codex --url http://127.0.0.1:9088 \
-  --default-model qwen4-locale --mcp-server exa --mcp-server microsoft-learn \
-  --mcp-server context7 --mcp-server deepwiki
-```
-
-Lo stesso comando lo riscrive, per esempio dopo aver aggiunto un modello. `~/.codex/config.toml`
-non cambia. Con `codex-lgw exec` gli strumenti di `deepwiki` vengono annullati, perché chiedono una
-conferma.
+`claude-gw` e `codex-gw` li hanno tutti e quattro: `lgw-local` li prende dall'Admin API. Con
+`codex-gw exec` gli strumenti di `deepwiki` vengono annullati, perché chiedono una conferma.
 
 ## Osservabilità locale
 

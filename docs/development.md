@@ -31,7 +31,7 @@ Le scelte di fondo sono negli ADR [0002](adr/0002-rust-e-react.md),
 | `crates/dev-oidc` | Binario `dev-oidc`: identity provider OIDC finto per sviluppo e test, solo su loopback ([uso](#login-oidc-in-locale)) |
 | `console/` | Console React (componente 16) |
 | `deploy/dev/` | Docker compose delle dipendenze di sviluppo e parametri di esempio |
-| `deploy/local/` | L'ambiente quotidiano sul PC: `lgw-local`, i comandi `*-gw` delle CLI, i servizi systemd, e `bifrost-config.json`, usato anche dallo sviluppo e da `lgw` ([daily-use.md](daily-use.md)) |
+| `deploy/local/` | L'ambiente quotidiano sul PC: `lgw-local`, i servizi systemd, e `bifrost-config.json`, usato anche dallo sviluppo e da `lgw` ([daily-use.md](daily-use.md)) |
 | `deploy/images/` | Dockerfile delle immagini di `control-plane` e `gateway` e di `lgw` statico, digest delle immagini di terzi, prove delle immagini e pubblicazione di un rilascio ([sotto](#immagini), [rilasci](#rilasci)) |
 | `deploy/vm/` | La VM QEMU usa e getta della prova con un agente ([sotto](#la-prova-con-un-agente)) |
 | `spec/` | Contratti eseguibili: JSON Schema, OpenAPI, casi, script di verifica |

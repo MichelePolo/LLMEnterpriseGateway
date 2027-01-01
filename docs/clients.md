@@ -224,11 +224,11 @@ errori ([roadmap](roadmap.md#fase-77-configurazione-iniziale-in-locale-fatta)).
 
 | CLI | Versione | Come si continua | Esito |
 | --- | --- | --- | --- |
-| Claude Code | 2.1.353 | `claude-lgw -c -p`, e interattiva | Superata, anche interattiva: due turni, file modificato |
-| Codex | 0.179.0 | `codex-lgw exec resume --last` | Superata, con il profilo AppArmor descritto sotto |
-| Aider | 0.86.2 | `aider-lgw --restore-chat-history` | Superata |
-| OpenCode | 1.19.6 | `opencode-lgw run --continue` | Superata, dopo la correzione del formato |
-| Pi | 1.10.0 | `pi-lgw -c -p` | Superata |
+| Claude Code | 2.1.353 | `claude-gw -c -p`, e interattiva | Superata, anche interattiva: due turni, file modificato |
+| Codex | 0.179.0 | `codex-gw exec resume --last` | Superata, con il profilo AppArmor descritto sotto |
+| Aider | 0.86.2 | `aider-gw --restore-chat-history` | Superata |
+| OpenCode | 1.19.6 | `opencode-gw run --continue` | Superata, dopo la correzione del formato |
+| Pi | 1.10.0 | `pi-gw -c -p` | Superata |
 
 Nei consumi del gateway ogni sessione ha la sua chiave, senza errori. I sei file di
 configurazione della persona (`~/.claude/settings.json`, `~/.claude.json`,
@@ -243,10 +243,23 @@ la persona li vede:
 | CLI | Cosa |
 | --- | --- |
 | Claude Code | Niente: tutto il suo stato va in `CLAUDE_CONFIG_DIR` |
-| Codex | Il suo stato in `~/.codex`: sessioni, basi SQLite, skill, il catalogo dei plugin. Le sessioni del gateway compaiono in `codex resume` accanto a quelle della persona |
+| Codex | Niente dall'[ADR-0065](adr/0065-una-famiglia-di-lanciatori-con-i-modelli-del-gateway.md): il suo stato va in un `CODEX_HOME` del lanciatore. Prima scriveva in `~/.codex` |
 | Aider | `~/.aider/analytics.json` (un identificativo, nessuna scelta) e `~/.aider/installs.json` |
 | OpenCode | Nella sua cartella globale, `~/.config/opencode`, un `.gitignore` che scrive a ogni avvio e, alla prima partenza, il pacchetto `@opencode-ai/plugin` con `package.json`, `package-lock.json` e `node_modules` (circa 3600 file), lo stesso che scriverebbe il suo `opencode`; sessioni e cache in `~/.local/share/opencode` e `~/.cache/opencode` |
 | Pi | Niente: il suo stato va nella cartella del lanciatore |
+
+**Il menu dei modelli** (ADR-0065, provato il 2027-01-01 sul gateway quotidiano con dieci
+modelli). In tutte e tre le CLI il menu mostra i modelli del gateway e non quelli del fornitore:
+
+| CLI | Versione | Provato |
+| --- | --- | --- |
+| Claude Code | 2.1.358 | `/model` con i dieci modelli; scelta salvata nella cartella del lanciatore; risposta da `qwen4-locale`. Con Opus il contesto resta quello di Opus (400k), con `qwen4-locale` è 65,5k |
+| Codex | 0.180.0 | `/model` con i dieci modelli; scelta salvata e ripresa all'avvio dopo; risposta da `qwen4-locale`; `~/.codex/config.toml` con lo stesso checksum. Non avvisa più che mancano i metadati del modello |
+| Aider | 0.86.2 | `/models` e il completamento di `/model` con i soli modelli del gateway; `--model qwen4-locale` anche senza `openai/`; risposta da `qwen4-locale` |
+
+- Codex avvisa a ogni avvio che `-c` è deprecato per `model` e `web_search`: funziona, ma una
+  versione futura potrebbe toglierlo ([domande aperte](open-questions.md)).
+- Un nuovo `CLAUDE_CONFIG_DIR` fa passare una volta dalle schermate iniziali di Claude Code.
 
 **Corretto dopo le sessioni.** Sei differenze dalle versioni pubblicate:
 - OpenCode 1.19.6 non ha `--standalone`: con quell'opzione stampa l'aiuto e si ferma. Il
