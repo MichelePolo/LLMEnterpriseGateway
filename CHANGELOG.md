@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.18.0](https://github.com/MichelePolo/LLMEnterpriseGateway/compare/v0.17.0...v0.18.0) (2027-01-01)
+
+
+### ⚠ BREAKING CHANGES
+
+* una sola famiglia di lanciatori *-gw, con i modelli del gateway nel menu ([#234](https://github.com/MichelePolo/LLMEnterpriseGateway/issues/234))
+
+### Novità
+
+* una sola famiglia di lanciatori *-gw, con i modelli del gateway nel menu ([#234](https://github.com/MichelePolo/LLMEnterpriseGateway/issues/234)) ([91822e8](https://github.com/MichelePolo/LLMEnterpriseGateway/commit/91822e832511185879fe27b15aa9634523fc87af))
+
 ## [0.17.0](https://github.com/MichelePolo/LLMEnterpriseGateway/compare/v0.16.1...v0.17.0) (2026-12-31)
 
 
