@@ -19,6 +19,9 @@
 | Le porte di Caddy libere: 80 e 443 con TLS, quella dell'URL senza | Caddy è l'unico servizio raggiungibile da fuori | `port.in_use` |
 | `curl`, `sha256sum` e `awk` | Per scaricare `lgw` e verificarlo | |
 
+Se questa rete esce solo da un proxy aziendale, leggi prima
+[proxy-in-uscita.md](proxy-in-uscita.md): il proxy va dato a `lgw` e anche a Docker.
+
 ## Comandi
 
 ```sh

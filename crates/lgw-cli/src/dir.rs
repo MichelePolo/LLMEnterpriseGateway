@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 use crate::cli::Tls;
+use crate::outbound::Outbound;
 use crate::plan::TraceEndpoint;
 use crate::report::{Code, Failure};
 
@@ -54,7 +55,7 @@ pub struct State {
     /// Where `rollback` goes back to: the version before the last upgrade.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub previous: Option<Previous>,
-    /// A restored database or changed trace destination requires a new node,
+    /// A restored database, a changed trace destination or proxy requires a new node,
     /// even if the installed version is unchanged.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub node_stale: bool,
@@ -84,6 +85,9 @@ impl State {
 /// with the ones it gets again.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Options {
+    /// The proxy and the authority of the network (ADR-0067).
+    #[serde(default, skip_serializing_if = "Outbound::is_default")]
+    pub outbound: Outbound,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub otel_traces_endpoint: Option<TraceEndpoint>,
     pub public_url: String,
@@ -410,6 +414,7 @@ pub fn sample_state(control_plane: u16) -> State {
         version: "0.1.0".into(),
         project: "lgw".into(),
         options: Options {
+            outbound: Outbound::default(),
             otel_traces_endpoint: None,
             public_url: "http://127.0.0.1:47080".into(),
             admin_email: "admin@example.test".into(),

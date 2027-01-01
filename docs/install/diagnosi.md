@@ -77,6 +77,9 @@ controlla che i due elenchi coincidano.
 | `registry.unreachable` | 4 | Il registro delle immagini non risponde: controlla che l'host esca su Internet in HTTPS, poi ripeti |
 | `release.unauthorized` | 4 | L'API dei rilasci rifiuta il token dei rilasci: la persona ne scrive uno nuovo, fine-grained con Contents: read su questo repository, nello stesso file, e ripeti con `--releases-token-file` |
 | `release.checksum_mismatch` | 4 | Il `lgw` scaricato non corrisponde al checksum, ed è stato scartato: ripeti. Se succede ancora, fermati e riportalo |
+| `outbound.proxy_unreachable` | 4 | Il proxy aziendale non risponde: controlla con la persona l'indirizzo di `--outbound-proxy` ([proxy-in-uscita.md](proxy-in-uscita.md#se-fallisce)) |
+| `outbound.proxy_refused` | 4 | Il proxy rifiuta le credenziali o la destinazione di `error.details.destination`: la persona controlla il file delle credenziali, e chi gestisce il proxy permette la destinazione |
+| `outbound.destination_unreachable` | 4 | Il proxy risponde, ma `getbifrost.ai` non si raggiunge: di solito il proxy ispeziona il TLS e serve `--outbound-ca` ([proxy-in-uscita.md](proxy-in-uscita.md#se-fallisce)) |
 | `tls.files_invalid` | 4 | Certificato o chiave di `--tls files` mancanti, scaduti o che non combaciano: [url-pubblico-e-tls.md](url-pubblico-e-tls.md). Dopo `reload` o `reconfigure` resta in uso il certificato di prima |
 | `database.unreachable` | 4 | Il database esterno non risponde o rifiuta le credenziali: la persona controlla l'URL nel suo file |
 | `client.unreachable` | 4 | Il gateway di `error.details.url` non risponde: controlla l'URL con `lgw status --json` se è l'installazione di questo computer, altrimenti con la persona |
@@ -93,7 +96,7 @@ controlla che i due elenchi coincidano.
 | `api.unavailable` | 5 | L'Admin API non risponde: guarda `lgw status --json` e i log di `control-plane`. Con `lgw confine`, controlla anche `--admin-url`: senza, è l'URL del gateway, e l'Admin API potrebbe stare altrove |
 | `confine.receipts_not_ready` | 5 | Il nodo non ha consegnato gli eventi in tempo, di solito perché non raggiunge il piano di controllo: ripeti con un `--timeout` più alto, o controlla il nodo con la persona. La parte di rete di `result` vale comunque |
 | `install.not_found` | 6 | Nella cartella non c'è un'installazione: controlla `LGW_DIR` in `~/lgw-guida/scelte.env` |
-| `install.options_differ` | 6 | C'è già un'installazione con opzioni diverse (`error.details.options`): non cambiarle per farlo passare, chiedi alla persona. Per cambiare URL pubblico o TLS c'è `reconfigure` ([url-pubblico-e-tls.md](url-pubblico-e-tls.md#cambiare-url-pubblico-o-tls)) |
+| `install.options_differ` | 6 | C'è già un'installazione con opzioni diverse (`error.details.options`): non cambiarle per farlo passare, chiedi alla persona. Per cambiare URL pubblico o TLS c'è `reconfigure` ([url-pubblico-e-tls.md](url-pubblico-e-tls.md#cambiare-url-pubblico-o-tls)), per il proxy c'è `upgrade` ([proxy-in-uscita.md](proxy-in-uscita.md#cambiarlo-o-toglierlo)) |
 | `install.foreign_files` | 6 | La cartella contiene altri file: chiedi alla persona un'altra cartella o di svuotarla |
 | `install.locked` | 6 | Un altro `lgw` lavora sulla stessa installazione: aspetta che finisca, poi ripeti |
 | `setup.done_elsewhere` | 6 | Il primo avvio l'ha fatto qualcun altro, e `lgw` non ha il token di amministrazione: riportalo alla persona |
@@ -116,6 +119,8 @@ Gli avvisi (`warnings`) non fanno fallire il comando.
 | Codice | Cosa vuol dire |
 | --- | --- |
 | `tls.off` | L'installazione è senza TLS: va bene dietro un proxy che fa il TLS, da dichiarare fra i proxy fidati ([url-pubblico-e-tls.md](url-pubblico-e-tls.md)), o per una prova |
+| `outbound.env_ignored` | L'ambiente ha un proxy che `lgw` e il gateway non usano: chiedi alla persona se la rete esce da un proxy, e in quel caso indicalo con `--outbound-proxy` ([proxy-in-uscita.md](proxy-in-uscita.md)) |
+| `docker.proxy_missing` | Il gateway esce da un proxy, Docker no: se l'host non esce direttamente, le immagini non si scaricano ([proxy-in-uscita.md](proxy-in-uscita.md#il-proxy-di-docker)) |
 | `oidc.redirect_uri_changed` | L'URL pubblico è cambiato e c'è un identity provider: la persona registra nell'identity provider il redirect URI del messaggio, altrimenti l'accesso alla console fallisce ([accesso.md](accesso.md)) |
 | `limits.per_node_during_upgrade` | Senza Valkey, durante l'aggiornamento i limiti contano per nodo, quindi per poco tempo possono raddoppiare |
 | `client.cli_missing` | La CLI non è installata: il lanciatore è pronto. Installarla è un'azione della persona ([cli.md](cli.md#la-scelta-della-persona-h6)) |

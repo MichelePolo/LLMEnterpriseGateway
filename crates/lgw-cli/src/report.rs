@@ -65,6 +65,9 @@ codes! {
     RegistryUnreachable = "registry.unreachable" => 4,
     ReleaseUnauthorized = "release.unauthorized" => 4,
     ReleaseChecksumMismatch = "release.checksum_mismatch" => 4,
+    OutboundProxyUnreachable = "outbound.proxy_unreachable" => 4,
+    OutboundProxyRefused = "outbound.proxy_refused" => 4,
+    OutboundDestinationUnreachable = "outbound.destination_unreachable" => 4,
     TlsFilesInvalid = "tls.files_invalid" => 4,
     DatabaseUnreachable = "database.unreachable" => 4,
     ClientUnreachable = "client.unreachable" => 4,
@@ -102,6 +105,8 @@ codes! {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WarningCode {
     TlsOff,
+    OutboundEnvIgnored,
+    DockerProxyMissing,
     LimitsPerNodeDuringUpgrade,
     OidcRedirectUriChanged,
     ClientCliMissing,
@@ -128,6 +133,8 @@ impl WarningCode {
     #[cfg(test)]
     pub const ALL: &[WarningCode] = &[
         WarningCode::TlsOff,
+        WarningCode::OutboundEnvIgnored,
+        WarningCode::DockerProxyMissing,
         WarningCode::LimitsPerNodeDuringUpgrade,
         WarningCode::OidcRedirectUriChanged,
         WarningCode::ClientCliMissing,
@@ -153,6 +160,8 @@ impl WarningCode {
     pub fn as_str(self) -> &'static str {
         match self {
             WarningCode::TlsOff => "tls.off",
+            WarningCode::OutboundEnvIgnored => "outbound.env_ignored",
+            WarningCode::DockerProxyMissing => "docker.proxy_missing",
             WarningCode::LimitsPerNodeDuringUpgrade => "limits.per_node_during_upgrade",
             WarningCode::OidcRedirectUriChanged => "oidc.redirect_uri_changed",
             WarningCode::ClientCliMissing => "client.cli_missing",

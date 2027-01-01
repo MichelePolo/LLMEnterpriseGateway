@@ -2109,6 +2109,7 @@ dependencies = [
  "hex",
  "jsonschema",
  "lgw-config",
+ "lgw-egress",
  "reqwest",
  "rustix",
  "serde",

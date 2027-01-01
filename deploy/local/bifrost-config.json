@@ -13,16 +13,28 @@
   },
   "providers": {
     "anthropic": {
-      "keys": []
+      "keys": [],
+      "proxy_config": {
+        "type": "environment"
+      }
     },
     "openai": {
-      "keys": []
+      "keys": [],
+      "proxy_config": {
+        "type": "environment"
+      }
     },
     "gemini": {
-      "keys": []
+      "keys": [],
+      "proxy_config": {
+        "type": "environment"
+      }
     },
     "xai": {
-      "keys": []
+      "keys": [],
+      "proxy_config": {
+        "type": "environment"
+      }
     }
   },
   "config_store": {

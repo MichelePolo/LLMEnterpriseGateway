@@ -27,6 +27,7 @@ use crate::dir::{
 use crate::docker::{self, Compose};
 use crate::host::{self, Probe};
 use crate::images;
+use crate::outbound::{self, Values};
 use crate::plan::Plan;
 use crate::reconfigure;
 use crate::registry;
@@ -70,7 +71,8 @@ fn install(
         ));
     }
     // Checks first: a failure leaves the host as it was.
-    let resuming = recorded(dir, &options)?.is_some();
+    let resuming = recorded(dir, &options, &plan.outbound)?.is_some();
+    plan.outbound.use_here();
     if !resuming {
         // A new installation takes the images of this lgw; an existing one keeps its own.
         install_images()?;
@@ -78,16 +80,27 @@ fn install(
     let token = plan.registry_token.clone();
     let registry = move |reference: &str| registry::check_pull(reference, token.as_ref());
     let skip = |_: &str| Ok(String::new());
+    let skip_proxy = || Ok(String::new());
     let skip_releases = |_: &Secret| Ok(String::new());
     let items = if resuming {
         // The ports may be taken by the installation itself, the images may be here and
         // the releases are not needed to finish it.
-        check::items(dir, &plan, probe, &skip, &skip_releases)
+        check::items(dir, &plan, probe, &skip_proxy, &skip, &skip_releases)
             .into_iter()
-            .filter(|i| !i.name.starts_with("porta") && i.name != "registro" && i.name != "rilasci")
+            .filter(|i| {
+                !i.name.starts_with("porta")
+                    && !["proxy", "registro", "rilasci"].contains(&i.name.as_str())
+            })
             .collect()
     } else {
-        check::items(dir, &plan, probe, &registry, &release::check)
+        check::items(
+            dir,
+            &plan,
+            probe,
+            &outbound::check,
+            &registry,
+            &release::check,
+        )
     };
     if let Some(failure) = items.into_iter().find_map(|i| i.outcome.err()) {
         return Err(failure);
@@ -106,8 +119,9 @@ fn install(
         plan.database_url.clone(),
         plan.registry_token.clone(),
     )
-    .keeping_releases_token(plan.releases_token.clone());
-    let mut state = match recorded(dir, &options)? {
+    .keeping_releases_token(plan.releases_token.clone())
+    .leaving_through(plan.outbound.clone());
+    let mut state = match recorded(dir, &options, &plan.outbound)? {
         Some(state) => state,
         None => {
             let state = run.new_state(options, install_images()?, plan.public_ports(), probe)?;
@@ -135,6 +149,9 @@ fn install(
         dir.secrets().display()
     );
     let mut report = Report::success(Command::Install, run.changed, result, text);
+    if !resuming {
+        report.warnings = outbound::warnings(&plan.outbound, probe, &lgw_config::ProcessEnv);
+    }
     if state.options.tls == Tls::Off {
         report.warnings.push(Warning {
             code: WarningCode::TlsOff,
@@ -160,13 +177,24 @@ pub fn install_images() -> Result<Images, Failure> {
     })
 }
 
-/// The installation already in `dir`, if any, after checking that `options` are its own.
-fn recorded(dir: &InstallDir, options: &Options) -> Result<Option<State>, Failure> {
+/// The installation already in `dir`, if any, after checking that `options` are its own,
+/// and the credentials of `outbound` too.
+fn recorded(
+    dir: &InstallDir,
+    options: &Options,
+    outbound: &Values,
+) -> Result<Option<State>, Failure> {
     if !dir.has_state() {
         return Ok(None);
     }
     let state = dir.load_state()?;
-    let differ = differing(&state.options, options);
+    let mut differ = differing(&state.options, options);
+    // Without the files an installation stopped before writing them.
+    if differ.is_empty()
+        && Values::recorded(dir, &state.options.outbound).is_ok_and(|v| v != *outbound)
+    {
+        differ.push("--outbound-proxy-auth-file");
+    }
     if differ.is_empty() {
         return Ok(Some(state));
     }
@@ -177,6 +205,8 @@ fn recorded(dir: &InstallDir, options: &Options) -> Result<Option<State>, Failur
 fn options_differ(dir: &InstallDir, differ: &[&str]) -> Failure {
     let remedy = if differ == ["--otel-traces-endpoint"] {
         "Ripeti install con le opzioni registrate. Per cambiare le tracce usa lgw upgrade --to con la versione installata e --otel-traces-endpoint o --no-otel-traces.".to_string()
+    } else if differ.iter().all(|o| outbound::OPTIONS.contains(o)) {
+        "Ripeti install con le opzioni registrate. Per cambiare proxy o CA usa lgw upgrade --to con la versione installata e --outbound-proxy, --outbound-proxy-auth-file o --outbound-ca; per toglierli, --no-outbound-proxy o --no-outbound-ca.".to_string()
     } else if differ.iter().all(|o| reconfigure::OPTIONS.contains(o)) {
         format!(
             "Per cambiare URL pubblico o TLS usa lgw reconfigure, con un piano da far approvare alla persona; per tenerli, ripeti install con le opzioni registrate in {}.",
@@ -223,6 +253,10 @@ pub fn differing(old: &Options, new: &Options) -> Vec<&'static str> {
         old.otel_traces_endpoint == new.otel_traces_endpoint,
         "--otel-traces-endpoint",
     );
+    let (old, new) = (&old.outbound, &new.outbound);
+    compare(old.proxy == new.proxy, "--outbound-proxy");
+    compare(old.auth == new.auth, "--outbound-proxy-auth-file");
+    compare(old.ca_sha256 == new.ca_sha256, "--outbound-ca");
     names
 }
 
@@ -303,6 +337,7 @@ pub struct Keys {
     bifrost_setup_token: Secret,
     postgres_password: Option<Secret>,
     valkey_password: Option<Secret>,
+    outbound: Values,
 }
 
 impl Keys {
@@ -313,6 +348,7 @@ impl Keys {
             bifrost_admin_password: &self.bifrost_admin_password,
             bifrost_setup_token: &self.bifrost_setup_token,
             valkey_password: self.valkey_password.as_ref(),
+            outbound_auth: self.outbound.auth.as_ref(),
         }
     }
 }
@@ -329,6 +365,8 @@ pub struct Run<'a> {
     /// From `--releases-token-file` of `install`: kept in `secrets/releases-token`.
     /// `upgrade` keeps its own before the handover, so it never sets this.
     releases_token: Option<Secret>,
+    /// The way out given to `install`: its files go to `secrets/`.
+    outbound: Option<Values>,
     pub changed: bool,
 }
 
@@ -347,6 +385,7 @@ impl<'a> Run<'a> {
             database_url,
             registry_token,
             releases_token: None,
+            outbound: None,
             changed: false,
         }
     }
@@ -354,6 +393,11 @@ impl<'a> Run<'a> {
     /// The releases token to keep for the upgrades (ADR-0046).
     pub fn keeping_releases_token(mut self, token: Option<Secret>) -> Run<'a> {
         self.releases_token = token;
+        self
+    }
+
+    fn leaving_through(mut self, outbound: Values) -> Run<'a> {
+        self.outbound = Some(outbound);
         self
     }
 
@@ -410,6 +454,9 @@ impl<'a> Run<'a> {
         if let Some(token) = &self.releases_token {
             self.changed |= write_file(&dir.releases_token(), token.expose(), 0o600)?;
         }
+        if let Some(outbound) = &self.outbound {
+            self.changed |= outbound.save(dir)?;
+        }
         let secret = |run: &mut Run, name: &str| -> Result<Secret, Failure> {
             let (secret, new) = dir.ensure_secret(name)?;
             run.changed |= new;
@@ -448,6 +495,7 @@ impl<'a> Run<'a> {
             bifrost_setup_token,
             postgres_password,
             valkey_password,
+            outbound: Values::recorded(dir, &state.options.outbound)?,
         })
     }
 
@@ -478,9 +526,16 @@ impl<'a> Run<'a> {
         )?;
         self.write(
             &dir.secret("bifrost.env"),
-            &render::bifrost_env(&secrets),
+            &render::bifrost_env(state, &secrets),
             0o600,
         )?;
+        if !state.options.outbound.is_default() {
+            self.write(
+                &dir.secret("caddy.env"),
+                &render::caddy_env(state, &secrets),
+                0o600,
+            )?;
+        }
         if let Some(pw) = &keys.postgres_password {
             self.write(
                 &dir.secret("postgres.env"),
@@ -1118,10 +1173,12 @@ mod tests {
         dir.save_state(&state).unwrap();
         assert_eq!(differing(&old, &state.options), ["--otel-traces-endpoint"]);
         assert_eq!(
-            recorded(&dir, &old).unwrap_err().code,
+            recorded(&dir, &old, &Values::default()).unwrap_err().code,
             Code::InstallOptionsDiffer
         );
-        let recorded = recorded(&dir, &state.options).unwrap().unwrap();
+        let recorded = recorded(&dir, &state.options, &Values::default())
+            .unwrap()
+            .unwrap();
         assert!(write(&recorded));
         assert!(!write(&recorded), "identical state rewrites nothing");
         let mut cfg: Value = serde_json::from_slice(&fs::read(&config).unwrap()).unwrap();

@@ -204,6 +204,24 @@ pub fn refusal_reason(body: &Value) -> Option<String> {
     unconfigured.then(|| "provider_not_configured".to_string())
 }
 
+/// The code of a failure at the outbound proxy, which Bifrost tells only in its words
+/// (v2.9.1, seen with a proxy that refuses and with one that is off). `is_bifrost_error` is
+/// false as for a provider's answer, so the type is checked first.
+pub fn proxy_failure(body: &Value) -> Option<&'static str> {
+    let error = body.get("error")?;
+    if error.get("type")?.as_str()? != "provider_connection_failed" {
+        return None;
+    }
+    let reason = error.get("error")?.as_str()?;
+    if reason.starts_with("proxy refused CONNECT") {
+        Some(lgw_adapter_common::PROXY_REFUSED)
+    } else if reason.starts_with("dial proxy") {
+        Some(lgw_adapter_common::PROXY_UNREACHABLE)
+    } else {
+        None
+    }
+}
+
 /// The provider's own error that Bifrost's unified route wraps as text (`provider API
 /// error: {...}`, seen with xAI): its message and code, if the text is JSON.
 pub fn wrapped_provider_error(body: &Value) -> Option<(String, Option<String>)> {

@@ -313,7 +313,7 @@ pub fn egress_denied(reason: &str, family: ProviderFamily) -> CanonicalError {
 }
 
 /// Error for a connection that was not made: to the client they are all the same.
-fn not_connected(code: &str, family: ProviderFamily) -> CanonicalError {
+pub fn not_connected(code: &str, family: ProviderFamily) -> CanonicalError {
     let mut err = error(
         ErrorCategory::ProviderError,
         true,

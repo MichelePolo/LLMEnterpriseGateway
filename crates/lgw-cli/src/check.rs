@@ -9,6 +9,7 @@ use serde_json::{Value, json};
 use crate::dir::{InstallDir, Secret};
 use crate::host::{MIN_COMPOSE, Probe, compose_missing, nearest_existing, parse_version};
 use crate::images;
+use crate::outbound;
 use crate::plan::Plan;
 use crate::registry;
 use crate::release;
@@ -43,12 +44,14 @@ impl Item {
     }
 }
 
-/// Every check, in order. `registry` decides the access to an image and `releases` the
-/// access of the releases token to the releases (functions, for the tests).
+/// Every check, in order. `outbound` decides whether the proxy works, `registry` the
+/// access to an image and `releases` the access of the releases token to the releases
+/// (functions, for the tests).
 pub fn items(
     dir: &InstallDir,
     plan: &Plan,
     probe: &dyn Probe,
+    outbound: &dyn Fn() -> Result<String, Failure>,
     registry: &dyn Fn(&str) -> Result<String, Failure>,
     releases: &dyn Fn(&Secret) -> Result<String, Failure>,
 ) -> Vec<Item> {
@@ -111,6 +114,10 @@ pub fn items(
         items.push(Item::new("certificato", tls_files(cert, key)));
     }
 
+    // Before the registry, which goes through it.
+    if plan.outbound.proxy.is_some() {
+        items.push(Item::new("proxy", outbound()));
+    }
     let outcome = match images::ours() {
         Some([control_plane, _]) => registry(&control_plane.reference),
         None => Err(images::development_build()),
@@ -126,7 +133,18 @@ pub fn items(
 pub fn run(dir: &InstallDir, plan: &Plan, probe: &dyn Probe) -> Report {
     let token = plan.registry_token.clone();
     let registry = move |reference: &str| registry::check_pull(reference, token.as_ref());
-    report(items(dir, plan, probe, &registry, &release::check))
+    plan.outbound.use_here();
+    let items = items(
+        dir,
+        plan,
+        probe,
+        &outbound::check,
+        &registry,
+        &release::check,
+    );
+    let mut report = report(items);
+    report.warnings = outbound::warnings(&plan.outbound, probe, &lgw_config::ProcessEnv);
+    report
 }
 
 pub fn report(items: Vec<Item>) -> Report {
@@ -316,6 +334,9 @@ mod tests {
         fn docker_root(&self) -> Option<PathBuf> {
             Some(PathBuf::from("/"))
         }
+        fn docker_proxy(&self) -> Option<String> {
+            None
+        }
         fn listening_ports(&self) -> io::Result<BTreeSet<u16>> {
             Ok(self.listening.clone())
         }
@@ -343,6 +364,10 @@ mod tests {
         )))
     }
 
+    fn open_proxy() -> Result<String, Failure> {
+        Ok("ok".into())
+    }
+
     fn open_registry(_: &str) -> Result<String, Failure> {
         Ok("ok".into())
     }
@@ -352,7 +377,7 @@ mod tests {
     }
 
     fn outcomes(host: &FakeHost, plan: &Plan, dir: &InstallDir) -> Vec<(String, Option<Code>)> {
-        items(dir, plan, host, &open_registry, &open_releases)
+        items(dir, plan, host, &open_proxy, &open_registry, &open_releases)
             .into_iter()
             .map(|i| (i.name, i.outcome.err().map(|f| f.code)))
             .collect()
@@ -409,6 +434,7 @@ mod tests {
             &fresh_dir("releases"),
             &p,
             &FakeHost::default(),
+            &open_proxy,
             &open_registry,
             &refused,
         )
@@ -491,6 +517,7 @@ mod tests {
             &fresh_dir("first"),
             &p,
             &host,
+            &open_proxy,
             &open_registry,
             &open_releases,
         ));

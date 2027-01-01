@@ -5,11 +5,12 @@
 use std::time::Duration;
 
 use reqwest::StatusCode;
-use reqwest::blocking::{Client, RequestBuilder};
+use reqwest::blocking::{Client, RequestBuilder, Response};
 use reqwest::header::{ACCEPT, WWW_AUTHENTICATE};
 use serde_json::json;
 
 use crate::dir::Secret;
+use crate::outbound;
 use crate::report::{Code, Failure};
 
 const MANIFESTS: &str = "application/vnd.oci.image.index.v1+json, \
@@ -72,7 +73,7 @@ fn unreachable(host: &str, reason: impl std::fmt::Display) -> Failure {
     Failure::new(
         Code::RegistryUnreachable,
         format!("Il registro {host} non risponde."),
-        "Controlla la connessione verso Internet, il DNS e un eventuale proxy (HTTPS_PROXY), poi riprova.",
+        "Controlla la connessione verso Internet e il DNS, poi riprova. Se questa rete esce da un proxy, indicalo con --outbound-proxy.",
     )
     .with_details(json!({ "registry": host, "reason": reason.to_string() }))
 }
@@ -93,20 +94,25 @@ fn refused(host: &str, token: Option<&Secret>) -> Failure {
     .with_details(json!({ "registry": host }))
 }
 
+fn send(request: RequestBuilder, host: &str) -> Result<Response, Failure> {
+    request
+        .send()
+        .map_err(|e| outbound::failure(&e).unwrap_or_else(|| unreachable(host, e)))
+}
+
 /// Pulls nothing: reads the manifest of `reference`, as `docker pull` would before
 /// downloading. `Ok` holds a message for people.
 pub fn check_pull(reference: &str, token: Option<&Secret>) -> Result<String, Failure> {
     let r = Reference::parse(reference)
         .ok_or_else(|| Failure::internal(format!("not an image reference: {reference}")))?;
-    let client = Client::builder()
+    let base = r.base();
+    let client = outbound::client(&base)
         .timeout(Duration::from_secs(20))
         .user_agent(concat!("lgw/", env!("CARGO_PKG_VERSION")))
         .build()
         .map_err(Failure::internal)?;
-    let base = r.base();
-    let send = |req: RequestBuilder| req.send().map_err(|e| unreachable(&r.host, e));
 
-    let probe = send(client.get(format!("{base}/v2/")))?;
+    let probe = send(client.get(format!("{base}/v2/")), &r.host)?;
     let bearer = match probe.status() {
         s if s.is_success() => None,
         StatusCode::UNAUTHORIZED => {
@@ -127,7 +133,7 @@ pub fn check_pull(reference: &str, token: Option<&Secret>) -> Result<String, Fai
     if let Some(b) = &bearer {
         head = head.bearer_auth(b.expose());
     }
-    let manifest = send(head)?;
+    let manifest = send(head, &r.host)?;
     match manifest.status() {
         s if s.is_success() => Ok(format!(
             "Il registro {} lascia scaricare le immagini.",
@@ -176,7 +182,7 @@ fn bearer_token(
         // The registries of the guide ignore the user name of a token.
         req = req.basic_auth("lgw", Some(t.expose()));
     }
-    let resp = req.send().map_err(|e| unreachable(&r.host, e))?;
+    let resp = send(req, &r.host)?;
     if matches!(
         resp.status(),
         StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN

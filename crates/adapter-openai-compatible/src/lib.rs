@@ -13,7 +13,8 @@
 //!
 //! The server is chosen by an organization admin, so the HTTP clients ignore the proxy of
 //! the environment and, with the egress rules of the snapshot, connect only to the
-//! addresses the rules allow for the provider's organization (ADR-0038).
+//! addresses the rules allow for the provider's organization (ADR-0038), or leave through
+//! the outbound proxy of the installation (ADR-0067).
 
 use std::time::Duration;
 

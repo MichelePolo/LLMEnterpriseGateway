@@ -27,6 +27,9 @@ impl Probe for Listening {
     fn docker_root(&self) -> Option<PathBuf> {
         None
     }
+    fn docker_proxy(&self) -> Option<String> {
+        Some(String::new())
+    }
     fn listening_ports(&self) -> std::io::Result<BTreeSet<u16>> {
         Ok(self.0.clone())
     }

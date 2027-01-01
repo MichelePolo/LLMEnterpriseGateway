@@ -62,6 +62,35 @@ per al massimo 3 secondi prima di servire; se manca o non risponde ogni nodo app
 limiti con i propri conteggi e riprova ogni 5 secondi. `GATEWAY_SHUTDOWN_DELAY_SECONDS`
 regola il [ritiro ordinato](#ritiro-ordinato-del-nodo).
 
+### Proxy in uscita
+
+Nodo e piano di controllo leggono all'avvio gli stessi tre parametri, tutti facoltativi
+([ADR-0067](../adr/0067-proxy-aziendale-in-uscita.md)). In un'installazione li scrive `lgw`.
+
+| Parametro | Valore |
+| --- | --- |
+| `GATEWAY_OUTBOUND_PROXY` | L'URL del proxy, `http` o `https`, senza credenziali |
+| `GATEWAY_OUTBOUND_PROXY_AUTH` | `utente:password`. Vale solo con il proxy |
+| `GATEWAY_OUTBOUND_CA_FILE` | Un file PEM con le CA da aggiungere a quelle di sistema |
+
+Un valore non valido impedisce l'avvio, con un messaggio che nomina i parametri e non li
+ripete. Le variabili d'ambiente del proxy (`HTTPS_PROXY` e simili) restano ignorate: se ci
+sono e manca il parametro, il processo lo scrive nel log.
+
+Con un proxy, ogni destinazione scelta da un admin segue una sola strada:
+
+| Destinazione | Strada |
+| --- | --- |
+| Metadati cloud e link-local | Rifiutata |
+| Indirizzo o nome nella lista di uscita | Diretta |
+| Indirizzo interno fuori dalla lista | Rifiutata |
+| Indirizzo pubblico, o nome che il DNS locale non conosce | Proxy, solo `https` |
+| Nome senza punto, o che finisce in `.internal`, `.local`, `.localhost`, `.home.arpa`, che il DNS locale non conosce | Rifiutata |
+
+Il piano di controllo e il collector OpenTelemetry, che non sceglie un admin, sono diretti
+quando sono interni, senza bisogno di una voce. Un proxy spento o che rifiuta dà gli errori
+`proxy_unreachable` e `proxy_refused`: la richiesta non esce mai direttamente.
+
 ### Bifrost del nodo
 
 `GATEWAY_BIFROST_URL`, facoltativo anche sul nodo, è l'indirizzo del suo sidecar Bifrost:
@@ -244,7 +273,7 @@ La versione 0.9 aggiunge, facoltativi, i campi della fase 7.3:
   pubblici sempre, privati e di loopback solo con una voce, metadati del cloud e link-local
   mai. Una connessione rifiutata è un errore del provider con codice `egress_denied`
   ([inference-api.md](inference-api.md#errori)). Questi client non usano il proxy delle
-  variabili d'ambiente. Il piano di controllo mette sempre la lista, anche vuota, e
+  variabili d'ambiente; con un [proxy dell'installazione](#proxy-in-uscita) vale la sua tabella. Il piano di controllo mette sempre la lista, anche vuota, e
   salvarla ricompila lo snapshot.
 - `providers[].on_premises` e `deployments[].remote_execution`
   ([ADR-0039](../adr/0039-modelli-ospitati-in-casa.md)): il nodo calcola `resource.local` delle policy come

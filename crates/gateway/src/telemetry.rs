@@ -6,7 +6,7 @@
 
 use std::time::Duration;
 
-use lgw_egress::outbound::{Outbound, own_through_proxy_blocking};
+use lgw_egress::outbound::Outbound;
 use opentelemetry::trace::TracerProvider as _;
 use opentelemetry_http::{Bytes, HttpClient, HttpError, Request, Response};
 use opentelemetry_otlp::WithHttpConfig;
@@ -92,7 +92,11 @@ impl Exporter {
 impl HttpClient for Exporter {
     async fn send_bytes(&self, request: Request<Bytes>) -> Result<Response<Bytes>, HttpError> {
         let client = match &self.proxied {
-            Some(proxied) if own_through_proxy_blocking(&request.uri().to_string()) => proxied,
+            Some(proxied)
+                if Outbound::installed().own_through_proxy_blocking(&request.uri().to_string()) =>
+            {
+                proxied
+            }
             _ => &self.direct,
         };
         client.send_bytes(request).await

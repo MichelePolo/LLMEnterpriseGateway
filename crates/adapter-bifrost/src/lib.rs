@@ -238,6 +238,14 @@ fn name_bifrost_error(mut e: CanonicalError) -> CanonicalError {
     let body = e.provider.as_ref().and_then(|p| p.body.as_ref());
     let reason = body.and_then(catalog::refusal_reason);
     let wrapped = body.and_then(catalog::wrapped_provider_error);
+    if let Some((code, p)) = body
+        .and_then(catalog::proxy_failure)
+        .zip(e.provider.as_ref())
+    {
+        // Which proxy, and that there is one, stays in the log.
+        tracing::warn!(body = ?p.body, "the outbound proxy made no connection to the provider");
+        return lgw_adapter_common::not_connected(code, p.family.unwrap_or(ProviderFamily::Openai));
+    }
     if let Some(reason) = reason {
         tracing::warn!(reason = %reason, "Bifrost refused the request before the provider");
         e.message = format!(
@@ -1022,7 +1030,8 @@ event: response.completed\ndata: {\"type\":\"response.completed\",\"response\":{
     /// Bifrost's unified route as seen on v2.9.1 with a fake xAI and Gemini behind it:
     /// keeps what it receives, and answers in the shapes Bifrost writes (reasoning copied
     /// three times for xAI, only in `reasoning_details` for Gemini, whose signature rides
-    /// in the tool call id). Models named `*-err400` and `*-unconfigured` fail as Bifrost does.
+    /// in the tool call id). Models named `*-err400`, `*-unconfigured`
+    /// and `*-proxy-off` or `*-proxy-no` fail as Bifrost does.
     async fn fake_unified_route() -> (String, Arc<Mutex<Vec<serde_json::Value>>>) {
         const GEMINI_SSE: &str = "data: {\"id\":\"g1\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_details\":[{\"index\":0,\"type\":\"reasoning.text\",\"text\":\"Pen\"}]}}]}\n\n\
 data: {\"id\":\"g1\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_details\":[{\"index\":0,\"type\":\"reasoning.text\",\"text\":\"so.\"}]}}]}\n\n\
@@ -1032,6 +1041,8 @@ data: [DONE]\n\n";
         const XAI: &str = r#"{"id":"x1","choices":[{"index":0,"message":{"role":"assistant","content":"Sole.","reasoning":"Penso.","reasoning_content":"Penso.","reasoning_details":[{"index":0,"type":"reasoning.text","text":"Penso."}]},"finish_reason":"stop"}],"usage":{"prompt_tokens":10,"completion_tokens":5,"total_tokens":15}}"#;
         const UNCONFIGURED: &str = r#"{"is_bifrost_error":false,"error":{"error":"failed to get config for provider gemini: not found","message":"failed to get config for provider gemini: not found"},"extra_fields":{"routing_info":{},"provider":"gemini"}}"#;
         const WRAPPED: &str = r#"{"is_bifrost_error":false,"status_code":400,"error":{"message":"provider API error: {\"error\": {\"message\": \"stop is not supported\", \"type\": \"invalid_request_error\"}}"},"extra_fields":{"provider":"xai"}}"#;
+        const PROXY_OFF: &str = r#"{"is_bifrost_error":false,"status_code":502,"error":{"error":"dial proxy: dial tcp: lookup proxy.corp on 127.0.0.11:53: server misbehaving","type":"provider_connection_failed","message":"network error occurred while connecting to provider API (DNS lookup, connection refused, etc.)"},"extra_fields":{"provider":"xai"}}"#;
+        const PROXY_NO: &str = r#"{"is_bifrost_error":false,"status_code":502,"error":{"error":"proxy refused CONNECT to api.x.ai:443: 403 Forbidden","type":"provider_connection_failed","message":"failed to execute HTTP request to provider API"},"extra_fields":{"provider":"xai"}}"#;
         let seen = Arc::new(Mutex::new(Vec::new()));
         let log = seen.clone();
         let app = Router::new().route(
@@ -1043,6 +1054,10 @@ data: [DONE]\n\n";
                     let json = [("content-type", "application/json")];
                     if model.ends_with("-unconfigured") {
                         (axum::http::StatusCode::BAD_REQUEST, json, UNCONFIGURED).into_response()
+                    } else if model.ends_with("-proxy-off") {
+                        (axum::http::StatusCode::BAD_GATEWAY, json, PROXY_OFF).into_response()
+                    } else if model.ends_with("-proxy-no") {
+                        (axum::http::StatusCode::BAD_GATEWAY, json, PROXY_NO).into_response()
                     } else if model.ends_with("-err400") {
                         (axum::http::StatusCode::BAD_REQUEST, json, WRAPPED).into_response()
                     } else if model.starts_with("gemini/") {
@@ -1202,6 +1217,18 @@ data: [DONE]\n\n";
             e.provider.unwrap().code.as_deref(),
             Some("invalid_request_error")
         );
+
+        // The outbound proxy: its own code, retryable, and its address never leaves.
+        for (model, code) in [
+            ("grok-proxy-off", "proxy_unreachable"),
+            ("grok-proxy-no", "proxy_refused"),
+        ] {
+            d.upstream_model = model.into();
+            let e = adapter.complete(&d, request()).await.unwrap_err();
+            assert!(e.retryable, "{e:?}");
+            assert!(!format!("{e:?}").contains("proxy.corp"), "{e:?}");
+            assert_eq!(e.provider.unwrap().code.as_deref(), Some(code));
+        }
 
         // Families Bifrost does not serve for us stay out.
         d.family = ProviderFamily::OpenaiCompatible;

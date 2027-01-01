@@ -176,6 +176,22 @@ impl Outbound {
             (None, None) => !url.host_str().is_some_and(internal_name),
         }
     }
+
+    /// The blocking twin of [`OwnClient::to`]: whether `url` goes through this proxy.
+    pub fn own_through_proxy_blocking(&self, url: &str) -> bool {
+        let Ok(url) = url::Url::parse(url) else {
+            return false;
+        };
+        if !self.has_proxy() {
+            return false;
+        }
+        let found = url.host_str().filter(|_| literal(&url).is_none());
+        let found: Option<Vec<IpAddr>> = found
+            .and_then(|host| std::net::ToSocketAddrs::to_socket_addrs(&(host, 0)).ok())
+            .map(|found| found.map(|a| a.ip()).collect())
+            .filter(|found: &Vec<IpAddr>| !found.is_empty());
+        self.own_through_proxy(&url, found.as_deref())
+    }
 }
 
 /// The IP address written in `url`, if its host is one.
@@ -240,24 +256,6 @@ impl OwnClient {
             &self.direct
         }
     }
-}
-
-/// The blocking twin of [`OwnClient::to`]: whether `url` goes through the proxy of this
-/// process.
-pub fn own_through_proxy_blocking(url: &str) -> bool {
-    let outbound = Outbound::installed();
-    let Ok(url) = url::Url::parse(url) else {
-        return false;
-    };
-    if !outbound.has_proxy() {
-        return false;
-    }
-    let found = url.host_str().filter(|_| literal(&url).is_none());
-    let found: Option<Vec<IpAddr>> = found
-        .and_then(|host| std::net::ToSocketAddrs::to_socket_addrs(&(host, 0)).ok())
-        .map(|found| found.map(|a| a.ip()).collect())
-        .filter(|found: &Vec<IpAddr>| !found.is_empty());
-    outbound.own_through_proxy(&url, found.as_deref())
 }
 
 /// The way to a destination the rules allow.

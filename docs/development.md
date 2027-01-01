@@ -776,6 +776,25 @@ Con `--cli` lancia anche la CLI vera, con una HOME sua: la configurazione della 
 legge. Il modello è finto, quindi non costa. In CI gira senza `--cli`: va ripetuto a mano quando
 cambia `/mcp`, `lgw client` o la versione di una CLI.
 
+**La prova del proxy in uscita.** Il criterio d'uscita della 10.2
+([roadmap](roadmap.md#fase-102-proxy-aziendali-in-uscita-fatta)): su una rete senza uscita, tutto
+passa dal proxy e le destinazioni vietate restano vietate
+([ADR-0067](adr/0067-proxy-aziendale-in-uscita.md)).
+
+```bash
+python3 deploy/images/proxy_check.py --lgw dist/lgw --registry lgw-registry
+```
+
+Serve l'`lgw` di una [prova di rilascio](#rilasci) e il registro su cui `publish.py` ha caricato le
+immagini: `--registry` è il nome del suo container. L'host è un Docker dentro un container, su una
+rete interna: non tocca `/opt/lgw` della macchina. Accanto,
+[proxy_world.py](../deploy/images/proxy_world.py) fa da proxy con password e da provider,
+Anthropic e identity provider finti, con certificati di una CA della prova. Lo script installa,
+chiama i modelli dal nodo e da Bifrost, fa un login, prova le destinazioni vietate e cambia la
+password del proxy. Il proxy scrive ogni connessione, quindi i controlli guardano chi è passato
+davvero. Le immagini di terzi e il catalogo di Bifrost arrivano da Internet, attraverso il proxy.
+Dura circa due minuti.
+
 ## Rilasci
 
 Versione, changelog, tag e GitHub Release li fa release-please

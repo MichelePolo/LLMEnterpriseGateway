@@ -7,16 +7,18 @@ name: Immagini
 # upgrade_check.py), runs the commands of the installation guide as written
 # (guide_check.py), and proves the example application of examples/confine/ with the
 # static lgw of the rehearsal (confine_check.py). The same lgw verifies the signed receipt
-# of a real answer without network (receipt_check.py), and gives a client the tools of an
-# MCP server through the node (mcp_check.py). A release build of both binaries takes
-# several minutes, so pull requests run it only when they touch the images, lgw, the guide,
-# the example, the release or the toolchain; after a merge into main it runs whenever the
-# code changed, so a build broken by the code shows up before the release.
+# of a real answer without network (receipt_check.py), gives a client the tools of an MCP
+# server through the node (mcp_check.py), and installs on a host whose only way out is a
+# proxy (proxy_check.py). A release build of both binaries takes several minutes, so pull
+# requests run it only when they touch the images, lgw, the guide, the example, the rules
+# of the outgoing connections, the release or the toolchain; after a merge into main it
+# runs whenever the code changed, so a build broken by the code shows up before the release.
 on:
   pull_request:
     paths:
       - deploy/images/**
       - deploy/local/bifrost-config.json
+      - crates/egress/**
       - crates/lgw-cli/**
       - console/notices.ts
       - about.toml
@@ -130,6 +132,11 @@ jobs:
       - name: MCP check
         if: ${{ !cancelled() }}
         run: python3 -u deploy/images/mcp_check.py --lgw "$RUNNER_TEMP/release/lgw"
+      # The exit criterion of phase 10.2: a network without a direct way out, with the images
+      # of the registry of the rehearsal.
+      - name: Outbound proxy check
+        if: ${{ !cancelled() }}
+        run: python3 -u deploy/images/proxy_check.py --lgw "$RUNNER_TEMP/release/lgw"
       - name: Disk left on the runner
         if: always()
         run: df -h /

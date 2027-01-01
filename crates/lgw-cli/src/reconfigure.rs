@@ -194,7 +194,8 @@ fn wanted(old: &Options, args: &ReconfigureArgs) -> InstallArgs {
 fn target(state: &State, args: &ReconfigureArgs) -> Result<State, Failure> {
     let plan = Plan::from_args(&wanted(&state.options, args))?;
     let mut options = plan.options()?;
-    // A public URL or TLS change never changes storage or tracing.
+    // A public URL or TLS change never changes storage, tracing or the way out.
+    options.outbound = state.options.outbound.clone();
     options.otel_traces_endpoint = state.options.otel_traces_endpoint.clone();
     options.external_database = state.options.external_database;
     options.valkey = state.options.valkey;

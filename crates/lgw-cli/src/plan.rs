@@ -9,10 +9,12 @@ use url::{Host, Url};
 
 use crate::cli::{InstallArgs, Tls};
 use crate::dir::{Options, Secret, read_secret_file};
+use crate::outbound::Values;
 use crate::report::{Code, Failure};
 
 #[derive(Debug)]
 pub struct Plan {
+    pub outbound: Values,
     otel_traces_endpoint: Option<TraceEndpoint>,
     pub public_url: Url,
     /// The administrator created at the first start: required by `install`.
@@ -181,7 +183,15 @@ impl Plan {
             None => None,
         };
 
+        let outbound = Values::given(
+            args.outbound.outbound_proxy.as_deref(),
+            args.outbound.outbound_proxy_auth_file.as_ref(),
+            args.outbound.outbound_ca.as_ref(),
+        )?
+        .complete()?;
+
         Ok(Plan {
+            outbound,
             otel_traces_endpoint: TraceEndpoint::option(args.otel_traces_endpoint.as_deref())?,
             public_url,
             admin_email: args.admin_email.clone(),
@@ -206,6 +216,7 @@ impl Plan {
         })?;
         let absolute = |p: &PathBuf| std::path::absolute(p).unwrap_or_else(|_| p.clone());
         Ok(Options {
+            outbound: self.outbound.options(self.otel_traces_endpoint.as_ref()),
             otel_traces_endpoint: self.otel_traces_endpoint.clone(),
             public_url: self.public_url_text(),
             admin_email,

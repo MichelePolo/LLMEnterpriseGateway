@@ -72,16 +72,21 @@ indirizzo pubblico a noi e uno interno al proxy, quindi il controllo del nome no
 Valgono insieme tre regole:
 
 - **Dal proxy si passa solo in `https`.** Il server deve dimostrare con un certificato di
-  essere quel nome. Un server interno non può farlo, e la connessione si interrompe prima
-  che partano richiesta e credenziali. Un server pubblico in `http` si può ancora
+  essere quel nome. Un server interno non può farlo per il dominio di un altro, e la
+  connessione si interrompe prima che partano richiesta e credenziali. Un server pubblico in `http` si può ancora
   raggiungere direttamente, con una voce nella lista di uscita.
 - **Gli indirizzi si controllano lo stesso**, prima del `CONNECT`: quelli scritti nell'URL e,
   se il DNS locale risponde, quelli del nome.
 - **I nomi chiaramente interni si rifiutano** se il DNS locale non li conosce: quelli senza
   punto e quelli che finiscono in `.internal`, `.local`, `.localhost` o `.home.arpa`.
 
-Resta scoperto poco: dagli errori un admin può capire se un indirizzo interno risponde al
-proxy. Se il proxy ispeziona il TLS, il certificato del server lo controlla lui, e ci si fida
+Restano scoperti due casi. Dagli errori un admin può capire se un indirizzo interno risponde
+al proxy. E un servizio interno con un nome dell'azienda (`vault.azienda.example`) e un
+certificato valido, magari della CA aggiunta con `--outbound-ca`, si raggiunge dal proxy se il
+DNS locale non conosce quel nome o non risponde in due secondi. Non rifiutiamo i nomi senza
+risposta, perché in queste reti il DNS spesso non risponde proprio per quelli pubblici.
+Servono quindi due condizioni, scritte nella guida: l'host usa un DNS che conosce i nomi
+interni, e il proxy rifiuta le destinazioni interne. Se il proxy ispeziona il TLS, il certificato del server lo controlla lui, e ci si fida
 di quel controllo. Lo dichiariamo in [security.md](../security.md).
 
 **4. Mai un ripiego diretto.** Con il proxy spento o che rifiuta, la richiesta fallisce con
@@ -130,10 +135,13 @@ organizzazione.
   tutto isolata resta non servita.
 - Con un proxy il controllo a ogni connessione vale per le destinazioni dirette. Per le altre
   si divide fra noi, prima del `CONNECT`, e il proxy.
-- Cambiare proxy riavvia nodi e Bifrost: il passaggio fra i due slot evita l'interruzione.
+- Cambiare proxy riavvia nodi e Bifrost, e il passaggio fra i due slot evita l'interruzione.
+  Si riavvia anche Caddy, che per qualche secondo non risponde.
 - Chi oggi raggiunge il piano di controllo o il collector grazie a `HTTPS_PROXY` nell'ambiente
   deve passare all'opzione: va scritto nelle note del rilascio.
-- Da verificare durante il lavoro: come si comporta Caddy con ACME dietro il proxy.
+- Caddy chiede i certificati ACME attraverso il proxy, con `HTTPS_PROXY` nel suo ambiente
+  (prova del 2027-01-01): il Caddyfile non ha un'impostazione per farlo. La verifica del
+  dominio resta una connessione in entrata.
 - Prova in CI: su una rete senza uscita diretta l'installazione raggiunge un provider finto e
   l'identity provider solo dal proxy, e le destinazioni vietate restano vietate.
 - Documenti da aggiornare: [lgw.md](../spec/lgw.md), [configuration.md](../spec/configuration.md),

@@ -23,6 +23,9 @@ pub trait Probe {
     fn compose(&self) -> Result<String, Failure>;
     /// Where Docker keeps images and volumes.
     fn docker_root(&self) -> Option<PathBuf>;
+    /// The proxy the Docker daemon downloads images through: empty without one, `None`
+    /// when the daemon does not say.
+    fn docker_proxy(&self) -> Option<String>;
     /// TCP ports someone listens on, on any address.
     fn listening_ports(&self) -> io::Result<BTreeSet<u16>>;
     /// Bytes free for an unprivileged user on the filesystem of `path`.
@@ -97,6 +100,11 @@ impl Probe for System {
         let out = docker_command(&["info", "--format", "{{.DockerRootDir}}"]).ok()?;
         let root = first_line(&out.stdout);
         (out.status.success() && !root.is_empty()).then(|| PathBuf::from(root))
+    }
+
+    fn docker_proxy(&self) -> Option<String> {
+        let out = docker_command(&["info", "--format", "{{.HTTPSProxy}}"]).ok()?;
+        out.status.success().then(|| first_line(&out.stdout))
     }
 
     fn listening_ports(&self) -> io::Result<BTreeSet<u16>> {

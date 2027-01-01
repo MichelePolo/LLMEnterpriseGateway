@@ -47,6 +47,8 @@ collector i due servizi `lgw-gateway` e `lgw-bifrost`. Se il piano di `rollback`
 indica un collector precedente, verifica con la persona che sia ancora autorizzato
 prima di confermare. Uno stato precedente senza collector spegne le tracce.
 
+Il proxy aziendale si cambia allo stesso modo: [proxy-in-uscita.md](proxy-in-uscita.md#cambiarlo-o-toglierlo).
+
 ## Aggiornare
 
 Prima scrivi la versione nuova fra le scelte, al posto di quella installata:
