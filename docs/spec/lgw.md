@@ -415,14 +415,14 @@ la versione:
 - mette `OPENCODE_CONFIG_DIR` su `home/`: la configurazione globale della persona, che può
   abilitare altri provider, resta fuori.
 
-Anche la configurazione del progetto può abilitare altri provider. Spegnerla toglierebbe pure
-il suo `AGENTS.md`. Se la cartella corrente, una passata come argomento o una che le contiene
-ha un `opencode.json` o `opencode.jsonc`, anche in `.opencode/`, il lanciatore chiede a
-OpenCode l'elenco dei modelli con quel progetto: se non sono solo quelli di `lgw`, o se
-l'elenco è vuoto, si ferma con i file e i modelli su stderr e uscita `1`. Con
-`LGW_OPENCODE_TRUST_PROJECT=1` la persona dice che le va bene. Il controllo vale all'avvio:
-non copre una sessione di un'altra cartella aperta dopo, né un plugin del progetto, che è
-codice.
+Anche la configurazione del progetto può abilitare altri provider, o aggiungere a `lgw` un
+modello con un indirizzo suo, che riceverebbe la conversazione e la chiave del gateway.
+Spegnerla toglierebbe pure il suo `AGENTS.md`. Il lanciatore guarda la cartella corrente,
+quelle passate come argomento e quelle che le contengono: se trova `opencode.json` o
+`opencode.jsonc`, anche in `.opencode/`, oppure `plugin`, `plugins`, `tool` o `tools` in
+`.opencode/`, si ferma con l'elenco su stderr e uscita `1`, prima di avviare OpenCode con quel
+progetto. Con `LGW_OPENCODE_TRUST_PROJECT=1` la persona dice che si fida. Il controllo vale
+all'avvio: non copre una sessione di un'altra cartella aperta dopo.
 
 ### Aider e i progetti
 

@@ -41,7 +41,7 @@ installate e questa tabella, e chiedi quale vuole:
 | CLI | `lgw client` | Nota |
 | --- | --- | --- |
 | [Aider](https://aider.chat) | `aider` | Aperta, con qualunque provider. Chiede conferma prima di eseguire un comando del modello. Il lanciatore si ferma davanti a un progetto con una sua configurazione di Aider: la persona decide se fidarsi (`LGW_AIDER_TRUST_PROJECT=1`), non tu |
-| [OpenCode](https://opencode.ai) | `opencode` | Aperta, con qualunque provider. Il lanciatore usa la riga di comando: per l'app desktop vedi [sotto](#lapp-desktop-di-opencode). Si ferma davanti a un progetto che abilita altri provider: la persona decide se le va bene (`LGW_OPENCODE_TRUST_PROJECT=1`), non tu |
+| [OpenCode](https://opencode.ai) | `opencode` | Aperta, con qualunque provider. Il lanciatore usa la riga di comando: per l'app desktop vedi [sotto](#lapp-desktop-di-opencode). Con OpenCode 2 si ferma davanti a un progetto con una sua configurazione di OpenCode: la persona decide se fidarsi (`LGW_OPENCODE_TRUST_PROJECT=1`), non tu |
 | [Pi](https://github.com/earendil-works/pi) | `pi` | Aperta, con qualunque provider, piccola ed estendibile |
 | Claude Code | `claude-code` | Di Anthropic, pensata per i modelli Claude. Funziona con altri modelli, con meno garanzie |
 | Codex | `codex` | Di OpenAI, pensata per i modelli GPT. Funziona con altri modelli, con meno garanzie |

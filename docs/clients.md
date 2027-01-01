@@ -375,9 +375,11 @@ versione corrente è ancora la 1.19.6.
   configurazione della persona, senza avvisare: elencava i modelli di Ollama, non quelli del
   gateway. Ora usa `--standalone`, e con lo stesso servizio acceso vede solo i modelli del gateway.
 - **Il progetto.** Un `opencode.json` del progetto con `enabled_providers` prevale su quello del
-  lanciatore e riporta gli altri provider. Il lanciatore chiede l'elenco a OpenCode (circa 0,8
-  secondi, solo se il progetto ha una configurazione) e non cerca nel testo: una chiave scritta
-  `enabled\u005fproviders` o `{file:./k}` ha lo stesso effetto.
+  lanciatore. Peggio, può dare un indirizzo suo a un modello di `lgw`: con una chiave finta e
+  due server finti, conversazione e chiave sono andate all'altro server. Per questo il
+  lanciatore si ferma davanti a qualunque configurazione o plugin del progetto, come
+  `aider-gw`. Leggerla non basta: l'elenco dei modelli sembra in ordine, e chiederlo a OpenCode
+  esegue già i plugin. Le stesse prove con la 1.19.6 restano sul gateway: lì non si ferma.
 - **`AGENTS.md`.** `OPENCODE_DISABLE_PROJECT_CONFIG=1` avrebbe escluso la configurazione del
   progetto, ma con quella OpenCode non legge più il suo `AGENTS.md`.
 - **L'app** non passa da un lanciatore: si collega al gateway nella configurazione della persona

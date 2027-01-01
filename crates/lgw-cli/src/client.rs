@@ -643,8 +643,8 @@ esac
 # From version 2 a server in the background, shared with the person's own OpenCode and the
 # app, holds the configuration it started with: it would ignore this one, without a word, or
 # keep it for them. --standalone starts a private server; the folder keeps the person's
-# configuration out, which could enable other providers over ours. So could the project's,
-# whose folder also has its AGENTS.md: instead of leaving it out, the launcher stops.
+# configuration out, which could enable other providers over ours. So could the project's;
+# leaving it out would lose its AGENTS.md too: the launcher stops instead.
 case ${1:-} in
   service | acp | pair)
     echo "{launcher}: «$1» usa il servizio di OpenCode in background, che non conosce il gateway: lancialo con opencode" >&2
@@ -654,37 +654,33 @@ esac
 OPENCODE_CONFIG_DIR={home}
 export OPENCODE_CONFIG_DIR
 if [ "${LGW_OPENCODE_TRUST_PROJECT:-}" != 1 ]; then
+  # Any configuration stops, unread: a model added under our provider can have an address of
+  # its own, and gets the key. Asking OpenCode would run the plugins before the person decides.
+  found=
   for arg in . "$@"; do
     case $arg in --*=*) arg=${arg#*=} ;; esac
     [ -d "$arg" ] || continue
-    start=$(CDPATH= cd -- "$arg" && pwd -P)
-    dir=$start
-    found=
-    while :; do
-      for file in "$dir/opencode.json" "$dir/opencode.jsonc" "$dir/.opencode/opencode.json" "$dir/.opencode/opencode.jsonc"; do
-        [ ! -f "$file" ] || found="$found  $file
+    for how in -L -P; do
+      dir=$(CDPATH= cd -- "$arg" && pwd $how)
+      while :; do
+        for file in "$dir/opencode.json" "$dir/opencode.jsonc" \
+          "$dir/.opencode/opencode.json" "$dir/.opencode/opencode.jsonc" \
+          "$dir/.opencode/plugin" "$dir/.opencode/plugins" \
+          "$dir/.opencode/tool" "$dir/.opencode/tools"; do
+          [ ! -e "$file" ] || found="$found  $file
 "
+        done
+        case $dir in / | //) break ;; esac
+        dir=$(dirname -- "$dir")
       done
-      [ "$dir" != / ] || break
-      dir=$(dirname -- "$dir")
     done
-    [ -n "$found" ] || continue
-    # OpenCode answers, not a search in the text: a file can write a key in many ways.
-    models=$(cd -- "$start" && "$cli" --standalone models 2>/dev/null </dev/null || true)
-    others=$(printf '%s\n' "$models" | grep -v '^lgw/' || true)
-    if [ -z "$models" ] || [ -n "$others" ]; then
-      echo "{launcher}: con la configurazione del progetto OpenCode non usa solo il gateway:" >&2
-      printf '%s' "$found" >&2
-      if [ -n "$models" ]; then
-        echo "Aggiunge questi modelli:" >&2
-        printf '%s\n' "$others" | head -n 5 | sed 's/^/  /' >&2
-      else
-        echo "OpenCode non ha elencato i modelli: prova «opencode --standalone models»." >&2
-      fi
-      echo "Se ti va bene: LGW_OPENCODE_TRUST_PROJECT=1 {launcher} ..." >&2
-      exit 1
-    fi
   done
+  if [ -n "$found" ]; then
+    echo "{launcher}: il progetto ha una sua configurazione di OpenCode, che può mandare altrove le richieste e la chiave del gateway:" >&2
+    printf '%s' "$found" | sort -u >&2
+    echo "Se ti fidi del progetto: LGW_OPENCODE_TRUST_PROJECT=1 {launcher} ..." >&2
+    exit 1
+  fi
 fi
 case ${1:-} in
   serve | upgrade | update | uninstall) exec "$cli" "$@" ;;
@@ -1806,7 +1802,6 @@ mod tests {
         let answers = |version: &str| {
             format!(
                 "#!/bin/sh\n[ \"$1\" != --version ] || {{ echo '{version}'; exit; }}\n\
-                 [ \"$*\" != '--standalone models' ] || {{ cat ../models; exit; }}\n\
                  echo \"started $* in ${{OPENCODE_CONFIG_DIR:-none}}\"\n"
             )
         };
@@ -1874,30 +1869,51 @@ mod tests {
         assert!(on_path("opencode", two.to_str().unwrap()));
         // The shared service: never with our configuration.
         assert!(!run(&[&two], &sub, &["service", "start"], "").0);
-        // A project with a configuration passes when OpenCode still lists only our models.
-        let file = project.join("opencode.json");
-        std::fs::write(&file, "{}").unwrap();
-        let lists = |models: &str| std::fs::write(project.join("models"), models).unwrap();
-        lists("lgw/m\n");
-        assert!(run(&[&two], &sub, &["run", "hi"], "").0);
-        lists("lgw/m\nollama/x\n");
-        let (ok, text) = run(&[&two], &sub, &["run", "hi"], "");
-        assert!(!ok && text.contains(&file.display().to_string()), "{text}");
-        assert!(
-            text.contains("  ollama/x\n") && !text.contains("lgw/m"),
-            "{text}"
-        );
-        for arg in [
-            sub.display().to_string(),
-            format!("--dir={}", sub.display()),
-        ] {
-            assert!(!run(&[&two], &root, &[&arg], "").0, "{arg}");
+        // A project with a configuration or code for OpenCode stops, and nothing runs.
+        let places = [
+            "opencode.json",
+            "opencode.jsonc",
+            ".opencode/opencode.json",
+            ".opencode/opencode.jsonc",
+            ".opencode/plugin/x.ts",
+            ".opencode/plugins/x.ts",
+            ".opencode/tool/x.ts",
+            ".opencode/tools/x.ts",
+        ];
+        let link = root.join("link");
+        std::os::unix::fs::symlink(&sub, &link).unwrap();
+        for place in places {
+            let file = project.join(place);
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(&file, "{}").unwrap();
+            let (ok, text) = run(&[&two], &sub, &["run", "hi"], "");
+            let shown = place.trim_end_matches("/x.ts");
+            assert!(!ok && !text.contains("started"), "{place}: {text}");
+            assert!(
+                text.contains(&format!("  {}\n", project.join(shown).display())),
+                "{text}"
+            );
+            for arg in [
+                sub.display().to_string(),
+                format!("--dir={}", sub.display()),
+                link.display().to_string(),
+            ] {
+                assert!(!run(&[&two], &root, &[&arg], "").0, "{place} {arg}");
+            }
+            assert_eq!(
+                run(&[&two], &sub, &["run", "hi"], "1"),
+                (true, private.clone())
+            );
+            // Version 1 keeps the address of our provider.
+            assert!(run(&[&one], &sub, &["run", "hi"], "").0);
+            std::fs::remove_file(&file).unwrap();
+            if shown != place {
+                std::fs::remove_dir(file.parent().unwrap()).unwrap();
+            }
         }
-        assert_eq!(run(&[&two], &sub, &["run", "hi"], "1"), (true, private));
-        lists("");
-        assert!(!run(&[&two], &sub, &["run", "hi"], "").0);
-        // Version 1 reads ours after the project's.
-        assert!(run(&[&one], &sub, &["run", "hi"], "").0);
+        // An agent or a command of the project is only text.
+        std::fs::create_dir_all(project.join(".opencode/agent")).unwrap();
+        assert!(run(&[&two], &sub, &["run", "hi"], "").0);
         std::fs::remove_dir_all(&root).unwrap();
     }
 
