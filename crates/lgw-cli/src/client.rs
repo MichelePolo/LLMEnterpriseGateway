@@ -665,6 +665,9 @@ if [ "${LGW_OPENCODE_TRUST_PROJECT:-}" != 1 ]; then
     for how in -L -P; do
       dir=$(CDPATH= cd -- "$arg" && pwd $how)
       while :; do
+        # Without the permission to list it, its files still open by name.
+        [ ! -d "$dir/.opencode" ] || [ -r "$dir/.opencode" ] || found="$found  $dir/.opencode
+"
         for file in "$dir/opencode.json" "$dir/opencode.jsonc" "$dir/.opencode/"*; do
           case $file in */.opencode/bin) continue ;; esac
           [ ! -e "$file" ] || found="$found  $file
@@ -1913,6 +1916,18 @@ mod tests {
                 std::fs::remove_dir(file.parent().unwrap()).unwrap();
             }
         }
+        // A folder that opens by name but cannot be listed.
+        let hidden = project.join(".opencode");
+        let mode = |m| std::fs::set_permissions(&hidden, std::fs::Permissions::from_mode(m));
+        std::fs::write(hidden.join("opencode.json"), "{}").unwrap();
+        mode(0o311).unwrap();
+        let (ok, text) = run(&[&two], &sub, &["run", "hi"], "");
+        mode(0o755).unwrap();
+        assert!(
+            !ok && text.contains(&hidden.display().to_string()),
+            "{text}"
+        );
+        std::fs::remove_file(hidden.join("opencode.json")).unwrap();
         // The folder of the executable, in a home above the project, does not stop it.
         std::fs::create_dir_all(project.join(".opencode/bin")).unwrap();
         assert!(run(&[&two], &sub, &["run", "hi"], "").0);
