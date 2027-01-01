@@ -32,7 +32,8 @@ Su Bifrost v2.9.1, provato il 2027-01-01 in contenitori usa e getta su una rete 
 | `proxy_config: {"type": "environment"}` su ogni provider, con `HTTPS_PROXY` | Passthrough di Anthropic e OpenAI, xAI e Google passano dal proxy, credenziali comprese. Provato lo streaming di Anthropic e xAI |
 | Lo stesso file, senza variabili | Uscita diretta, come oggi: il file può restare uno solo |
 | Nessun DNS esterno | Bifrost **non parte**: scarica il listino da `getbifrost.ai` e, se non riesce, si ferma |
-| `framework.pricing` con `pricing_url` e `model_parameters_url` di tipo `file://` | Parte senza rete. Resta un avviso per il catalogo MCP di Bifrost, che non usiamo |
+| `framework.pricing` con un listino minimo di tipo `file://` | Parte senza rete, ma **cambia le richieste**: il listino porta anche le capacità dei modelli. A Gemini arrivano le penalità che altrimenti Bifrost toglie, e a xAI non arriva più un budget di ragionamento tradotto |
+| Listino vero, con `HTTPS_PROXY` e il nome `getbifrost.ai` scritto negli host del container | Lo scarica attraverso il proxy e parte. Il DNS locale serve solo a un controllo che Bifrost fa prima: la connessione la apre il proxy, con il nome |
 | `SSL_CERT_FILE` con una CA privata | Accetta i certificati di quella CA e ancora quelli pubblici |
 
 ## Decisione
@@ -88,10 +89,12 @@ un codice suo (`proxy_unreachable`, `proxy_refused`) e vale il fallback normale 
 bersagli. L'indirizzo del proxy non finisce nella risposta al client.
 
 **5. Bifrost.** Il file della configurazione porta sempre `proxy_config` di tipo
-`environment` su ogni provider, e le variabili si scrivono solo quando c'è un proxy. Il
-listino e i parametri dei modelli vengono da un file nostro minimo: i costi li calcola già il
-nostro metering (invariante 2), e Bifrost parte anche senza rete. Un nuovo provider nel file
-senza `proxy_config` fa fallire un test.
+`environment` su ogni provider, e le variabili si scrivono solo quando c'è un proxy. Un nuovo provider
+nel file senza `proxy_config` fa fallire un test. Il listino resta quello vero, perché decide
+anche come Bifrost traduce le richieste per Google e xAI, e passa dal proxy: con un proxy il
+container riceve per `getbifrost.ai` un indirizzo riservato alla documentazione (RFC 5737),
+che supera il controllo di Bifrost e a cui non si collega nessuno. Il proxy deve lasciar
+passare `getbifrost.ai`, e `lgw check` lo prova.
 
 **6. CA aziendale.** I proxy che ispezionano il TLS presentano certificati di una CA
 dell'azienda. `--outbound-ca` la **aggiunge** a quelle di sistema, per tutti i componenti.
@@ -117,12 +120,14 @@ organizzazione.
 | Tutto dal proxy, anche le destinazioni interne | I modelli in casa passerebbero da un punto in più, che spesso rifiuta gli indirizzi interni, e si perderebbe il controllo a ogni connessione |
 | Mandare al proxy l'indirizzo IP già controllato | Chiude il caso scoperto del punto 3, ma richiede un DNS locale che conosca i nomi pubblici, e molti proxy filtrano per nome e rifiutano gli IP |
 | Rifiutare i nomi che il DNS locale non risolve | Esclude proprio le reti per cui esiste questa fase, e non basta: chi controlla un dominio può rispondere diversamente a noi e al proxy |
+| Dare a Bifrost un listino nostro minimo | Non dipenderebbe da `getbifrost.ai`, ma cambierebbe le richieste verso Google e xAI (prova del 2027-01-01) |
 | Permettere `http` dal proxy | Un admin di un'organizzazione potrebbe leggere un servizio interno raggiunto dal proxy |
 
 ## Conseguenze
 
-- Un'installazione funziona in una rete senza uscita diretta, e Bifrost non dipende più da
-  `getbifrost.ai` per partire, nemmeno dove non c'è un proxy.
+- Un'installazione funziona in una rete senza uscita diretta.
+- Bifrost continua a dipendere da `getbifrost.ai` per partire, con o senza proxy: una rete del
+  tutto isolata resta non servita.
 - Con un proxy il controllo a ogni connessione vale per le destinazioni dirette. Per le altre
   si divide fra noi, prima del `CONNECT`, e il proxy.
 - Cambiare proxy riavvia nodi e Bifrost: il passaggio fra i due slot evita l'interruzione.

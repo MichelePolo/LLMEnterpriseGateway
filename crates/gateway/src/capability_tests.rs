@@ -10,7 +10,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use futures::StreamExt;
-use lgw_adapter_common::{CONNECT_ERROR, EGRESS_DENIED};
+use lgw_adapter_common::never_connected;
 use lgw_canonical::{
     CanonicalError, CanonicalRequest, ClientContext, ContentBlock, Dialect, ErrorCategory,
     StopReason, StreamEvent, Usage, UsageSource, Warning,
@@ -666,10 +666,10 @@ fn maybe_charged(e: &CanonicalError) -> bool {
         // The status decides first: the code of an answer comes from the provider's body.
         Some(p) => match p.http_status {
             Some(status) => status == 408 || status == 504,
-            None => !matches!(
-                p.code.as_deref(),
-                Some(CONNECT_ERROR | EGRESS_DENIED | NOT_CONFIGURED)
-            ),
+            None => !p
+                .code
+                .as_deref()
+                .is_some_and(|code| code == NOT_CONFIGURED || never_connected(code)),
         },
         None => !matches!(
             e.category,
@@ -803,6 +803,7 @@ impl Summary {
 
 #[cfg(test)]
 mod tests {
+    use lgw_adapter_common::{CONNECT_ERROR, PROXY_REFUSED, PROXY_UNREACHABLE};
     use lgw_adapter_common::{egress_denied, provider_error};
     use lgw_canonical::ProviderFamily;
     use serde_json::json;
@@ -964,7 +965,12 @@ mod tests {
         assert!(maybe_charged(&provider_error(504, body, None, family)));
         // Calls that never left.
         assert!(!maybe_charged(&egress_denied("10.0.0.1", family)));
-        for code in [CONNECT_ERROR, NOT_CONFIGURED] {
+        for code in [
+            CONNECT_ERROR,
+            NOT_CONFIGURED,
+            PROXY_UNREACHABLE,
+            PROXY_REFUSED,
+        ] {
             let e = detail(ErrorCategory::ProviderError, None, Some(code));
             assert!(!maybe_charged(&e), "{code}");
         }

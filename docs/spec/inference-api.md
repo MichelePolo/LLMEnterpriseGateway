@@ -232,6 +232,7 @@ Anthropic), con codici HTTP coerenti:
 | Quota o rate limit superati | 429 | Con `Retry-After` |
 | Tutti i deployment della rotta falliti | 502 o 503 | |
 | Destinazione di un provider ospitato in casa rifiutata dalle regole di uscita | 502 | Errore del provider `provider_error`, codice `egress_denied`: il router lo tratta come un errore di connessione e passa al bersaglio successivo. Il client riceve l'errore normale del dialetto, senza indirizzi né dettagli della rete ([ADR-0038](../adr/0038-controlli-di-rete-a-ogni-connessione.md)) |
+| Il proxy d'uscita dell'installazione non risponde, o rifiuta la destinazione o le credenziali | 502 | `provider_error`, codice `proxy_unreachable` o `proxy_refused`, trattato allo stesso modo. Che ci sia un proxy resta nel log del nodo ([ADR-0067](../adr/0067-proxy-aziendale-in-uscita.md)). Per i provider serviti da Bifrost il proxy lo usa il sidecar, e l'errore è un `502` del provider |
 | Timeout verso il provider | 504 | |
 | Risposta del provider oltre 64 MiB, o un suo evento SSE oltre 16 MiB | 502 | `provider_error` non ripetibile ([sopra](#limiti-delle-risposte-dei-provider)); in uno stream già iniziato, l'ultimo evento |
 | Provider sovraccarico (dialetto Anthropic) | 529 | Come Anthropic |

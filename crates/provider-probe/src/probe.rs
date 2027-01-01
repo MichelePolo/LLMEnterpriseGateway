@@ -25,6 +25,7 @@ use serde_json::{Map, Value, json};
 
 use lgw_adapter_bifrost::catalog as bifrost;
 
+use crate::egress::outbound::{Outbound, ProxyFailure, proxy_failure};
 use crate::egress::{self, AllowEntry, Refusal};
 
 /// Largest body read from the server.
@@ -73,6 +74,7 @@ enum Failure {
     NotFound,
     Timeout,
     Egress(String),
+    Proxy(ProxyFailure),
     /// Bifrost itself refused, before any provider, with its reason.
     Refused(String),
     /// Bifrost listed with a key of its own instead of the saved credential.
@@ -90,6 +92,8 @@ impl Failure {
             Self::NotFound => "not_found",
             Self::Timeout => "timeout",
             Self::Egress(_) => "egress_denied",
+            Self::Proxy(ProxyFailure::Unreachable) => "proxy_unreachable",
+            Self::Proxy(ProxyFailure::Refused) => "proxy_refused",
             Self::DirectKeysDisabled => "direct_keys_disabled",
             Self::Unexpected(_) => "unexpected_response",
         }
@@ -127,12 +131,16 @@ impl Failure {
             Self::NotFound => "The server has no model listing at this address.".into(),
             Self::Timeout => "The server did not answer in time.".into(),
             Self::Egress(why) => why.clone(),
+            Self::Proxy(failure) => failure.to_string(),
             Self::Unexpected(what) => format!("Unexpected response: {what}."),
         }
     }
 }
 
 fn classify(e: &reqwest::Error) -> Failure {
+    if let Some(failure) = proxy_failure(e) {
+        return Failure::Proxy(failure);
+    }
     if e.is_timeout() {
         return Failure::Timeout;
     }
@@ -200,25 +208,22 @@ fn headers(t: &Target<'_>) -> Result<HeaderMap, Failure> {
 
 impl Probe {
     async fn new(allowlist: &[AllowEntry], t: &Target<'_>) -> Result<Self, Failure> {
-        let builder = reqwest::Client::builder()
-            .redirect(reqwest::redirect::Policy::none())
-            .no_proxy()
-            .connect_timeout(Duration::from_millis(t.connect_ms))
-            .timeout(CALL_TIMEOUT);
         let (builder, base, bifrost) = match t.via {
             Via::Direct { base_url } => {
-                let (host, addrs) = egress::resolve(allowlist, t.org_id, base_url)
+                let found = egress::resolve(allowlist, t.org_id, base_url)
                     .await
                     .map_err(|r| match r {
                         Refusal::Unresolved(_) => Failure::Dns,
                         Refusal::Denied(why) => Failure::Egress(why),
                         Refusal::Invalid(_) => Failure::Unexpected("the provider URL is not valid"),
                     })?;
-                (builder.resolve_to_addrs(&host, &addrs), base_url, false)
+                (found.client(), base_url, false)
             }
-            Via::Bifrost { address } => (builder, address, true),
+            Via::Bifrost { address } => (Outbound::installed().direct(), address, true),
         };
         let client = builder
+            .connect_timeout(Duration::from_millis(t.connect_ms))
+            .timeout(CALL_TIMEOUT)
             .build()
             .map_err(|_| Failure::Unexpected("the HTTP client could not start"))?;
         Ok(Self {

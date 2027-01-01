@@ -43,8 +43,10 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use lgw_canonical::{CanonicalError, ErrorCategory};
 use lgw_config::{
-    ApiKey, Capabilities, GatewayBootstrap, KeyStatus, LogicalModel, ProcessEnv, Snapshot,
+    ApiKey, Capabilities, GatewayBootstrap, KeyStatus, LogicalModel, OutboundParameters,
+    ProcessEnv, Snapshot,
 };
+use lgw_egress::outbound::Outbound;
 use serde_json::{Value, json};
 use tower_http::trace::TraceLayer;
 
@@ -381,7 +383,19 @@ async fn no_such_path(method: Method, uri: Uri) -> Response {
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
+    // Before the telemetry, whose exporter may need the proxy.
+    let outbound = OutboundParameters::from_env(&ProcessEnv);
+    Outbound::from_parameters(
+        outbound.proxy.as_deref(),
+        outbound.auth.as_ref().map(|a| a.expose()),
+        outbound.ca_file.as_deref(),
+    )
+    .map_err(anyhow::Error::msg)?
+    .install();
     let _telemetry = telemetry::init()?;
+    if let Some(name) = outbound.ignored(&ProcessEnv) {
+        tracing::warn!("{name} is ignored: the outbound proxy is GATEWAY_OUTBOUND_PROXY");
+    }
     let boot = GatewayBootstrap::from_env(&ProcessEnv)?;
     // From now on SIGTERM and SIGINT retire the node in order, even during the start.
     let signals = retire::listen()?;

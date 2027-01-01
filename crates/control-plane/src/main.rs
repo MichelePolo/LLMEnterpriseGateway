@@ -4,9 +4,10 @@
 use std::net::SocketAddr;
 use std::sync::Arc;
 
-use lgw_config::{ControlPlaneBootstrap, Env, ProcessEnv};
+use lgw_config::{ControlPlaneBootstrap, Env, OutboundParameters, ProcessEnv};
 use lgw_control_plane::crypto::Vault;
 use lgw_control_plane::{AppState, MIGRATOR, app, compiler};
+use lgw_provider_probe::egress::outbound::Outbound;
 use sqlx::postgres::PgPoolOptions;
 use tokio::sync::{Notify, watch};
 
@@ -17,6 +18,17 @@ async fn main() -> anyhow::Result<()> {
             tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()),
         )
         .init();
+    let outbound = OutboundParameters::from_env(&ProcessEnv);
+    if let Some(name) = outbound.ignored(&ProcessEnv) {
+        tracing::warn!("{name} is ignored: the outbound proxy is GATEWAY_OUTBOUND_PROXY");
+    }
+    Outbound::from_parameters(
+        outbound.proxy.as_deref(),
+        outbound.auth.as_ref().map(|a| a.expose()),
+        outbound.ca_file.as_deref(),
+    )
+    .map_err(anyhow::Error::msg)?
+    .install();
     let boot = ControlPlaneBootstrap::from_env(&ProcessEnv)?;
     if boot.master_key.expose().len() < 32 {
         tracing::warn!(

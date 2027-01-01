@@ -75,6 +75,7 @@ uuid = { version = "1", features = ["v4", "v7"] }
 time = { version = "0.3", features = ["formatting", "parsing"] }
 opentelemetry = "0.33"
 opentelemetry_sdk = { version = "0.33", features = ["rt-tokio", "metrics"] }
+opentelemetry-http = { version = "0.33", default-features = false, features = ["reqwest-blocking"] }
 opentelemetry-otlp = { version = "0.33", default-features = false, features = ["http-proto", "reqwest-blocking-client", "trace", "metrics"] }
 tracing-opentelemetry = "0.34"
 sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "tls-rustls", "postgres", "migrate", "macros", "derive", "json", "time"] }

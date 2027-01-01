@@ -8,7 +8,7 @@ use std::sync::Arc;
 use async_trait::async_trait;
 
 use lgw_adapter_bifrost::{BifrostAdapter, BifrostConfig};
-use lgw_adapter_common::{CONNECT_ERROR, EGRESS_DENIED, HttpClients};
+use lgw_adapter_common::{HttpClients, never_connected};
 use lgw_adapter_openai_compatible::OpenAiCompatibleAdapter;
 use lgw_canonical::{
     CanonicalError, CanonicalRequest, CanonicalResponse, ConstraintMode, DeploymentFamily, Dialect,
@@ -140,7 +140,7 @@ fn mcp_clients(snapshot: &Snapshot) -> HashMap<String, HttpClients> {
         let org = &server.organization_id;
         clients.entry(org.clone()).or_insert_with(|| {
             let rules = Rules::new(allowlist.clone(), org);
-            HttpClients::direct(Some(rules))
+            HttpClients::with_rules(rules)
         });
     }
     clients
@@ -800,22 +800,32 @@ impl Runtime {
 
     /// An MCP server ready to call: its address with the egress rules of its organization, and
     /// its credential. The server is never called without the credential it has.
-    pub fn mcp_upstream(&self, server: &lgw_mcp::Server) -> Result<Upstream, Failure> {
+    pub async fn mcp_upstream(&self, server: &lgw_mcp::Server) -> Result<Upstream, Failure> {
+        let clients = self.mcp_clients_of(server)?;
+        let client = clients.checked(MCP_CONNECT_MS, &server.url).await;
+        self.mcp_upstream_with(server, client)
+    }
+
+    fn mcp_clients_of(&self, server: &lgw_mcp::Server) -> Result<&HttpClients, Failure> {
+        let clients = self.mcp_clients.get(&server.organization_id);
+        clients.ok_or(Failure::Egress("no egress rules".into()))
+    }
+
+    fn mcp_upstream_with(
+        &self,
+        server: &lgw_mcp::Server,
+        client: Result<reqwest::Client, Refusal>,
+    ) -> Result<Upstream, Failure> {
         let credential = self.credentials.mcp_servers.get(&server.id);
         if server.has_credential && credential.is_none() {
             let what = "this node cannot read the credential of the server";
             return Err(Failure::Unexpected(what.into()));
         }
-        let clients = self.mcp_clients.get(&server.organization_id);
-        let clients = clients.ok_or(Failure::Egress("no egress rules".into()))?;
-        let client =
-            clients
-                .checked(MCP_CONNECT_MS, &server.url)
-                .map_err(|refusal| match refusal {
-                    Refusal::Denied(why) => Failure::Egress(why),
-                    Refusal::Unresolved(_) => Failure::Dns,
-                    Refusal::Invalid(_) => Failure::Unexpected("the address is not valid".into()),
-                })?;
+        let client = client.map_err(|refusal| match refusal {
+            Refusal::Denied(why) => Failure::Egress(why),
+            Refusal::Unresolved(_) => Failure::Dns,
+            Refusal::Invalid(_) => Failure::Unexpected("the address is not valid".into()),
+        })?;
         let header = server.credential_header.as_deref();
         Upstream::new(
             client,
@@ -825,10 +835,14 @@ impl Runtime {
         )
     }
 
-    /// The same for the server with this id, if the snapshot has it.
+    /// The address and the credential of the server with this id, if the snapshot has it:
+    /// to compare with those in use, not to call.
     pub fn mcp_upstream_of(&self, id: &str) -> Option<Upstream> {
         let mut servers = self.snapshot.document.mcp_servers.iter();
-        self.mcp_upstream(servers.find(|s| s.id == id)?).ok()
+        let server = servers.find(|s| s.id == id)?;
+        let clients = self.mcp_clients_of(server).ok()?;
+        let client = clients.unrouted(MCP_CONNECT_MS, &server.url);
+        self.mcp_upstream_with(server, client).ok()
     }
 
     /// The access policies that forbid the deployment for this request; none when it is
@@ -1113,12 +1127,13 @@ pub fn should_fall_back(err: &CanonicalError, fallback_on: &[FallbackOn]) -> boo
         ErrorCategory::Timeout => FallbackOn::Timeout,
         ErrorCategory::RateLimited => FallbackOn::RateLimited,
         ErrorCategory::ProviderOverloaded => FallbackOn::Overloaded,
-        // A connection the egress rules refused is a connection that could not be made.
+        // A connection the egress rules or the proxy refused could not be made either.
         ErrorCategory::ProviderError
-            if matches!(
-                err.provider.as_ref().and_then(|p| p.code.as_deref()),
-                Some(CONNECT_ERROR | EGRESS_DENIED)
-            ) =>
+            if err
+                .provider
+                .as_ref()
+                .and_then(|p| p.code.as_deref())
+                .is_some_and(never_connected) =>
         {
             FallbackOn::ConnectError
         }
@@ -1130,6 +1145,8 @@ pub fn should_fall_back(err: &CanonicalError, fallback_on: &[FallbackOn]) -> boo
 
 #[cfg(test)]
 mod tests {
+    use lgw_adapter_common::{CONNECT_ERROR, EGRESS_DENIED, PROXY_REFUSED, PROXY_UNREACHABLE};
+
     use super::*;
 
     #[test]
@@ -1207,12 +1224,14 @@ mod tests {
         };
         assert!(should_fall_back(&connect, &[FallbackOn::ConnectError]));
         assert!(!should_fall_back(&connect, &[FallbackOn::Timeout]));
-        let mut egress = connect.clone();
-        if let Some(p) = egress.provider.as_mut() {
-            p.code = Some(EGRESS_DENIED.into());
+        for code in [EGRESS_DENIED, PROXY_UNREACHABLE, PROXY_REFUSED] {
+            let mut not_made = connect.clone();
+            if let Some(p) = not_made.provider.as_mut() {
+                p.code = Some(code.into());
+            }
+            assert!(should_fall_back(&not_made, &[FallbackOn::ConnectError]));
+            assert!(!should_fall_back(&not_made, &[FallbackOn::ServerError]));
         }
-        assert!(should_fall_back(&egress, &[FallbackOn::ConnectError]));
-        assert!(!should_fall_back(&egress, &[FallbackOn::ServerError]));
         let bad = CanonicalError {
             category: ErrorCategory::InvalidRequest,
             retryable: false,

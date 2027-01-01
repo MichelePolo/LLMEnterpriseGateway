@@ -9,9 +9,18 @@
 //! rules allow, so the client connects where the check looked, with no second resolution
 //! (DNS rebinding). A resolver never sees a host written as an IP address: [`Rules::check_url`]
 //! covers that case before the request.
+//!
+//! Where the network is left through a proxy, [`outbound`] says who goes through it
+//! (ADR-0067): callers ask [`Rules::route`] or [`resolve`] and use the client of that way.
 
+pub mod outbound;
+
+use std::collections::HashMap;
 use std::net::{IpAddr, SocketAddr};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use outbound::{Outbound, Route};
 
 use serde::{Deserialize, Serialize};
 
@@ -191,6 +200,25 @@ fn internal(ip: IpAddr) -> bool {
     ) || matches!(embedded_v4(ip), IpAddr::V6(v6) if (v6.segments()[0] & 0xe000) != 0x2000)
 }
 
+/// Whether an entry for `org_id` names `host`, or the network of `ip`.
+fn listed(
+    allowlist: &[AllowEntry],
+    org_id: &str,
+    host: &str,
+    port: u16,
+    ip: Option<IpAddr>,
+) -> bool {
+    allowlist.iter().any(|e| {
+        let target = match parse_cidr(&e.cidr_or_host) {
+            Some((net, len)) => ip.is_some_and(|ip| in_cidr(ip, net, len)),
+            None => e.cidr_or_host.eq_ignore_ascii_case(host),
+        };
+        target
+            && (e.ports.is_empty() || e.ports.contains(&port))
+            && (e.organization_ids.is_empty() || e.organization_ids.iter().any(|o| o == org_id))
+    })
+}
+
 /// Decides one resolved address of `host:port` for organization `org_id`.
 pub fn decide(
     allowlist: &[AllowEntry],
@@ -202,19 +230,7 @@ pub fn decide(
     if forbidden(ip) {
         return Err(format!("{ip} is a link-local or cloud metadata address"));
     }
-    if !internal(ip) {
-        return Ok(());
-    }
-    let allowed = allowlist.iter().any(|e| {
-        let target = match parse_cidr(&e.cidr_or_host) {
-            Some((net, len)) => in_cidr(ip, net, len),
-            None => e.cidr_or_host.eq_ignore_ascii_case(host),
-        };
-        target
-            && (e.ports.is_empty() || e.ports.contains(&port))
-            && (e.organization_ids.is_empty() || e.organization_ids.iter().any(|o| o == org_id))
-    });
-    if allowed {
+    if !internal(ip) || listed(allowlist, org_id, host, port, Some(ip)) {
         Ok(())
     } else {
         Err(format!(
@@ -255,28 +271,44 @@ pub enum Refusal {
     Denied(String),
 }
 
-/// Resolves `base_url` and checks every address. Returns the host and the checked
-/// addresses, so that a caller can pin them and connect where the check looked (a second
-/// resolution could return another address: DNS rebinding).
+/// A destination the rules allow, with what its HTTP client needs.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Destination {
+    /// The host and its checked addresses, which the client is pinned to: a second
+    /// resolution could return another address (DNS rebinding).
+    Direct(String, Vec<SocketAddr>),
+    Proxy,
+}
+
+impl Destination {
+    /// The client of this way.
+    pub fn client(&self) -> reqwest::ClientBuilder {
+        let outbound = Outbound::installed();
+        match self {
+            Self::Direct(host, addresses) => outbound.direct().resolve_to_addrs(host, addresses),
+            Self::Proxy => outbound.proxied(),
+        }
+    }
+}
+
+/// Resolves `base_url` and checks every address.
 pub async fn resolve(
     allowlist: &[AllowEntry],
     org_id: &str,
     base_url: &str,
-) -> Result<(String, Vec<SocketAddr>), Refusal> {
+) -> Result<Destination, Refusal> {
     let url = url::Url::parse(base_url).map_err(|_| Refusal::Invalid("not a valid URL"))?;
-    if !matches!(url.scheme(), "http" | "https")
-        || !url.username().is_empty()
-        || url.password().is_some()
-    {
-        return Err(Refusal::Invalid("http or https URL without credentials"));
-    }
+    let rules = Rules::new(allowlist.into(), org_id);
+    let port = match rules.route(&url).await? {
+        Route::Proxy => return Ok(Destination::Proxy),
+        Route::Direct(port) => port,
+    };
     let host = url
         .host_str()
         .ok_or(Refusal::Invalid("URL without host"))?
         .trim_start_matches('[')
         .trim_end_matches(']')
         .to_string();
-    let port = url.port_or_known_default().unwrap_or(443);
     let addrs: Vec<SocketAddr> = match host.parse::<IpAddr>() {
         Ok(ip) => vec![SocketAddr::new(ip, port)],
         Err(_) => tokio::net::lookup_host((host.as_str(), port))
@@ -290,7 +322,7 @@ pub async fn resolve(
     for a in &addrs {
         decide(allowlist, org_id, &host, port, a.ip()).map_err(Refusal::Denied)?;
     }
-    Ok((host, addrs))
+    Ok(Destination::Direct(host, addrs))
 }
 
 /// A connection refused by the egress rules. A [`Resolver`] returns it as its error, so a
@@ -324,7 +356,16 @@ pub fn denied<'a>(err: &'a (dyn std::error::Error + 'static)) -> Option<&'a Deni
 pub struct Rules {
     allowlist: Arc<[AllowEntry]>,
     org_id: Arc<str>,
+    outbound: Outbound,
+    routes: Arc<Mutex<Routes>>,
 }
+
+/// The way to each scheme, host and port, with when it was chosen.
+type Routes = HashMap<(String, u16), (Instant, Route)>;
+
+/// How long the way to a name is remembered: a request must not wait for the DNS each time.
+/// A direct connection checks the addresses again anyway.
+const ROUTE_TTL: Duration = Duration::from_secs(60);
 
 impl std::fmt::Debug for Rules {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -340,6 +381,71 @@ impl Rules {
         Self {
             allowlist,
             org_id: org_id.into(),
+            outbound: Outbound::installed(),
+            routes: Arc::default(),
+        }
+    }
+
+    /// With another way out than the one of the process.
+    #[must_use]
+    pub fn through(mut self, outbound: Outbound) -> Self {
+        self.outbound = outbound;
+        self
+    }
+
+    pub fn outbound(&self) -> &Outbound {
+        &self.outbound
+    }
+
+    /// The way to `url`: direct without a proxy, otherwise as ADR-0067 says.
+    pub async fn route(&self, url: &url::Url) -> Result<Route, Refusal> {
+        let port = self.check_url(url)?;
+        let host = url.host_str().unwrap_or_default();
+        if !self.outbound.has_proxy() || outbound::literal(url).is_some() {
+            return self.way(url, None);
+        }
+        // The scheme decides too, and the port tells it only by habit.
+        let key = (format!("{}://{host}", url.scheme()), port);
+        {
+            let routes = self.routes.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some((when, route)) = routes.get(&key)
+                && when.elapsed() < ROUTE_TTL
+            {
+                return Ok(route.clone());
+            }
+        }
+        let found = outbound::lookup(host, port).await;
+        let found: Option<Vec<IpAddr>> = found.map(|a| a.iter().map(SocketAddr::ip).collect());
+        let route = self.way(url, found.as_deref())?;
+        let mut routes = self.routes.lock().unwrap_or_else(|e| e.into_inner());
+        routes.insert(key, (Instant::now(), route.clone()));
+        Ok(route)
+    }
+
+    /// [`Rules::route`] given what the local DNS answered for a name, `None` for nothing.
+    fn way(&self, url: &url::Url, found: Option<&[IpAddr]>) -> Result<Route, Refusal> {
+        let port = self.check_url(url)?;
+        let direct = Ok(Route::Direct(port));
+        if !self.outbound.has_proxy() {
+            return direct;
+        }
+        let host = url.host_str().unwrap_or_default();
+        let written = outbound::literal(url);
+        let found = written.as_ref().map(std::slice::from_ref).or(found);
+        let listed = |ip| listed(&self.allowlist, &self.org_id, host, port, ip);
+        let known = found.unwrap_or_default();
+        let any_listed = known.iter().any(|ip| !forbidden(*ip) && listed(Some(*ip)));
+        // The resolver of a direct connection drops the addresses that are not allowed.
+        if any_listed || (known.is_empty() && listed(None)) {
+            return direct;
+        }
+        // The proxy chooses among the addresses of the name: one refused is enough.
+        for ip in known {
+            decide(&self.allowlist, &self.org_id, host, port, *ip).map_err(Refusal::Denied)?;
+        }
+        match outbound::proxy_refusal(url, !known.is_empty()) {
+            Some(refusal) => Err(refusal),
+            None => Ok(Route::Proxy),
         }
     }
 

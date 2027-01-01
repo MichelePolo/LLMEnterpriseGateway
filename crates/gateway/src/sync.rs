@@ -11,6 +11,7 @@ use ed25519_dalek::VerifyingKey;
 use lgw_config::secrets::NodeKey;
 use lgw_config::signing::{self, APPLIED_VERSION_HEADER, SIGNATURE_HEADER};
 use lgw_config::{GatewayBootstrap, Secret, Snapshot};
+use lgw_egress::outbound::OwnClient;
 use reqwest::StatusCode;
 use reqwest::header::{AUTHORIZATION, ETAG, IF_NONE_MATCH};
 
@@ -196,16 +197,17 @@ enum Outcome {
 }
 
 pub async fn run(state: Arc<AppState>, src: Source) {
-    let client = reqwest::Client::builder()
-        .connect_timeout(Duration::from_secs(5))
-        .timeout(Duration::from_secs(45))
-        .build()
-        .expect("static client configuration");
+    let clients = OwnClient::new(|b| {
+        b.connect_timeout(Duration::from_secs(5))
+            .timeout(Duration::from_secs(45))
+    })
+    .expect("static client configuration");
     let mut backoff = Duration::from_secs(1);
     loop {
+        let client = clients.to(&src.url).await;
         // Nothing is lost by dropping a poll: a snapshot is applied after its last await.
         let polled = tokio::select! {
-            polled = poll(&state, &src, &client) => polled,
+            polled = poll(&state, &src, client) => polled,
             () = state.receipt_keys.renamed() => continue,
         };
         match polled {

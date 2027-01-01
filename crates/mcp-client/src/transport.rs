@@ -5,6 +5,7 @@
 use std::collections::VecDeque;
 
 use lgw_adapter_common::{SseError, SseSplitter};
+use lgw_egress::outbound::{ProxyFailure, proxy_failure};
 use reqwest::header::{
     ACCEPT, AUTHORIZATION, CONTENT_TYPE, HeaderMap, HeaderName, HeaderValue, USER_AGENT,
 };
@@ -27,6 +28,8 @@ pub enum Failure {
     /// `401` or `403`.
     Unauthorized,
     Egress(String),
+    /// The proxy of the installation made no connection.
+    Proxy(ProxyFailure),
     /// The connection ended before the answer did.
     Broken,
     /// Another HTTP error, without an error of the protocol in the body.
@@ -43,6 +46,9 @@ pub(crate) fn unexpected(what: &str) -> Failure {
 fn classify(e: &reqwest::Error) -> Failure {
     if let Some(denied) = lgw_egress::denied(e) {
         return Failure::Egress(denied.0.clone());
+    }
+    if let Some(failure) = proxy_failure(e) {
+        return Failure::Proxy(failure);
     }
     if e.is_timeout() {
         return Failure::Timeout;

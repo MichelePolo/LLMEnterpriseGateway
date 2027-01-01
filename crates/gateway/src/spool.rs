@@ -22,6 +22,7 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use lgw_config::Secret;
+use lgw_egress::outbound::OwnClient;
 use lgw_spi::{CloudEvent, EventSink, SinkError};
 use reqwest::StatusCode;
 use reqwest::header::{AUTHORIZATION, CONTENT_TYPE};
@@ -305,11 +306,11 @@ async fn send(
 
 /// Runs forever: delivers the buffer, oldest first.
 pub async fn ship(spool: Arc<Spool>, to: Target) {
-    let client = reqwest::Client::builder()
-        .connect_timeout(Duration::from_secs(5))
-        .timeout(Duration::from_secs(30))
-        .build()
-        .expect("static client configuration");
+    let clients = OwnClient::new(|b| {
+        b.connect_timeout(Duration::from_secs(5))
+            .timeout(Duration::from_secs(30))
+    })
+    .expect("static client configuration");
     let mut backoff = Duration::from_secs(1);
     loop {
         let reader = spool.clone();
@@ -327,7 +328,7 @@ pub async fn ship(spool: Arc<Spool>, to: Target) {
             let _ = tokio::time::timeout(Duration::from_secs(1), spool.wake.notified()).await;
             continue;
         }
-        match send(&client, &to, &chunk.events).await {
+        match send(clients.to(&to.url).await, &to, &chunk.events).await {
             Ok(Sent::Delivered {
                 accepted,
                 duplicates,

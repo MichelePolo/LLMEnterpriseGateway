@@ -377,6 +377,8 @@ enum ErrorCode {
     NotFound,
     Timeout,
     EgressDenied,
+    ProxyUnreachable,
+    ProxyRefused,
     DirectKeysDisabled,
     UnexpectedResponse,
 }

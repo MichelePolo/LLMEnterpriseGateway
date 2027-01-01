@@ -18,6 +18,7 @@ use lgw_config::signed_receipt::{
     StoredKey, new_key, private_jwk, public_jwk, registration_proof, thumbprint,
 };
 use lgw_config::{Secret, secret_file};
+use lgw_egress::outbound::OwnClient;
 use reqwest::StatusCode;
 use reqwest::header::AUTHORIZATION;
 use serde_json::{Value, json};
@@ -326,10 +327,8 @@ async fn register(client: &reqwest::Client, to: &Target, key: &SigningKey) -> An
 
 /// Runs forever: registers a key whenever there is one to register.
 pub async fn run(keys: Arc<ReceiptKeys>, to: Target) {
-    let client = reqwest::Client::builder()
-        .timeout(ANSWER_WITHIN)
-        .build()
-        .expect("static client configuration");
+    let clients =
+        OwnClient::new(|b| b.timeout(ANSWER_WITHIN)).expect("static client configuration");
     let mut backoff = Duration::from_secs(1);
     loop {
         let Some(key) = keys.to_register() else {
@@ -337,7 +336,7 @@ pub async fn run(keys: Arc<ReceiptKeys>, to: Target) {
             let _ = tokio::time::timeout(ASK_AGAIN, keys.wake.notified()).await;
             continue;
         };
-        match register(&client, &to, &key).await {
+        match register(clients.to(&to.url).await, &to, &key).await {
             Answer::Registered => keys.registered(key),
             Answer::Refused => keys.refused(&key),
             Answer::Not(why, wait) => {

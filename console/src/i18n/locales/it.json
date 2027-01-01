@@ -367,6 +367,8 @@
         "not_found": "A questo indirizzo non c'è un elenco di modelli.",
         "timeout": "Il server non ha risposto in tempo.",
         "egress_denied": "Le regole di uscita dell'installazione non consentono più questo indirizzo.",
+        "proxy_unreachable": "Il proxy d'uscita dell'installazione non risponde.",
+        "proxy_refused": "Il proxy d'uscita dell'installazione rifiuta questa destinazione, o le credenziali dell'installazione.",
         "direct_keys_disabled": "Bifrost ha elencato i modelli con una chiave sua invece della credenziale del provider: accendi le chiavi dirette in Bifrost («Allow Direct API Keys»), altrimenti i nodi rifiutano le sue risposte.",
         "unexpected_response": "Il server ha dato una risposta inattesa.",
         "unreachable_bifrost": "Il piano di controllo non raggiunge Bifrost (GATEWAY_BIFROST_URL): scrivi il nome del modello a mano.",
@@ -1849,6 +1851,8 @@
         "not_found": "A questo indirizzo non c'è un endpoint MCP.",
         "timeout": "Il server non ha risposto in tempo.",
         "egress_denied": "L'indirizzo non è consentito dalle regole di uscita.",
+        "proxy_unreachable": "Il proxy d'uscita dell'installazione non risponde.",
+        "proxy_refused": "Il proxy d'uscita dell'installazione rifiuta questa destinazione, o le credenziali dell'installazione.",
         "unexpected_response": "La risposta non segue il protocollo MCP."
       }
     },

@@ -16,6 +16,7 @@ use std::time::Duration;
 
 use lgw_config::Secret;
 use lgw_config::secrets::{Jwe, NodeKey};
+use lgw_egress::outbound::OwnClient;
 use lgw_mcp_client::read::ErrorCode;
 use lgw_mcp_client::{Outcome, ReadRequest};
 use lgw_provider_probe::probe::not_started;
@@ -114,11 +115,11 @@ impl Drop for Busy {
 }
 
 pub async fn run(state: Arc<AppState>, channel: Channel) {
-    let client = reqwest::Client::builder()
-        .connect_timeout(Duration::from_secs(5))
-        .timeout(Duration::from_secs(45))
-        .build()
-        .expect("static client configuration");
+    let clients = OwnClient::new(|b| {
+        b.connect_timeout(Duration::from_secs(5))
+            .timeout(Duration::from_secs(45))
+    })
+    .expect("static client configuration");
     let channel = Arc::new(channel);
     let endpoint = format!(
         "{}/distribution/v1/provider-tests",
@@ -136,10 +137,11 @@ pub async fn run(state: Arc<AppState>, channel: Channel) {
         // Capability tests only with a snapshot to run them on, and one at a time.
         let free = !busy.load(Ordering::Acquire) && state.current().is_some();
         let url = if free { &with_suite } else { &without_suite };
-        match poll(&client, url, &channel.token).await {
+        let client = clients.to(url).await;
+        match poll(client, url, &channel.token).await {
             Ok(Poll::Job(job)) if job["kind"] == "capability" => {
                 backoff = Duration::from_secs(1);
-                take_capability_test(&state, &client, &channel, &busy, job);
+                take_capability_test(&state, client, &channel, &busy, job);
             }
             Ok(Poll::Job(job)) => {
                 backoff = Duration::from_secs(1);
@@ -148,7 +150,7 @@ pub async fn run(state: Arc<AppState>, channel: Channel) {
                     _ => Errand::Connection,
                 };
                 match serde_json::from_value::<Job>(job) {
-                    Ok(job) => handle(&state, &client, &channel, errand, job).await,
+                    Ok(job) => handle(&state, client, &channel, errand, job).await,
                     Err(e) => {
                         tracing::warn!(error = %e, "connection test not as the contract says: dropped")
                     }

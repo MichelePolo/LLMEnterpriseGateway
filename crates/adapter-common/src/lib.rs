@@ -12,6 +12,7 @@ use std::time::Duration;
 
 use futures::{Stream, StreamExt};
 use lgw_canonical::{CanonicalError, ErrorCategory, ProviderErrorDetail, ProviderFamily};
+use lgw_egress::outbound::{Outbound, ProxyFailure, Route, proxy_failure};
 use lgw_egress::{Refusal, Rules};
 use lgw_spi::{RawBody, RawResponse};
 use serde_json::Value;
@@ -22,6 +23,21 @@ pub const CONNECT_ERROR: &str = "connect_error";
 /// `provider.code` of a connection the egress rules refused (ADR-0038). For `fallback_on`
 /// it counts as `connect_error`.
 pub const EGRESS_DENIED: &str = "egress_denied";
+
+/// `provider.code` when the corporate proxy of the installation does not answer (ADR-0067).
+pub const PROXY_UNREACHABLE: &str = "proxy_unreachable";
+
+/// `provider.code` when the proxy refused the destination, or our credentials.
+pub const PROXY_REFUSED: &str = "proxy_refused";
+
+/// Whether `code` says that no connection to the provider was made, so that the request
+/// never left: for `fallback_on` they are all `connect_error`.
+pub fn never_connected(code: &str) -> bool {
+    matches!(
+        code,
+        CONNECT_ERROR | EGRESS_DENIED | PROXY_UNREACHABLE | PROXY_REFUSED
+    )
+}
 
 /// Largest provider body read whole (a response that is not a stream): 64 MiB, twice the
 /// largest request the gateway accepts. A node shared by many organizations must not hold
@@ -46,71 +62,86 @@ pub struct SseEvent {
 pub type SseStream = Pin<Box<dyn Stream<Item = Result<SseEvent, CanonicalError>> + Send>>;
 
 /// HTTP clients keyed by connect timeout (reqwest sets it per client) and, with egress
-/// rules, by port, reused across requests so that connections are pooled. Redirects are
-/// never followed.
+/// rules, by way, reused across requests so that connections are pooled. They ignore the
+/// proxy of the environment and never follow redirects.
 #[derive(Debug, Default)]
 pub struct HttpClients {
-    clients: Mutex<HashMap<(u64, u16), reqwest::Client>>,
-    direct: bool,
+    clients: Mutex<HashMap<(u64, Option<Route>), reqwest::Client>>,
     rules: Option<Rules>,
 }
 
 impl HttpClients {
-    /// Clients for servers chosen by an organization admin (ADR-0038). They ignore the
-    /// proxy of the environment, which would connect in their place; with `rules` they
-    /// connect only to the addresses the egress rules allow, checked at every connection.
-    pub fn direct(rules: Option<Rules>) -> Self {
+    /// Clients for servers chosen by an organization admin: they go only where the rules
+    /// allow (ADR-0038), directly or through the proxy of the installation (ADR-0067).
+    pub fn with_rules(rules: Rules) -> Self {
         Self {
-            direct: true,
-            rules,
+            rules: Some(rules),
             ..Self::default()
         }
     }
 
     /// Client with this connect timeout, without egress rules: for the sidecars.
     pub fn get(&self, connect_ms: u64) -> reqwest::Client {
-        self.cached(connect_ms, 0, false)
+        self.cached(connect_ms, None)
     }
 
     /// Client for a request to `url`. With egress rules a host written as an IP address
     /// is checked here, because no resolver sees it; a name is checked by the resolver of
-    /// the client, at every connection.
-    pub fn client(
+    /// a direct client, at every connection.
+    pub async fn client(
         &self,
         connect_ms: u64,
         url: &str,
         family: ProviderFamily,
     ) -> Result<reqwest::Client, CanonicalError> {
-        self.checked(connect_ms, url).map_err(|r| match r {
+        let client = self.checked(connect_ms, url).await;
+        client.map_err(|r| match r {
             Refusal::Denied(why) => egress_denied(&why, family),
             Refusal::Invalid(_) | Refusal::Unresolved(_) => invalid_address(family),
         })
     }
 
     /// The same, for a server that is not a provider.
-    pub fn checked(&self, connect_ms: u64, url: &str) -> Result<reqwest::Client, Refusal> {
+    pub async fn checked(&self, connect_ms: u64, url: &str) -> Result<reqwest::Client, Refusal> {
         let Some(rules) = &self.rules else {
             return Ok(self.get(connect_ms));
         };
         let parsed = reqwest::Url::parse(url).map_err(|_| Refusal::Invalid("not a valid URL"))?;
-        let port = rules.check_url(&parsed)?;
-        Ok(self.cached(connect_ms, port, true))
+        let route = rules.route(&parsed).await?;
+        Ok(self.cached(connect_ms, Some(route)))
     }
 
-    fn cached(&self, connect_ms: u64, port: u16, with_rules: bool) -> reqwest::Client {
+    /// [`HttpClients::checked`] without choosing the way: a client to compare, not to call
+    /// with. Nothing is allowed that [`HttpClients::checked`] refuses for its address.
+    pub fn unrouted(&self, connect_ms: u64, url: &str) -> Result<reqwest::Client, Refusal> {
+        if let Some(rules) = &self.rules {
+            let parsed =
+                reqwest::Url::parse(url).map_err(|_| Refusal::Invalid("not a valid URL"))?;
+            let port = rules.check_url(&parsed)?;
+            return Ok(self.cached(connect_ms, Some(Route::Direct(port))));
+        }
+        Ok(self.get(connect_ms))
+    }
+
+    /// The client of `route`, or of a sidecar without one.
+    fn cached(&self, connect_ms: u64, route: Option<Route>) -> reqwest::Client {
         let mut map = self.clients.lock().expect("client cache poisoned");
-        map.entry((connect_ms, port))
+        map.entry((connect_ms, route.clone()))
             .or_insert_with(|| {
-                let mut b = reqwest::Client::builder()
-                    .connect_timeout(Duration::from_millis(connect_ms))
-                    .redirect(reqwest::redirect::Policy::none());
-                if self.direct {
-                    b = b.no_proxy();
-                }
-                if let (true, Some(rules)) = (with_rules, &self.rules) {
-                    b = b.dns_resolver(Arc::new(rules.resolver(port)));
-                }
-                b.build().expect("HTTP client")
+                let outbound = match &self.rules {
+                    Some(rules) => rules.outbound().clone(),
+                    None => Outbound::installed(),
+                };
+                let b = match (&route, &self.rules) {
+                    (Some(Route::Proxy), _) => outbound.proxied(),
+                    (Some(Route::Direct(port)), Some(rules)) => outbound
+                        .direct()
+                        .dns_resolver(Arc::new(rules.resolver(*port))),
+                    _ => outbound.direct(),
+                };
+                b.connect_timeout(Duration::from_millis(connect_ms))
+                    .build()
+                    .expect("HTTP client")
             })
             .clone()
     }
@@ -278,6 +309,11 @@ fn error(
 /// the log; the client gets the message of a failed connection, without network details.
 pub fn egress_denied(reason: &str, family: ProviderFamily) -> CanonicalError {
     tracing::warn!(reason, family = ?family, "connection refused by the egress rules");
+    not_connected(EGRESS_DENIED, family)
+}
+
+/// Error for a connection that was not made: to the client they are all the same.
+fn not_connected(code: &str, family: ProviderFamily) -> CanonicalError {
     let mut err = error(
         ErrorCategory::ProviderError,
         true,
@@ -285,7 +321,7 @@ pub fn egress_denied(reason: &str, family: ProviderFamily) -> CanonicalError {
         family,
     );
     if let Some(p) = err.provider.as_mut() {
-        p.code = Some(EGRESS_DENIED.into());
+        p.code = Some(code.into());
     }
     err
 }
@@ -305,6 +341,14 @@ fn invalid_address(family: ProviderFamily) -> CanonicalError {
 pub fn transport_error(e: &reqwest::Error, family: ProviderFamily) -> CanonicalError {
     if let Some(d) = lgw_egress::denied(e) {
         egress_denied(&d.0, family)
+    } else if let Some(failure) = proxy_failure(e) {
+        // Which proxy, and that there is one, stays in the log.
+        tracing::warn!(error = ?e, family = ?family, "the outbound proxy made no connection to the provider");
+        let code = match failure {
+            ProxyFailure::Unreachable => PROXY_UNREACHABLE,
+            ProxyFailure::Refused => PROXY_REFUSED,
+        };
+        not_connected(code, family)
     } else if e.is_timeout() {
         error(
             ErrorCategory::Timeout,
@@ -313,16 +357,7 @@ pub fn transport_error(e: &reqwest::Error, family: ProviderFamily) -> CanonicalE
             family,
         )
     } else if e.is_connect() {
-        let mut err = error(
-            ErrorCategory::ProviderError,
-            true,
-            "cannot connect to the provider",
-            family,
-        );
-        if let Some(p) = err.provider.as_mut() {
-            p.code = Some(CONNECT_ERROR.into());
-        }
-        err
+        not_connected(CONNECT_ERROR, family)
     } else {
         // The details (and the upstream URL) stay in the server logs, never in the message
         // the client receives.

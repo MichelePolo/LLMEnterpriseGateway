@@ -19,6 +19,7 @@ use openidconnect::{
 };
 use serde_json::Value;
 
+use lgw_provider_probe::egress::outbound::{Route, proxy_failure};
 use lgw_provider_probe::egress::{self as rules, Refusal, Rules};
 
 use crate::egress::InstallationSettings;
@@ -79,8 +80,8 @@ pub struct HttpError(String);
 #[derive(Clone)]
 struct Http {
     rules: Rules,
-    /// Clients by port: the resolver of a client checks the addresses for one port.
-    clients: Arc<Mutex<HashMap<u16, reqwest::Client>>>,
+    /// Clients by way: the resolver of a direct one checks the addresses for one port.
+    clients: Arc<Mutex<HashMap<Route, reqwest::Client>>>,
     org: String,
 }
 
@@ -93,19 +94,23 @@ impl Http {
         }
     }
 
-    fn client(&self, port: u16) -> Result<reqwest::Client, HttpError> {
+    fn client(&self, route: Route) -> Result<reqwest::Client, HttpError> {
         let mut clients = self.clients.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(c) = clients.get(&port) {
+        if let Some(c) = clients.get(&route) {
             return Ok(c.clone());
         }
-        let client = reqwest::Client::builder()
-            .redirect(reqwest::redirect::Policy::none())
-            .no_proxy()
+        let outbound = self.rules.outbound();
+        let builder = match route {
+            Route::Direct(port) => outbound
+                .direct()
+                .dns_resolver(Arc::new(self.rules.resolver(port))),
+            Route::Proxy => outbound.proxied(),
+        };
+        let client = builder
             .timeout(HTTP_TIMEOUT)
-            .dns_resolver(Arc::new(self.rules.resolver(port)))
             .build()
             .map_err(|_| HttpError("the HTTP client could not start".into()))?;
-        clients.insert(port, client.clone());
+        clients.insert(route, client.clone());
         Ok(client)
     }
 
@@ -113,13 +118,13 @@ impl Http {
         let url = reqwest::Url::parse(&req.uri().to_string())
             .map_err(|_| HttpError("not a valid URL".into()))?;
         // A host written as an IP address is checked here; a name by the client's resolver.
-        let port = self.rules.check_url(&url).map_err(|r| match r {
+        let route = self.rules.route(&url).await.map_err(|r| match r {
             Refusal::Denied(why) | Refusal::Unresolved(why) => HttpError(why),
             Refusal::Invalid(why) => HttpError(why.into()),
         })?;
         let (parts, body) = req.into_parts();
         let mut res = self
-            .client(port)?
+            .client(route)?
             .request(parts.method, url)
             .headers(parts.headers)
             .body(body)
@@ -127,7 +132,10 @@ impl Http {
             .await
             .map_err(|e| match rules::denied(&e) {
                 Some(d) => HttpError(d.0.clone()),
-                None => HttpError(format!("request to the identity provider failed: {e}")),
+                None => match proxy_failure(&e) {
+                    Some(failure) => HttpError(failure.to_string()),
+                    None => HttpError(format!("request to the identity provider failed: {e}")),
+                },
             })?;
         let status = res.status();
         let headers = res.headers().clone();
