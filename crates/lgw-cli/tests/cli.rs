@@ -776,11 +776,11 @@ fn client_writes_launchers_that_keep_the_key_off_the_command_line() {
             1,
             "only the one with tools"
         );
-        assert_eq!(r["run"], format!("{executable}-lgw"));
+        assert_eq!(r["run"], format!("{executable}-gw"));
         assert_eq!(r["cli_found"], true);
 
         let launcher = PathBuf::from(r["launcher"].as_str().unwrap());
-        assert_eq!(launcher, bin.join(format!("{executable}-lgw")));
+        assert_eq!(launcher, bin.join(format!("{executable}-gw")));
         assert_eq!(mode(&launcher), 0o700);
         let folder = PathBuf::from(r["config_dir"].as_str().unwrap());
         assert_eq!(folder, home.join(".config/lgw/clients").join(cli));
@@ -901,16 +901,16 @@ fn client_never_overwrites_files_it_did_not_write() {
 
     // A command of the person's with the launcher's name.
     std::fs::create_dir_all(&bin).unwrap();
-    std::fs::write(bin.join("codex-lgw"), "#!/bin/sh\necho mine\n").unwrap();
+    std::fs::write(bin.join("codex-gw"), "#!/bin/sh\necho mine\n").unwrap();
     let (port, _r) = one_answer(200, MODELS);
     let v = run("codex", port);
     assert_eq!(v["error"]["code"], "client.file_conflict", "{v}");
     assert_eq!(
         v["error"]["details"]["file"],
-        bin.join("codex-lgw").display().to_string()
+        bin.join("codex-gw").display().to_string()
     );
     assert_eq!(
-        std::fs::read_to_string(bin.join("codex-lgw")).unwrap(),
+        std::fs::read_to_string(bin.join("codex-gw")).unwrap(),
         "#!/bin/sh\necho mine\n"
     );
 
@@ -931,7 +931,7 @@ fn client_never_overwrites_files_it_did_not_write() {
     assert_eq!(v["result"]["cli_found"], false);
     assert_eq!(
         v["result"]["run"],
-        bin.join("aider-lgw").display().to_string()
+        bin.join("aider-gw").display().to_string()
     );
     assert_eq!(v["result"]["default_model"], "plain");
     std::fs::remove_dir_all(dir).unwrap();
@@ -1491,4 +1491,71 @@ fn a_receipt_for_people_says_what_it_proves_and_what_it_does_not() {
         "{err}"
     );
     let _ = std::fs::remove_dir_all(dir);
+}
+
+/// The model picked in Codex's /model, which Codex saves in the launcher's folder, starts
+/// the next session while the gateway still has it; and the launcher an older lgw wrote
+/// with another name goes.
+#[test]
+fn codex_keeps_the_picked_model_and_the_old_launcher_goes() {
+    let (dir, key) = person("client-codex-pick", "codex");
+    let home = dir.join("home");
+    let bin = home.join(".local/bin");
+    let path = format!("{}:/usr/bin:/bin", dir.join("fakebin").display());
+    std::fs::create_dir_all(&bin).unwrap();
+    let old = bin.join("codex-lgw");
+    std::fs::write(&old, "#!/bin/sh\n# Written by lgw client\n").unwrap();
+    let (port, _r) = one_answer(200, MODELS);
+    let url = format!("http://127.0.0.1:{port}");
+    let key = key.to_str().unwrap();
+    let args = [
+        "client",
+        "codex",
+        "--json",
+        "--key-file",
+        key,
+        "--url",
+        &url,
+        "--model",
+        "qwen4:64k",
+        "--model",
+        "plain",
+    ];
+    let v = object(&lgw_as(&home, &path, &args));
+    assert_eq!(
+        v["result"]["removed_launcher"],
+        old.display().to_string(),
+        "{v}"
+    );
+    assert!(!old.exists());
+
+    let folder = PathBuf::from(v["result"]["config_dir"].as_str().unwrap());
+    let seen = dir.join("seen");
+    let started_with = |config: &str| {
+        std::fs::write(folder.join("home/config.toml"), config).unwrap();
+        let run = Command::new(bin.join("codex-gw"))
+            .env("PATH", &path)
+            .env("LGW_TEST_SEEN", &seen)
+            .output()
+            .unwrap();
+        assert!(
+            run.status.success(),
+            "{}",
+            String::from_utf8_lossy(&run.stderr)
+        );
+        let text = std::fs::read_to_string(&seen).unwrap();
+        text.lines()
+            .find(|l| l.starts_with("model="))
+            .unwrap()
+            .to_string()
+    };
+    assert_eq!(started_with(""), "model=\"qwen4:64k\"");
+    assert_eq!(started_with("model = \"plain\"\n"), "model=\"plain\"");
+    // A model the gateway no longer has, and a `model` that is not the top-level one.
+    assert_eq!(started_with("model = \"gone\"\n"), "model=\"qwen4:64k\"");
+    assert_eq!(
+        started_with("[x]\nmodel = \"plain\"\n"),
+        "model=\"qwen4:64k\""
+    );
+    std::fs::remove_dir_all(dir).unwrap();
 }

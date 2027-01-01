@@ -9,11 +9,12 @@
 #   lgw-local promote [--ref REF]                build REF and switch to it (backup first)
 #   lgw-local rollback                           back to the previous build
 #   lgw-local backup | restore FILE              database dumps
+#   lgw-local clients [MODEL]                    claude-gw, codex-gw and aider-gw again
 #   lgw-local otel enable | disable | status
 #   lgw-local status | logs [gateway|control-plane] | start | stop | restart
 #
-# Every build also puts `lgw` of the same ref in ~/.local/bin, for `lgw confine` and the
-# CLIs that the *-gw launchers do not cover (`lgw client`).
+# Every build also puts `lgw` of the same ref in ~/.local/bin, and `lgw client` writes the
+# launchers of the coding CLIs, as on any other computer (ADR-0065).
 set -euo pipefail
 
 CONF=${LGW_CONFIG_DIR:-$HOME/.config/lgw}
@@ -238,18 +239,52 @@ RUST_LOG=info
 EOF
 }
 
-write_client_configs() {
-    mkdir -p -m 700 "$CONF/claude-code" "$CONF/codex"
-    [[ -f $CONF/codex/config.toml ]] || cat >"$CONF/codex/config.toml" <<EOF
-model = "${LGW_CODEX_MODEL:-gpt-5.4-nano}"
-model_provider = "lgw"
+# The names of the MCP servers the key files' project can use, one per line. configure.py
+# creates every key in the project `default`.
+mcp_servers() {
+    python3 - "http://127.0.0.1:$CONSOLE_PORT/admin/v1" "$CONF/admin-token" <<'PY'
+import json
+import sys
+import urllib.request
 
-[model_providers.lgw]
-name = "LLM Enterprise Gateway"
-base_url = "http://127.0.0.1:$GATEWAY_PORT/v1"
-env_key = "LGW_API_KEY"
-wire_api = "responses"
-EOF
+base, token_file = sys.argv[1:]
+token = open(token_file).read().strip()
+
+
+def items(path):
+    request = urllib.request.Request(f"{base}{path}?limit=100", headers={"authorization": f"Bearer {token}"})
+    with urllib.request.urlopen(request, timeout=10) as response:
+        return json.load(response)["data"]
+
+
+for org in items("/organizations"):
+    projects = {p["id"] for p in items(f"/organizations/{org['id']}/projects") if p["name"] == "default"}
+    if not projects:
+        continue
+    for server in items(f"/organizations/{org['id']}/mcp-servers"):
+        if server["enabled"] and (server["all_projects"] or projects & set(server["project_ids"])):
+            print(server["name"])
+PY
+}
+
+# claude-gw, codex-gw and aider-gw, written by `lgw client` with the models and the MCP
+# servers the gateway has now. $CONF/clients-model keeps the model they start with; without
+# it, it is the first of the gateway.
+write_clients() {
+    local model="" name list cli out
+    local servers=() args
+    [[ -f $CONF/clients-model ]] && model=$(cat "$CONF/clients-model")
+    list=$(mcp_servers) || return 1
+    while read -r name; do
+        [[ -n $name ]] && servers+=(--mcp-server "$name")
+    done <<<"$list"
+    for cli in claude-code codex aider; do
+        args=(--key-file "$CONF/keys/$cli" --url "http://127.0.0.1:$GATEWAY_PORT" --bin-dir "$BIN_LINKS")
+        [[ -n $model ]] && args+=(--default-model "$model")
+        [[ $cli != aider ]] && args+=("${servers[@]}")
+        out=$("$DATA/bin/lgw" client "$cli" "${args[@]}" 2>&1) || { printf '%s\n' "$out" >&2; return 1; }
+    done
+    say "claude-gw, codex-gw e aider-gw pronti in $BIN_LINKS"
 }
 
 # ---------------------------------------------------------------------------- build
@@ -286,7 +321,7 @@ build_binaries() {
 # atomic: a running process keeps the binary it started with until it restarts.
 stage() {
     local src=$CACHE/src
-    mkdir -p "$DATA/bin/prev" "$DATA/deploy" "$DATA/clients" "$DATA/node" "$DATA/backups"
+    mkdir -p "$DATA/bin/prev" "$DATA/deploy" "$DATA/node" "$DATA/backups"
     chmod 700 "$DATA" "$DATA/node" "$DATA/backups"
     local b
     for b in control-plane gateway lgw; do
@@ -305,8 +340,7 @@ stage() {
         "$src/crates/lgw-cli/src/bifrost-otel-plugin.json" "$src/deploy/local/configure.py" "$DATA/deploy/"
     if [[ -f $CONF/otel.env ]]; then render_otel; fi
     cp "$src/deploy/local/lgw-local" "$DATA/lgw-local.new" && mv "$DATA/lgw-local.new" "$DATA/lgw-local"
-    cp "$src"/deploy/local/bin/* "$DATA/clients/"
-    chmod +x "$DATA/lgw-local" "$DATA"/clients/*
+    chmod +x "$DATA/lgw-local"
     mkdir -p "$UNITS"
     cp "$src"/deploy/local/systemd/* "$UNITS/"
     systemctl --user daemon-reload
@@ -316,8 +350,13 @@ stage() {
 link_commands() {
     mkdir -p "$BIN_LINKS"
     ln -sfn "$DATA/lgw-local" "$BIN_LINKS/lgw-local"
+    # The launchers of the builds before ADR-0065 were links to copies in $DATA/clients:
+    # `lgw client` writes its own in their place.
     local c
-    for c in "$DATA"/clients/*; do ln -sfn "$c" "$BIN_LINKS/$(basename "$c")"; done
+    for c in claude-gw codex-gw aider-gw; do
+        [[ $(readlink "$BIN_LINKS/$c") == "$DATA/clients/$c" ]] && rm -f "$BIN_LINKS/$c"
+    done
+    rm -rf "$DATA/clients"
     # An `lgw` that is not a link of ours, installed some other way, stays.
     if [[ -f $DATA/bin/lgw && ( ! -e $BIN_LINKS/lgw || -L $BIN_LINKS/lgw ) ]]; then
         ln -sfn "$DATA/bin/lgw" "$BIN_LINKS/lgw"
@@ -408,11 +447,11 @@ cmd_install() {
     rm -f "$SETUP_TOKEN_FILE"
 
     write_gateway_env
-    write_client_configs
     link_commands
     say "avvio del nodo e del backup quotidiano"
     systemctl --user enable --now lgw-gateway lgw-backup.timer >/dev/null
     wait_http "http://127.0.0.1:$GATEWAY_PORT/readyz" 60 || die "il nodo non è pronto: lgw-local logs gateway"
+    write_clients || say "CLI di coding non configurate: ripeti con lgw-local clients"
     cmd_status
     cat <<EOF
 
@@ -454,7 +493,19 @@ cmd_promote_built() {
     stage
     link_commands
     restart_services
+    # The gateway already serves: a launcher that cannot be written does not undo that.
+    write_clients || say "CLI di coding non aggiornate: ripeti con lgw-local clients"
     say "in esercizio: $(cat "$DATA/VERSION")"
+}
+
+cmd_clients() { # [model]
+    local before=""
+    [[ -f $CONF/clients-model ]] && before=$(cat "$CONF/clients-model")
+    [[ -n ${1:-} ]] && printf '%s\n' "$1" >"$CONF/clients-model"
+    write_clients && return
+    # A model the gateway does not have is not kept for the next promote.
+    if [[ -n $before ]]; then printf '%s\n' "$before" >"$CONF/clients-model"; else rm -f "$CONF/clients-model"; fi
+    die "CLI di coding non configurate"
 }
 
 cmd_rollback() {
@@ -540,10 +591,11 @@ case ${1:-} in
     restore) shift; cmd_restore "$@" ;;
     reset) cmd_reset ;;
     status) cmd_status ;;
+    clients) shift; cmd_clients "$@" ;;
     otel) shift; cmd_otel "$@" ;;
     logs) shift; cmd_logs "$@" ;;
     start) compose up -d --wait && systemctl --user start "${SERVICES[@]}" ;;
     stop) systemctl --user stop "${SERVICES[@]}" && compose stop ;;
     restart) restart_services ;;
-    *) sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
+    *) sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
 esac

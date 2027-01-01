@@ -321,6 +321,7 @@
             "additionalProperties": false
           }
         },
+        "removed_launcher": {"type": "string", "description": "Absolute path of the launcher an older lgw wrote with the name <cli>-lgw, removed because this one replaces it (ADR-0065). Absent when there was none."},
         "run": {"type": "string", "description": "The command to start the CLI: the launcher's name, or its full path when --bin-dir is not in PATH."},
         "cli_found": {"type": "boolean", "description": "Whether the CLI's executable is in PATH."}
       },

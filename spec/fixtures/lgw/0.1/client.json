@@ -8,7 +8,7 @@
   "result": {
     "cli": "claude-code",
     "url": "http://127.0.0.1:18080",
-    "launcher": "/home/persona/.local/bin/claude-lgw",
+    "launcher": "/home/persona/.local/bin/claude-gw",
     "config_dir": "/home/persona/.config/lgw/clients/claude-code",
     "default_model": "qwen4:64k",
     "models": [
@@ -20,9 +20,9 @@
       {"path": "/home/persona/.config/lgw/clients/claude-code/settings.json", "changed": true},
       {"path": "/home/persona/.config/lgw/clients/claude-code/mcp.json", "changed": true},
       {"path": "/home/persona/.config/lgw/clients/claude-code/.lgw-client", "changed": true},
-      {"path": "/home/persona/.local/bin/claude-lgw", "changed": true}
+      {"path": "/home/persona/.local/bin/claude-gw", "changed": true}
     ],
-    "run": "claude-lgw",
+    "run": "claude-gw",
     "cli_found": true
   }
 }

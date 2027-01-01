@@ -320,7 +320,8 @@ lgw field /catalog/0/id < prova.json
 ## `lgw client`
 
 `lgw client <cli>` configura una CLI di coding perché usi il gateway, senza toccare la
-configurazione della persona ([ADR-0052](../adr/0052-configurazione-iniziale-in-locale.md)).
+configurazione della persona ([ADR-0052](../adr/0052-configurazione-iniziale-in-locale.md),
+[ADR-0065](../adr/0065-una-famiglia-di-lanciatori-con-i-modelli-del-gateway.md)).
 Scrive un lanciatore, `<cli>-lgw`, e i file della CLI in una cartella sua. Gira sul
 computer dove la persona usa la CLI, con il suo utente: non serve un'installazione né il
 token di amministrazione.
@@ -343,10 +344,15 @@ token di amministrazione.
   significato, e in quello di OpenCode `{file:...}` leggerebbe un file della persona.
   Il modello di partenza è `--default-model`, altrimenti il primo dell'elenco. Di ognuno
   scrive nei file della CLI finestra di contesto, uscita massima, ragionamento e immagini.
-  Le CLI che hanno un solo valore per tutta la sessione (contesto e uscita massima di
-  Claude Code e Codex) ricevono il più piccolo fra i modelli scelti: un modello più grande
-  compatta prima del necessario, nessuno va oltre il suo contesto. Un modello sotto i 64k
+  Claude Code ha un solo valore di contesto per i modelli che non conosce, e riceve il più
+  piccolo: un modello più grande compatta prima del necessario, nessuno va oltre il suo. I
+  Claude tengono il loro. L'uscita massima vale per tutti, e `lgw` la scrive solo se un
+  modello ne ammette meno dei 32000 token che Claude Code chiede. Un modello sotto i 64k
   token di contesto, o senza un contesto noto, dà l'avviso `client.small_context`.
+- **Il menu dei modelli.** `/model` (e `/models` di Aider) mostra i modelli scelti qui, e non
+  quelli del fornitore della CLI. È l'elenco di quando gira `lgw client`: dopo un modello
+  nuovo va rieseguito. Il modello salvato dal menu resta nella cartella della CLI e vale per
+  le sessioni dopo, al posto di quello di partenza; in Codex, finché è nell'elenco.
 - **I server MCP.** `--mcp-server <nome>` dà alla CLI un [server MCP](mcp.md) del gateway, con la
   stessa chiave. Solo per `claude-code` e `codex`: con le altre CLI è `usage.invalid`, prima di ogni richiesta. Il gateway
   non ha un elenco dei server per le chiavi, quindi il nome lo dice la persona, e `lgw` lo prova
@@ -362,7 +368,9 @@ token di amministrazione.
   dice se qualcosa è cambiato. Un file che esiste e che non ha scritto lui lo lascia com'è
   ed esce con `client.file_conflict`, prima di scrivere qualunque cosa: il lanciatore
   porta in seconda riga il marcatore `# Written by lgw client`, e la cartella della CLI un
-  file `.lgw-client` con l'elenco dei suoi file.
+  file `.lgw-client` con l'elenco dei suoi file. Se in `--bin-dir` c'è ancora `<cli>-lgw`, il
+  nome di prima dell'ADR-0065, e l'ha scritto lui, lo toglie: il risultato lo dice in
+  `removed_launcher`.
 - **Avvisi.** `client.cli_missing` se l'eseguibile della CLI non è nel `PATH`: il
   lanciatore è pronto, e installare la CLI è un'azione della persona.
   `client.bin_dir_not_in_path` se `--bin-dir` non è nel `PATH`: `result.run` dà allora il
@@ -382,14 +390,13 @@ Cosa scrive per ogni CLI ([clients.md](../clients.md) dice con quale versione è
 
 | `<cli>` | Lanciatore | File in `<config-dir>/<cli>/` | Come resta fuori la configurazione della persona | La chiave |
 | --- | --- | --- | --- | --- |
-| `claude-code` | `claude-lgw` | `settings.json`, `mcp.json`, `home/` | `CLAUDE_CONFIG_DIR` su `home/`, senza login; le impostazioni in `--settings`, che vincono anche su quelle del progetto; i server MCP del gateway con `--mcp-config` | `apiKeyHelper`, che legge il file, e per i server MCP `headersHelper`; il lanciatore toglie `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN` e `CLAUDE_CODE_OAUTH_TOKEN`, che la precederebbero |
-| `codex` | `codex-lgw` | nessuno | Provider, modello, contesto e soglia di compattazione con `-c`, sopra il `config.toml` della persona; credenziali effimere (`cli_auth_credentials_store`); statistiche, controllo degli aggiornamenti e ricerca web spenti; i server MCP del gateway con `-c` | Nell'ambiente, `LGW_CLIENT_KEY` per `env_key` e `bearer_token_env_var`: Codex toglie le variabili `*KEY*` ai comandi che esegue |
-| `aider` | `aider-lgw` | `conf.yml`, `gateway.env`, `model-settings.yml`, `metadata.json` | `--config` con il suo file, che Aider legge insieme a quelli della persona e del progetto; l'indirizzo in `gateway.env` (`--env-file`), che Aider carica dopo i `.env` della persona e del progetto e sopra l'ambiente: in ogni variabile che litellm legge per l'indirizzo (`OPENAI_BASE_URL` prima di `OPENAI_API_BASE`, e `AIDER_OPENAI_API_BASE`), con `USE_LITELLM_PROXY` spento; l'indirizzo anche in `model-settings.yml` (`--model-settings-file`), che Aider legge dopo le model settings della persona e del progetto: `api_base` e `base_url` (che litellm preferisce ad `api_base`) in `aider/extra_params`, che vale per ogni modello sopra i suoi parametri e sopra le variabili d'ambiente; senza uno dei due file il lanciatore non parte; statistiche spente per la sola sessione (`analytics: false`) | Nell'ambiente, `AIDER_OPENAI_API_KEY`: Aider non sa leggerla altrimenti. I comandi proposti dal modello li esegue solo con il consenso della persona; quelli della configurazione di Aider del progetto (`lint-cmd`) e i programmi che avvia (git) ricevono l'ambiente senza chiedere: per questo il lanciatore si ferma davanti alla configurazione di Aider di un progetto ([sotto](#aider-e-i-progetti)) |
-| `opencode` | `opencode-lgw` | `opencode.json` | Il suo file nel formato 1.x in `OPENCODE_CONFIG_CONTENT`, che viene dopo la configurazione della persona e quella del progetto; solo il provider `lgw` abilitato, così un modello scelto altrove fallisce invece di uscire dal gateway; condivisione delle sessioni e aggiornamenti spenti; il modello anche per i compiti minori (`small_model`). Per ogni modello contesto e uscita insieme, o nessuno dei due: senza l'uscita, un quarto del contesto, al massimo 32000 | `{file:...}` nel suo file |
-| `pi` | `pi-lgw` | `models.json`, `settings.json` | `PI_CODING_AGENT_DIR` sulla sua cartella; `PI_OFFLINE`, niente richieste a `pi.dev` all'avvio | `!cat` del file in `models.json` |
+| `claude-code` | `claude-gw` | `settings.json`, `mcp.json`, `home/` | `CLAUDE_CONFIG_DIR` su `home/`, senza login; le impostazioni in `--settings`, che vincono anche su quelle del progetto, con il menu dei modelli (`modelPicker`); gli alias `opus`, `sonnet`, `haiku` e `fable` sui Claude del gateway se il modello di partenza è un Claude, altrimenti su quello di partenza; i server MCP del gateway con `--mcp-config` | `apiKeyHelper`, che legge il file, e per i server MCP `headersHelper`; il lanciatore toglie `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN` e `CLAUDE_CODE_OAUTH_TOKEN`, che la precederebbero |
+| `codex` | `codex-gw` | `models.json`, `home/` | `CODEX_HOME` su `home/`; provider, modello e catalogo dei modelli (`model_catalog_json`, con il contesto di ognuno) con `-c`; credenziali effimere (`cli_auth_credentials_store`); statistiche, controllo degli aggiornamenti e ricerca web spenti; i server MCP del gateway con `-c` | Nell'ambiente, `LGW_CLIENT_KEY` per `env_key` e `bearer_token_env_var`: Codex toglie le variabili `*KEY*` ai comandi che esegue |
+| `aider` | `aider-gw` | `conf.yml`, `gateway.env`, `model-settings.yml`, `metadata.json`, `sitecustomize.py` | `--config` con il suo file, che Aider legge insieme a quelli della persona e del progetto; l'indirizzo in `gateway.env` (`--env-file`), che Aider carica dopo i `.env` della persona e del progetto e sopra l'ambiente: in ogni variabile che litellm legge per l'indirizzo (`OPENAI_BASE_URL` prima di `OPENAI_API_BASE`, e `AIDER_OPENAI_API_BASE`), con `USE_LITELLM_PROXY` spento; l'indirizzo anche in `model-settings.yml` (`--model-settings-file`), che Aider legge dopo le model settings della persona e del progetto: `api_base` e `base_url` (che litellm preferisce ad `api_base`) in `aider/extra_params`, che vale per ogni modello sopra i suoi parametri e sopra le variabili d'ambiente; senza uno dei due file il lanciatore non parte; statistiche spente per la sola sessione (`analytics: false`); il menu dei modelli con `sitecustomize.py`, che Python carica da `PYTHONPATH` e che si toglie subito dall'ambiente dei programmi avviati da Aider; con un gateway su questo computer, `NO_PROXY` in `gateway.env` | Nell'ambiente, `AIDER_OPENAI_API_KEY`: Aider non sa leggerla altrimenti. I comandi proposti dal modello li esegue solo con il consenso della persona; quelli della configurazione di Aider del progetto (`lint-cmd`) e i programmi che avvia (git) ricevono l'ambiente senza chiedere: per questo il lanciatore si ferma davanti alla configurazione di Aider di un progetto ([sotto](#aider-e-i-progetti)) |
+| `opencode` | `opencode-gw` | `opencode.json` | Il suo file nel formato 1.x in `OPENCODE_CONFIG_CONTENT`, che viene dopo la configurazione della persona e quella del progetto; solo il provider `lgw` abilitato, così un modello scelto altrove fallisce invece di uscire dal gateway; condivisione delle sessioni e aggiornamenti spenti; il modello anche per i compiti minori (`small_model`). Per ogni modello contesto e uscita insieme, o nessuno dei due: senza l'uscita, un quarto del contesto, al massimo 32000 | `{file:...}` nel suo file |
+| `pi` | `pi-gw` | `models.json`, `settings.json` | `PI_CODING_AGENT_DIR` sulla sua cartella; `PI_OFFLINE`, niente richieste a `pi.dev` all'avvio | `!cat` del file in `models.json` |
 
-Il risultato porta `cli`, `url`, il percorso del `launcher`, la `config_dir` (per Codex,
-che non ha file, `lgw` non la crea), i `models`
+Il risultato porta `cli`, `url`, il percorso del `launcher`, la `config_dir`, i `models`
 con i loro dati, il `default_model`, gli `mcp_servers` se chiesti, i `files` scritti con `changed` per ognuno, `run`
 (il comando da lanciare) e `cli_found`.
 
@@ -402,20 +409,22 @@ le richieste altrove con parametri che il lanciatore non può fissare: un proxy 
 repository. Se riceve file o una cartella, riparte dalla radice del loro repository, come
 la trova GitPython.
 
-Prima di leggere la chiave, `aider-lgw` guarda ogni cartella dalla cartella corrente e da
+Prima di leggere la chiave, `aider-gw` guarda ogni cartella dalla cartella corrente e da
 ogni argomento fino a `/`, risolti con `realpath -m`: anche un file da creare o un link
 simbolico. La home resta fuori, perché i suoi file sono della persona. Il lanciatore si
-ferma, con l'elenco su stderr e uscita `1`, in due casi:
+ferma, con l'elenco su stderr e uscita `1`, in tre casi:
 - trova uno dei due file;
+- trova un `.env` che imposta una variabile capace di fare lo stesso: `AIDER_*`, `LITELLM_*`,
+  un proxy, un certificato (`SSL_*`, `*_CA_BUNDLE`), o ciò che git, Python e la shell eseguono
+  o caricano (`GIT_*`, `LD_*`, `PYTHON*`, `PATH`, `EDITOR`...);
 - incontra una cartella git (`refs/` e `HEAD`), il cui `core.worktree` può indicare
   qualunque cartella.
 
 Con `LGW_AIDER_TRUST_PROJECT=1` la persona dice che si fida del progetto, e il lanciatore
-parte. I `.env` non lo fermano, per scelta: sono comuni, e un blocco su di loro
-diventerebbe l'abitudine di scavalcarlo. Resta quindi un rischio. L'indirizzo è fissato in
-`gateway.env`, ma un `.env` del progetto può ancora impostare variabili `AIDER_*` (come
-`AIDER_LINT_CMD`), un proxy o variabili lette dai programmi che Aider avvia (`GIT_*`,
-`LD_PRELOAD`). Su un progetto che non conosce, la persona guarda anche il suo `.env`.
+parte. Gli altri `.env` non lo fermano, per scelta: sono comuni, e un blocco su tutti
+diventerebbe l'abitudine di scavalcarlo. Resta un rischio: una variabile fuori da quell'elenco
+che uno dei programmi avviati da Aider legge. Su un progetto che non conosce, la persona guarda
+anche il suo `.env`.
 Senza un `realpath` che conosca `-m` (coreutils) il lanciatore non parte, salvo con la
 stessa variabile.
 

@@ -46,7 +46,7 @@ un server MCP, con la chiave del gateway e senza la credenziale del server
   modello vero. Ogni risposta porta una ricevuta: dove è andata la richiesta e cosa si è
   perso per strada.
 - **CLI di coding di prima classe.** Claude Code e Codex passano in inoltro fedele.
-  `lgw client` prepara un comando dedicato, per esempio `aider-lgw`, per Claude Code,
+  `lgw client` prepara un comando dedicato, per esempio `aider-gw`, per Claude Code,
   Codex, Aider, OpenCode e Pi, senza toccare la loro configurazione
   ([clients.md](docs/clients.md)).
 - **Governo dei consumi.** Organizzazioni, progetti e chiavi; login OIDC, ruoli e audit;

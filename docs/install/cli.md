@@ -13,10 +13,13 @@
   ([installazione.md](installazione.md#scaricare-lgw)), e a `lgw client` va dato l'URL del
   gateway con `--url`.
 
-`lgw client` scrive un lanciatore, per esempio `aider-lgw` in `~/.local/bin`, e i file
+`lgw client` scrive un lanciatore, per esempio `aider-gw` in `~/.local/bin`, e i file
 della CLI in `~/.config/lgw/clients/<cli>/`. Il comando di tutti i giorni della persona,
 `aider` o `claude`, resta com'era, con la sua configurazione e i suoi login
 ([lgw.md](../spec/lgw.md#lgw-client)).
+
+Nel menu della CLI (`/model`) la persona trova i modelli del gateway, quelli di quando gira
+`lgw client`: dopo averne aggiunto uno, riesegui lo stesso comando.
 
 ## Le CLI installate
 
@@ -124,11 +127,11 @@ bin=~/.local/bin
 dir=$(mktemp -d) && cd "$dir" || exit 1
 p='Crea il file ciao.txt con dentro solo la parola ciao. Poi rispondi solo FATTO.'
 case "$CLI" in
-  aider) "$bin/aider-lgw" --yes-always --no-git --no-pretty --message "$p" ciao.txt ;;
-  opencode) "$bin/opencode-lgw" run "$p" ;;
-  pi) "$bin/pi-lgw" -p "$p" ;;
-  claude-code) "$bin/claude-lgw" -p --permission-mode acceptEdits "$p" ;;
-  codex) "$bin/codex-lgw" exec --skip-git-repo-check -s workspace-write "$p" ;;
+  aider) "$bin/aider-gw" --yes-always --no-git --no-pretty --message "$p" ciao.txt ;;
+  opencode) "$bin/opencode-gw" run "$p" ;;
+  pi) "$bin/pi-gw" -p "$p" ;;
+  claude-code) "$bin/claude-gw" -p --permission-mode acceptEdits "$p" ;;
+  codex) "$bin/codex-gw" exec --skip-git-repo-check -s workspace-write "$p" ;;
 esac < /dev/null > risposta.txt 2> avvisi.txt
 echo "uscita $?; ciao.txt: $(cat ciao.txt 2>/dev/null || echo manca)"
 grep -v '^[[:space:]]*$' avvisi.txt | cut -c1-160 | head -n 5

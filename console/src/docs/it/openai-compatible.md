@@ -30,7 +30,7 @@ OPENAI_API_BASE={{gateway_url}}/v1 OPENAI_BASE_URL={{gateway_url}}/v1 \
 ## Con il comando `lgw`
 
 Il comando `lgw` di un rilascio prepara per Aider, OpenCode e Pi un comando dedicato, per
-esempio `aider-lgw`, con una configurazione sua: quella della CLI resta com'è. Per Aider
+esempio `aider-gw`, con una configurazione sua: quella della CLI resta com'è. Per Aider
 l'indirizzo del gateway arriva per ultimo, dopo i `.env`.
 
 ```bash

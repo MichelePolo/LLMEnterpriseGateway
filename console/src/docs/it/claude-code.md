@@ -36,8 +36,8 @@ insieme a quella del gateway.
 > [!TIP]
 > Con il comando `lgw` di un rilascio,
 > `lgw client claude-code --url {{gateway_url}} --key-file <file con la chiave>` prepara il
-> comando `claude-lgw`, con una cartella di configurazione sua e senza login: la tua resta
-> com'è.
+> comando `claude-gw`, con una cartella di configurazione sua e senza login: la tua resta
+> com'è, e `/model` mostra i modelli del gateway.
 
 ## Il nome del modello
 

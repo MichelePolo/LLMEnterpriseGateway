@@ -1,6 +1,6 @@
 # ADR-0052: Configurazione iniziale in locale, con Ollama e le CLI di coding
 
-- **Stato:** Accettato, punto 2 superato dall'[ADR-0053](0053-ollama-sullo-stesso-computer-dal-loopback.md)
+- **Stato:** Accettato, punto 2 superato dall'[ADR-0053](0053-ollama-sullo-stesso-computer-dal-loopback.md), nome dei lanciatori e cartella di Codex dall'[ADR-0065](0065-una-famiglia-di-lanciatori-con-i-modelli-del-gateway.md)
 - **Data:** 2026-12-20 (accettato lo stesso giorno)
 - **Decisori:** Michele Polo (scenario e scelte del 2026-12-20)
 
