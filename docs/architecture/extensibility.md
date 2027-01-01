@@ -8,7 +8,7 @@ pubblico, chi lo implementa è sostituibile.
 | Client → gateway | API OpenAI (de facto: Chat Completions, Responses, embeddings) e Anthropic Messages, descritte in OpenAPI | I client usano gli SDK esistenti; si può sostituire l'intero gateway |
 | Gateway → provider | SPI `ProviderAdapter` e modello canonico nostro | Un nuovo vendor costa un adattatore, non una modifica al nucleo |
 | Login umani | OpenID Connect, OAuth 2.1 | Google o qualunque altro IdP OIDC, già oggi |
-| Provisioning utenti | SCIM 2.0 (futuro, [fase 10](../roadmap.md#fase-103-provisioning-con-scim)) | Utenti e gruppi sincronizzati da qualunque directory |
+| Provisioning utenti | SCIM 2.0 ([specifica](../spec/scim.md)) | Utenti e gruppi sincronizzati da qualunque directory |
 | Autorizzazione | Policy as code in Cedar, linguaggio dichiarativo aperto ([ADR-0015](../adr/0015-cedar-motore-di-policy.md)) | Le regole sopravvivono al cambio di motore |
 | Telemetria | OpenTelemetry, convenzioni semantiche GenAI | Qualunque backend di osservabilità |
 | Eventi | CloudEvents in HTTP, dietro la SPI `EventSink` | Oggi senza broker ([ADR-0013](../adr/0013-eventi-senza-broker.md)); un broker si aggiunge come nuova implementazione, senza toccare il gateway |

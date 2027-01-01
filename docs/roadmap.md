@@ -17,16 +17,16 @@ lavoro esplorativo dichiarato.
 | 7. Primo rilascio | Aggiornamenti senza fermare il traffico, credenziali dall'Admin API, chat nella console, sicurezza, più nodi, pacchetto e guida d'installazione per agenti ([ADR-0030](adr/0030-installazione-eseguibile-da-un-agente.md)), misure finali, configurazione iniziale in locale con Ollama e le CLI di coding ([ADR-0052](adr/0052-configurazione-iniziale-in-locale.md)) | Un criterio per sotto-fase (sotto); il primo rilascio pubblico chiude la fase | Fatto il 2026-12-21 con la 0.5.0, il primo rilascio pubblico. Due prove di Michele, Codex nella prova con un agente (7.5) e xAI con la chiave vera (7.6), sono [rinviate](#prove-rinviate) dal 2026-12-30. Le tracce verso Bifrost sono fatte dal 2026-12-26 |
 | 8. Verificabilità | Vincoli dichiarati dall'applicazione e ricevuta di ogni richiesta ([ADR-0054](adr/0054-vincoli-della-richiesta-e-ricevuta.md)), prova di confinamento con `lgw confine` ([ADR-0055](adr/0055-prova-di-confinamento.md)), prove di capacità, operazioni da agente, inoltro dei campi sconosciuti | Un criterio per sotto-fase (sotto); un'applicazione reale usa vincoli e ricevute e passa la prova di confinamento nella sua CI | Fatto il 2026-12-30, scelta di Michele, che usa il gateway ogni giorno sul suo PC. Le cinque sotto-fasi sono uscite dalla 0.6.0 alla 0.10.0. La dimostrazione che parte dal README e il resto della prova sull'applicazione reale sono [rinviati](#prove-rinviate) |
 | 9. Fiducia e strumenti | Ricevute firmate, guardrail, gateway MCP | Un criterio per sotto-fase ([sotto](#fase-9-fiducia-e-strumenti)) | Fatto il 2026-12-31 |
-| 10. Azienda | Versioni e rollback della configurazione, proxy aziendali in uscita, SCIM | Un criterio per sotto-fase ([sotto](#fase-10-azienda)) | In corso: 10.1 e 10.2 fatte il 2027-01-01; della 10.3 è fatta la prima parte |
+| 10. Azienda | Versioni e rollback della configurazione, proxy aziendali in uscita, SCIM | Un criterio per sotto-fase ([sotto](#fase-10-azienda)) | Fatto il 2027-01-01; la 10.3 è provata con le richieste documentate di Entra e Okta, non ancora con una directory vera ([prove rinviate](#prove-rinviate)) |
 | 11. Qualità ed efficienza | Cache semantica, routing per qualità misurata | Un criterio per sotto-fase ([sotto](#fase-11-qualità-ed-efficienza)) | Da fare |
 
 ## Prossimo passo consigliato
 
-**La [10.3](#fase-103-provisioning-con-scim), provisioning con SCIM.** Della
-[fase 10](#fase-10-azienda) sono fatte, dal 2027-01-01, la
-[10.1](#fase-101-versioni-e-rollback-della-configurazione-fatta), versioni e rollback della
-configurazione, e la [10.2](#fase-102-proxy-aziendali-in-uscita-fatta), proxy aziendali in
-uscita. La [fase 9](#fase-9-fiducia-e-strumenti) è chiusa dal
+**La [fase 11](#fase-11-qualità-ed-efficienza), qualità ed efficienza**, che comincia scrivendone
+il dettaglio. La [fase 10](#fase-10-azienda) è chiusa dal 2027-01-01:
+[versioni e rollback](#fase-101-versioni-e-rollback-della-configurazione-fatta),
+[proxy aziendali in uscita](#fase-102-proxy-aziendali-in-uscita-fatta) e
+[provisioning con SCIM](#fase-103-provisioning-con-scim-fatta). La [fase 9](#fase-9-fiducia-e-strumenti) è chiusa dal
 2026-12-31: [ricevute firmate](#fase-91-ricevute-firmate-fatta), [guardrail](#fase-92-guardrail-fatta)
 e [gateway MCP](#fase-93-gateway-mcp-fatta).
 
@@ -2216,22 +2216,24 @@ passa il controllo, se ha un certificato valido: per questo il proxy deve rifiut
 destinazioni interne. E il proxy deve lasciar passare `getbifrost.ai`, da cui Bifrost scarica
 all'avvio il suo catalogo.
 
-### Fase 10.3: provisioning con SCIM
+### Fase 10.3: provisioning con SCIM (fatta)
 
 Utenti e gruppi arrivano dalla directory aziendale con SCIM 2.0. La parte che conta è
 l'uscita: chi lascia l'azienda perde l'accesso subito.
 
 Decisioni nell'[ADR-0068](adr/0068-persone-dalla-directory-aziendale.md). In due parti:
 
-1. **Uscita e sessioni, per tutti** (fatta il 2027-01-01): una persona si disattiva invece di
+1. **Uscita e sessioni, per tutti**: una persona si disattiva invece di
    cancellarla, e da quel momento non entra più da nessuna strada; le chiavi API che ha creato
    restano attive e si segnalano; ognuno vede le proprie sessioni, un admin quelle
    dell'organizzazione, e si chiudono con un pulsante.
-2. **La directory** (da fare): gli endpoint SCIM, i gruppi associati ai ruoli, e la nomina di un
+2. **La directory**: gli endpoint [SCIM](spec/scim.md), i gruppi associati ai ruoli, e la nomina di un
    admin da parte dell'admin di installazione.
 
 **Criterio di uscita:** con un client SCIM di prova, creare una persona e metterla in un
 gruppo le dà il ruolo atteso; disattivarla chiude le sue sessioni e i suoi token.
+**Raggiunto il 2027-01-01** in `crates/control-plane/tests/scim.rs`, con le richieste nella forma
+documentata da Entra e da Okta.
 
 ## Fase 11: qualità ed efficienza
 
@@ -2283,6 +2285,10 @@ Rinviate da Michele il 2026-12-30. Nessuna blocca le fasi nuove.
 - La dimostrazione ripetibile dal README, con una rotta mista e un tentativo di aggirare il
   gateway scoperto dalla prova.
 
+Aggiunta il 2027-01-01, con la 10.3:
+
+- SCIM con una directory vera, Entra o Okta: serve un account di prova e un indirizzo pubblico.
+
 ### Funzioni senza una fase
 
 **Modelli e routing**
@@ -2303,7 +2309,6 @@ Rinviate da Michele il 2026-12-30. Nessuna blocca le fasi nuove.
 **Amministrazione**
 
 - Identità della stessa persona da più identity provider.
-- Elenco e revoca delle sessioni, se non arrivano con la 10.3.
 - Consumi per singolo utente.
 - Notifiche alle soglie dei budget.
 - Esportazione dell'audit.

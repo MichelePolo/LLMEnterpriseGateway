@@ -44,6 +44,8 @@ riga prima dell'update e avvisa se qualcun altro l'ha cambiata nel frattempo.
 | Membri e inviti | `/organizations/{org}/members`, `/invitations` | Admin di organizzazione |
 | Sessioni della console | `/me/sessions` le proprie; `/organizations/{org}/sessions` e `.../members/{user}/sessions` quelle dell'organizzazione | Ognuno per sé; admin di organizzazione |
 | Identity provider | `/organizations/{org}/identity-providers` | Admin di organizzazione |
+| Directory | `/organizations/{org}/directory`, con `/tokens` e `/groups` ([sotto](#la-directory)) | Admin di organizzazione; niente versione della configurazione. Fase 10.3 |
+| Nomina di un admin | `/organizations/{org}/administrators` ([sotto](#la-directory)) | Admin di installazione |
 | Provider | `/organizations/{org}/providers`, test con `/provider-tests` e `/providers/{id}/test` | Admin di organizzazione |
 | Deployment | `.../providers/{provider}/deployments`, con le capacità osservate (`observed_capabilities`) e `/observed-capabilities/apply` | Admin di organizzazione |
 | Prove di capacità | `/organizations/{org}/capability-tests`, con `/estimate` ([sotto](#prove-di-capacità)) | Admin di organizzazione; niente versione della configurazione, una voce d'audit per prova |
@@ -271,6 +273,34 @@ Fase 9.3 ([ADR-0064](../adr/0064-gateway-mcp.md), [specifica](mcp.md)).
   Markdown.
 - `applies_to` di `/policies/validate` dice se le regole valgono per i modelli, per MCP o per
   tutti e due.
+
+### La directory
+
+Un'organizzazione può collegare **una** directory aziendale, che le manda persone e gruppi con SCIM 2.0
+([ADR-0068](../adr/0068-persone-dalla-directory-aziendale.md)). Qui c'è la configurazione; che cosa la
+directory può chiedere è nella [specifica SCIM](scim.md).
+
+- `POST .../directory` la collega (`409 directory_exists` se c'è già). `base_url` è l'indirizzo da
+  scrivere nella directory.
+- `POST .../directory/tokens` crea un token, mostrato una volta. Al massimo due insieme
+  (`409 too_many_tokens`): per cambiarlo si crea il secondo, si aggiorna la directory e si revoca il
+  primo. `last_used_at` dice se la directory sta chiamando.
+- `PATCH .../directory` con `group_role_mappings` sostituisce le associazioni fra gruppi e ruoli, che
+  valgono subito per tutte le persone gestite. `GET .../directory/groups` elenca i gruppi arrivati e dice
+  quali sono associati.
+- `DELETE .../directory` la scollega: i token smettono di valere, le persone restano come sono e si
+  gestiscono a mano.
+- `only_managed_administrators` è vero quando ogni admin attivo viene dalla directory: conviene averne
+  uno d'emergenza gestito a mano.
+
+Un membro con `managed: true` prende ruoli e progetti dai gruppi. Cambiarli, riattivarlo o rimuoverlo dà
+`409 member_managed`; `payload_reader` e `active: false` si possono scrivere.
+
+`POST .../administrators` dà un admin a un'organizzazione che non ne ha, per email. Un membro attivo
+riceve `org_admin` (`granted`), chiunque altro un invito con quel ruolo (`invited`). L'email deve essere
+in un dominio dell'organizzazione (`422 domain_not_allowed`). Un membro disattivato
+(`409 member_deactivated`) o gestito dalla directory (`409 member_managed`) si rifiuta. La nomina finisce
+nell'audit come `organization.administrator_nominated`.
 
 ## Regole di sicurezza
 

@@ -152,6 +152,6 @@ gestiscono a mano.
 
 ## Collegamenti
 
-- [Fase 10.3](../roadmap.md#fase-103-provisioning-con-scim), [sicurezza](../security.md)
+- [Fase 10.3](../roadmap.md#fase-103-provisioning-con-scim-fatta), [sicurezza](../security.md)
 - [ADR-0009](0009-admin-di-installazione.md), [ADR-0019](0019-token-di-accesso-admin-api.md),
   [ADR-0022](0022-login-oidc-e-sessione-della-console.md)
