@@ -4,6 +4,8 @@
 Description=LLM Enterprise Gateway - nodo (uso quotidiano)
 After=network-online.target lgw-control-plane.service
 Wants=lgw-control-plane.service
+# Retry for as long as it takes: without this systemd gives up after a few quick failures.
+StartLimitIntervalSec=0
 
 [Service]
 EnvironmentFile=%h/.config/lgw/gateway.env
@@ -17,7 +19,6 @@ KillSignal=SIGINT
 TimeoutStopSec=20
 Restart=always
 RestartSec=3
-StartLimitIntervalSec=0
 
 [Install]
 WantedBy=default.target
