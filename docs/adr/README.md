@@ -84,3 +84,4 @@ discussione.
 | [0065](0065-una-famiglia-di-lanciatori-con-i-modelli-del-gateway.md) | Una sola famiglia di lanciatori, con i modelli del gateway nel menu | Accettato |
 | [0066](0066-versioni-confronto-e-rollback.md) | Versioni della configurazione: contenuto, confronto e rollback | Accettato |
 | [0067](0067-proxy-aziendale-in-uscita.md) | Proxy aziendale in uscita | Accettato |
+| [0068](0068-persone-dalla-directory-aziendale.md) | Persone dalla directory aziendale, uscita e sessioni | Accettato |

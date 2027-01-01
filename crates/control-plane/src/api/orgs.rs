@@ -125,7 +125,8 @@ pub async fn list_orgs(
     // The installation administrator manages every organization; others see theirs.
     let rows = sqlx::query(
         "SELECT o.* FROM organizations o
-         WHERE ($1 OR EXISTS (SELECT 1 FROM memberships m WHERE m.organization_id = o.id AND m.user_id = $2))
+         WHERE ($1 OR EXISTS (SELECT 1 FROM memberships m JOIN organization_members USING (organization_id, user_id)
+                           WHERE organization_id = o.id AND user_id = $2 AND deactivated_at IS NULL))
            AND ($3::text IS NULL OR o.id > $3)
          ORDER BY o.id LIMIT $4",
     )

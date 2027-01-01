@@ -128,7 +128,8 @@ async fn member_json(
     user_id: &str,
 ) -> ApiResult<(i64, Value)> {
     let r = sqlx::query(
-        "SELECT u.id, u.email, u.display_name, u.last_login_at, m.payload_reader, m.revision, m.updated_at
+        "SELECT u.id, u.email, u.display_name, u.last_login_at, m.payload_reader, m.deactivated_at,
+            m.revision, m.updated_at
          FROM organization_members m JOIN users u ON u.id = m.user_id
          WHERE m.organization_id = $1 AND m.user_id = $2",
     )
@@ -155,10 +156,28 @@ async fn member_json(
     .into_iter()
     .map(|p| json!({"project_id": p.get::<String, _>("project_id"), "role": p.get::<String, _>("role")}))
     .collect();
+    // They outlive who created them, who may have kept a copy (ADR-0068).
+    let active_keys: Vec<Value> = sqlx::query(
+        "SELECT project_id, count(*) AS n FROM api_keys
+         WHERE organization_id = $1 AND created_by = $2 AND status <> 'revoked'
+           AND (expires_at IS NULL OR expires_at > now())
+         GROUP BY project_id ORDER BY project_id",
+    )
+    .bind(org_id)
+    .bind(user_id)
+    .fetch_all(&mut *conn)
+    .await?
+    .into_iter()
+    .map(|k| json!({"project_id": k.get::<String, _>("project_id"), "count": k.get::<i64, _>("n")}))
+    .collect();
+    let deactivated_at: Option<OffsetDateTime> = r.try_get("deactivated_at")?;
     Ok((
         r.try_get("revision")?,
         json!({
             "user_id": r.try_get::<String, _>("id")?,
+            "active": deactivated_at.is_none(),
+            "deactivated_at": ts_opt(deactivated_at),
+            "active_keys": active_keys,
             "email": r.try_get::<String, _>("email")?,
             "display_name": r.try_get::<String, _>("display_name")?,
             "roles": roles,
@@ -206,10 +225,45 @@ pub async fn get(
     Ok(resource(StatusCode::OK, rev, None, None, body))
 }
 
-/// Refuses a change that leaves the organization without an administrator.
+/// What ended with a deactivation.
+pub struct Ended {
+    pub sessions: u64,
+    pub tokens: u64,
+}
+
+/// Takes the access of a member away, for a person who leaves (ADR-0068). Their roles stay,
+/// without effect. Their personal tokens are revoked when nothing is left for them to reach:
+/// a token belongs to the person, not to the organization.
+pub async fn deactivate(conn: &mut PgConnection, org_id: &str, user_id: &str) -> ApiResult<Ended> {
+    sqlx::query(
+        "UPDATE organization_members SET deactivated_at = now(), payload_reader = false
+         WHERE organization_id = $1 AND user_id = $2 AND deactivated_at IS NULL",
+    )
+    .bind(org_id)
+    .bind(user_id)
+    .execute(&mut *conn)
+    .await?;
+    let sessions = super::sessions::close_all(&mut *conn, user_id, Some(org_id), None).await?;
+    let tokens = sqlx::query(
+        "UPDATE access_tokens SET revoked_at = now(), updated_at = now()
+         WHERE user_id = $1 AND revoked_at IS NULL AND expires_at > now()
+           AND NOT EXISTS (SELECT 1 FROM users WHERE id = $1 AND installation_admin)
+           AND NOT EXISTS (SELECT 1 FROM organization_members
+                           WHERE user_id = $1 AND deactivated_at IS NULL)",
+    )
+    .bind(user_id)
+    .execute(&mut *conn)
+    .await?
+    .rows_affected();
+    Ok(Ended { sessions, tokens })
+}
+
+/// Refuses a change that leaves the organization without an active administrator.
 async fn keep_an_admin(conn: &mut PgConnection, org_id: &str, leaving: &str) -> ApiResult<()> {
     let others: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM memberships WHERE organization_id = $1 AND role = 'org_admin' AND user_id <> $2",
+        "SELECT count(*) FROM memberships JOIN organization_members USING (organization_id, user_id)
+         WHERE organization_id = $1 AND role = 'org_admin' AND user_id <> $2
+           AND deactivated_at IS NULL",
     )
     .bind(org_id)
     .bind(leaving)
@@ -229,6 +283,8 @@ async fn keep_an_admin(conn: &mut PgConnection, org_id: &str, leaving: &str) -> 
 #[serde(deny_unknown_fields)]
 struct MembershipPatch {
     #[serde(default)]
+    active: Option<bool>,
+    #[serde(default)]
     roles: Option<Vec<String>>,
     #[serde(default)]
     payload_reader: Option<bool>,
@@ -246,8 +302,8 @@ pub async fn patch(
     who.require_org(&state, &org_id, OrgRole::Admin).await?;
     let input: MembershipPatch = parse_body(body)?;
     let mut tx = state.pool.begin().await?;
-    let (rev, was_payload_reader): (i64, bool) = sqlx::query_as(
-        "SELECT revision, payload_reader FROM organization_members
+    let (rev, was_payload_reader, was_active): (i64, bool, bool) = sqlx::query_as(
+        "SELECT revision, payload_reader, deactivated_at IS NULL FROM organization_members
          WHERE organization_id = $1 AND user_id = $2 FOR UPDATE",
     )
     .bind(&org_id)
@@ -264,6 +320,16 @@ pub async fn patch(
         "/",
     )
     .await?;
+    let active = input.active.unwrap_or(was_active);
+    if !active && input.payload_reader == Some(true) {
+        return Err(ApiError::validation(
+            "/payload_reader",
+            "a deactivated member reads no payloads",
+        ));
+    }
+    if was_active && !active {
+        keep_an_admin(&mut tx, &org_id, &user_id).await?;
+    }
     if let Some(roles) = &input.roles {
         if !roles.iter().any(|r| r == "org_admin") {
             keep_an_admin(&mut tx, &org_id, &user_id).await?;
@@ -291,14 +357,21 @@ pub async fn patch(
     .await?;
     sqlx::query(
         "UPDATE organization_members SET payload_reader = COALESCE($3, payload_reader),
+           deactivated_at = CASE WHEN $4 THEN NULL ELSE deactivated_at END,
            revision = revision + 1, updated_at = now()
          WHERE organization_id = $1 AND user_id = $2",
     )
     .bind(&org_id)
     .bind(&user_id)
     .bind(input.payload_reader)
+    .bind(active)
     .execute(&mut *tx)
     .await?;
+    let ended = if was_active && !active {
+        Some(deactivate(&mut tx, &org_id, &user_id).await?)
+    } else {
+        None
+    };
     let reason = change_reason(&headers);
     audit::write(
         &mut tx,
@@ -309,9 +382,27 @@ pub async fn patch(
             .reason(reason.as_deref()),
     )
     .await?;
+    if active != was_active {
+        let details =
+            ended.map(|e| json!({"sessions_closed": e.sessions, "tokens_revoked": e.tokens}));
+        let mut event = Event::new(
+            if active {
+                "member.reactivated"
+            } else {
+                "member.deactivated"
+            },
+            "membership",
+        )
+        .resource(&user_id)
+        .org(&org_id)
+        .reason(reason.as_deref());
+        event.details = details.as_ref();
+        audit::write(&mut tx, &who, event).await?;
+    }
     // Reading payloads opens recorded conversations, so granting or revoking it gets its own
     // action: "who could read payloads, and since when" stays a query on the audit log.
-    if let Some(now_reader) = input.payload_reader.filter(|r| *r != was_payload_reader) {
+    let now_reader = active && input.payload_reader.unwrap_or(was_payload_reader);
+    if now_reader != was_payload_reader {
         let action = if now_reader {
             "member.payload_reader_granted"
         } else {
@@ -356,13 +447,7 @@ pub async fn remove(
         .execute(&mut *tx)
         .await?;
     // Their console sessions in this organization end now.
-    sqlx::query(
-        "UPDATE sessions SET revoked_at = now() WHERE organization_id = $1 AND user_id = $2 AND revoked_at IS NULL",
-    )
-    .bind(&org_id)
-    .bind(&user_id)
-    .execute(&mut *tx)
-    .await?;
+    super::sessions::close_all(&mut tx, &user_id, Some(&org_id), None).await?;
     audit::write(
         &mut tx,
         &who,

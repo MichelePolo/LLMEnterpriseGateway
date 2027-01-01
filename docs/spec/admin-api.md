@@ -42,6 +42,7 @@ riga prima dell'update e avvisa se qualcun altro l'ha cambiata nel frattempo.
 | Progetti | `/organizations/{org}/projects` | Admin di organizzazione |
 | Chiavi | `.../projects/{project}/keys`, con `/rotate` e `/revoke` | Membro di progetto, se l'organizzazione non lo riserva agli admin di progetto (`members_can_create_keys`) |
 | Membri e inviti | `/organizations/{org}/members`, `/invitations` | Admin di organizzazione |
+| Sessioni della console | `/me/sessions` le proprie; `/organizations/{org}/sessions` e `.../members/{user}/sessions` quelle dell'organizzazione | Ognuno per sé; admin di organizzazione |
 | Identity provider | `/organizations/{org}/identity-providers` | Admin di organizzazione |
 | Provider | `/organizations/{org}/providers`, test con `/provider-tests` e `/providers/{id}/test` | Admin di organizzazione |
 | Deployment | `.../providers/{provider}/deployments`, con le capacità osservate (`observed_capabilities`) e `/observed-capabilities/apply` | Admin di organizzazione |
@@ -91,8 +92,13 @@ Note sull'implementazione:
   snapshot dei nodi, ma ogni modifica è nell'audit. Identity provider e domini email invece
   sì.
 - Chi crea un'organizzazione ne diventa il primo `org_admin`; l'audit registra la nomina.
-- Togliere un membro o disattivare un identity provider chiude subito le sessioni
-  collegate.
+- Togliere o disattivare un membro, o disattivare un identity provider, chiude subito le
+  sessioni collegate.
+- Un membro disattivato (`active: false`) resta nell'elenco con i suoi ruoli, che non valgono
+  più: ogni richiesta sull'organizzazione riceve `404`, come per chi non è membro, e il login
+  finisce con `member_deactivated` ([ADR-0068](../adr/0068-persone-dalla-directory-aziendale.md)).
+- Ogni chiave dice se chi l'ha creata è ancora un membro attivo (`creator_active`), ogni membro
+  quante chiavi attive ha creato per progetto (`active_keys`).
 
 ## Operazioni speciali
 

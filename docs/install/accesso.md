@@ -1,7 +1,7 @@
 # Accesso
 
 **Scopo:** far entrare le persone nella console con il loro account aziendale (OIDC),
-invitarle, e gestire i token di accesso personali.
+invitarle, toglierle quando escono, e gestire i token di accesso personali.
 
 ## Prima di cominciare
 
@@ -89,6 +89,35 @@ dell'organizzazione aggiungi `--set '/roles=["org_admin"]'`. Per darle un proget
 aggiungi `--set "/projects=[{\"project_id\": \"$(cat ~/lgw-guida/project)\", \"role\": \"project_admin\"}]"`.
 I ruoli di progetto sono `project_admin`, `project_member` e `project_viewer`. L'invito
 scade dopo 14 giorni, e vale al primo login con quell'email.
+
+## Quando una persona esce
+
+Una persona che lascia l'azienda si **disattiva**, non si rimuove: se il suo gruppo è mappato in un
+identity provider, una persona rimossa rientra al login successivo.
+
+```sh
+. ~/lgw-guida/lgw.sh
+org=$(cat ~/lgw-guida/org)
+lgw api GET "/organizations/$org/members" --json
+lgw api GET "/organizations/$org/sessions" --json
+```
+
+Il primo elenco dà lo `user_id` della persona e, in `active_keys`, quante chiavi API attive ha creato
+in ogni progetto; il secondo chi ha la console aperta adesso. Chiedi conferma alla persona che ti ha
+dato l'incarico, poi:
+
+```text
+lgw api GET "/organizations/$org/members/<user_id>" --field /etag
+lgw api PATCH "/organizations/$org/members/<user_id>" --set /active=false --if-match '<etag>' --json
+```
+
+Le sue sessioni finiscono subito, e di solito anche i suoi token personali. **Le chiavi API restano
+attive:** se la persona può averne una copia, vanno ruotate o revocate, con chi gestisce le
+applicazioni che le usano ([chiavi-e-client.md](chiavi-e-client.md)). Per farla rientrare:
+`--set /active=true`.
+
+Per chiudere solo una sessione: `lgw api DELETE "/organizations/$org/sessions/<id>" --json`. La persona
+può entrare di nuovo.
 
 ## I token personali
 

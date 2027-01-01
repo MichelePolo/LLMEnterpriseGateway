@@ -31,6 +31,7 @@ pub mod providers;
 pub mod receipt_keys;
 pub mod receipts;
 pub mod rollback;
+pub mod sessions;
 pub mod setup;
 pub mod usage;
 
@@ -55,6 +56,14 @@ pub fn router() -> Router<Arc<AppState>> {
         .route(
             "/me/access-tokens/{token_id}",
             axum::routing::delete(me::revoke_token),
+        )
+        .route(
+            "/me/sessions",
+            get(sessions::list_own).delete(sessions::close_others),
+        )
+        .route(
+            "/me/sessions/{session_id}",
+            axum::routing::delete(sessions::close_own),
         )
         .route(
             "/installation/settings",
@@ -101,6 +110,15 @@ pub fn router() -> Router<Arc<AppState>> {
             get(members::get)
                 .patch(members::patch)
                 .delete(members::remove),
+        )
+        .route(
+            &format!("{org}/members/{{user_id}}/sessions"),
+            axum::routing::delete(sessions::close_of_member),
+        )
+        .route(&format!("{org}/sessions"), get(sessions::list_org))
+        .route(
+            &format!("{org}/sessions/{{session_id}}"),
+            axum::routing::delete(sessions::close_in_org),
         )
         .route(
             &format!("{org}/invitations"),

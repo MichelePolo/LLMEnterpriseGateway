@@ -1,4 +1,5 @@
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { toast } from 'sonner'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { tokenStore } from '@/auth/token-store'
@@ -286,6 +287,8 @@ describe('users and access', () => {
             organization_id: 'org_0000000001',
             email: 'admin@example.com',
             display_name: 'Admin',
+            active: true,
+            active_keys: [],
             roles: ['org_admin'],
             payload_reader: false,
             projects: [],
@@ -297,6 +300,7 @@ describe('users and access', () => {
       },
     }),
     'GET /organizations/org_0000000001/invitations': () => ({ body: { data: [], next_cursor: null } }),
+    'GET /organizations/org_0000000001/sessions': () => ({ body: { data: [], next_cursor: null } }),
     'GET /organizations/org_0000000001/projects': () => ({ body: { data: [], next_cursor: null } }),
     'GET /organizations/org_0000000001': () => ({
       body: {
@@ -358,6 +362,8 @@ describe('users and access', () => {
       organization_id: 'org_0000000001',
       email: 'bea@example.com',
       display_name: 'Bea',
+      active: true,
+      active_keys: [],
       roles: ['auditor'],
       payload_reader: false,
       projects: [],
@@ -392,6 +398,110 @@ describe('users and access', () => {
     expect(patch?.body).toEqual({ roles: ['auditor'], projects: [], payload_reader: true })
     // The table marks who can read payloads.
     expect(await screen.findByText('Lettore di payload')).toBeTruthy()
+  })
+
+  const SESSION = {
+    id: 'ses_0000000002',
+    user_id: 'usr_0000000002',
+    email: 'bea@example.com',
+    display_name: 'Bea',
+    organization_id: 'org_0000000001',
+    identity_provider: 'Google',
+    current: false,
+    created_at: '2026-12-13T08:00:00Z',
+    last_seen_at: '2026-12-13T08:30:00Z',
+    expires_at: '2026-12-13T20:00:00Z',
+    ip: '192.0.2.7',
+    user_agent: 'Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0',
+  }
+
+  it('deactivates who leaves, and says which keys go on working', async () => {
+    const said = vi.spyOn(toast, 'success')
+    tokenStore.set(ACCESS, false)
+    let bea = {
+      user_id: 'usr_0000000002',
+      email: 'bea@example.com',
+      display_name: 'Bea',
+      active: true,
+      active_keys: [{ project_id: 'prj_0000000001', count: 2 }],
+      roles: ['auditor'],
+      payload_reader: false,
+      projects: [],
+      updated_at: '2026-12-13T08:00:00Z',
+    }
+    const { calls } = mockAdminApi({
+      'GET /setup': () => ({ body: { required: false } }),
+      'GET /me': () => ({ body: ME }),
+      ...ORG_READS,
+      ...ACCESS_READS,
+      'GET /organizations/org_0000000001/members': () => ({ body: { data: [bea], next_cursor: null } }),
+      'GET /organizations/org_0000000001/identity-providers': () => ({ body: { data: [], next_cursor: null } }),
+      'GET /organizations/org_0000000001/members/usr_0000000002': () => ({ body: bea, headers: { ETag: '"3"' } }),
+      'PATCH /organizations/org_0000000001/members/usr_0000000002': (_req, body) => {
+        bea = { ...bea, ...(body as object) }
+        return { body: bea, headers: { ETag: '"4"' } }
+      },
+    })
+    await renderApp('/access')
+    await screen.findByText('bea@example.com')
+    const menu = async () =>
+      fireEvent.pointerDown(await screen.findByRole('button', { name: 'Azioni per Bea' }), { button: 0, ctrlKey: false })
+    await menu()
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Disattiva' }))
+    expect(await screen.findByText(/Ha creato 2 chiavi API ancora attive/)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Disattiva' }))
+    await waitFor(() => expect(said).toHaveBeenCalledWith('Persona disattivata'))
+    expect(calls.find((c) => c.method === 'PATCH')?.body).toEqual({ active: false })
+    expect(await screen.findByText('Disattivato')).toBeTruthy()
+    expect(screen.getByText('2 chiavi attive')).toBeTruthy()
+    await menu()
+    expect(await screen.findByRole('menuitem', { name: 'Riattiva' })).toBeTruthy()
+    expect(screen.queryByRole('menuitem', { name: 'Modifica ruoli' })).toBeNull()
+  })
+
+  it('closes a session of the organization', async () => {
+    const said = vi.spyOn(toast, 'success')
+    tokenStore.set(ACCESS, false)
+    let open = [{ ...SESSION, id: 'ses_0000000003', display_name: 'Admin', current: true }, SESSION]
+    const { calls } = mockAdminApi({
+      'GET /setup': () => ({ body: { required: false } }),
+      'GET /me': () => ({ body: ME }),
+      ...ORG_READS,
+      ...ACCESS_READS,
+      'GET /organizations/org_0000000001/identity-providers': () => ({ body: { data: [], next_cursor: null } }),
+      'GET /organizations/org_0000000001/sessions': () => ({ body: { data: open, next_cursor: null } }),
+      'DELETE /organizations/org_0000000001/sessions/ses_0000000002': () => {
+        open = open.slice(0, 1)
+        return { status: 204, body: null }
+      },
+    })
+    await renderApp('/access')
+    // The one in use has no button: it ends with the logout.
+    expect(await screen.findAllByRole('button', { name: /Chiudi la sessione/ })).toHaveLength(1)
+    fireEvent.click(screen.getByRole('button', { name: 'Chiudi la sessione Firefox, Linux di Bea' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Chiudi sessione' }))
+    await waitFor(() => expect(said).toHaveBeenCalledWith('Sessione chiusa'))
+    expect(calls.some((c) => c.method === 'DELETE')).toBe(true)
+    await waitFor(() => expect(screen.queryByText('bea@example.com')).toBeTruthy())
+    await waitFor(() => expect(screen.queryByRole('button', { name: /Chiudi la sessione/ })).toBeNull())
+  })
+
+  it('closes the other sessions from the account page', async () => {
+    const said = vi.spyOn(toast, 'success')
+    tokenStore.set(ACCESS, false)
+    const { calls } = mockAdminApi({
+      'GET /setup': () => ({ body: { required: false } }),
+      'GET /me': () => ({ body: ME }),
+      ...ORG_READS,
+      'GET /me/access-tokens': () => ({ body: { data: [], next_cursor: null } }),
+      'GET /me/sessions': () => ({ body: { data: [{ ...SESSION, current: true }, { ...SESSION, id: 'ses_0000000004' }] } }),
+      'DELETE /me/sessions': () => ({ status: 204, body: null }),
+    })
+    await renderApp('/account')
+    fireEvent.click(await screen.findByRole('button', { name: 'Chiudi le altre' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Chiudi le altre' }))
+    await waitFor(() => expect(said).toHaveBeenCalledWith('Altre sessioni chiuse'))
+    expect(calls.some((c) => c.method === 'DELETE' && c.path === '/me/sessions')).toBe(true)
   })
 
   it('shows an auditor only the pages of the role', async () => {

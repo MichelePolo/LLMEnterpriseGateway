@@ -405,6 +405,8 @@ async fn keep_a_login(conn: &mut PgConnection, org_id: &str, leaving: &str) -> A
         "SELECT EXISTS (
             SELECT 1 FROM user_identities ui
             JOIN memberships m ON m.user_id = ui.user_id AND m.organization_id = $1 AND m.role = 'org_admin'
+            JOIN organization_members om ON om.user_id = ui.user_id AND om.organization_id = $1
+                AND om.deactivated_at IS NULL
             JOIN identity_providers i ON i.id = ui.identity_provider_id AND i.organization_id = $1)",
     )
     .bind(org_id)
