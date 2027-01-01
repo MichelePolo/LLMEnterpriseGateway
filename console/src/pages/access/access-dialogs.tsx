@@ -17,7 +17,14 @@ import { MERGE_PATCH } from '@/lib/merge-patch'
 import { useSaveFeedback } from '@/lib/save-feedback'
 import { FormDialog } from '@/pages/organizations/organization-dialogs'
 
-import { OrgRolesEditor, PayloadReaderEditor, ProjectRolesEditor, type OrgRoleName, type ProjectGrant } from './role-editors'
+import {
+  OrgRolesEditor,
+  PayloadReaderEditor,
+  ProjectRolesEditor,
+  useRoleSummary,
+  type OrgRoleName,
+  type ProjectGrant,
+} from './role-editors'
 
 const splitList = (s: string) =>
   s
@@ -200,10 +207,12 @@ export function IdentityProviderDialog({
   )
 }
 
+/** A mapping as the server has it: the form edits one role, and keeps what it does not edit. */
 interface MappingRow {
   claim: string
   value: string
-  role: OrgRoleName
+  roles: OrgRoleName[]
+  projects: ProjectGrant[]
 }
 
 function IdentityProviderForm({ orgId, provider, onDone }: { orgId: string; provider?: IdentityProvider; onDone: () => void }) {
@@ -224,17 +233,23 @@ function IdentityProviderForm({ orgId, provider, onDone }: { orgId: string; prov
   const [domains, setDomains] = useState((provider?.allowed_email_domains ?? []).join(', '))
   const [scopes, setScopes] = useState((provider?.scopes ?? ['openid', 'email', 'profile']).join(' '))
   const [mappings, setMappings] = useState<MappingRow[]>(
-    (provider?.group_role_mappings ?? []).flatMap((m) =>
-      (m.roles ?? []).map((r) => ({ claim: m.claim ?? 'groups', value: m.value, role: r as OrgRoleName })),
-    ),
+    (provider?.group_role_mappings ?? []).map((m) => ({
+      claim: m.claim ?? 'groups',
+      value: m.value,
+      roles: m.roles ?? [],
+      projects: (m.projects ?? []) as ProjectGrant[],
+    })),
   )
+  const projects = useProjects(orgId)
+  const projectNames = new Map((projects.data ?? []).map((p) => [p.id, p.name]))
+  const summary = useRoleSummary()
   const domainList = domains.trim() ? splitList(domains.toLowerCase()) : orgDomains
 
   const mutation = useMutation({
     mutationFn: async () => {
       const group_role_mappings = mappings
         .filter((m) => m.claim.trim() && m.value.trim())
-        .map((m) => ({ claim: m.claim.trim(), value: m.value.trim(), roles: [m.role] }))
+        .map((m) => ({ ...m, claim: m.claim.trim(), value: m.value.trim() }))
       const common = {
         display_name: name.trim(),
         client_id: clientId.trim(),
@@ -359,9 +374,14 @@ function IdentityProviderForm({ orgId, provider, onDone }: { orgId: string; prov
             />
             <NativeSelect
               aria-label={t('access.idp.mapping.role')}
-              value={m.role}
-              onChange={(e) => setMappings(mappings.map((x, j) => (j === i ? { ...x, role: e.target.value as OrgRoleName } : x)))}
+              value={m.roles.join()}
+              onChange={(e) => {
+                const roles = e.target.value.split(',').filter(Boolean) as OrgRoleName[]
+                setMappings(mappings.map((x, j) => (j === i ? { ...x, roles } : x)))
+              }}
             >
+              <option value="">{t('access.role.none')}</option>
+              {m.roles.length > 1 && <option value={m.roles.join()}>{summary(m.roles, [], projectNames)}</option>}
               <option value="org_admin">{t('access.role.org_admin')}</option>
               <option value="auditor">{t('access.role.auditor')}</option>
             </NativeSelect>
@@ -374,10 +394,13 @@ function IdentityProviderForm({ orgId, provider, onDone }: { orgId: string; prov
             >
               <Trash2 aria-hidden />
             </Button>
+            {m.projects.length > 0 && (
+              <p className="text-muted-foreground col-span-full text-xs">{summary([], m.projects, projectNames)}</p>
+            )}
           </div>
         ))}
         <div>
-          <Button type="button" variant="outline" size="sm" onClick={() => setMappings([...mappings, { claim: 'groups', value: '', role: 'auditor' }])}>
+          <Button type="button" variant="outline" size="sm" onClick={() => setMappings([...mappings, { claim: 'groups', value: '', roles: ['auditor'], projects: [] }])}>
             <Plus aria-hidden />
             {t('access.idp.mapping.add')}
           </Button>
