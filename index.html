@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>LLM Enterprise Gateway</title>
-<meta name="description" content="Control model and MCP access, inspect readable reasoning, verify signed receipts and test confinement in CI.">
+<meta name="description" content="Compare configuration versions, preview rollbacks, connect coding tools, control MCP access and verify where requests go.">
 <meta name="theme-color" content="#ffffff">
 <script>
 (() => {
@@ -578,6 +578,52 @@ nav{gap:clamp(14px,1.7vw,28px)}
  .mcp-lane i{transform:rotate(90deg)}
  .new-block pre{padding:12px;font-size:.82rem}
 }
+
+/* Configuration history and coding launchers */
+.history-grid{display:grid;grid-template-columns: minmax(0, .85fr) minmax(0,1.15fr);gap:clamp(28px,5vw,74px);align-items:center;margin-top:18px}
+.history-grid h2{font-size:clamp(2rem,3.25vw,2.95rem);text-wrap:balance;margin:0}
+.history-grid>div:first-child p{margin:18px 0;line-height:1.65}
+.version-lab{border:1px solid var(--stroke);border-radius:18px;overflow:hidden;box-shadow:var(--shadow);background:var(--surface);font-size:.94rem}
+.version-top,.version-select,.history-note,#approval label{display:flex;align-items:center;gap:12px}
+.version-top,.version-select{justify-content:space-between;flex-wrap:wrap}
+.version-top{padding:16px 24px;background:var(--raised);border-bottom:1px solid var(--line)}
+#active-version{font-size:.86rem;color:var(--green);font-weight:680;display:flex;align-items:center;gap:7px}
+#active-version:before{content:'';width:8px;height:8px;background:currentColor;border-radius:50%}
+.version-body{padding:20px 24px 24px}
+.version-select{font-weight:580}
+.version-select .switcher button{padding:7px 13px}
+.version-select button:disabled{cursor:default}
+.version-lab table{width:100%;border-collapse:collapse;text-align:left;margin:16px 0 20px;table-layout:fixed}
+.version-lab th,.version-lab td{padding:10px 4px;overflow-wrap:anywhere;border-bottom:1px solid var(--line)}
+.version-lab th{font-weight:590}
+.version-lab thead{color:var(--text);font-size:.87rem}
+.version-lab tr>:last-child{color:var(--blue);font-weight:650}
+.version-lab tr>:first-child{width:39%}
+.version-report,.history-note{background:var(--soft);border-radius:11px;padding:14px 16px}
+.version-report p{margin:4px 0 0;line-height:1.5}
+.version-report.caution{background:#fff5e3;color:#874007}
+[data-theme=dark] .version-report.caution{background:#372818;color:#ffca87}
+.caution p{color:inherit}
+#approval{font-size:.9rem;margin-top:16px}
+#approval label{cursor:pointer;gap:8px;margin-top:10px}
+#reviewed{accent-color:var(--blue);width:18px;height:18px;margin:0;flex-shrink:0}
+#version-action{margin-top:17px;font-size:.94rem;min-height:44px}
+#version-action:disabled{cursor:not-allowed;background:var(--raised);color:var(--text);border-color:var(--stroke);box-shadow:none}
+.history-note{margin-top:28px;background:var(--raised);border:1px solid var(--line);font-size:.94rem}
+.history-note i{color:var(--blue);flex:none}
+.codingText .switcher{flex-wrap:wrap}
+.codingText .switcher button{padding:9px 10px;flex:auto;font-size:.88rem}
+#coding .otel-guide{margin-top:24px}
+@media(max-width:900px){.history-grid{grid-template-columns:1fr}}
+@media(max-width:560px){
+ .version-body,.version-top{padding:15px}
+ .version-lab{font-size:.88rem}
+ .version-top{gap:4px}
+ .version-lab th,.version-lab td{padding:9px 1px}
+ .history-note{align-items:flex-start}
+ .history-note i{margin-top:3px}
+ #version-action{width:100%;padding-inline:6px}
+}
 .usage-gallery{padding:74px 0;border-bottom:1px solid var(--line)}
 .usage-tabs{margin-top:24px;flex-wrap:wrap}
 .usage-gallery figure{margin:20px 0 0;background:var(--raised);border:1px solid var(--stroke);border-radius:18px;overflow:hidden;box-shadow:var(--shadow)}
@@ -767,10 +813,10 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 <section class="hero">
 <div class="wrap intro">
 <div class="lead">
-<div class="release"><a class="mcp-launch" href="#mcp"><b data-en="New">Novità</b><span data-en="v0.17.0 · MCP gateway">v0.17.0 · Gateway MCP</span> ↓</a><span>Open source <b>·</b> Apache 2.0</span></div>
+<div class="release"><a class="mcp-launch" href="#versioni"><b data-en="New">Novità</b><span data-en="v0.19.0 · Rollback">v0.19.0 · Ripristino</span> ↓</a><span>Open source <b>·</b> Apache 2.0</span></div>
 <h1>LLM Enterprise<br><span>Gateway</span></h1>
 <p  data-en="Connect your app to local and cloud models. Choose which MCP tools agents can use, verify where data goes and catch bypasses in CI.">Collega la tua app a modelli locali e cloud. Scegli quali strumenti MCP può usare un agente, verifica dove vanno i dati e scopri in CI se il codice aggira il gateway.</p><div class="actions"><a href="#demo" data-demo="1" class="btn primary"><i data-i="play"></i><span data-en="Test confinement">Prova il confinamento</span></a><a href="#architecture" class="btn"><i data-i="route"></i><span data-en="Architecture">Architettura</span></a></div>
-<div class="launch-links"><a href="#reasoning" data-en="Visible reasoning ↓">Reasoning visibile ↓</a><a href="#guardrails" data-en="Guardrails ↓">Guardrail ↓</a><a href="#ricevute" data-en="Signed receipts ↓">Ricevute firmate ↓</a></div>
+<div class="launch-links"><a href="#coding" data-en="Coding tools ↓">CLI di sviluppo ↓</a><a href="#reasoning" data-en="Visible reasoning ↓">Reasoning visibile ↓</a><a href="#guardrails" data-en="Guardrails ↓">Guardrail ↓</a><a href="#ricevute" data-en="Signed receipts ↓">Ricevute firmate ↓</a></div>
 </div>
 <div class="visual"><svg class="art" viewBox="0 0 660 510" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><defs>
 <pattern id="grid" width="72" height="41.56" patternUnits="userSpaceOnUse"><path d="M0 0L72 41.56M72 0L0 41.56" stroke="#90a5d9" stroke-opacity=".35" stroke-width=".8"/></pattern>
@@ -826,9 +872,41 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 </div>
 <aside class="finding"><i data-i="shield"></i><div><h3  data-en="12 attempts before the first prompt">12 tentativi prima della prima domanda</h3><p  data-en="In a real test, an app tried to reach api.anthropic.com:443 to check login at startup. We made that check optional. With the check disabled, the CI test passed.">Durante un test reale, un’app ha provato a contattare api.anthropic.com:443 per controllare il login all’avvio. Abbiamo reso facoltativo il controllo e lo abbiamo disattivato nella prova in CI, che ora passa.</p><a data-file="docs/roadmap.md#fase-82-prova-di-confinamento-fatta"><span  data-en="Read the case study (Italian)">Leggi il caso documentato</span> ↗</a></div></aside><div class="source"><a data-file="examples/confine/README.md"><i data-i="github"></i><span data-en="Run the Python example">Esegui l’esempio Python</span></a><a data-file="docs/spec/inference-api.md#ricevuta" data-en="Receipt format">Formato della ricevuta</a></div>
 </div></section>
+<section id="versioni" class="wrap new-block">
+ <div class="kicker"><i data-i="history"></i><span data-en="New in v0.19.0 · Configuration history">Novità della v0.19.0 · Versioni della configurazione</span></div>
+ <div class="history-grid">
+  <div>
+   <h2 data-en="Which change opened a route to the cloud?">Quale modifica ha aperto una rotta verso il cloud?</h2>
+   <p data-en="A local model times out and the gateway retries with a cloud provider. In the Versions page, the organization admin can compare two configurations field by field and export either one as JSON without secrets.">Il modello locale va in timeout e il gateway riprova con un provider cloud. Nella pagina Versioni, chi amministra l’organizzazione può confrontare due configurazioni campo per campo ed esportarle in JSON senza segreti.</p>
+   <p data-en="A rollback affects the whole organization. Review the plan before confirming. It highlights changes to policies, guardrails and limits, as well as credentials that would be detached.">Il ripristino riguarda tutta l’organizzazione. Prima di confermare, controlla il piano. Evidenzia le modifiche a policy, guardrail e limiti e segnala le credenziali che verrebbero scollegate.</p>
+   <a class="guideLink" data-file="docs/install/versioni.md" data-en="Compare and roll back with lgw (Italian) ↗">Confronto e ripristino con lgw ↗</a>
+  </div>
+  <div class="version-lab">
+   <div class="version-top"><strong data-en="Simulated rollback">Simulazione di ripristino</strong><span id="active-version"></span></div>
+   <div class="version-body">
+    <div class="version-select"><span id="version-target" data-en="Choose an earlier version">Scegli una versione precedente</span>
+     <div class="switcher" role="group" aria-labelledby="version-target"><button data-revision="57">#57</button><button data-revision="56">#56</button></div>
+    </div>
+    <table><thead><tr><th data-en="Field">Campo</th><th>#58</th><th id="version-after"></th></tr></thead>
+     <tbody><tr><th scope="row" data-en="Fallback">Ripiego</th><td>Cloud</td><td data-en="None">Nessuno</td></tr>
+      <tr><th scope="row" data-en="IBAN rule">Regola IBAN</th><td data-en="Block">Blocca</td><td id="iban-mode"></td></tr>
+     </tbody>
+    </table>
+    <div class="version-report" role="status"><strong id="plan-heading"></strong><p id="plan-body"></p></div>
+    <div id="approval" hidden>
+     <p data-en="Reason · Remove cloud fallback">Motivo · Rimuovere il ripiego sul cloud</p>
+     <label><input id="reviewed" type="checkbox"><span data-en="I reviewed the impact on protections">Ho verificato l’effetto sulle protezioni</span></label>
+    </div>
+    <button class="btn primary" id="version-action"></button>
+   </div>
+  </div>
+ </div>
+ <div class="history-note"><i data-i="lock"></i><p data-en="Revoked keys stay revoked. Memberships and MCP tool approvals keep their current state. Only versions with saved configuration content can be restored.">Le chiavi revocate restano revocate. Utenti e approvazioni degli strumenti MCP mantengono gli accessi attuali. Puoi tornare solo alle versioni che conservano il contenuto della configurazione.</p></div>
+</section>
+
 <section id="mcp" class="pale">
  <div class="wrap">
-  <div class="kicker"><i data-i="route"></i><span data-en="New in v0.17.0 · MCP gateway">Novità della v0.17.0 · Gateway MCP</span></div>
+  <div class="kicker"><i data-i="route"></i><span data-en="MCP gateway · v0.17.0">Gateway MCP · v0.17.0</span></div>
   <h2 data-en="Choose which tools your agent can use">Scegli quali strumenti può usare l’agente</h2>
   <p class="subtitle" data-en="Register an MCP (Model Context Protocol) server over HTTP, assign it to a project and approve individual tools, resources and prompts. The client uses its gateway key. Any server credential stays with the gateway.">Registra un server MCP (Model Context Protocol) via HTTP, assegnalo a un progetto e approva singoli strumenti, risorse e prompt. Il client usa la chiave del gateway. L’eventuale credenziale del server resta nel gateway.</p>
   <div class="mcp-screen">
@@ -856,7 +934,8 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
    <p data-en="After assigning Exa to the project, add --mcp-server exa to lgw client codex or lgw client claude-code. Repeat the flag for each server. This example assumes a local installation with a configured model and key.">Dopo aver assegnato Exa al progetto, aggiungi --mcp-server exa a lgw client codex o lgw client claude-code. Ripeti l’opzione per ogni server. L’esempio presuppone un’installazione locale con modello e chiave già configurati.</p>
    <pre><code>lgw client codex --key-file ~/.config/lgw/keys/codex \
   --url http://127.0.0.1:9088 \
-  --default-model qwen4-locale --mcp-server exa</code></pre>
+  --default-model qwen4-locale --mcp-server exa
+~/.local/bin/codex-gw</code></pre>
    <p data-en="A local model can still call external tools. Exa receives the search query when the agent uses it.">Anche con un modello locale, l’agente può usare strumenti esterni. Quando esegue una ricerca con Exa, la query arriva a Exa.</p>
    </div>
   </details>
@@ -938,7 +1017,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 <div class="feed" data-en="Policies, keys and encrypted credentials → 15">Policy, chiavi e credenziali cifrate → 15</div></div>
 <div class="plane"><h3 data-en="Control plane">Piano di controllo</h3>
 <div class="parts"><span><b>13</b><span data-en="Model catalog">Catalogo modelli</span></span><span><b>14</b>Admin API · Config Store</span><span><b>15</b>Config Distributor</span><span><b>16</b>Console React</span></div>
-<div class="feed" data-en="15 → Signed snapshot → Data plane">15 → Snapshot firmato → Piano dati</div></div>
+<div class="feed" data-en="14 → Version history and rollback → 15 → Signed snapshot → Data plane">14 → Versioni e ripristino → 15 → Snapshot firmato → Piano dati</div></div>
 </div>
 <div class="rail"><span data-en="App or CLI">App o CLI</span> → <span class="ext"><b>01</b> Edge · Caddy / Ingress</span> ↓</div>
 <div class="plane core"><h3><svg viewBox="0 0 44 46" class="mark" aria-hidden="true"><path d="M22 2 43 12.5 22 23 1 12.5Z M1 18l21 10.5L43 18v6L22 34.5 1 24zM1 29.5 22 40l21-10.5v5L22 45 1 34.5z" fill="currentColor"/></svg> <span data-en="Data plane · one or more Rust nodes">Piano dati · uno o più nodi Rust</span></h3>
@@ -959,7 +1038,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 <div><h3 data-en="Target architecture and current release">A regime e nella versione attuale</h3><p data-en="The node checks content with guardrails (04). MCP calls go directly from the node to the approved server. Active health checks (08) are planned. The console currently derives provider health from usage records.">Il nodo controlla i contenuti con i guardrail (04) e inoltra le chiamate MCP direttamente al server autorizzato. Le sonde attive (08) sono previste. Oggi la console ricava la salute dei provider dai consumi.</p></div></div>
 <div class="source"><a data-file="docs/architecture/overview.md" data-en="Original diagram (Italian) ↗">Schema originale ↗</a><a data-file="docs/architecture/components.md" data-en="All 16 components (Italian) ↗">I 16 componenti ↗</a><a data-file="docs/adr/0001-piano-dati-ibrido-bifrost.md" data-en="Why Bifrost (Italian) ↗">Perché Bifrost ↗</a></div>
 </div>
-</section><section id="features" class="pale"><div class="wrap"><div class="kicker"><i data-i="server"></i><span  data-en="Infrastructure">Infrastruttura</span></div><h2  data-en="Core features">Funzionalità fondamentali</h2><a class="guideLink" href="#consumi" data-en="Explore the usage dashboard ↓">Esplora il pannello Consumi ↓</a><div class="fund"><div><h3><i data-i="code"></i><span  data-en="APIs and models">API e modelli</span></h3><ul><li  data-en="Chat Completions, Responses, Messages">Chat Completions, Responses, Messages</li><li  data-en="Embeddings and model catalog">Embedding e catalogo modelli</li><li  data-en="Local models and cloud providers">Modelli locali e provider cloud</li><li  data-en="Streaming and tool calls">Streaming e chiamate a strumenti</li><li><a href="#mcp" data-en="MCP servers and project catalogs">Server MCP e cataloghi per progetto</a></li><li  data-en="Deployment priority and fallback">Priorità e fallback tra deployment</li><li><a href="#reasoning" data-en="Visible reasoning in streams">Reasoning visibile anche in streaming</a></li></ul></div><div><h3><i data-i="lock"></i><span  data-en="Access and cost">Accessi e costi</span></h3><ul><li  data-en="Organizations, projects and API keys">Organizzazioni, progetti e chiavi API</li><li  data-en="OIDC sign-in, roles and audit">Login OIDC, ruoli e audit</li><li  data-en="Per-destination Cedar policies">Policy Cedar per destinazione</li><li  data-en="Hierarchical budgets, quotas and rate limits">Budget, quote e limiti a cascata</li><li  data-en="Price lists and usage ledger">Listini e registro dei consumi</li><li><a href="#guardrails" data-en="Request and response guardrails">Guardrail su richieste e risposte</a></li></ul></div><div><h3><i data-i="server"></i><span  data-en="Operations and reliability">Gestione e affidabilità</span></h3><ul><li  data-en="Bilingual web console with chat">Console web bilingue con chat</li><li><a href="#ricevute" data-en="Offline verification of signed receipts">Ricevute firmate verificabili offline</a></li><li><a href="#osservabilita" data-en="Jaeger traces and Prometheus metrics">Tracce Jaeger e metriche Prometheus</a></li><li  data-en="Multiple nodes and signed configuration">Più nodi e configurazione firmata</li><li  data-en="Zero-downtime upgrades">Aggiornamenti senza fermare il traffico</li><li  data-en="Install, back up and restore with lgw">Installazione, backup e ripristino con lgw</li></ul></div></div></div></section><section id="consumi" class="wrap usage-gallery">
+</section><section id="features" class="pale"><div class="wrap"><div class="kicker"><i data-i="server"></i><span  data-en="Infrastructure">Infrastruttura</span></div><h2  data-en="Core features">Funzionalità fondamentali</h2><a class="guideLink" href="#consumi" data-en="Explore the usage dashboard ↓">Esplora il pannello Consumi ↓</a><div class="fund"><div><h3><i data-i="code"></i><span  data-en="APIs and models">API e modelli</span></h3><ul><li  data-en="Chat Completions, Responses, Messages">Chat Completions, Responses, Messages</li><li  data-en="Embeddings and model catalog">Embedding e catalogo modelli</li><li  data-en="Local models and cloud providers">Modelli locali e provider cloud</li><li><a href="#coding" data-en="Five coding CLI launchers">Lanciatori per cinque CLI di sviluppo</a></li><li  data-en="Streaming and tool calls">Streaming e chiamate a strumenti</li><li><a href="#mcp" data-en="MCP servers and project catalogs">Server MCP e cataloghi per progetto</a></li><li  data-en="Deployment priority and fallback">Priorità e fallback tra deployment</li><li><a href="#reasoning" data-en="Visible reasoning in streams">Reasoning visibile anche in streaming</a></li></ul></div><div><h3><i data-i="lock"></i><span  data-en="Access and cost">Accessi e costi</span></h3><ul><li  data-en="Organizations, projects and API keys">Organizzazioni, progetti e chiavi API</li><li  data-en="OIDC sign-in, roles and audit">Login OIDC, ruoli e audit</li><li  data-en="Per-destination Cedar policies">Policy Cedar per destinazione</li><li  data-en="Hierarchical budgets, quotas and rate limits">Budget, quote e limiti a cascata</li><li  data-en="Price lists and usage ledger">Listini e registro dei consumi</li><li><a href="#guardrails" data-en="Request and response guardrails">Guardrail su richieste e risposte</a></li></ul></div><div><h3><i data-i="server"></i><span  data-en="Operations and reliability">Gestione e affidabilità</span></h3><ul><li  data-en="Bilingual web console with chat">Console web bilingue con chat</li><li><a href="#ricevute" data-en="Offline verification of signed receipts">Ricevute firmate verificabili offline</a></li><li><a href="#osservabilita" data-en="Jaeger traces and Prometheus metrics">Tracce Jaeger e metriche Prometheus</a></li><li><a href="#versioni" data-en="Compare, export JSON and roll back">Confronto, export JSON e ripristino</a></li><li  data-en="Multiple nodes and signed configuration">Più nodi e configurazione firmata</li><li  data-en="Zero-downtime upgrades">Aggiornamenti senza fermare il traffico</li><li  data-en="Install, back up and restore with lgw">Installazione, backup e ripristino con lgw</li></ul></div></div></div></section><section id="consumi" class="wrap usage-gallery">
   <div class="kicker"><i data-i="pulse"></i><span data-en="Web console">Console web</span></div>
 
   <h2 id="console-title" data-en="Inside the console">Dentro la console</h2>
@@ -1040,12 +1119,12 @@ lgw-local otel status</code></pre>
  </div>
 </section>
 <section id="coding" class="wrap coding">
-<div class="kicker"><i data-i="terminal"></i><span data-en="Use cases · Development">Casi d’uso · Sviluppo</span></div>
+<div class="kicker"><i data-i="terminal"></i><span data-en="Coding tools · v0.18.0 / v0.18.1">Strumenti di sviluppo · v0.18.0 / v0.18.1</span></div>
 <h2 data-en="AI as a coding assistant">L’IA come assistente di sviluppo</h2>
-<p class="subtitle" data-en="Ask your usual coding tool to explore a repository, check a change or write a test. The gateway routes the request and tracks usage against your project budget.">Chiedi al tuo assistente di esplorare un repository, rivedere una modifica o scrivere un test. Il gateway instrada la richiesta e conteggia i consumi nel budget del progetto.</p>
+<p class="subtitle" data-en="Use a launcher such as codex-gw to start your coding assistant. Pick a model from the gateway catalog in the CLI menu. The gateway applies project rules and tracks usage against the budget.">Avvia il tuo assistente con un comando come codex-gw. Nel menu della CLI scegli un modello dal catalogo del gateway. Il gateway applica le regole del progetto e conteggia i consumi nel budget.</p>
 <div class="workbench">
 <div class="codingText">
-<div class="switcher" role="group" aria-label="CLI"><button data-cli="0" aria-pressed="true">OpenCode</button><button data-cli="1" aria-pressed="false">Claude Code</button><button data-cli="2" aria-pressed="false">Aider</button></div>
+<div class="switcher" role="group" aria-label="CLI"><button data-cli="0" aria-pressed="true">OpenCode</button><button data-cli="1" aria-pressed="false">Claude Code</button><button data-cli="2" aria-pressed="false">Aider</button><button data-cli="3">Codex</button><button data-cli="4">Pi</button></div>
 <div aria-live="polite"><h3 id="cliTitle"></h3><p id="cliBody"></p></div>
 <a class="guideLink" data-file="docs/install/cli.md"><i data-i="book"></i><span data-en="CLI setup guide (Italian)">Guida alla configurazione delle CLI</span></a>
 </div>
@@ -1055,6 +1134,16 @@ lgw-local otel status</code></pre>
 <span data-en="Example in a Java project">Esempio in un progetto Java</span><pre id="example"></pre></div>
 </div>
 </div>
+<details class="otel-guide">
+ <summary><i data-i="terminal"></i><span data-en="Upgrading from -lgw to -gw · v0.18.0">Passaggio da -lgw a -gw · v0.18.0</span></summary>
+ <div><p data-en="Run lgw client again for each CLI. It replaces the old launcher, so update scripts that still use the old name. Run it again when the model catalog changes. For an installation managed by lgw-local, use lgw-local clients.">Riesegui lgw client per ogni CLI. Il comando sostituisce il vecchio lanciatore, quindi aggiorna gli script che usano il nome precedente. Ripetilo quando cambia il catalogo dei modelli. Se gestisci l’installazione con lgw-local, usa lgw-local clients.</p>
+ <a class="guideLink" data-file="docs/adr/0065-una-famiglia-di-lanciatori-con-i-modelli-del-gateway.md" data-en="How launchers work (Italian) ↗">Come funzionano i lanciatori ↗</a></div>
+</details>
+<details class="otel-guide">
+ <summary><i data-i="shield"></i><span data-en="OpenCode 2 and the desktop app · v0.18.1">OpenCode 2 e l’app desktop · v0.18.1</span></summary>
+ <div><p data-en="With OpenCode 2, opencode-gw uses --standalone so the CLI keeps using the gateway even when the desktop service is running. It pauses for review if the project has its own opencode.json or .opencode/ directory. Configure the desktop app separately.">Con OpenCode 2, opencode-gw usa --standalone per restare sul gateway anche quando è attivo il servizio dell’app desktop. Il lanciatore si ferma se trova un file opencode.json o una cartella .opencode/ del progetto, così puoi controllarne il contenuto. L’app desktop si configura a parte.</p>
+ <a class="guideLink" data-file="docs/install/cli.md#lapp-desktop-di-opencode" data-en="Set up the desktop app (Italian) ↗">Configura l’app desktop ↗</a></div>
+</details>
 <p class="prereq" data-en="These examples assume lgw and the CLI are installed, a gateway key is stored in the indicated file and a tool-capable model is available. Replace the sample URL with your gateway address. Your existing CLI configuration stays intact.">Gli esempi richiedono lgw e la CLI installati, una chiave del gateway nel file indicato e un modello che supporti gli strumenti. Sostituisci l’URL di esempio con quello del tuo gateway. La configurazione abituale della CLI resta intatta.</p>
 <a class="guideLink" href="#architecture" data-jump="0"><i data-i="route"></i><span data-en="View CLI architecture">Flusso dalla CLI</span></a>
 </section>
@@ -1120,7 +1209,8 @@ lgw-local otel status</code></pre>
 <a data-file="docs/applications.md"><i data-i="code"></i><h3 data-en="Test your app">Verifica la tua app</h3><p data-en="Check receipts and run confinement tests in your CI.">Leggi le ricevute e prova il confinamento nella tua CI.</p></a>
 </div>
 <div class="resources"><a href="#consumi" data-en="Usage dashboard">Pannello Consumi</a><a href="#osservabilita" data-en="Traces and metrics">Tracce e metriche</a><a href="#features" data-en="Gateway features">Funzionalità del gateway</a>
-<a href="https://github.com/MichelePolo/LLMEnterpriseGateway/releases/tag/v0.17.0" data-en="What’s new in v0.17.0">Novità della v0.17.0</a>
+<a href="https://github.com/MichelePolo/LLMEnterpriseGateway/releases/tag/v0.19.0" data-en="What’s new in v0.19.0">Novità della v0.19.0</a>
+<a href="#versioni" data-en="Configuration versions">Versioni della configurazione</a>
 <a data-file="docs/spec/mcp.md" data-en="MCP gateway">Gateway MCP</a><a href="#reasoning" data-en="Visible reasoning">Reasoning visibile</a>
 <a data-file="docs/README.md" data-en="Documentation">Documentazione</a>
 <a data-file="docs/architecture/overview.md" data-en="Architecture">Architettura</a>
@@ -1154,6 +1244,7 @@ home:'<path d="m3 10 9-8 9 8v11h-6v-8H9v8H3Z"/>',
 volume:'<path d="M2 9h4l6-5v16l-6-5H2Zm14 0q3 3 0 6m3-9q6 6 0 12"/>',
 bulb:'<path d="M9 18c0-4-4-4-4-9a7 7 0 1 1 14 0c0 5-4 5-4 9ZM10 22h4"/>',
 power:'<path d="M12 2v10M6 5a9 9 0 1 0 12 0"/>',
+history:'<path d="M3 4v6h6M3.3 10a9 9 0 1 1 1.4 7M12 7v5l3 2"/>',
 terminal:'<rect x="2" y="4" width="20" height="16" rx="2"/><path d="m6 9 3 3-3 3m6 0h5"/>'};
 all('[data-i]').forEach(n=>n.innerHTML='<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">'+symbols[n.dataset.i]+'</svg>');
 all('[data-file]').forEach(n=>n.href='https://github.com/MichelePolo/LLMEnterpriseGateway/blob/main/'+n.dataset.file);
@@ -1191,9 +1282,11 @@ function routeMap(){
 all('[data-path],[data-jump]').forEach(b=>b.onclick=()=>{path=+(b.dataset.path??b.dataset.jump);routeMap()});
 function showCli(){
  const data=[
- ['OpenCode','opencode','opencode-lgw run',t('Orientarsi in un repository','Explore a repository'),t('Chiedi a OpenCode di ricostruire il percorso di una richiesta HTTP. La CLI legge i file del progetto e passa il contesto al modello tramite il gateway.','Ask OpenCode to trace an HTTP request. The CLI reads project files and sends context to the model through the gateway.'),t('Segui POST /ordini dal controller al repository. Elenca classi e metodi senza modificare i file.','Trace POST /orders from controller to repository. List classes and methods without editing files.')],
- ['Claude Code','claude-code','claude-lgw -p',t('Rivedere una modifica','Review a change'),t('Usa Claude Code per esaminare una modifica prima della revisione. Il gateway riceve le richieste nel formato Messages e applica le regole del progetto.','Use Claude Code to inspect a diff before review. The gateway accepts Messages requests and applies project rules.'),t('Analizza il diff di questo consumer Kafka. In quali casi un errore può causare un doppio invio?','Review the Kafka consumer diff. Which failure cases could cause a duplicate send?')],
- ['Aider','aider','aider-lgw --message',t('Scrivere un test mirato','Write a focused test'),t('Indica ad Aider il file di test su cui lavorare. Il modello propone il codice attraverso il gateway. Controlla la modifica in Git ed esegui i test in locale.','Point Aider at the test file. The model suggests code through the gateway. Review the change in Git and run the tests locally.'),t('Aggiungi un test JUnit 5 per il rifiuto di un ordine senza righe.','Add a JUnit 5 test for rejecting an order with no line items.')]
+ ['OpenCode','opencode','opencode-gw run',t('Orientarsi in un repository','Explore a repository'),t('Chiedi a OpenCode di ricostruire il percorso di una richiesta HTTP. La CLI legge i file del progetto e passa il contesto al modello tramite il gateway.','Ask OpenCode to trace an HTTP request. The CLI reads project files and sends context to the model through the gateway.'),t('Segui POST /ordini dal controller al repository. Elenca classi e metodi senza modificare i file.','Trace POST /orders from controller to repository. List classes and methods without editing files.')],
+ ['Claude Code','claude-code','claude-gw -p',t('Rivedere una modifica','Review a change'),t('Usa Claude Code per esaminare una modifica prima della revisione. Il gateway riceve le richieste nel formato Messages e applica le regole del progetto.','Use Claude Code to inspect a diff before review. The gateway accepts Messages requests and applies project rules.'),t('Analizza il diff di questo consumer Kafka. In quali casi un errore può causare un doppio invio?','Review the Kafka consumer diff. Which failure cases could cause a duplicate send?')],
+ ['Aider','aider','aider-gw --message',t('Scrivere un test mirato','Write a focused test'),t('Indica ad Aider il file di test su cui lavorare. Il modello propone il codice attraverso il gateway. Controlla la modifica in Git ed esegui i test in locale.','Point Aider at the test file. The model suggests code through the gateway. Review the change in Git and run the tests locally.'),t('Aggiungi un test JUnit 5 per il rifiuto di un ordine senza righe.','Add a JUnit 5 test for rejecting an order with no line items.')],
+ ['Codex','codex','codex-gw exec',t('Verificare la gestione degli errori','Check error handling'),t('Chiedi a Codex di individuare le eccezioni che sfuggono ai test. Il lanciatore usa un CODEX_HOME separato. Il modello scelto qui non cambia quello del tuo profilo abituale.','Ask Codex to find exceptions your tests miss. The launcher uses a separate CODEX_HOME, so changing models here leaves your usual profile untouched.'),t('Quali eccezioni di OrderService non sono coperte dai test? Indica file e metodi.','Which OrderService exceptions lack test coverage? List files and methods.')],
+ ['Pi','pi','pi-gw -p',t('Documentare una API','Document an API'),t('Usa Pi per confrontare il contratto OpenAPI con il controller. Scegli un modello dal catalogo del gateway e verifica il risultato prima di modificare la documentazione.','Use Pi to compare the OpenAPI contract with the controller. Choose a gateway model and check the result before updating the documentation.'),t('Confronta OrderController con OpenAPI. Quali codici HTTP mancano nel contratto?','Compare OrderController with OpenAPI. Which HTTP status codes are missing from the contract?')]
  ][cli];
  all('[data-cli]').forEach(n=>n.setAttribute('aria-pressed',String(+n.dataset.cli===cli)));
  set('#cliName',data[0]);set('#cliTitle',data[3]);set('#cliBody',data[4]);
@@ -1229,6 +1322,43 @@ all('[data-chef]').forEach(b=>b.onclick=()=>{chef=+b.dataset.chef;showMeal()});
 $('#readPlan').onclick=()=>{planOpen=!planOpen;showMeal()};
 
 
+// The demo is self-contained. No calls to the Admin API.
+let revision=57, versionStep=0;
+function renderVersions(){
+ const done=versionStep===2, plan=versionStep===1, warning=revision===56;
+ const reviewed=$('#reviewed');
+ all('[data-revision]').forEach(b=>{
+   b.setAttribute('aria-pressed',String(+b.dataset.revision===revision));
+   b.disabled=done;
+ });
+ set('#active-version',t('Attiva ','Active ')+(done?'#59':'#58'));
+ set('#version-target',done?t('Versione di origine','Source version'):t('Scegli una versione precedente','Choose an earlier version'));
+ set('#version-after',done?'#59':'#'+revision);
+ set('#iban-mode',warning?t('Segnala','Flag'):t('Blocca','Block'));
+ $('.version-report').classList.toggle('caution',warning&&!done);
+ set('#plan-heading',done?t('Creata la versione #59','Version #59 created'):plan?t('Piano di ripristino','Rollback plan'):t('Confronto con la versione attiva','Comparison with the active version'));
+ const report=done
+   ? t('La cronologia conserva la #58. Il piano di controllo invia ai nodi un nuovo snapshot firmato.','Version #58 stays in the history. The control plane sends a new signed snapshot to the nodes.')
+   : plan
+     ? warning?t('La rotta torna locale, ma la regola si limita a segnalare gli IBAN. Scegli la #57 per mantenere il blocco.','Routing returns to local only, but the rule only flags IBANs. Choose #57 to keep blocking them.')
+              :t('Se il modello locale non risponde, la richiesta si ferma. La regola continua a bloccare gli IBAN.','If the local model times out, the request stops. The rule continues to block IBANs.')
+     : warning?t('La #56 cambia anche una protezione. Confronta la regola IBAN con quella della #57.','Version #56 also changes a safeguard. Compare its IBAN rule with the one in #57.')
+              :t('La #58 ha aggiunto un ripiego sul cloud. La #57 usa solo il modello locale.','Version #58 added a cloud fallback. Version #57 uses only the local model.');
+ set('#plan-body',report);
+ $('#approval').hidden=!plan;
+ $('#version-action').disabled=plan&&!reviewed.checked;
+ set('#version-action',done?t('Ricomincia','Start over'):plan?t('Simula il ripristino','Simulate rollback'):t('Mostra il piano','Preview rollback plan'));
+}
+all('[data-revision]').forEach(b=>b.onclick=()=>{
+ revision=+b.dataset.revision;versionStep=0;$('#reviewed').checked=false;renderVersions();
+});
+$('#reviewed').onchange=renderVersions;
+$('#version-action').onclick=()=>{
+ versionStep=(versionStep+1)%3;
+ if(!versionStep)revision=57;
+ $('#reviewed').checked=false;renderVersions();
+ if(versionStep===1)$('#reviewed').focus({preventScroll:true});
+};
 let selectedReason=0, selectedServer='exa', selectedRule='local';
 const servers={
  exa:[['web_search_exa'],5,'Cerca sul web tramite Exa. Gli altri cinque elementi attendono approvazione.','Search the web through Exa. Five more items are awaiting approval.'],
@@ -1361,7 +1491,7 @@ function lang(){
  words.forEach(n=>n.textContent=t(n.dataset.it,n.dataset.en));
  $('#lang').title=t('Switch to English','Passa all’italiano');
  $('#lang').setAttribute('aria-label',$('#lang').title);
- renderReason();renderRule();renderServer();
+ renderVersions();renderReason();renderRule();renderServer();
  applyTheme(document.documentElement.dataset.theme==='dark');routeMap();showCli();showMeal();render();chat();
 }
 $('#lang').onclick=()=>{english=!english;try{localStorage.setItem('lgw-lang',english?'en':'it')}catch{}lang()};
