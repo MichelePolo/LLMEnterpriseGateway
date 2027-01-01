@@ -3,6 +3,7 @@ import {
   Boxes,
   Building2,
   ChartColumn,
+  History,
   KeyRound,
   LayoutDashboard,
   MessagesSquare,
@@ -30,6 +31,7 @@ export type NavKey =
   | 'policies'
   | 'usage'
   | 'observability'
+  | 'versions'
   | 'audit'
   | 'settings'
 
@@ -69,6 +71,7 @@ export const NAV_SECTIONS: { key: 'gateway' | 'governance'; items: NavItem[] }[]
       { key: 'organizations', path: '/organizations', icon: Building2 },
       { key: 'access', path: '/access', icon: Users, requires: 'orgAdmin' },
       { key: 'policies', path: '/policies', icon: ShieldCheck, requires: 'orgAdmin' },
+      { key: 'versions', path: '/versions', icon: History, requires: 'orgAdmin' },
       { key: 'audit', path: '/audit', icon: ScrollText, requires: 'auditor' },
       { key: 'settings', path: '/settings', icon: Settings, requires: 'installation' },
     ],

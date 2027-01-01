@@ -10,7 +10,7 @@ import { QueryState } from '@/components/app/query-state'
 import { StatCard } from '@/components/app/stat-card'
 import { StatusBadge } from '@/components/app/status-badge'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { useFormat } from '@/lib/format'
 import { useResourceName } from '@/lib/resources'
@@ -32,6 +32,7 @@ export function OverviewPage() {
 
 function OrganizationOverview({ orgId }: { orgId: string }) {
   const { t } = useTranslation()
+  const { isOrgAdmin } = useOrganization()
   const fmt = useFormat()
   const resourceName = useResourceName()
   const providers = useProviders(orgId)
@@ -117,6 +118,13 @@ function OrganizationOverview({ orgId }: { orgId: string }) {
         <CardHeader>
           <CardTitle>{t('overview.versions.title')}</CardTitle>
           <CardDescription>{t('overview.versions.description')}</CardDescription>
+          {isOrgAdmin && (
+            <CardAction>
+              <Button asChild variant="outline" size="sm">
+                <Link to="/versions">{t('overview.versions.all')}</Link>
+              </Button>
+            </CardAction>
+          )}
         </CardHeader>
         <CardContent>
           <QueryState query={versions}>

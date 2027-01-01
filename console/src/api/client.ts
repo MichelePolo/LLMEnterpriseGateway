@@ -102,6 +102,16 @@ export function etagOf(response: Response): string {
   return response.headers.get('ETag') ?? '*'
 }
 
+/**
+ * The reason of a change as `x-gateway-change-reason`. A header holds bytes, and `fetch`
+ * takes one character per byte: the text goes as its UTF-8 bytes.
+ */
+export function reasonHeader(reason: string): { 'x-gateway-change-reason'?: string } {
+  const text = reason.trim()
+  if (!text) return {}
+  return { 'x-gateway-change-reason': String.fromCharCode(...new TextEncoder().encode(text)) }
+}
+
 /** Configuration version created by a write (`x-gateway-config-version`). */
 export function configVersionOf(response: Response): number | null {
   const v = response.headers.get('x-gateway-config-version')

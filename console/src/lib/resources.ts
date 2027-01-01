@@ -10,12 +10,20 @@ export const RESOURCE_TYPES = [
   'logical_model',
   'mcp_server',
   'access_policy',
+  'limits',
+  'logging_policy',
+  'guardrails',
+  'price_list',
+  'identity_provider',
+  'config_version',
   'membership',
+  'invitation',
   'access_token',
   'node',
   'receipt_key',
   'installation',
   'user',
+  'session',
 ] as const
 type ResourceType = (typeof RESOURCE_TYPES)[number]
 

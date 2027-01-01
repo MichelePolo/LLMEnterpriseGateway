@@ -57,6 +57,12 @@ export const KNOWN_CODES = [
   'mcp_server_changed',
   'credential_header_not_allowed',
   'chat_disabled',
+  'policy_name_taken',
+  'currency_changed',
+  'unknown_provider',
+  'version_without_content',
+  'nothing_to_roll_back',
+  'rollback_refused',
   'internal_error',
 ] as const
 export type KnownCode = (typeof KNOWN_CODES)[number]
@@ -75,4 +81,10 @@ export function useProblemMessage() {
     }
     return t('problem.code.internal_error')
   }
+}
+
+/** The message of a stable `code` found outside an error, such as in a rollback plan. */
+export function useCodeMessage() {
+  const { t } = useTranslation()
+  return (code: string, detail: string): string => (isKnown(code) ? t(`problem.code.${code}`) : detail)
 }

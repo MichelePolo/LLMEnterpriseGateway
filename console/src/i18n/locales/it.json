@@ -21,7 +21,8 @@
     "usage": "Consumi",
     "audit": "Audit",
     "settings": "Installazione",
-    "mcpServers": "Server MCP"
+    "mcpServers": "Server MCP",
+    "versions": "Versioni"
   },
   "theme": {
     "label": "Tema",
@@ -181,7 +182,8 @@
       "when": "Quando",
       "author": "Autore",
       "changes": "Modifiche",
-      "change": "{{action}} {{type}}"
+      "change": "{{action}} {{type}}",
+      "all": "Tutte le versioni"
     },
     "usageLater": "Consumi e spesa arrivano con il ledger dei consumi (fase 6.4)."
   },
@@ -1001,7 +1003,13 @@
       "mcp_element_not_approvable": "Un elemento non si può approvare: non c'è più o la sua definizione ha un problema.",
       "mcp_catalog_too_large": "Troppi elementi approvati: al massimo 200 per server e 512 KiB di definizioni.",
       "mcp_server_changed": "Indirizzo o credenziale sono cambiati durante la lettura. Leggi di nuovo il catalogo.",
-      "credential_header_not_allowed": "Questo header è riservato al protocollo o al trasporto: scegline un altro."
+      "credential_header_not_allowed": "Questo header è riservato al protocollo o al trasporto: scegline un altro.",
+      "policy_name_taken": "Esiste già una policy con questo nome.",
+      "currency_changed": "La valuta dell'organizzazione è cambiata: i budget di allora sarebbero in un'altra valuta.",
+      "unknown_provider": "Il provider del deployment non esiste più.",
+      "version_without_content": "Di questa versione non è stato conservato il contenuto: è nata prima che il gateway lo salvasse.",
+      "nothing_to_roll_back": "La configurazione è già come la lascerebbe questa versione: non c'è niente da cambiare.",
+      "rollback_refused": "Non è cambiato niente: alcune risorse di quella versione non passano i controlli di oggi."
     }
   },
   "placeholder": {
@@ -1030,7 +1038,12 @@
     "invitation": "invito",
     "session": "sessione",
     "access_policy": "policy di accesso",
-    "mcp_server": "server MCP"
+    "mcp_server": "server MCP",
+    "limits": "limiti",
+    "logging_policy": "politica di logging",
+    "guardrails": "guardrail",
+    "price_list": "listino",
+    "config_version": "versione della configurazione"
   },
   "access": {
     "description": "Chi entra nella console dell'organizzazione e con quali ruoli: identity provider, membri e inviti.",
@@ -1950,6 +1963,78 @@
       "errors": "Errori",
       "denied": "Rifiutate",
       "duration": "Durata media"
+    }
+  },
+  "versions": {
+    "description": "Ogni salvataggio crea una versione della configurazione dell'organizzazione. Qui vedi che cosa è cambiato e puoi tornare a una versione precedente.",
+    "adminOnly": {
+      "title": "Riservato agli amministratori",
+      "description": "Le versioni si vedono e si ripristinano solo con il ruolo di amministratore dell'organizzazione."
+    },
+    "empty": "Nessuna versione ancora.",
+    "emptyDescription": "La prima nasce con il primo salvataggio.",
+    "before": "prima",
+    "after": "dopo",
+    "current": "Attuale",
+    "rolledBackFrom": "Ritorno alla versione {{version}}",
+    "noContent": "Solo in elenco",
+    "noContentHint": "Nata prima che il gateway conservasse il contenuto: non si può confrontare, scaricare né ripristinare.",
+    "comparePrevious": "Che cosa è cambiato",
+    "comparePreviousFor": "Che cosa è cambiato nella versione {{version}}",
+    "download": "Scarica in JSON",
+    "downloadFor": "Scarica la versione {{version}} in JSON",
+    "compare": {
+      "title": "Confronta due versioni",
+      "description": "Le righe con − c'erano nella prima, quelle con + ci sono nella seconda.",
+      "from": "Dalla versione",
+      "to": "Alla versione",
+      "choose": "Scegli…",
+      "result": "Differenze dalla versione {{from}} alla {{to}}",
+      "same": "Nessuna differenza: le due versioni dicono la stessa cosa.",
+      "count_one": "{{count}} risorsa cambiata dalla versione {{from}} alla {{to}}.",
+      "count_other": "{{count}} risorse cambiate dalla versione {{from}} alla {{to}}.",
+      "keys": "Le chiavi API e i membri non fanno parte del documento: i loro cambiamenti sono nell'audit. Di una credenziale si sa solo se c'è."
+    },
+    "rollback": {
+      "link": "Torna a questa versione",
+      "linkFor": "Torna alla versione {{version}}",
+      "title": "Tornare alla versione {{version}}?",
+      "description": "Questo è il piano: non è ancora cambiato niente. Il ritorno crea una versione nuova e si può annullare tornando a quella di adesso.",
+      "done": "Tornato alla versione {{version}}",
+      "problems": "Non si può tornare a questa versione: questi problemi lo impediscono.",
+      "nothing": "Non c'è niente da cambiare",
+      "nothingHint": "La configurazione è già come la lascerebbe questa versione.",
+      "protections": "Cambiano le protezioni",
+      "protectionsHint": "Policy, guardrail, limiti, logging e progetti di un modello. Una protezione aggiunta dopo quella versione viene tolta.",
+      "consequences": "Da sistemare dopo",
+      "consequencesHint": "Il ritorno spegne qualcosa o lo lascia senza credenziale o senza destinazione.",
+      "turnedOff": "Spento",
+      "detached": "Senza credenziale",
+      "unroutable": "Senza destinazione",
+      "reason": {
+        "created_later": "Nato dopo quella versione: resta, ma spento.",
+        "destination_changed": "Cambia destinazione: resta spento finché non inserisci la credenziale.",
+        "recreated": "Era stato eliminato: torna, ma spento."
+      },
+      "detachedHint": "La credenziale di adesso era per un'altra destinazione e viene tolta.",
+      "unroutableHint": "Le richieste a questo modello falliranno finché non riaccendi una destinazione.",
+      "changes": "Che cosa cambia",
+      "changesHint": "Provider, deployment, modelli e server MCP.",
+      "notRestored": "Che cosa resta diverso",
+      "notRestoredHint": "Gli accessi e poco altro non tornano indietro: un accesso chiuso resta chiuso. Se il guasto è qui, correggilo a mano. − è il valore che resta, + quello della versione {{version}}.",
+      "stays": "resta così",
+      "inVersion": "nella versione {{version}}",
+      "keys": "Chiavi cambiate da allora",
+      "keysHint": "Il ritorno non tocca le chiavi. Queste sono cambiate dopo la versione {{version}}: il dettaglio è nell'audit.",
+      "keyVersion": "ultima modifica nella versione {{version}}",
+      "keysMore_one": "e un'altra",
+      "keysMore_other": "e altre {{count}}",
+      "confirm": "Conferma",
+      "reasonLabel": "Motivo",
+      "reasonHint": "Resta nella cronologia delle versioni e nell'audit.",
+      "read_one": "Ho visto che cambia una protezione",
+      "read_other": "Ho visto che cambiano {{count}} protezioni",
+      "submit": "Torna alla versione {{version}}"
     }
   }
 }
