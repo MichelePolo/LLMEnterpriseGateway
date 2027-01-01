@@ -309,8 +309,9 @@ modelli). In tutte e tre le CLI il menu mostra i modelli del gateway e non quell
   esempio un proxy HTTP, e i comandi della configurazione del progetto (`lint-cmd`), che
   Aider esegue senza chiedere: Aider si fida del progetto. Per questo il lanciatore si
   ferma davanti a un `.aider.conf.yml` o un `.aider.model.settings.yml` del progetto,
-  salvo `LGW_AIDER_TRUST_PROJECT=1` ([lgw.md](spec/lgw.md#aider-e-i-progetti)). Non si
-  ferma davanti ai `.env`, per scelta: restano il rischio che la specifica descrive.
+  salvo `LGW_AIDER_TRUST_PROJECT=1` ([lgw.md](spec/lgw.md#aider-e-i-progetti)). Dal
+  2027-01-01 si ferma anche davanti a un `.env` che imposta variabili capaci di fare lo stesso;
+  gli altri `.env` passano, e resta il rischio che la specifica descrive.
 - `analytics-disable` di Aider scrive il rifiuto per sempre in `~/.aider/analytics.json`,
   e cambia anche l'`aider` di tutti i giorni della persona. Ora il file di Aider dice
   `analytics: false`, che vale per la sola sessione.

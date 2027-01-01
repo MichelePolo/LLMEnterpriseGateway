@@ -76,9 +76,10 @@ secondo piano) seguono il modello di partenza:
   i nomi interni, parte con il suo elenco e lo dice. Le versioni provate sono in
   [clients.md](../clients.md).
 - `lgw` contiene le istruzioni di Codex (Apache-2.0), citate nelle note di terze parti.
-- `aider-gw` non si ferma più davanti a un `.env` del progetto, come già `lgw client`
-  ([lgw.md](../spec/lgw.md#aider-e-i-progetti)). Con un gateway sullo stesso computer, un proxy
-  messo lì non riceve più la chiave (`NO_PROXY`).
+- Il vecchio `aider-gw` si fermava davanti a qualunque `.env` del progetto, `lgw client` a nessuno.
+  Ora si ferma davanti a quelli che impostano variabili capaci di eseguire comandi o di deviare le
+  richieste ([lgw.md](../spec/lgw.md#aider-e-i-progetti)). Con un gateway sullo stesso computer
+  `NO_PROXY` tiene comunque la chiave fuori da un proxy.
 - Aggiornati: [lgw.md](../spec/lgw.md), [clients.md](../clients.md),
   [daily-use.md](../daily-use.md), la guida [cli.md](../install/cli.md), la documentazione della
   console.

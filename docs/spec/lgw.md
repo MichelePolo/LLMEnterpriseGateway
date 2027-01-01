@@ -412,17 +412,19 @@ la trova GitPython.
 Prima di leggere la chiave, `aider-gw` guarda ogni cartella dalla cartella corrente e da
 ogni argomento fino a `/`, risolti con `realpath -m`: anche un file da creare o un link
 simbolico. La home resta fuori, perché i suoi file sono della persona. Il lanciatore si
-ferma, con l'elenco su stderr e uscita `1`, in due casi:
+ferma, con l'elenco su stderr e uscita `1`, in tre casi:
 - trova uno dei due file;
+- trova un `.env` che imposta una variabile capace di fare lo stesso: `AIDER_*`, `LITELLM_*`,
+  un proxy, un certificato (`SSL_*`, `*_CA_BUNDLE`), o ciò che git, Python e la shell eseguono
+  o caricano (`GIT_*`, `LD_*`, `PYTHON*`, `PATH`, `EDITOR`...);
 - incontra una cartella git (`refs/` e `HEAD`), il cui `core.worktree` può indicare
   qualunque cartella.
 
 Con `LGW_AIDER_TRUST_PROJECT=1` la persona dice che si fida del progetto, e il lanciatore
-parte. I `.env` non lo fermano, per scelta: sono comuni, e un blocco su di loro
-diventerebbe l'abitudine di scavalcarlo. Resta quindi un rischio. L'indirizzo è fissato in
-`gateway.env`, ma un `.env` del progetto può ancora impostare variabili `AIDER_*` (come
-`AIDER_LINT_CMD`), un proxy (non verso un gateway su questo computer) o variabili lette dai programmi che Aider avvia (`GIT_*`,
-`LD_PRELOAD`). Su un progetto che non conosce, la persona guarda anche il suo `.env`.
+parte. Gli altri `.env` non lo fermano, per scelta: sono comuni, e un blocco su tutti
+diventerebbe l'abitudine di scavalcarlo. Resta un rischio: una variabile fuori da quell'elenco
+che uno dei programmi avviati da Aider legge. Su un progetto che non conosce, la persona guarda
+anche il suo `.env`.
 Senza un `realpath` che conosca `-m` (coreutils) il lanciatore non parte, salvo con la
 stessa variabile.
 

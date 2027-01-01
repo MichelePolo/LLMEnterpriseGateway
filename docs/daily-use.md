@@ -159,8 +159,8 @@ i termini d'uso lo vietano.
 
 `aider-gw` si ferma davanti a un progetto con una sua configurazione di Aider
 ([perché](spec/lgw.md#aider-e-i-progetti)); se il progetto è fidato, si avvia con
-`LGW_AIDER_TRUST_PROJECT=1 aider-gw`. Un `.env` del progetto invece non lo ferma: su un progetto
-che non conosci, guardalo prima.
+`LGW_AIDER_TRUST_PROJECT=1 aider-gw`. Un `.env` del progetto lo ferma solo se
+imposta variabili pericolose, come un proxy o `AIDER_LINT_CMD`.
 
 Claude Code e Codex lavorano anche su modelli di altre famiglie: il gateway traduce Messages
 ([regole](spec/canonical-mappings.md#messages-servito-da-unaltra-famiglia)) e Responses

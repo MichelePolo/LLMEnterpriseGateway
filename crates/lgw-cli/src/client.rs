@@ -539,6 +539,7 @@ fn aider_env(kind: ClientKind, url: &str) -> String {
         .as_ref()
         .and_then(Url::host_str)
     {
+        let host = host.trim_matches(['[', ']']);
         text.push_str(&format!("NO_PROXY=\"{host}\"\nno_proxy=\"{host}\"\n"));
     }
     text.push_str("USE_LITELLM_PROXY=\"false\"\n");
@@ -552,6 +553,10 @@ const AIDER_PROJECT_CHECK: &str = r#"# Aider reads .aider.conf.yml and .aider.mo
 # the environment (lint-cmd) or send the requests elsewhere (set-env, model_list). Every
 # folder from here and from each argument up to / is looked at, the home excepted, and a
 # git directory on the way stops too: its core.worktree can name any other folder.
+# A .env is common, and stops only when it sets a name that can do the same: an option of
+# Aider, a proxy, a certificate, or what git, Python and the shell run or load. The names
+# are looked for anywhere, not only at the start of a line: a comment stops too, a .env
+# written to hide one does not get through.
 # LGW_AIDER_TRUST_PROJECT=1 says that the person trusts the project (docs/spec/lgw.md).
 if [ "${LGW_AIDER_TRUST_PROJECT:-}" != 1 ]; then
   if ! realpath -m / >/dev/null 2>&1; then
@@ -560,6 +565,7 @@ if [ "${LGW_AIDER_TRUST_PROJECT:-}" != 1 ]; then
   fi
   home=$(cd "${HOME:-/nonexistent}" 2>/dev/null && pwd -P) || home=
   found=
+  risky='(^|[^A-Za-z0-9_])(AIDER_[A-Z0-9_]*|LITELLM_[A-Z0-9_]*|GIT_[A-Z0-9_]*|LD_[A-Z0-9_]*|DYLD_[A-Z0-9_]*|PYTHON[A-Z0-9_]*|SSL_[A-Z0-9_]*|[A-Za-z0-9_]*_[Pp][Rr][Oo][Xx][Yy]|[A-Z0-9_]*_CA_BUNDLE|BASH_ENV|ENV|SHELL|PATH|HOME|XDG_CONFIG_HOME|EDITOR|VISUAL|PAGER|BROWSER|NODE_OPTIONS)[^A-Za-z0-9_=]*='
   for arg in "$(pwd -P)" "$@"; do
     d=$(realpath -m -- "${arg#--*=}" 2>/dev/null) || continue
     case $d in /*) ;; *) continue ;; esac
@@ -571,6 +577,10 @@ if [ "${LGW_AIDER_TRUST_PROJECT:-}" != 1 ]; then
 "
           fi
         done
+        if [ -f "$d/.env" ] && LC_ALL=C grep -aqE "$risky" "$d/.env"; then
+          found="$found  $d/.env (imposta variabili che Aider o i suoi programmi usano)
+"
+        fi
         if [ -d "$d/refs" ] && { [ -f "$d/HEAD" ] || [ -L "$d/HEAD" ]; }; then
           found="$found  $d (cartella git)
 "
@@ -1600,6 +1610,8 @@ mod tests {
         let env = aider_env(ClientKind::Aider, "http://127.0.0.1:18080");
         assert!(env.contains("OPENAI_BASE_URL=\"http://127.0.0.1:18080/v1\"\n"));
         assert!(env.contains("NO_PROXY=\"127.0.0.1\"\nno_proxy=\"127.0.0.1\"\n"));
+        let env = aider_env(ClientKind::Aider, "http://[::1]:18080");
+        assert!(env.contains("\nNO_PROXY=\"::1\"\n"), "{env}");
         // A gateway elsewhere may be reachable only through the person's proxy.
         let env = aider_env(ClientKind::Aider, "https://gateway.example.com");
         assert!(!env.to_ascii_lowercase().contains("no_proxy"));
@@ -1809,6 +1821,34 @@ mod tests {
         let (ok, text) = run(&project.join("sub"), &[], true);
         assert!(ok && text.contains("started"), "{text}");
         std::fs::remove_file(&settings).unwrap();
+        // A .env stops only with a name that runs commands or takes the requests elsewhere.
+        let env_file = project.join(".env");
+        for harmless in [
+            "DATABASE_URL=postgres://x\nNODE_ENV=test\nAPI_KEY=abc\n",
+            "URL=https://example.com/?path=a&home=b\nMY_PATH=/x\n",
+        ] {
+            std::fs::write(&env_file, harmless).unwrap();
+            let (ok, text) = run(&project.join("sub"), &[], false);
+            assert!(ok && text.contains("started"), "{harmless}: {text}");
+        }
+        for risky in [
+            "A=1\nAIDER_LINT_CMD=x\n",
+            "export HTTPS_PROXY=http://x\n",
+            "all_proxy = http://x\n",
+            "Http_Proxy=http://x\n",
+            "'GIT_SSH_COMMAND'=x\n",
+            "A=1\rLD_PRELOAD=/x.so\r",
+            "SSL_CERT_FILE=/x\n",
+            "PATH=/x\n",
+        ] {
+            std::fs::write(&env_file, risky).unwrap();
+            let (ok, text) = run(&project.join("sub"), &[], false);
+            assert!(!ok && !text.contains("started"), "{risky}: {text}");
+            assert!(text.contains(&env_file.display().to_string()), "{text}");
+        }
+        let (ok, _) = run(&project.join("sub"), &[], true);
+        assert!(ok);
+        std::fs::remove_file(&env_file).unwrap();
         // In the repository of a file passed, even one still to be written.
         let other = root.join("other").join(".aider.conf.yml");
         std::fs::write(&other, "lint-cmd: x\n").unwrap();
