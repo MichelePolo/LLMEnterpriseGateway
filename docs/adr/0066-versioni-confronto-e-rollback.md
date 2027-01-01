@@ -126,7 +126,7 @@ piano del rollback, conferma con motivo, poi la propagazione ai nodi.
    chiavi.
 3. Rollback con il piano.
 4. Console, documentazione e prova del criterio di uscita della
-   [fase 10.1](../roadmap.md#fase-101-versioni-e-rollback-della-configurazione).
+   [fase 10.1](../roadmap.md#fase-101-versioni-e-rollback-della-configurazione-fatta).
 
 ## Alternative considerate
 

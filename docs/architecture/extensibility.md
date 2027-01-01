@@ -12,7 +12,7 @@ pubblico, chi lo implementa è sostituibile.
 | Autorizzazione | Policy as code in Cedar, linguaggio dichiarativo aperto ([ADR-0015](../adr/0015-cedar-motore-di-policy.md)) | Le regole sopravvivono al cambio di motore |
 | Telemetria | OpenTelemetry, convenzioni semantiche GenAI | Qualunque backend di osservabilità |
 | Eventi | CloudEvents in HTTP, dietro la SPI `EventSink` | Oggi senza broker ([ADR-0013](../adr/0013-eventi-senza-broker.md)); un broker si aggiunge come nuova implementazione, senza toccare il gateway |
-| Configurazione | JSON Schema; export/import YAML/JSON previsti nell'Admin API, non ancora nel codice | Diff, rollback, copia tra ambienti |
+| Configurazione | JSON Schema; esportazione in JSON dall'Admin API, importazione prevista e non ancora nel codice | Confronto, ritorno a una versione, copia tra ambienti |
 | Storage | SQL standard (PostgreSQL) dietro le interfacce del ledger e dei payload | Database intercambiabile; l'object storage S3-compatibile verrà se servirà |
 | Segreti | Interfaccia astratta verso secret manager | Oggi cifrati nel database con una chiave derivata dalla chiave master; Vault, KMS cloud o secret Kubernetes dopo |
 | Strumenti per agent | MCP, versione 2026-07-28 e tre precedenti ([mcp.md](../spec/mcp.md)) | Il gateway è anche gateway di strumenti |

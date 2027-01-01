@@ -17,13 +17,14 @@ lavoro esplorativo dichiarato.
 | 7. Primo rilascio | Aggiornamenti senza fermare il traffico, credenziali dall'Admin API, chat nella console, sicurezza, più nodi, pacchetto e guida d'installazione per agenti ([ADR-0030](adr/0030-installazione-eseguibile-da-un-agente.md)), misure finali, configurazione iniziale in locale con Ollama e le CLI di coding ([ADR-0052](adr/0052-configurazione-iniziale-in-locale.md)) | Un criterio per sotto-fase (sotto); il primo rilascio pubblico chiude la fase | Fatto il 2026-12-21 con la 0.5.0, il primo rilascio pubblico. Due prove di Michele, Codex nella prova con un agente (7.5) e xAI con la chiave vera (7.6), sono [rinviate](#prove-rinviate) dal 2026-12-30. Le tracce verso Bifrost sono fatte dal 2026-12-26 |
 | 8. Verificabilità | Vincoli dichiarati dall'applicazione e ricevuta di ogni richiesta ([ADR-0054](adr/0054-vincoli-della-richiesta-e-ricevuta.md)), prova di confinamento con `lgw confine` ([ADR-0055](adr/0055-prova-di-confinamento.md)), prove di capacità, operazioni da agente, inoltro dei campi sconosciuti | Un criterio per sotto-fase (sotto); un'applicazione reale usa vincoli e ricevute e passa la prova di confinamento nella sua CI | Fatto il 2026-12-30, scelta di Michele, che usa il gateway ogni giorno sul suo PC. Le cinque sotto-fasi sono uscite dalla 0.6.0 alla 0.10.0. La dimostrazione che parte dal README e il resto della prova sull'applicazione reale sono [rinviati](#prove-rinviate) |
 | 9. Fiducia e strumenti | Ricevute firmate, guardrail, gateway MCP | Un criterio per sotto-fase ([sotto](#fase-9-fiducia-e-strumenti)) | Fatto il 2026-12-31 |
-| 10. Azienda | Versioni e rollback della configurazione, proxy aziendali in uscita, SCIM | Un criterio per sotto-fase ([sotto](#fase-10-azienda)) | Da fare |
+| 10. Azienda | Versioni e rollback della configurazione, proxy aziendali in uscita, SCIM | Un criterio per sotto-fase ([sotto](#fase-10-azienda)) | In corso: 10.1 fatta il 2027-01-01 |
 | 11. Qualità ed efficienza | Cache semantica, routing per qualità misurata | Un criterio per sotto-fase ([sotto](#fase-11-qualità-ed-efficienza)) | Da fare |
 
 ## Prossimo passo consigliato
 
-**La [fase 10](#fase-10-azienda), che comincia dalla [10.1](#fase-101-versioni-e-rollback-della-configurazione),
-versioni e rollback della configurazione.** La [fase 9](#fase-9-fiducia-e-strumenti) è chiusa dal
+**La [10.2](#fase-102-proxy-aziendali-in-uscita), proxy aziendali in uscita.** Della
+[fase 10](#fase-10-azienda) è fatta la [10.1](#fase-101-versioni-e-rollback-della-configurazione-fatta),
+versioni e rollback della configurazione, dal 2027-01-01. La [fase 9](#fase-9-fiducia-e-strumenti) è chiusa dal
 2026-12-31: [ricevute firmate](#fase-91-ricevute-firmate-fatta), [guardrail](#fase-92-guardrail-fatta)
 e [gateway MCP](#fase-93-gateway-mcp-fatta).
 
@@ -2169,22 +2170,27 @@ controllo. Restano le [domande aperte](open-questions.md#strumenti-mcp).
 Quello che serve per usare il gateway in un'azienda strutturata. Le sotto-fasi vanno in
 quest'ordine; il dettaglio si scrive quando la fase comincia.
 
-### Fase 10.1: versioni e rollback della configurazione
+### Fase 10.1: versioni e rollback della configurazione (fatta)
 
-Confronto fra due versioni e ritorno a una precedente, dall'Admin API e dalla console. I
-contratti ci sono già ([admin-api.md](spec/admin-api.md)), il codice no.
-
-- **Il contenuto delle versioni.** Oggi `config_versions` conserva solo il riassunto delle
-  modifiche, non la configurazione. Si potrà tornare solo a versioni salvate dopo questa
-  sotto-fase.
-- **L'esportazione** arriva insieme, perché il contratto definisce il confronto sul
-  documento esportato. L'importazione usa lo stesso documento: si decide all'inizio se
-  entra qui.
+Confronto fra due versioni e ritorno a una precedente, dall'Admin API e dalla console.
+Decisioni nell'[ADR-0066](adr/0066-versioni-confronto-e-rollback.md): il documento senza segreti
+di ogni versione, il piano prima del ritorno, gli accessi che restano fuori.
 
 **Criterio di uscita:** dopo una modifica che rompe una rotta, un admin vede la differenza,
 torna alla versione di prima e i nodi la applicano. Nessun segreto compare nel confronto o
 nell'esportazione, e un provider con la destinazione cambiata resta spento finché non riceve
 una credenziale nuova.
+
+**Come si è chiusa (2027-01-01).** I test sul database coprono il criterio. Provato anche con un
+piano di controllo, un nodo e due provider finti: una rotta spostata sul deployment sbagliato si
+vede nel confronto, e dal clic di conferma nella console il nodo è tornato a quello giusto in circa
+un quarto di secondo. Con l'indirizzo del provider spostato, il ritorno ha staccato la credenziale
+e al vecchio indirizzo non è arrivata nessuna richiesta finché non ne è stata messa una nuova. Le
+due credenziali, la chiave e il token del nodo non compaiono in nessuna delle 13 versioni, nei
+confronti o nell'audit.
+
+La prova ha trovato un difetto di prima: un motivo con una lettera accentata si perdeva, perché
+l'header si leggeva solo in ASCII. L'importazione resta [senza una fase](#funzioni-senza-una-fase).
 
 ### Fase 10.2: proxy aziendali in uscita
 
@@ -2286,7 +2292,7 @@ Rinviate da Michele il 2026-12-30. Nessuna blocca le fasi nuove.
 - Consumi per singolo utente.
 - Notifiche alle soglie dei budget.
 - Esportazione dell'audit.
-- Importazione della configurazione, se non arriva con la 10.1.
+- Importazione della configurazione: userà il documento delle versioni (10.1).
 
 **Infrastruttura**
 

@@ -106,10 +106,34 @@ di `lgw`, con margine.
 ## Stato desiderato e versioni
 
 - Ogni modifica dall'Admin API crea una versione immutabile con autore, data e motivo.
-- Rollback = applicare una versione precedente come nuova versione (non ancora
-  implementato).
-- Export e import, non ancora implementati: YAML o JSON validato da JSON Schema, import con
-  anteprima del diff. I segreti non compaiono mai nell'export: solo riferimenti al vault.
+- Ogni versione conserva il suo [documento](#documento-di-una-versione): due versioni si
+  confrontano, una si esporta in JSON.
+- Tornare a una versione vuol dire riapplicarla come versione nuova, senza riaprire accessi
+  ([admin-api.md](admin-api.md#confronto-e-ritorno-a-una-versione)).
+- L'importazione non è ancora implementata: userà lo stesso documento.
+
+### Documento di una versione
+
+La configurazione di un'organizzazione a una versione
+([ADR-0066](../adr/0066-versioni-confronto-e-rollback.md)). Lo schema è
+[configuration.schema.json](../../spec/schemas/configuration/0.1/configuration.schema.json),
+versione `0.1.0`.
+
+- **Dentro:** organizzazione, progetti, provider, deployment, modelli e rotte, policy, listini,
+  identity provider, server MCP con i digest degli elementi approvati; limiti, politica di
+  logging e guardrail dell'organizzazione e dei progetti.
+- **Fuori:** chiavi e ciò che è agganciato a una chiave, membri e inviti; salute, capacità
+  osservate e consumi, che non sono configurazione.
+- **Niente segreti:** di una credenziale c'è solo `has_credential`.
+- **Risorse per identificativo**, non in elenco: `/resources/models/mdl_.../route`. Così una
+  risorsa in più non sposta le altre nel confronto.
+- **Esportato** ha in più `source_version` ed `exported_at`, che il confronto ignora.
+
+Il documento si scrive nella stessa transazione della modifica. Due versioni con la stessa
+configurazione, per esempio prima e dopo una chiave nuova, ne condividono uno, riconosciuto dal
+digest. Le versioni nate prima della fase 10.1 non ne hanno; quella corrente lo riceve al primo
+avvio dopo l'aggiornamento. Una colonna nuova nelle tabelle della configurazione va messa nel
+documento, o esclusa di proposito: un test confronta i due elenchi.
 
 ## Snapshot
 

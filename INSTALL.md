@@ -81,6 +81,7 @@ Sono i soli momenti in cui ti fermi e chiedi alla persona.
 | [accesso.md](docs/install/accesso.md) | Login OIDC nella console (H3) e token personali |
 | [listini-e-budget.md](docs/install/listini-e-budget.md) | Prezzi dei modelli e budget (H4) |
 | [guardrail.md](docs/install/guardrail.md) | Regole sul contenuto: segnalare dati personali, tenerli in casa, bloccare segreti e strumenti (H4) |
+| [versioni.md](docs/install/versioni.md) | Vedere che cosa è cambiato nella configurazione e annullare una modifica (H4) |
 | [mcp.md](docs/install/mcp.md) | Gli strumenti di un server MCP attraverso il gateway, approvati uno per uno (H4) |
 | [url-pubblico-e-tls.md](docs/install/url-pubblico-e-tls.md) | DNS, certificati, proxy davanti a Caddy; cambiare URL pubblico o TLS (H5) |
 | [aggiornamento.md](docs/install/aggiornamento.md) | Passare a una versione nuova, verificare con `lgw verify` che i modelli rispondano come prima, o tornare indietro (H5) |

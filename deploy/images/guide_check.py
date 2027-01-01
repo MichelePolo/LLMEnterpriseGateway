@@ -54,7 +54,7 @@ MAX_CONTEXT = 131072
 # to the provider.
 PAGES = ["installazione.md", "primo-avvio.md", "provider.md", "in-locale.md",
          "chiavi-e-client.md", "cli.md", "accesso.md", "listini-e-budget.md", "guardrail.md",
-         "mcp.md", "url-pubblico-e-tls.md", "aggiornamento.md", "diagnosi.md", "backup-e-ripristino.md", "disinstallazione.md"]
+         "versioni.md", "mcp.md", "url-pubblico-e-tls.md", "aggiornamento.md", "diagnosi.md", "backup-e-ripristino.md", "disinstallazione.md"]
 # The markers whose block the script replaces with its own values.
 REPLACED = {"scelte", "ollama", "provider", "prezzi", "versione", "nuove-scelte", "cli",
             "mcp", "approvati"}
@@ -509,6 +509,18 @@ class Guide(Check):
         self.check([m["rule"] for m in json.loads(preview)["guardrails"]["matches"]]
                    == ["iban-e-carte"],
                    "guardrail.md: l'anteprima mostra la regola che scatta")
+        # The last change is the guardrails of the page before: back without them, then again with.
+        self.check('"action":"created"' in self.named.get("confronto", "")
+                   and '"resource_type":"guardrails"' in self.named.get("confronto", ""),
+                   "versioni.md: il confronto mostra i guardrail appena messi")
+        plan = json.loads(self.named.get("piano") or "{}")
+        self.check(plan.get("valid") is True and plan.get("new_version") is None
+                   and [(p["action"], p["resource_type"]) for p in plan.get("protections", [])]
+                   == [("deleted", "guardrails")],
+                   "versioni.md: il piano mette i guardrail tolti fra le protezioni")
+        back, again = (self.named.get(n, "").strip() for n in ("ritorno", "annulla"))
+        self.check(back == str(plan.get("current_version", 0) + 1) and again == str(int(back or 0) + 1),
+                   f"versioni.md: il ritorno e il suo annullamento sono versioni nuove ({back}, {again})")
         catalog = self.named.get("catalogo", "")
         self.check('"ok":true' in catalog and "tool leggi (new)" in catalog
                    and "tool cancella (new)" in catalog and '"readOnlyHint":true' in catalog,

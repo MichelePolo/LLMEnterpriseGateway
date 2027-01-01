@@ -36,7 +36,9 @@ Con la [fase 9](docs/roadmap.md#fase-9-fiducia-e-strumenti) ci sono le ricevute 
 verificabili anche fuori dal gateway, i guardrail, cioè le regole su dati personali, segreti e
 strumenti ([guardrails.md](docs/spec/guardrails.md)), e il gateway MCP: gli strumenti approvati di
 un server MCP, con la chiave del gateway e senza la credenziale del server
-([mcp.md](docs/spec/mcp.md)). Segue la [fase 10](docs/roadmap.md#fase-10-azienda).
+([mcp.md](docs/spec/mcp.md)). Della
+[fase 10](docs/roadmap.md#fase-10-azienda) c'è il confronto fra due versioni della configurazione,
+con il ritorno a una precedente ([versioni.md](docs/install/versioni.md)).
 
 ## Cosa fa
 
