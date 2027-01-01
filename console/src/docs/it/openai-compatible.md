@@ -37,6 +37,31 @@ l'indirizzo del gateway arriva per ultimo, dopo i `.env`.
 lgw client aider --url {{gateway_url}} --key-file <file con la chiave>
 ```
 
+## L'app desktop di OpenCode
+
+L'app legge `~/.config/opencode/opencode.json`. Con `enabled_providers` il menu mostra solo i
+modelli del gateway:
+
+```json
+{
+  "$schema": "https://opencode.ai/config.json",
+  "enabled_providers": ["lgw"],
+  "provider": {
+    "lgw": {
+      "npm": "@ai-sdk/openai-compatible",
+      "name": "LLM Gateway",
+      "options": {
+        "baseURL": "{{gateway_url}}/v1",
+        "apiKey": "{file:<percorso del file con la chiave>}"
+      },
+      "models": { "<modello>": { "name": "<modello>" } }
+    }
+  }
+}
+```
+
+Poi chiudi e riapri l'app.
+
 ## SDK OpenAI per Python
 
 ```python

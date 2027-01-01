@@ -41,7 +41,7 @@ installate e questa tabella, e chiedi quale vuole:
 | CLI | `lgw client` | Nota |
 | --- | --- | --- |
 | [Aider](https://aider.chat) | `aider` | Aperta, con qualunque provider. Chiede conferma prima di eseguire un comando del modello. Il lanciatore si ferma davanti a un progetto con una sua configurazione di Aider: la persona decide se fidarsi (`LGW_AIDER_TRUST_PROJECT=1`), non tu |
-| [OpenCode](https://opencode.ai) | `opencode` | Aperta, con qualunque provider |
+| [OpenCode](https://opencode.ai) | `opencode` | Aperta, con qualunque provider. Il lanciatore usa la riga di comando: per l'app desktop vedi [sotto](#lapp-desktop-di-opencode). Con OpenCode 2 si ferma davanti a un progetto con una sua configurazione di OpenCode: la persona decide se fidarsi (`LGW_OPENCODE_TRUST_PROJECT=1`), non tu |
 | [Pi](https://github.com/earendil-works/pi) | `pi` | Aperta, con qualunque provider, piccola ed estendibile |
 | Claude Code | `claude-code` | Di Anthropic, pensata per i modelli Claude. Funziona con altri modelli, con meno garanzie |
 | Codex | `codex` | Di OpenAI, pensata per i modelli GPT. Funziona con altri modelli, con meno garanzie |
@@ -166,6 +166,34 @@ lgw api GET "/usage?organization_id=$(cat ~/lgw-guida/org)&from=$(date -u +%Y-%m
 
 La prima richiesta a un modello di Ollama spento può metterci un minuto, il tempo di
 caricarlo: se scade, [diagnosi.md](diagnosi.md#richieste-lente).
+
+## L'app desktop di OpenCode
+
+L'app legge la configurazione della persona, `~/.config/opencode/opencode.json`, e si installa
+anche lei come `opencode`: se c'è solo lei, `opencode-gw` si ferma e lo dice. Per usarla con il
+gateway il file lo cambia la persona, o tu con il suo consenso e dopo averne fatto una copia:
+
+```json
+{
+  "$schema": "https://opencode.ai/config.json",
+  "enabled_providers": ["lgw"],
+  "provider": {
+    "lgw": {
+      "npm": "@ai-sdk/openai-compatible",
+      "name": "LLM Gateway",
+      "options": {
+        "baseURL": "<URL del gateway>/v1",
+        "apiKey": "{file:<percorso intero del file con la chiave>}"
+      },
+      "models": { "<modello>": { "name": "<modello>" } }
+    }
+  }
+}
+```
+
+`enabled_providers` toglie dal menu gli altri provider, e vale per tutto l'OpenCode della
+persona, anche nel terminale: se vuole tenerli, lascia fuori quella riga. Poi la persona chiude
+e riapre l'app.
 
 ## Se fallisce
 
