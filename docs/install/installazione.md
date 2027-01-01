@@ -48,6 +48,7 @@ doppie, con percorsi senza spazi: per esempio `LGW_EXTRA="--valkey"`.
 | TLS `acme`, con un'email per gli avvisi di Let's Encrypt | `--acme-email persona@example.com` |
 | Un PostgreSQL esterno invece di quello della compose | `--database-url-file $HOME/lgw-input/database-url`, con l'URL scritto dalla persona in quel file |
 | Più nodi, o limiti esatti durante gli aggiornamenti | `--valkey` |
+| Una rete da cui si esce solo da un proxy | `--outbound-proxy http://proxy.example.com:3128`, e le altre opzioni di [proxy-in-uscita.md](proxy-in-uscita.md) |
 | Tracce di gateway e Bifrost, solo su richiesta della persona | `--otel-traces-endpoint https://collector.example.org:4318/v1/traces` |
 
 Per le tracce usa il nome DNS di un collector HTTPS fidato, raggiungibile sia

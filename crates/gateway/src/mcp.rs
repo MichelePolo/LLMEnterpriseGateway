@@ -313,7 +313,7 @@ impl Running {
             Halt(Stop::RateLimited, text.into())
         })?;
 
-        let upstream = self.runtime.mcp_upstream(server).map_err(|failure| {
+        let upstream = self.runtime.mcp_upstream(server).await.map_err(|failure| {
             tracing::warn!(request_id = %record.request_id, ?failure, "MCP server not callable");
             Halt::from(Stop::ServerUnavailable)
         })?;

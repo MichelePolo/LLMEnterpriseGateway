@@ -83,3 +83,4 @@ discussione.
 | [0064](0064-gateway-mcp.md) | Gateway MCP: server registrati, catalogo approvato | Accettato |
 | [0065](0065-una-famiglia-di-lanciatori-con-i-modelli-del-gateway.md) | Una sola famiglia di lanciatori, con i modelli del gateway nel menu | Accettato |
 | [0066](0066-versioni-confronto-e-rollback.md) | Versioni della configurazione: contenuto, confronto e rollback | Accettato |
+| [0067](0067-proxy-aziendale-in-uscita.md) | Proxy aziendale in uscita | Accettato |

@@ -12,6 +12,7 @@ use serde_json::{Map, Value, json};
 
 use crate::cli::Tls;
 use crate::dir::{Secret, Slot, State};
+use crate::outbound;
 
 /// Where the node of a slot keeps its snapshot copy and event buffer, in the container
 /// (the `GATEWAY_SNAPSHOT_PATH` of the gateway image).
@@ -29,6 +30,11 @@ pub const CADDY_ADMIN_SOCKET: &str = "/run/caddy-admin.sock";
 /// inode it was, and a renewal by rename would never reach Caddy (ADR-0048).
 pub const TLS_COPIES: &str = "tls";
 const CADDY_TLS: &str = "/etc/caddy-tls";
+/// Where the containers find the authority of `--outbound-ca`.
+const OUTBOUND_CA: &str = "/etc/lgw/outbound-ca.pem";
+/// An address nobody has (RFC 5737). Before its first download Bifrost looks up the name in
+/// the local DNS, even with a proxy; the connection is made by the proxy, with the name.
+const NO_ADDRESS: &str = "192.0.2.1";
 /// The Bifrost configuration: direct keys only, nothing stored, no request log.
 const BIFROST_CONFIG: &str = include_str!("../../../deploy/local/bifrost-config.json");
 
@@ -57,6 +63,7 @@ pub struct Secrets<'a> {
     pub bifrost_admin_password: &'a Secret,
     pub bifrost_setup_token: &'a Secret,
     pub valkey_password: Option<&'a Secret>,
+    pub outbound_auth: Option<&'a Secret>,
 }
 
 /// The services of the installation, in the order `status` shows them.
@@ -111,6 +118,26 @@ fn local(port: u16) -> String {
     format!("127.0.0.1:{port}")
 }
 
+/// Gives `service` the authority of the network, if there is one. The label makes compose
+/// recreate the container when the content changes: a mounted file stays the one it was.
+fn with_authority(state: &State, mut service: Value) -> Value {
+    let Some(sha256) = &state.options.outbound.ca_sha256 else {
+        return service;
+    };
+    let volumes = service["volumes"].as_array_mut();
+    volumes
+        .expect("every service here has volumes")
+        .push(json!({
+            "type": "bind",
+            "source": "./secrets/outbound-ca.pem",
+            "target": OUTBOUND_CA,
+            "read_only": true,
+            "bind": {"create_host_path": false},
+        }));
+    service["labels"] = json!({ "lgw.outbound-ca": sha256 });
+    service
+}
+
 pub fn compose(state: &State) -> String {
     let images = &state.images;
     let mut services = Map::new();
@@ -134,14 +161,17 @@ pub fn compose(state: &State) -> String {
     }
     services.insert(
         "control-plane".into(),
-        json!({
-            "image": images.control_plane,
-            "restart": "unless-stopped",
-            "network_mode": "host",
-            "user": state.container_user,
-            "env_file": ["secrets/control-plane.env"],
-            "volumes": ["./run:/run/lgw"],
-        }),
+        with_authority(
+            state,
+            json!({
+                "image": images.control_plane,
+                "restart": "unless-stopped",
+                "network_mode": "host",
+                "user": state.container_user,
+                "env_file": ["secrets/control-plane.env"],
+                "volumes": ["./run:/run/lgw"],
+            }),
+        ),
     );
     for slot in [Slot::A, Slot::B] {
         // Each slot with the images of its own node: during an upgrade they differ.
@@ -150,30 +180,34 @@ pub fn compose(state: &State) -> String {
         // Stateless, configured only by bifrost-config.json (ADR-0034). Its data
         // directory is a tmpfs, so every start begins from the file again: without it the
         // image's VOLUME would keep a config store across recreations.
-        services.insert(
-            bifrost_service(slot).into(),
-            json!({
-                "image": node.bifrost,
-                "restart": "unless-stopped",
-                "profiles": [profile],
-                "env_file": ["secrets/bifrost.env"],
-                "ports": [format!("{}:8080", local(state.ports.bifrost(slot)))],
-                "volumes": ["./bifrost-config.json:/app/data/config.json:ro"],
-                "tmpfs": ["/app/data:mode=1777,size=256m"],
-            }),
-        );
+        let mut bifrost = json!({
+            "image": node.bifrost,
+            "restart": "unless-stopped",
+            "profiles": [profile],
+            "env_file": ["secrets/bifrost.env"],
+            "ports": [format!("{}:8080", local(state.ports.bifrost(slot)))],
+            "volumes": ["./bifrost-config.json:/app/data/config.json:ro"],
+            "tmpfs": ["/app/data:mode=1777,size=256m"],
+        });
+        if state.options.outbound.proxy.is_some() {
+            bifrost["extra_hosts"] = json!([format!("{}:{NO_ADDRESS}", outbound::BIFROST_CATALOG)]);
+        }
+        services.insert(bifrost_service(slot).into(), with_authority(state, bifrost));
         services.insert(
             gateway_service(slot).into(),
-            json!({
-                "image": node.gateway,
-                "restart": "unless-stopped",
-                "profiles": [profile],
-                "network_mode": "host",
-                "user": state.container_user,
-                "env_file": [format!("secrets/gateway-{}.env", slot.as_str())],
-                "volumes": [format!("./data/gateway-{}:{NODE_DATA}", slot.as_str())],
-                "stop_grace_period": NODE_STOP_GRACE,
-            }),
+            with_authority(
+                state,
+                json!({
+                    "image": node.gateway,
+                    "restart": "unless-stopped",
+                    "profiles": [profile],
+                    "network_mode": "host",
+                    "user": state.container_user,
+                    "env_file": [format!("secrets/gateway-{}.env", slot.as_str())],
+                    "volumes": [format!("./data/gateway-{}:{NODE_DATA}", slot.as_str())],
+                    "stop_grace_period": NODE_STOP_GRACE,
+                }),
+            ),
         );
     }
     // The directory of the certificates is there in every TLS mode, empty but with
@@ -191,15 +225,18 @@ pub fn compose(state: &State) -> String {
         json!("caddy-data:/data"),
         json!("caddy-config:/config"),
     ];
-    services.insert(
-        "caddy".into(),
-        json!({
-            "image": images.caddy,
-            "restart": "unless-stopped",
-            "network_mode": "host",
-            "volumes": caddy_volumes,
-        }),
-    );
+    let mut caddy = json!({
+        "image": images.caddy,
+        "restart": "unless-stopped",
+        "network_mode": "host",
+        "volumes": caddy_volumes,
+    });
+    // For ACME, which the Caddyfile has no proxy for. In every TLS mode: a change of mode
+    // only reloads Caddy.
+    if !state.options.outbound.is_default() {
+        caddy["env_file"] = json!(["secrets/caddy.env"]);
+    }
+    services.insert("caddy".into(), with_authority(state, caddy));
     let mut volumes = Map::new();
     if !state.options.external_database {
         volumes.insert("postgres-data".into(), json!({}));
@@ -390,18 +427,63 @@ pub fn control_plane_env(state: &State, secrets: &Secrets) -> String {
     // The snapshot names one Bifrost for every node; each node then uses its own
     // (GATEWAY_BIFROST_URL of the node, docs/spec/configuration.md).
     let bifrost = format!("http://{}", local(state.ports.bifrost_a));
-    env_file(&[
+    let mut pairs = vec![
         ("GATEWAY_DATABASE_URL", secrets.database_url.expose()),
         ("GATEWAY_MASTER_KEY", secrets.master_key.expose()),
         ("GATEWAY_PUBLIC_URL", &state.options.public_url),
         ("GATEWAY_ADMIN_LISTEN", &listen),
         ("GATEWAY_SETUP_TOKEN_FILE", SETUP_TOKEN),
         ("GATEWAY_BIFROST_URL", &bifrost),
-    ])
+    ];
+    pairs.extend(own_outbound(state, secrets));
+    env_file(&pairs)
 }
 
-pub fn bifrost_env(secrets: &Secrets) -> String {
-    env_file(&[
+/// The way out of the control plane and of the nodes: parameters of their own, so that a
+/// variable left in an environment never moves their traffic (ADR-0067).
+fn own_outbound<'a>(state: &'a State, secrets: &Secrets<'a>) -> Vec<(&'static str, &'a str)> {
+    let outbound = &state.options.outbound;
+    let mut pairs = Vec::new();
+    if let Some(proxy) = &outbound.proxy {
+        pairs.push(("GATEWAY_OUTBOUND_PROXY", proxy.as_str()));
+        if let Some(auth) = secrets.outbound_auth {
+            pairs.push(("GATEWAY_OUTBOUND_PROXY_AUTH", auth.expose()));
+        }
+    }
+    if outbound.ca_sha256.is_some() {
+        pairs.push(("GATEWAY_OUTBOUND_CA_FILE", OUTBOUND_CA));
+    }
+    pairs
+}
+
+/// The way out of Bifrost and Caddy, which take it from the usual variables. Both are
+/// written in Go: the file adds to the authorities of the system, and loopback addresses
+/// never go through the proxy.
+fn usual_outbound(state: &State, secrets: &Secrets) -> Vec<(&'static str, Secret)> {
+    let outbound = &state.options.outbound;
+    let mut pairs = Vec::new();
+    if let Some(proxy) = &outbound.proxy {
+        let proxy = outbound::with_credentials(proxy, secrets.outbound_auth);
+        pairs.push(("HTTPS_PROXY", proxy));
+    }
+    if let Some(host) = &outbound.direct_collector {
+        pairs.push(("NO_PROXY", Secret::new(host.clone())));
+    }
+    if outbound.ca_sha256.is_some() {
+        pairs.push(("SSL_CERT_FILE", Secret::new(OUTBOUND_CA.to_string())));
+    }
+    pairs
+}
+
+pub fn caddy_env(state: &State, secrets: &Secrets) -> String {
+    let outbound = usual_outbound(state, secrets);
+    let pairs: Vec<_> = outbound.iter().map(|(k, v)| (*k, v.expose())).collect();
+    env_file(&pairs)
+}
+
+pub fn bifrost_env(state: &State, secrets: &Secrets) -> String {
+    let outbound = usual_outbound(state, secrets);
+    let mut pairs = vec![
         ("APP_PORT", "8080"),
         ("BIFROST_SETUP_TOKEN", secrets.bifrost_setup_token.expose()),
         ("LGW_BIFROST_ADMIN_USER", "admin"),
@@ -409,7 +491,9 @@ pub fn bifrost_env(secrets: &Secrets) -> String {
             "LGW_BIFROST_ADMIN_PASSWORD",
             secrets.bifrost_admin_password.expose(),
         ),
-    ])
+    ];
+    pairs.extend(outbound.iter().map(|(k, v)| (*k, v.expose())));
+    env_file(&pairs)
 }
 
 pub fn valkey_conf(password: &Secret) -> String {
@@ -449,6 +533,7 @@ pub fn gateway_env(
     if let Some(url) = &counters {
         pairs.push(("GATEWAY_COUNTER_STORE_URL", url));
     }
+    pairs.extend(own_outbound(state, secrets));
     env_file(&pairs)
 }
 
@@ -604,6 +689,7 @@ mod tests {
             bifrost_admin_password: &bp,
             bifrost_setup_token: &bt,
             valkey_password: None,
+            outbound_auth: None,
         };
         let cp = control_plane_env(&state, &secrets);
         assert!(
@@ -625,5 +711,77 @@ mod tests {
         let a = gateway_env(&state, Slot::A, &node, "PUBKEY", &with_valkey);
         assert!(a.contains("GATEWAY_COUNTER_STORE_URL='redis://:v@127.0.0.1:47087'\n"));
         assert!(fits_env_file("postgres://u:p$x@h/d") && !fits_env_file("a'b"));
+    }
+
+    #[test]
+    fn every_provider_of_bifrost_can_go_through_a_proxy() {
+        // Without the line Bifrost ignores HTTPS_PROXY and connects directly.
+        let config: Value = serde_json::from_str(BIFROST_CONFIG).unwrap();
+        let providers = config["providers"].as_object().unwrap();
+        assert!(!providers.is_empty());
+        for (name, provider) in providers {
+            assert_eq!(
+                provider["proxy_config"],
+                json!({"type": "environment"}),
+                "{name}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_proxy_reaches_every_service_that_leaves_the_network() {
+        let keys: Vec<Secret> = ["m", "postgres://db", "b", "t", "us@er:p$w"]
+            .map(|s| Secret::new(s.into()))
+            .into();
+        let secrets = Secrets {
+            master_key: &keys[0],
+            database_url: &keys[1],
+            bifrost_admin_password: &keys[2],
+            bifrost_setup_token: &keys[3],
+            valkey_password: None,
+            outbound_auth: Some(&keys[4]),
+        };
+        let mut state = sample_state(47081);
+        let before = compose(&state);
+        for absent in ["outbound", "extra_hosts", "caddy.env"] {
+            assert!(!before.contains(absent), "{absent}");
+        }
+        state.options.outbound = outbound::Outbound {
+            proxy: Some("http://proxy.corp:3128".into()),
+            auth: true,
+            ca_sha256: Some("abc".into()),
+            direct_collector: Some("otel.corp".into()),
+        };
+        let text = compose(&state);
+        assert_eq!(
+            text.matches("lgw.outbound-ca: \"abc\"").count(),
+            6,
+            "{text}"
+        );
+        assert_eq!(text.matches("\"/etc/lgw/outbound-ca.pem\"").count(), 6);
+        assert_eq!(text.matches("\"getbifrost.ai:192.0.2.1\"").count(), 2);
+        assert!(text.contains("\"secrets/caddy.env\""));
+        assert!(!text.contains("p$w") && !text.contains("proxy.corp"));
+
+        let node = gateway_env(&state, Slot::A, &keys[3], "KEY", &secrets);
+        for ours in [control_plane_env(&state, &secrets), node] {
+            for line in [
+                "GATEWAY_OUTBOUND_PROXY='http://proxy.corp:3128'\n",
+                "GATEWAY_OUTBOUND_PROXY_AUTH='us@er:p$w'\n",
+                "GATEWAY_OUTBOUND_CA_FILE='/etc/lgw/outbound-ca.pem'\n",
+            ] {
+                assert!(ours.contains(line), "{line} in {ours}");
+            }
+            assert!(!ours.contains("HTTPS_PROXY"));
+        }
+        for usual in [bifrost_env(&state, &secrets), caddy_env(&state, &secrets)] {
+            for line in [
+                "HTTPS_PROXY='http://us%40er:p%24w@proxy.corp:3128'\n",
+                "NO_PROXY='otel.corp'\n",
+                "SSL_CERT_FILE='/etc/lgw/outbound-ca.pem'\n",
+            ] {
+                assert!(usual.contains(line), "{line} in {usual}");
+            }
+        }
     }
 }

@@ -217,6 +217,25 @@ contenuti, corpi grezzi o intestazioni. Non cambia la regola 14.
 
 `client.enforce_governance_header` nel file viene ignorato.
 
+### Dietro un proxy
+
+Verificato il 2027-01-01 per l'[ADR-0067](../adr/0067-proxy-aziendale-in-uscita.md), con
+Bifrost v2.9.1 in contenitori usa e getta e un proxy finto.
+
+| Impostazione | Effetto verificato |
+| --- | --- |
+| Solo `HTTPS_PROXY` nell'ambiente | I provider ignorano il proxy e provano a uscire diretti. Lo usa solo lo scaricamento del catalogo |
+| `"proxy_config": {"type": "environment"}` sul provider, con `HTTPS_PROXY` | Tutte le rotte passano dal proxy, in streaming e no, con un proxy `http` o `https` e con credenziali. Senza la variabile l'uscita è diretta: il file resta uno solo |
+| `SSL_CERT_FILE` con una CA | Si aggiunge a quelle di sistema |
+| Catalogo irraggiungibile (`getbifrost.ai/datasheet` e `/datasheet/model-parameters`, circa 35 MB) | Bifrost si ferma all'avvio |
+| `getbifrost.ai` sconosciuto al DNS locale, con il proxy | Bifrost si ferma prima di provare. Con un indirizzo qualsiasi negli host del container parte: la connessione la apre il proxy, con il nome. `lgw` scrive `192.0.2.1`, che non è di nessuno (RFC 5737) |
+| Catalogo sostituito da un file minimo (`framework.pricing`) | Parte senza rete, ma cambia le richieste: a Gemini arrivano le penalità che Bifrost altrimenti toglie, e a xAI non arriva più `reasoning_effort` |
+| Proxy spento | `502` con `error.type` `provider_connection_failed` ed `error.error` che comincia con `dial proxy` |
+| Proxy che rifiuta | Lo stesso, con `proxy refused CONNECT` |
+
+L'adattatore traduce gli ultimi due in `proxy_unreachable` e `proxy_refused`, e tiene fuori
+dalla risposta l'indirizzo del proxy.
+
 ## Regole per l'adattatore `bifrost`
 
 1. **Anthropic e OpenAI solo sulle rotte passthrough.** L'adattatore traduce dal modello

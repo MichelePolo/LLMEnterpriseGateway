@@ -127,6 +127,7 @@ Con `"ok":false`, `error.code` dice perché:
 | `unauthorized` | La chiave è sbagliata o scaduta: la persona scrive quella giusta nello stesso file, poi `PATCH` del provider con `--secret-in "/credential=..."` |
 | `egress_denied` | Il server è in una rete privata e manca la voce di [sopra](#un-server-in-una-rete-privata) |
 | `unreachable`, `dns_error`, `timeout` | L'indirizzo è sbagliato, o il server non è raggiungibile dall'host: verifica `BASE_URL` con la persona |
+| `proxy_unreachable`, `proxy_refused` | Il proxy aziendale non risponde, o rifiuta la destinazione: [proxy-in-uscita.md](proxy-in-uscita.md#se-fallisce) |
 | `tls_error` | Il server ha un certificato che l'host non riconosce: riportalo alla persona |
 
 ## Il catalogo

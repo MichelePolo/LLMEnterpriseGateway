@@ -29,11 +29,11 @@ contratto.
 | Comando | H5 | Opzioni proprie |
 | --- | --- | --- |
 | `check` | | Le stesse di `install`: controlla i prerequisiti di quell'installazione |
-| `install` | | `--public-url`, `--admin-email`, `--tls acme\|files\|off`, `--tls-cert` e `--tls-key` (con `files`), `--acme-email` (facoltativa, con `acme`), `--database-url-file` (database esterno), `--valkey`, `--otel-traces-endpoint <URL>`, `--registry-token-file`, `--releases-token-file` |
+| `install` | | `--public-url`, `--admin-email`, `--tls acme\|files\|off`, `--tls-cert` e `--tls-key` (con `files`), `--acme-email` (facoltativa, con `acme`), `--database-url-file` (database esterno), `--valkey`, `--otel-traces-endpoint <URL>`, `--outbound-proxy <URL>`, `--outbound-proxy-auth-file`, `--outbound-ca`, `--registry-token-file`, `--releases-token-file` |
 | `status` | | |
 | `reload` | | |
 | `reconfigure` | sì | `--public-url`, `--tls acme\|files\|off`, `--tls-cert` e `--tls-key`, `--acme-email`, con le regole di `install`; quelle non date restano come sono |
-| `upgrade` | | `--to <versione>`, obbligatoria, `--otel-traces-endpoint <URL>` oppure `--no-otel-traces`, `--registry-token-file`, `--releases-token-file` |
+| `upgrade` | | `--to <versione>`, obbligatoria, `--otel-traces-endpoint <URL>` oppure `--no-otel-traces`, `--outbound-proxy <URL>` e `--outbound-proxy-auth-file` oppure `--no-outbound-proxy`, `--outbound-ca` oppure `--no-outbound-ca`, `--registry-token-file`, `--releases-token-file` |
 | `rollback` | sì | |
 | `backup` | | `--out <file>`, predefinito `backups/<data e ora>.dump` nella cartella |
 | `restore` | sì | `<file>` |
@@ -61,6 +61,25 @@ contratto.
   `otel` dei loro Bifrost. Senza opzione le tracce restano spente anche con variabili
   OTEL nella shell. `install` confronta l'opzione con quella salvata come le altre
   (`install.options_differ`). `reconfigure` la conserva.
+- `check` e `install` accettano il proxy aziendale da cui esce tutta l'installazione
+  ([ADR-0067](../adr/0067-proxy-aziendale-in-uscita.md)):
+  - `--outbound-proxy` è un URL `http` o `https` con nome e porta, senza credenziali. Un
+    indirizzo di loopback è `usage.invalid`, perché il container di Bifrost non lo raggiunge;
+  - `--outbound-proxy-auth-file` è un file con `utente:password`, copiato in
+    `secrets/outbound-proxy-auth`. `state.json` ricorda solo che le credenziali ci sono;
+  - `--outbound-ca` è un file PEM con una o più CA da aggiungere a quelle di sistema, copiato
+    in `secrets/outbound-ca.pem`. `state.json` ne ricorda lo SHA-256;
+  - piano di controllo e nodi li ricevono con parametri propri
+    ([configuration.md](configuration.md#proxy-in-uscita)), Bifrost e Caddy con `HTTPS_PROXY`,
+    `NO_PROXY` (solo per un collector interno) e `SSL_CERT_FILE`. Caddy lo usa per ACME;
+  - `check` prova che il proxy risponda e lasci passare `getbifrost.ai`, da cui Bifrost
+    scarica le caratteristiche dei modelli a ogni avvio ([bifrost.md](bifrost.md#dietro-un-proxy));
+  - anche `lgw` esce da quel proxy per rilasci e registro, e raggiunge direttamente gli
+    indirizzi interni. Ignora le variabili d'ambiente del proxy: se ci sono e manca
+    l'opzione, `outbound.env_ignored`. Le immagini le scarica Docker, con la sua
+    configurazione: senza un proxy suo, `docker.proxy_missing`;
+  - `install` confronta proxy, credenziali e CA con quelli salvati (`install.options_differ`).
+    `reconfigure` e `rollback` li conservano.
 - `install`:
   - L'URL pubblico decide anche le porte di Caddy. Con `acme` e `files` sono la 80 e
     quella dell'URL, la 443 se l'URL non la indica. Con `--tls off` l'URL può essere
@@ -195,14 +214,19 @@ contratto.
   per gli aggiornamenti.
 - `upgrade --to <versione>`:
   - la versione ha la forma `X.Y.Z`. Una più vecchia di quella installata è
-    `upgrade.older_version`. La stessa, con il nodo già aggiornato e le tracce
-    invariate, non fa nulla.
+    `upgrade.older_version`. La stessa, con il nodo già aggiornato e con tracce e
+    proxy invariati, non fa nulla.
   - Senza opzioni per le tracce conserva il collector registrato (assente negli stati
     precedenti). `--otel-traces-endpoint` lo imposta o lo cambia, `--no-otel-traces`
     lo rimuove. Anche alla stessa versione, se cambia la destinazione, il suo `lgw`
     passa all'altro slot senza creare un backup o cambiare versione. Ripetendo il
     comando riprende il passaggio interrotto. Prima di scegliere un altro collector
     occorre completare il passaggio in corso.
+  - Proxy e CA seguono le stesse regole: senza opzioni restano, `--no-outbound-proxy` e
+    `--no-outbound-ca` li tolgono, e un cambio alla stessa versione passa all'altro slot. Un
+    proxy diverso non riceve le credenziali di quello di prima. Prima di cambiare qualcosa
+    `upgrade` prova il proxy come `check`. Ripartono anche il piano di controllo e Caddy, che
+    per qualche secondo non risponde.
   - se il `lgw` che lo esegue è di un'altra versione, scarica dalla release
     `v<versione>` il suo `lgw` e `SHA256SUMS`, controlla il checksum
     (`release.not_found`, `release.checksum_mismatch`), lo mette in `bin/` e gli passa il
@@ -226,6 +250,9 @@ contratto.
 - `rollback` torna alla versione di prima dell'ultimo `upgrade`:
   - nel piano indica anche se ripristinerà il collector precedente o spegnerà le
     tracce. Il ritorno a uno stato senza opzione le spegne.
+  - il proxy resta, perché dipende dalla rete e non dalla versione. Una versione precedente
+    alla 0.20 non lo conosce: nodo e piano di controllo escono direttamente, e il piano lo
+    dice.
   - senza una versione di prima è `rollback.no_previous`;
   - decide da solo se serve il ripristino del database: lo serve se il piano di controllo
     nuovo ha migrato, cioè se il database ha più migrazioni di quando è stato fatto il
@@ -978,6 +1005,9 @@ significato cambia, si crea un codice nuovo.
 | `release.unauthorized` | 4 | L'API dei rilasci rifiuta il token di `--releases-token-file`: non valido o scaduto |
 | `registry.unreachable` | 4 | Il registro non risponde |
 | `release.checksum_mismatch` | 4 | Il `lgw` scaricato per l'aggiornamento non corrisponde al checksum del rilascio |
+| `outbound.proxy_unreachable` | 4 | Il proxy di `--outbound-proxy` non risponde |
+| `outbound.proxy_refused` | 4 | Il proxy rifiuta la destinazione o le credenziali. `details.destination` la nomina |
+| `outbound.destination_unreachable` | 4 | Il proxy risponde, ma `getbifrost.ai` non si raggiunge, per esempio perché il proxy ispeziona il TLS e manca `--outbound-ca`. `details.reason` dice perché |
 | `tls.files_invalid` | 4 | Con `--tls files`: certificato o chiave mancanti, illeggibili, scaduti o che non combaciano. Con `reload` e `reconfigure` resta in uso il certificato di prima |
 | `database.unreachable` | 4 | Il database esterno non risponde, o rifiuta le credenziali |
 | `client.unreachable` | 4 | Il gateway non risponde all'URL di `lgw client`, o non risponde come un gateway. `details.url` lo nomina |
@@ -994,7 +1024,7 @@ significato cambia, si crea un codice nuovo.
 | `api.unavailable` | 5 | L'Admin API non risponde o risponde con un `5xx` |
 | `confine.receipts_not_ready` | 5 | Le ricevute della prova non si stabilizzano entro il tempo massimo: il nodo non ha ancora consegnato gli eventi. Il comando è finito, e `result` c'è, senza le ricevute |
 | `install.not_found` | 6 | Nella cartella non c'è un'installazione |
-| `install.options_differ` | 6 | `install` con opzioni diverse dall'installazione esistente. `details.options` nomina quelle diverse. Nulla è cambiato. Se sono solo URL pubblico e TLS, il rimedio indica `reconfigure` |
+| `install.options_differ` | 6 | `install` con opzioni diverse dall'installazione esistente. `details.options` nomina quelle diverse. Nulla è cambiato. Se sono solo URL pubblico e TLS, il rimedio indica `reconfigure`; se sono solo le tracce o solo il proxy, `upgrade` |
 | `install.foreign_files` | 6 | La cartella non è vuota e non contiene un'installazione di `lgw` |
 | `install.locked` | 6 | Un altro `lgw` sta lavorando sulla stessa installazione |
 | `setup.done_elsewhere` | 6 | Il primo avvio risulta già completato da qualcun altro, e `lgw` non ha il token di amministrazione |
@@ -1015,6 +1045,8 @@ significato cambia, si crea un codice nuovo.
 | Codice | Quando |
 | --- | --- |
 | `tls.off` | Installazione senza TLS: va bene dietro un proxy che fa il TLS, da dichiarare fra i proxy fidati, o per una prova |
+| `outbound.env_ignored` | L'ambiente ha `HTTPS_PROXY` o una variabile simile, che `lgw` e il gateway non usano, e manca `--outbound-proxy` |
+| `docker.proxy_missing` | C'è `--outbound-proxy`, ma il demone Docker non ha un proxy: se l'host non esce direttamente, le immagini non si scaricano |
 | `oidc.redirect_uri_changed` | `reconfigure` ha cambiato l'URL pubblico e c'è un identity provider attivo: il redirect URI nuovo, nel messaggio, va registrato nell'identity provider, altrimenti l'accesso alla console fallisce |
 | `limits.per_node_during_upgrade` | Aggiornamento senza Valkey: mentre i due slot sono accesi, i limiti contano per nodo ([ADR-0043](../adr/0043-installazione-di-produzione-con-caddy-e-slot.md#conseguenze)) |
 | `client.cli_missing` | L'eseguibile della CLI non è nel `PATH`: il lanciatore è pronto, la CLI va installata |

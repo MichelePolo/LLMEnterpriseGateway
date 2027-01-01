@@ -198,6 +198,7 @@ fn stop(failure: &Failure) -> Stop {
         | Failure::Timeout
         | Failure::Broken
         | Failure::Egress(_)
+        | Failure::Proxy(_)
         | Failure::Status(429 | 500..=599) => Stop::ServerUnavailable,
         Failure::Status(_) | Failure::Unexpected(_) => Stop::ServerInvalidResponse,
     }

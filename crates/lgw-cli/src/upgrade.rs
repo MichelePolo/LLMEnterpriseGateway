@@ -23,11 +23,15 @@ use crate::dir::{InstallDir, Previous, Secret, Slot, State, read_secret_file};
 use crate::docker::Compose;
 use crate::host::Probe;
 use crate::install::{self, Run};
+use crate::outbound::{self, Values};
 use crate::plan::TraceEndpoint;
 use crate::release::{self, Version};
 use crate::render;
 use crate::report::{Code, Command, Failure, LGW_VERSION, Report, Warning, WarningCode};
 use crate::{services, wait};
+
+/// The first version whose services read the outbound proxy (ADR-0067).
+const FIRST_WITH_PROXY: &str = "0.20.0";
 
 fn say(message: &str) {
     eprintln!("· {message}");
@@ -89,6 +93,15 @@ fn upgrade_to(
         )
     })?;
     let endpoint = TraceEndpoint::option(args.otel_traces_endpoint.as_deref())?;
+    let given_outbound = Values::given(
+        args.outbound.outbound_proxy.as_deref(),
+        args.outbound.outbound_proxy_auth_file.as_ref(),
+        args.outbound.outbound_ca.as_ref(),
+    )?;
+    let removed = outbound::Removed {
+        proxy: args.no_outbound_proxy,
+        ca: args.no_outbound_ca,
+    };
     let given_registry = args
         .registry_token_file
         .as_ref()
@@ -113,6 +126,11 @@ fn upgrade_to(
         )
         .with_details(json!({ "installed": state.version, "requested": args.to })));
     }
+
+    let recorded = Values::recorded(dir, &state.options.outbound)?;
+    let outbound = recorded.changed(given_outbound, removed)?;
+    let change_outbound = outbound != recorded;
+    outbound.use_here();
 
     if target > installed && LGW_VERSION != args.to {
         // Only the lgw of the new version knows its images.
@@ -159,10 +177,17 @@ fn upgrade_to(
         endpoint.or_else(|| state.options.otel_traces_endpoint.clone())
     };
     let change_traces = desired != state.options.otel_traces_endpoint;
-    if resuming && change_traces && (state.version != LGW_VERSION || !converged(&state)) {
+    if change_outbound && outbound.proxy.is_some() {
+        // Before anything changes: Bifrost would not start behind a proxy that refuses it.
+        outbound::check()?;
+    }
+    if resuming
+        && (change_traces || change_outbound)
+        && (state.version != LGW_VERSION || !converged(&state))
+    {
         return Err(Failure::new(
             Code::UsageInvalid,
-            "Cambio delle tracce alla stessa versione non disponibile.",
+            "Cambio delle tracce o del proxy alla stessa versione non disponibile.",
             "Completa il passaggio in corso e usa il binario bin/lgw della versione installata.",
         ));
     }
@@ -177,11 +202,20 @@ fn upgrade_to(
         "--releases-token-file",
     )?;
     let mut run = Run::new(dir, probe, timeout, None, token);
-    // A trace-only change needs a fresh pair even at the same version:
+    let desired_outbound = if change_outbound || change_traces {
+        outbound.options(desired.as_ref())
+    } else {
+        state.options.outbound.clone()
+    };
+    // A change of the traces or of the proxy needs a fresh pair even at the same version:
     // neither the running gateway nor a bind-mounted JSON file follows a rename.
-    if resuming && change_traces {
-        state.options.otel_traces_endpoint = desired.clone();
+    if resuming && (change_traces || change_outbound) {
+        // Stale first: a run cut off after the files still gets a new node.
         state.node_stale = true;
+        dir.save_state(&state)?;
+        outbound.save(dir)?;
+        state.options.otel_traces_endpoint = desired.clone();
+        state.options.outbound = desired_outbound.clone();
         dir.save_state(&state)?;
         outcome.changed = true;
     }
@@ -226,7 +260,9 @@ fn upgrade_to(
             backup,
             migrations,
         });
+        outbound.save(dir)?;
         state.options.otel_traces_endpoint = desired;
+        state.options.outbound = desired_outbound;
         state.version = LGW_VERSION.to_string();
         state.images = images;
         dir.save_state(&state)?;
@@ -328,6 +364,14 @@ fn roll_back(
             ),
             None => "spegne le tracce del nodo e di Bifrost".into(),
         });
+    }
+    if state.options.outbound.proxy.is_some()
+        && Version::parse(&previous.version) < Version::parse(FIRST_WITH_PROXY)
+    {
+        plan.push(format!(
+            "nodo e piano di controllo {} non conoscono il proxy in uscita: proveranno a uscire direttamente",
+            previous.version
+        ));
     }
     if restore {
         plan.push(format!("ferma il piano di controllo {}", state.version));

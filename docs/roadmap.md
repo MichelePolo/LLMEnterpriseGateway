@@ -17,14 +17,16 @@ lavoro esplorativo dichiarato.
 | 7. Primo rilascio | Aggiornamenti senza fermare il traffico, credenziali dall'Admin API, chat nella console, sicurezza, più nodi, pacchetto e guida d'installazione per agenti ([ADR-0030](adr/0030-installazione-eseguibile-da-un-agente.md)), misure finali, configurazione iniziale in locale con Ollama e le CLI di coding ([ADR-0052](adr/0052-configurazione-iniziale-in-locale.md)) | Un criterio per sotto-fase (sotto); il primo rilascio pubblico chiude la fase | Fatto il 2026-12-21 con la 0.5.0, il primo rilascio pubblico. Due prove di Michele, Codex nella prova con un agente (7.5) e xAI con la chiave vera (7.6), sono [rinviate](#prove-rinviate) dal 2026-12-30. Le tracce verso Bifrost sono fatte dal 2026-12-26 |
 | 8. Verificabilità | Vincoli dichiarati dall'applicazione e ricevuta di ogni richiesta ([ADR-0054](adr/0054-vincoli-della-richiesta-e-ricevuta.md)), prova di confinamento con `lgw confine` ([ADR-0055](adr/0055-prova-di-confinamento.md)), prove di capacità, operazioni da agente, inoltro dei campi sconosciuti | Un criterio per sotto-fase (sotto); un'applicazione reale usa vincoli e ricevute e passa la prova di confinamento nella sua CI | Fatto il 2026-12-30, scelta di Michele, che usa il gateway ogni giorno sul suo PC. Le cinque sotto-fasi sono uscite dalla 0.6.0 alla 0.10.0. La dimostrazione che parte dal README e il resto della prova sull'applicazione reale sono [rinviati](#prove-rinviate) |
 | 9. Fiducia e strumenti | Ricevute firmate, guardrail, gateway MCP | Un criterio per sotto-fase ([sotto](#fase-9-fiducia-e-strumenti)) | Fatto il 2026-12-31 |
-| 10. Azienda | Versioni e rollback della configurazione, proxy aziendali in uscita, SCIM | Un criterio per sotto-fase ([sotto](#fase-10-azienda)) | In corso: 10.1 fatta il 2027-01-01 |
+| 10. Azienda | Versioni e rollback della configurazione, proxy aziendali in uscita, SCIM | Un criterio per sotto-fase ([sotto](#fase-10-azienda)) | In corso: 10.1 e 10.2 fatte il 2027-01-01 |
 | 11. Qualità ed efficienza | Cache semantica, routing per qualità misurata | Un criterio per sotto-fase ([sotto](#fase-11-qualità-ed-efficienza)) | Da fare |
 
 ## Prossimo passo consigliato
 
-**La [10.2](#fase-102-proxy-aziendali-in-uscita), proxy aziendali in uscita.** Della
-[fase 10](#fase-10-azienda) è fatta la [10.1](#fase-101-versioni-e-rollback-della-configurazione-fatta),
-versioni e rollback della configurazione, dal 2027-01-01. La [fase 9](#fase-9-fiducia-e-strumenti) è chiusa dal
+**La [10.3](#fase-103-provisioning-con-scim), provisioning con SCIM.** Della
+[fase 10](#fase-10-azienda) sono fatte, dal 2027-01-01, la
+[10.1](#fase-101-versioni-e-rollback-della-configurazione-fatta), versioni e rollback della
+configurazione, e la [10.2](#fase-102-proxy-aziendali-in-uscita-fatta), proxy aziendali in
+uscita. La [fase 9](#fase-9-fiducia-e-strumenti) è chiusa dal
 2026-12-31: [ricevute firmate](#fase-91-ricevute-firmate-fatta), [guardrail](#fase-92-guardrail-fatta)
 e [gateway MCP](#fase-93-gateway-mcp-fatta).
 
@@ -2192,19 +2194,27 @@ confronti o nell'audit.
 La prova ha trovato un difetto di prima: un motivo con una lettera accentata si perdeva, perché
 l'header si leggeva solo in ASCII. L'importazione resta [senza una fase](#funzioni-senza-una-fase).
 
-### Fase 10.2: proxy aziendali in uscita
+### Fase 10.2: proxy aziendali in uscita (fatta)
 
-Per le reti da cui si esce solo attraverso un proxy. Oggi tutti i client in uscita ignorano
-di proposito le variabili d'ambiente del proxy.
-
-- **Tre punti da coprire:** il nodo e il piano di controllo, il sidecar Bifrost, che chiama
-  lui i provider remoti, e `lgw` con i suoi scaricamenti.
-- **La tensione da risolvere:** le regole dell'[ADR-0038](adr/0038-controlli-di-rete-a-ogni-connessione.md)
-  controllano l'indirizzo dopo il DNS, ma con un proxy il nome lo risolve lui. Serve un ADR.
+Per le reti da cui si esce solo attraverso un proxy. Decisioni
+nell'[ADR-0067](adr/0067-proxy-aziendale-in-uscita.md): il proxy è un parametro di avvio, che
+`lgw` scrive per tutti i servizi, e ci si passa solo in `https`. Come si installa:
+[proxy-in-uscita.md](install/proxy-in-uscita.md).
 
 **Criterio di uscita:** in CI, su una rete senza uscita diretta, un'installazione raggiunge
 un provider finto e l'identity provider solo attraverso il proxy, e le destinazioni vietate
 restano vietate.
+
+**Come si è chiusa (2027-01-01).** [proxy_check.py](development.md#il-comando-lgw) installa su
+un host senza uscita, con un proxy che chiede una password e una CA sua. Docker, Bifrost, il nodo
+e il piano di controllo sono usciti solo da lì. Cinque destinazioni interne e una in `http` sono state
+rifiutate prima di arrivare al proxy. Il cambio della password del proxy passa da `lgw upgrade`
+alla stessa versione, con un nodo nuovo nell'altro slot.
+
+Due cose restano alla rete dell'azienda. Un servizio interno che il DNS dell'host non conosce
+passa il controllo, se ha un certificato valido: per questo il proxy deve rifiutare le
+destinazioni interne. E il proxy deve lasciar passare `getbifrost.ai`, da cui Bifrost scarica
+all'avvio il suo catalogo.
 
 ### Fase 10.3: provisioning con SCIM
 

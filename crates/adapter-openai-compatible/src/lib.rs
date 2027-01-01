@@ -13,7 +13,8 @@
 //!
 //! The server is chosen by an organization admin, so the HTTP clients ignore the proxy of
 //! the environment and, with the egress rules of the snapshot, connect only to the
-//! addresses the rules allow for the provider's organization (ADR-0038).
+//! addresses the rules allow for the provider's organization (ADR-0038), or leave through
+//! the outbound proxy of the installation (ADR-0067).
 
 use std::time::Duration;
 
@@ -44,14 +45,14 @@ impl OpenAiCompatibleAdapter {
     /// Without egress rules: a snapshot that does not carry them (before 0.9).
     pub fn new() -> Self {
         Self {
-            clients: HttpClients::direct(None),
+            clients: HttpClients::default(),
         }
     }
 
     /// With the egress rules of the organization that owns the providers it serves.
     pub fn with_egress(rules: Rules) -> Self {
         Self {
-            clients: HttpClients::direct(Some(rules)),
+            clients: HttpClients::with_rules(rules),
         }
     }
 
@@ -158,11 +159,12 @@ impl ProviderAdapter for OpenAiCompatibleAdapter {
         let (Ok(url), Ok(up)) = (Self::url(d, "/v1/models"), Self::upstream(d)) else {
             return Health::Unhealthy;
         };
-        let Ok(client) = self.clients.client(
+        let client = self.clients.client(
             d.timeouts.connect_ms,
             &url,
             ProviderFamily::OpenaiCompatible,
-        ) else {
+        );
+        let Ok(client) = client.await else {
             return Health::Unhealthy;
         };
         let rb = client.get(url);
@@ -203,7 +205,8 @@ pub mod embeddings {
     ) -> Result<EmbeddingResponse, CanonicalError> {
         let out = egress::build_request(&request, model);
         let rb = clients
-            .client(d.timeouts.connect_ms, url, family)?
+            .client(d.timeouts.connect_ms, url, family)
+            .await?
             .post(url)
             .json(&out);
         let resp = up
@@ -280,7 +283,8 @@ pub mod chat {
         body: &serde_json::Value,
     ) -> Result<reqwest::Response, CanonicalError> {
         let rb = clients
-            .client(d.timeouts.connect_ms, url, family)?
+            .client(d.timeouts.connect_ms, url, family)
+            .await?
             .post(url)
             .json(body);
         up.send(rb, Duration::from_millis(d.timeouts.first_byte_ms), family)

@@ -1214,10 +1214,8 @@ const BASELINE_EVERY: Duration = Duration::from_secs(15);
 /// Downloads the spend baseline, forever.
 pub async fn run_baseline(state: Arc<crate::AppState>, url: String, token: String) {
     let limiter = state.limiter.clone();
-    let client = reqwest::Client::builder()
-        .timeout(Duration::from_secs(10))
-        .build()
-        .unwrap_or_default();
+    let clients = lgw_egress::outbound::OwnClient::new(|b| b.timeout(Duration::from_secs(10)))
+        .expect("static client configuration");
     let mut failing = false;
     let mut last: Option<std::time::Instant> = None;
     loop {
@@ -1234,7 +1232,9 @@ pub async fn run_baseline(state: Arc<crate::AppState>, url: String, token: Strin
         }
         last = Some(std::time::Instant::now());
         let result = async {
-            let resp = client
+            let resp = clients
+                .to(&url)
+                .await
                 .get(&url)
                 .bearer_auth(&token)
                 .send()

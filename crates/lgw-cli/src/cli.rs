@@ -131,8 +131,36 @@ pub enum Tls {
     Off,
 }
 
+/// The way out of a network without a direct one (ADR-0067).
+#[derive(Clone, Debug, Default, Args)]
+pub struct OutboundArgs {
+    #[arg(
+        long,
+        value_name = "URL",
+        help = "Il proxy da cui uscire, http://proxy.example.com:3128, senza credenziali"
+    )]
+    pub outbound_proxy: Option<String>,
+
+    #[arg(
+        long,
+        value_name = "FILE",
+        help = "Un file con le credenziali del proxy, utente:password"
+    )]
+    pub outbound_proxy_auth_file: Option<PathBuf>,
+
+    #[arg(
+        long,
+        value_name = "FILE",
+        help = "Il certificato PEM di una CA da aggiungere a quelle di sistema, per un proxy che ispeziona il TLS"
+    )]
+    pub outbound_ca: Option<PathBuf>,
+}
+
 #[derive(Clone, Debug, Default, Args)]
 pub struct InstallArgs {
+    #[command(flatten)]
+    pub outbound: OutboundArgs,
+
     #[arg(
         long,
         value_name = "URL",
@@ -361,6 +389,23 @@ pub struct LogsArgs {
 
 #[derive(Clone, Debug, Args)]
 pub struct UpgradeArgs {
+    #[command(flatten)]
+    pub outbound: OutboundArgs,
+
+    #[arg(
+        long,
+        conflicts_with_all = ["outbound_proxy", "outbound_proxy_auth_file"],
+        help = "Torna a uscire senza proxy"
+    )]
+    pub no_outbound_proxy: bool,
+
+    #[arg(
+        long,
+        conflicts_with = "outbound_ca",
+        help = "Toglie la CA aggiunta con --outbound-ca"
+    )]
+    pub no_outbound_ca: bool,
+
     #[arg(
         long,
         value_name = "URL",

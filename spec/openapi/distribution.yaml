@@ -753,7 +753,7 @@ components:
           properties:
             code:
               type: string
-              enum: [unreachable, dns_error, tls_error, unauthorized, not_found, timeout, egress_denied, unexpected_response]
+              enum: [unreachable, dns_error, tls_error, unauthorized, not_found, timeout, egress_denied, proxy_unreachable, proxy_refused, unexpected_response]
             message:
               type: string
               maxLength: 500
@@ -787,7 +787,7 @@ components:
           properties:
             code:
               type: string
-              enum: [unreachable, dns_error, tls_error, unauthorized, not_found, timeout, egress_denied, direct_keys_disabled, unexpected_response]
+              enum: [unreachable, dns_error, tls_error, unauthorized, not_found, timeout, egress_denied, proxy_unreachable, proxy_refused, direct_keys_disabled, unexpected_response]
             message:
               type: string
               maxLength: 500

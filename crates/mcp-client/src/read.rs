@@ -4,6 +4,7 @@
 
 use std::time::{Duration, Instant};
 
+use lgw_egress::outbound::ProxyFailure;
 use lgw_egress::{AllowEntry, Refusal};
 use lgw_mcp::{Kind, META, Protocol, keep, own_request};
 use serde::{Deserialize, Serialize};
@@ -41,6 +42,8 @@ pub enum ErrorCode {
     NotFound,
     Timeout,
     EgressDenied,
+    ProxyUnreachable,
+    ProxyRefused,
     UnexpectedResponse,
 }
 
@@ -168,6 +171,13 @@ fn explain(failure: Failure, credential: bool) -> OutcomeError {
             "The server asks for a credential.".into(),
         ),
         Failure::Egress(why) => (ErrorCode::EgressDenied, why),
+        Failure::Proxy(failure) => (
+            match failure {
+                ProxyFailure::Unreachable => ErrorCode::ProxyUnreachable,
+                ProxyFailure::Refused => ErrorCode::ProxyRefused,
+            },
+            failure.to_string(),
+        ),
         Failure::Status(404) => (
             ErrorCode::NotFound,
             "There is no MCP server at this address.".into(),
@@ -227,18 +237,15 @@ impl ReadRequest {
 
     async fn reader(&self) -> Result<Reader, Failure> {
         let allowlist: Vec<AllowEntry> = self.egress_allowlist.iter().map(Into::into).collect();
-        let (host, addresses) = lgw_egress::resolve(&allowlist, &self.organization_id, &self.url)
+        let found = lgw_egress::resolve(&allowlist, &self.organization_id, &self.url)
             .await
             .map_err(|refusal| match refusal {
                 Refusal::Unresolved(_) => Failure::Dns,
                 Refusal::Denied(why) => Failure::Egress(why),
                 Refusal::Invalid(_) => unexpected("the address is not a valid URL"),
             })?;
-        // The checked addresses are the ones it connects to: no second resolution.
-        let client = reqwest::Client::builder()
-            .redirect(reqwest::redirect::Policy::none())
-            .no_proxy()
-            .resolve_to_addrs(&host, &addresses)
+        let client = found
+            .client()
             .connect_timeout(CONNECT_TIMEOUT)
             .timeout(CALL_TIMEOUT)
             .build()

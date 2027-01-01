@@ -15,6 +15,7 @@ path = "src/main.rs"
 clap.workspace = true
 hex.workspace = true
 lgw-config.workspace = true
+lgw-egress.workspace = true
 reqwest = { workspace = true, features = ["blocking"] }
 rustix = { workspace = true, features = ["net", "process", "rand"] }
 serde.workspace = true

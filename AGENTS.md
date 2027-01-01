@@ -16,8 +16,9 @@ classe ci sono le CLI di coding: Claude Code, Codex CLI e le CLI OpenAI-compatib
 **Fase attuale: la fase 9 (fiducia e strumenti) è chiusa dal 2026-12-31, con le ricevute firmate
 ([ADR-0061](docs/adr/0061-ricevute-firmate.md)), i guardrail
 ([ADR-0063](docs/adr/0063-guardrail-sul-contenuto.md)) e il gateway MCP
-([ADR-0064](docs/adr/0064-gateway-mcp.md)). Della fase 10, azienda, è fatta la 10.1, versioni e rollback
-([ADR-0066](docs/adr/0066-versioni-confronto-e-rollback.md)); segue la 10.2 ([roadmap](docs/roadmap.md)).** Chi installa è con ogni probabilità un agente:
+([ADR-0064](docs/adr/0064-gateway-mcp.md)). Della fase 10, azienda, sono fatte la 10.1, versioni e rollback
+([ADR-0066](docs/adr/0066-versioni-confronto-e-rollback.md)), e la 10.2, proxy in uscita
+([ADR-0067](docs/adr/0067-proxy-aziendale-in-uscita.md)); segue la 10.3 ([roadmap](docs/roadmap.md)).** Chi installa è con ogni probabilità un agente:
 installazione e gestione seguono una guida in Markdown a strati, di prima classe,
 pubblicata con ogni rilascio ([ADR-0030](docs/adr/0030-installazione-eseguibile-da-un-agente.md)).
 Il nodo `gateway` serve Chat Completions, Messages, Responses (inoltro fedele per Claude
@@ -51,7 +52,8 @@ Violare uno di questi punti richiede un nuovo ADR approvato, non una modifica al
    Token, costi e quote si calcolano nel nostro metering, mai letti dal proxy.
 3. **Admin API unica fonte di verità.** Ogni modifica di stato passa dall'Admin API. La
    dashboard è un suo client puro. Nessun file di configurazione da editare a mano, salvo
-   i tre parametri di avvio (DB, chiave master, URL pubblico). ([ADR-0006](docs/adr/0006-admin-api-fonte-di-verita.md))
+   i parametri di avvio (DB, chiave master, URL pubblico, proxy in uscita).
+   ([ADR-0006](docs/adr/0006-admin-api-fonte-di-verita.md), [ADR-0067](docs/adr/0067-proxy-aziendale-in-uscita.md))
 4. **Piano dati senza stato e fuori dal DB.** Il percorso caldo non interroga database in
    modo sincrono: legge lo snapshot di configurazione in memoria. Unica attesa ammessa: con
    più nodi, una chiamata allo store dei contatori all'ammissione, con tempo massimo e

@@ -17,6 +17,7 @@ mod field;
 mod host;
 mod images;
 mod install;
+mod outbound;
 mod plan;
 mod receipt;
 mod reconfigure;

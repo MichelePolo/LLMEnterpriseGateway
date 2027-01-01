@@ -84,6 +84,7 @@ Sono i soli momenti in cui ti fermi e chiedi alla persona.
 | [versioni.md](docs/install/versioni.md) | Vedere che cosa è cambiato nella configurazione e annullare una modifica (H4) |
 | [mcp.md](docs/install/mcp.md) | Gli strumenti di un server MCP attraverso il gateway, approvati uno per uno (H4) |
 | [url-pubblico-e-tls.md](docs/install/url-pubblico-e-tls.md) | DNS, certificati, proxy davanti a Caddy; cambiare URL pubblico o TLS (H5) |
+| [proxy-in-uscita.md](docs/install/proxy-in-uscita.md) | Una rete da cui si esce solo da un proxy aziendale (H1) |
 | [aggiornamento.md](docs/install/aggiornamento.md) | Passare a una versione nuova, verificare con `lgw verify` che i modelli rispondano come prima, o tornare indietro (H5) |
 | [backup-e-ripristino.md](docs/install/backup-e-ripristino.md) | Backup del database e ripristino (H5) |
 | [diagnosi.md](docs/install/diagnosi.md) | Lo stato dell'installazione in un documento, con `lgw diagnose`, e ogni codice d'errore di `lgw`, con il rimedio |

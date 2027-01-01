@@ -15,6 +15,7 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
 use crate::dir::{InstallDir, Secret};
+use crate::outbound;
 use crate::report::{Code, Failure, LGW_VERSION};
 
 /// The releases of the repository in the GitHub API. A test build can point elsewhere.
@@ -58,7 +59,7 @@ pub fn checksum_of<'a>(sums: &'a str, name: &str) -> Option<&'a str> {
 }
 
 fn client(timeout: Duration) -> Result<Client, Failure> {
-    Client::builder()
+    outbound::client(RELEASES_URL)
         .user_agent(format!("lgw/{LGW_VERSION}"))
         .connect_timeout(Duration::from_secs(30))
         .timeout(timeout)
@@ -187,9 +188,9 @@ fn get(
         // Redirects to another host, such as the storage of the assets, drop it.
         request = request.bearer_auth(token.expose());
     }
-    let response = request
-        .send()
-        .map_err(|e| unreachable_release(format!("{url}: {e}")))?;
+    let response = request.send().map_err(|e| {
+        outbound::failure(&e).unwrap_or_else(|| unreachable_release(format!("{url}: {e}")))
+    })?;
     match response.status() {
         s if s.is_success() => Ok(response),
         StatusCode::NOT_FOUND => Err(not_found(
@@ -218,7 +219,7 @@ fn unreachable_release(reason: String) -> Failure {
     Failure::new(
         Code::RegistryUnreachable,
         "Il registro dei rilasci non risponde.",
-        "Controlla la connessione verso GitHub e riprova.",
+        "Controlla la connessione verso GitHub e riprova. Se questa rete esce da un proxy, indicalo con --outbound-proxy.",
     )
     .with_details(json!({ "reason": reason }))
 }

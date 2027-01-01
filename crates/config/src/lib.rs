@@ -87,6 +87,40 @@ fn http_url(env: &dyn Env, name: &'static str) -> Result<String, BootstrapError>
     }
 }
 
+/// The corporate proxy the installation leaves its network through (ADR-0067), for both
+/// processes. They belong to the host's network, so they come before any Admin API.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct OutboundParameters {
+    /// `GATEWAY_OUTBOUND_PROXY`: `http://` or `https://`, without credentials.
+    pub proxy: Option<String>,
+    /// `GATEWAY_OUTBOUND_PROXY_AUTH`: `user:password`.
+    pub auth: Option<Secret>,
+    /// `GATEWAY_OUTBOUND_CA_FILE`: PEM certificates trusted besides the system's.
+    pub ca_file: Option<std::path::PathBuf>,
+}
+
+impl OutboundParameters {
+    /// Reads the parameters from `env`.
+    pub fn from_env(env: &dyn Env) -> Self {
+        Self {
+            proxy: env.get("GATEWAY_OUTBOUND_PROXY"),
+            auth: env.get("GATEWAY_OUTBOUND_PROXY_AUTH").map(Secret::new),
+            ca_file: env.get("GATEWAY_OUTBOUND_CA_FILE").map(Into::into),
+        }
+    }
+
+    /// The variables every other program takes its proxy from, when they are set and ours is
+    /// not: the process ignores them, and whoever set them should know.
+    pub fn ignored(&self, env: &dyn Env) -> Option<&'static str> {
+        if self.proxy.is_some() {
+            return None;
+        }
+        ["HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy"]
+            .into_iter()
+            .find(|name| env.get(name).is_some())
+    }
+}
+
 /// Bootstrap parameters of the `control-plane` process.
 #[derive(Debug, Clone)]
 pub struct ControlPlaneBootstrap {
@@ -240,6 +274,24 @@ mod tests {
         fn get(&self, name: &str) -> Option<String> {
             self.0.get(name).map(|v| v.to_string())
         }
+    }
+
+    #[test]
+    fn the_outbound_proxy_is_ours_and_not_the_one_of_the_environment() {
+        let env = MapEnv(HashMap::from([("HTTPS_PROXY", "http://env:1")]));
+        let none = OutboundParameters::from_env(&env);
+        assert_eq!(none, OutboundParameters::default());
+        assert_eq!(none.ignored(&env), Some("HTTPS_PROXY"));
+        let env = MapEnv(HashMap::from([
+            ("HTTPS_PROXY", "http://env:1"),
+            ("GATEWAY_OUTBOUND_PROXY", "http://proxy.corp:3128"),
+            ("GATEWAY_OUTBOUND_PROXY_AUTH", "user:hunter2"),
+            ("GATEWAY_OUTBOUND_CA_FILE", "/run/ca.pem"),
+        ]));
+        let ours = OutboundParameters::from_env(&env);
+        assert_eq!(ours.proxy.as_deref(), Some("http://proxy.corp:3128"));
+        assert_eq!(ours.ignored(&env), None);
+        assert!(!format!("{ours:?}").contains("hunter2"));
     }
 
     #[test]

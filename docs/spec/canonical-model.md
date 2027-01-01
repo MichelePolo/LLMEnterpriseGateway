@@ -303,7 +303,7 @@ Invarianti verificate dalla suite di conformità:
 | `retry_after` | Secondi, se noti |
 | `message` | Messaggio per il client |
 | `code` | Facoltativo (dalla 0.2.1): il codice `error.code` del gateway quando non è quello della categoria. Oggi `constraints_invalid` e `constraints_unsatisfiable`, entrambi in `invalid_request`, e, dalla 0.2.3 (fase 9.2), `guardrail_blocked` in `content_filter` ([mappature](canonical-mappings.md#errori)) |
-| `provider` | Codice, stato HTTP e corpo originale del provider, per l'inoltro fedele e l'audit. Se il provider non è stato raggiunto il codice lo mette il gateway: `connect_error` (connessione fallita), `egress_denied` (destinazione rifiutata dalle regole di uscita, [ADR-0038](../adr/0038-controlli-di-rete-a-ogni-connessione.md)), `provider_not_configured` (il nodo non legge la credenziale). `egress_denied` conta come `connect_error` per `fallback_on` |
+| `provider` | Codice, stato HTTP e corpo originale del provider, per l'inoltro fedele e l'audit. Se il provider non è stato raggiunto il codice lo mette il gateway: `connect_error` (connessione fallita), `egress_denied` (destinazione rifiutata dalle regole di uscita, [ADR-0038](../adr/0038-controlli-di-rete-a-ogni-connessione.md)), `proxy_unreachable` e `proxy_refused` (il proxy d'uscita non risponde o rifiuta, [ADR-0067](../adr/0067-proxy-aziendale-in-uscita.md)), `provider_not_configured` (il nodo non legge la credenziale). `egress_denied` e i due del proxy contano come `connect_error` per `fallback_on` |
 
 ### Più risposte (`n > 1`)
 
