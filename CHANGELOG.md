@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.21.0](https://github.com/MichelePolo/LLMEnterpriseGateway/compare/v0.20.0...v0.21.0) (2027-01-01)
+
+
+### Novità
+
+* disattivazione di chi esce, chiavi segnalate e sessioni da chiudere ([#243](https://github.com/MichelePolo/LLMEnterpriseGateway/issues/243)) ([31f6b4e](https://github.com/MichelePolo/LLMEnterpriseGateway/commit/31f6b4e7e48f4c549d4f77a6feea29899b9fb100))
+* persone e gruppi dalla directory aziendale con SCIM 2.0 ([#245](https://github.com/MichelePolo/LLMEnterpriseGateway/issues/245)) ([d220016](https://github.com/MichelePolo/LLMEnterpriseGateway/commit/d22001661defb8a857c162716050eb22947ddddb))
+
+
+### Correzioni
+
+* salvare un identity provider non perde i progetti dei gruppi ([#246](https://github.com/MichelePolo/LLMEnterpriseGateway/issues/246)) ([603c09f](https://github.com/MichelePolo/LLMEnterpriseGateway/commit/603c09f57918bffc27b18bacace0399d333a8158))
+
 ## [0.20.0](https://github.com/MichelePolo/LLMEnterpriseGateway/compare/v0.19.0...v0.20.0) (2027-01-01)
 
 
