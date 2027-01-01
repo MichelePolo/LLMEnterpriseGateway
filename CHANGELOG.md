@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.18.1](https://github.com/MichelePolo/LLMEnterpriseGateway/compare/v0.18.0...v0.18.1) (2027-01-01)
+
+
+### Correzioni
+
+* opencode-gw resta sul gateway anche con OpenCode 2 e l'app desktop ([#236](https://github.com/MichelePolo/LLMEnterpriseGateway/issues/236)) ([b4d15c5](https://github.com/MichelePolo/LLMEnterpriseGateway/commit/b4d15c54653d72b03a7cacabc6cc8de6a0c70614))
+
 ## [0.18.0](https://github.com/MichelePolo/LLMEnterpriseGateway/compare/v0.17.0...v0.18.0) (2027-01-01)
 
 
