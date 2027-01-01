@@ -2,6 +2,8 @@
 [Unit]
 Description=LLM Enterprise Gateway - control plane (uso quotidiano)
 After=network-online.target
+# Retry for as long as it takes: without this systemd gives up after a few quick failures.
+StartLimitIntervalSec=0
 
 [Service]
 EnvironmentFile=%h/.config/lgw/control-plane.env
@@ -14,7 +16,6 @@ TimeoutStopSec=20
 # PostgreSQL starts with Docker and may not be ready yet: retry instead of giving up.
 Restart=always
 RestartSec=5
-StartLimitIntervalSec=0
 
 [Install]
 WantedBy=default.target
