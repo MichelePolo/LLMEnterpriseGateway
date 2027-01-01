@@ -483,6 +483,44 @@ describe('users and access', () => {
     updated_at: '2026-12-13T08:00:00Z',
   }
 
+  it('keeps the projects of a group mapping when an identity provider is saved', async () => {
+    tokenStore.set(ACCESS, false)
+    const group_role_mappings = [
+      { claim: 'groups', value: 'dev', roles: [], projects: [{ project_id: 'prj_0000000001', role: 'project_member' }] },
+      { claim: 'groups', value: 'ops', roles: ['org_admin', 'auditor'], projects: [] },
+    ]
+    const idp = {
+      id: 'idp_0000000001',
+      kind: 'oidc',
+      display_name: 'Entra',
+      issuer: 'https://login.example.com',
+      client_id: 'client',
+      scopes: ['openid', 'email', 'profile'],
+      allowed_email_domains: ['example.com'],
+      client_secret: { last_four: 'cret' },
+      group_role_mappings,
+      enabled: true,
+    }
+    const { calls } = mockAdminApi({
+      'GET /setup': () => ({ body: { required: false } }),
+      'GET /me': () => ({ body: ME }),
+      ...ORG_READS,
+      ...ACCESS_READS,
+      'GET /organizations/org_0000000001/identity-providers': () => ({ body: { data: [idp], next_cursor: null } }),
+      'GET /organizations/org_0000000001/identity-providers/idp_0000000001': () => ({ body: idp, headers: { ETag: '"2"' } }),
+      'PATCH /organizations/org_0000000001/identity-providers/idp_0000000001': () => ({ body: idp, headers: { ETag: '"3"' } }),
+    })
+    await renderApp('/access')
+    fireEvent.pointerDown(await screen.findByRole('button', { name: 'Azioni per Entra' }), { button: 0, ctrlKey: false })
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Modifica' }))
+    expect(await screen.findByText(/: Membro$/)).toBeTruthy()
+    fireEvent.change(screen.getByLabelText('Nome mostrato'), { target: { value: 'Entra ID' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Salva' }))
+    await waitFor(() =>
+      expect(calls.find((c) => c.method === 'PATCH')?.body).toMatchObject({ display_name: 'Entra ID', group_role_mappings }),
+    )
+  })
+
   it('connects a directory, gives it a token and maps its groups', async () => {
     tokenStore.set(ACCESS, false)
     let directory: typeof DIRECTORY | null = null
