@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.20.0](https://github.com/MichelePolo/LLMEnterpriseGateway/compare/v0.19.0...v0.20.0) (2027-01-01)
+
+
+### Novità
+
+* installazione e traffico attraverso un proxy aziendale in uscita ([#241](https://github.com/MichelePolo/LLMEnterpriseGateway/issues/241)) ([a008e6c](https://github.com/MichelePolo/LLMEnterpriseGateway/commit/a008e6c739f8654da139df43c2210df64ca70b3c))
+
 ## [0.19.0](https://github.com/MichelePolo/LLMEnterpriseGateway/compare/v0.18.1...v0.19.0) (2027-01-01)
 
 
