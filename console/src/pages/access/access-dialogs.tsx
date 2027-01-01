@@ -79,7 +79,8 @@ function MemberForm({ orgId, member, onDone }: { orgId: string; member: Membersh
         adminApi.PATCH('/organizations/{org_id}/members/{user_id}', {
           params: { path, header: { 'If-Match': etagOf(cur.response) } },
           headers: MERGE_PATCH,
-          body: { roles, projects: grants, payload_reader: payloadReader },
+          // The roles of who is in the directory come from its groups.
+          body: member.managed ? { payload_reader: payloadReader } : { roles, projects: grants, payload_reader: payloadReader },
         }),
       )
     },
@@ -98,9 +99,13 @@ function MemberForm({ orgId, member, onDone }: { orgId: string; member: Membersh
         mutation.mutate()
       }}
     >
-      <OrgRolesEditor idPrefix="m-role" value={roles} onChange={setRoles} />
+      {member.managed ? (
+        <p className="text-muted-foreground text-sm">{t('access.members.managedHint')}</p>
+      ) : (
+        <OrgRolesEditor idPrefix="m-role" value={roles} onChange={setRoles} />
+      )}
       <PayloadReaderEditor id="m-payload-reader" value={payloadReader} onChange={setPayloadReader} />
-      <ProjectRolesEditor idPrefix="m" projects={projects.data ?? []} value={grants} onChange={setGrants} />
+      {!member.managed && <ProjectRolesEditor idPrefix="m" projects={projects.data ?? []} value={grants} onChange={setGrants} />}
       <ProblemAlert error={mutation.error} />
       <Footer onCancel={onDone} busy={mutation.isPending} submit={t('common.save')} />
     </form>

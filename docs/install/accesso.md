@@ -1,7 +1,8 @@
 # Accesso
 
 **Scopo:** far entrare le persone nella console con il loro account aziendale (OIDC),
-invitarle, toglierle quando escono, e gestire i token di accesso personali.
+invitarle o riceverle dalla directory aziendale (SCIM), toglierle quando escono, e gestire i token
+di accesso personali.
 
 ## Prima di cominciare
 
@@ -116,8 +117,72 @@ attive:** se la persona può averne una copia, vanno ruotate o revocate, con chi
 applicazioni che le usano ([chiavi-e-client.md](chiavi-e-client.md)). Per farla rientrare:
 `--set /active=true`.
 
+Se la persona arriva dalla directory (`managed: true`), va disattivata **nella directory**. Il comando
+qui sopra serve per un'uscita urgente, perché la directory può avvisare dopo molti minuti; per farla
+rientrare, invece, può solo la directory.
+
 Per chiudere solo una sessione: `lgw api DELETE "/organizations/$org/sessions/<id>" --json`. La persona
 può entrare di nuovo.
+
+## Le persone dalla directory aziendale
+
+Facoltativo. Con SCIM 2.0 è la directory (Entra ID, Okta...) a dire chi entra, in quali gruppi sta e chi
+esce. Serve comunque il login OIDC di sopra: SCIM crea i membri, non li fa entrare. Prima controlla con
+la persona:
+
+- **L'indirizzo.** La directory chiama `<URL pubblico>/scim/v2`. Se sta nel cloud, l'URL pubblico deve
+  essere raggiungibile da Internet, con un certificato di una CA nota: con quello interno di Caddy non
+  funziona. Basta esporre quel percorso.
+- **Il dominio.** Le persone con l'email fuori dai
+  [domini dell'organizzazione](#il-dominio-dellorganizzazione) sono rifiutate.
+- **Un admin d'emergenza.** Almeno un admin va tenuto fuori dalle persone assegnate all'applicazione
+  nella directory: se la directory si guasta, entra lui.
+- **Chi c'è già.** Una persona già membro che arriva dalla directory passa sotto il suo controllo, e i
+  ruoli che aveva lasciano il posto a quelli dei suoi gruppi. Per questo le associazioni si scrivono
+  **prima** di avviare la directory.
+
+```sh
+. ~/lgw-guida/lgw.sh
+org=$(cat ~/lgw-guida/org)
+lgw api POST "/organizations/$org/directory" --set '/display_name="Directory aziendale"' \
+  --set '/group_role_mappings=[{"group": "LGW Admin", "roles": ["org_admin"]}]' \
+  --field /body/base_url
+lgw api POST "/organizations/$org/directory/tokens" \
+  --secret-out "/secret=$HOME/lgw-input/scim-token" --field /body/id
+```
+
+**Risultato atteso:** l'indirizzo da scrivere nella directory e l'ID del token. `LGW Admin` è il nome del
+gruppo **nella directory**: mettici quello vero. Un'associazione può dare anche progetti:
+`{"group": "LGW Dev", "projects": [{"project_id": "<id>", "role": "project_member"}]}`. Per cambiarle dopo
+si usa `PATCH` con `--if-match`, o la console, in **Utenti e accessi**.
+
+Poi la persona, nella directory:
+
+- scrive l'indirizzo e il token, che legge da `~/lgw-input/scim-token`, e prova il collegamento. Dopo,
+  quel file si cancella;
+- in **Entra ID**: un'applicazione aziendale non della raccolta, poi *Provisioning*, *Automatic*; in
+  `userName` deve arrivare un nome unico e in `emails[type eq "work"].value` l'email;
+- in **Okta**: un'applicazione con SCIM 2.0 e *HTTP Header*, campo unico `userName`, con creazione,
+  aggiornamento e disattivazione accese, e i gruppi in *Push Groups*;
+- assegna all'applicazione le persone e i gruppi, e avvia.
+
+Per vedere se la directory sta chiamando, e quali gruppi sono arrivati:
+
+```sh
+. ~/lgw-guida/lgw.sh
+org=$(cat ~/lgw-guida/org)
+lgw api GET "/organizations/$org/directory" --json
+lgw api GET "/organizations/$org/directory/groups" --json
+```
+
+Nel primo, `last_used_at` del token è l'ultima chiamata; nel secondo, `mapped: false` segnala un gruppo
+senza associazione. Entra aggiorna circa ogni 40 minuti, Okta a ogni modifica.
+
+Il token non scade. Per cambiarlo: se ne crea un secondo, si aggiorna la directory, e si revoca il
+primo con `lgw api DELETE "/organizations/$org/directory/tokens/<id>" --json`.
+
+Se un'organizzazione resta senza admin, l'admin di installazione ne nomina uno:
+`lgw api POST "/organizations/$org/administrators" --set '/email="persona@example.com"' --json`.
 
 ## I token personali
 
@@ -149,6 +214,9 @@ la persona dal browser.
 - `422 domain_not_allowed`: manca il passo [Il dominio dell'organizzazione](#il-dominio-dellorganizzazione).
 - `422` su `/issuer`, o un errore di rete: l'issuer è sbagliato, o non raggiungibile
   dall'host.
+- La directory riceve `401`: il token è sbagliato o revocato. `400 invalidValue` su una persona: la sua
+  email è fuori dai domini dell'organizzazione. `409 uniqueness`: email o `userName` sono già di
+  un'altra persona.
 - Il login nel browser torna alla pagina di accesso con un motivo: di solito l'URI di
   reindirizzamento registrato presso l'identity provider non è esattamente quello di
   sopra.

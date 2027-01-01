@@ -78,7 +78,7 @@ Sono i soli momenti in cui ti fermi e chiedi alla persona.
 | [chiavi-e-client.md](docs/install/chiavi-e-client.md) | Una chiave per un'applicazione e la prima richiesta |
 | [cli.md](docs/install/cli.md) | Una CLI di coding attraverso il gateway, senza toccare la sua configurazione (H6) |
 | [in-locale.md](docs/install/in-locale.md) | Il gateway sul computer della persona, con il suo Ollama: le risposte di H1 e H2 |
-| [accesso.md](docs/install/accesso.md) | Login OIDC nella console (H3) e token personali |
+| [accesso.md](docs/install/accesso.md) | Login OIDC nella console (H3), persone dalla directory aziendale con SCIM, uscite e token personali |
 | [listini-e-budget.md](docs/install/listini-e-budget.md) | Prezzi dei modelli e budget (H4) |
 | [guardrail.md](docs/install/guardrail.md) | Regole sul contenuto: segnalare dati personali, tenerli in casa, bloccare segreti e strumenti (H4) |
 | [versioni.md](docs/install/versioni.md) | Vedere che cosa è cambiato nella configurazione e annullare una modifica (H4) |

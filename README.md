@@ -51,7 +51,8 @@ con il ritorno a una precedente ([versioni.md](docs/install/versioni.md)).
   `lgw client` prepara un comando dedicato, per esempio `aider-gw`, per Claude Code,
   Codex, Aider, OpenCode e Pi, senza toccare la loro configurazione
   ([clients.md](docs/clients.md)).
-- **Governo dei consumi.** Organizzazioni, progetti e chiavi; login OIDC, ruoli e audit;
+- **Governo dei consumi.** Organizzazioni, progetti e chiavi; login OIDC, persone e gruppi
+  dalla directory aziendale con SCIM 2.0, ruoli e audit;
   listini e costi; budget e rate limit a cascata, anche fra più nodi; policy Cedar.
 - **Osservabilità.** Tracce e metriche OpenTelemetry con le convenzioni GenAI, consumi in
   un ledger, payload registrati solo se lo si chiede: di default solo i metadati. Il nodo

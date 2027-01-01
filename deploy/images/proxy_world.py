@@ -5,17 +5,21 @@ Runs in a container on two networks. Port 3128 is the proxy: it wants the creden
 server in this same container, with a certificate of the test authority; every other name is
 the real one. What happens goes to stdout, one JSON object a line, without secrets.
 """
-import base64, http.server, json, pathlib, socket, ssl, threading, time
+import base64, http.server, json, pathlib, socket, ssl, sys, threading, time
 
 WORLD = pathlib.Path("/world")
 PROVIDER, ANTHROPIC, IDP = "api.provider.example", "api.anthropic.com", "idp.example"
 FAKE = (PROVIDER, ANTHROPIC, IDP)
 REFUSED = "refused.example"
 TLS_PORT = 8443
+LOG = threading.Lock()
 
 
 def tell(**event):
-    print(json.dumps(event), flush=True)
+    # One write: `print` sends the newline apart, and two threads would share a line.
+    with LOG:
+        sys.stdout.write(json.dumps(event) + "\n")
+        sys.stdout.flush()
 
 
 def allowed(head: bytes) -> bool:

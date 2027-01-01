@@ -1088,7 +1088,8 @@ const CONFIGURATION: [(&str, &str); 12] = [
 
 /// Tables that are not configuration, or that a version leaves out (ADR-0066).
 const OUTSIDE: &str = "_sqlx_migrations access_tokens api_keys audit_events capability_tests
-    config_documents config_versions idempotency_keys installation invitations login_requests
+    config_documents config_versions directories directory_group_members directory_groups
+    directory_tokens directory_users idempotency_keys installation invitations login_requests
     mcp_calls mcp_daily mcp_elements mcp_hourly memberships node_applications nodes
     observed_capabilities organization_data_keys organization_members payloads project_members
     receipt_keys sessions snapshots usage_daily usage_event_ids usage_events usage_hourly

@@ -33,6 +33,7 @@ const LOGIN_ERRORS = [
   'domain_not_allowed',
   'identity_conflict',
   'not_a_member',
+  'member_deactivated',
   'organization_disabled',
 ] as const
 

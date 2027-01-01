@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { Archive, Building2, FileText, FolderKanban, Gauge, MoreHorizontal, Pencil, Plus, ShieldCheck } from 'lucide-react'
+import { Archive, Building2, FileText, FolderKanban, Gauge, MoreHorizontal, Pencil, Plus, ShieldCheck, UserCog } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -24,7 +24,7 @@ import { LimitsDialog, limitsSummary, useLimits, type LimitTarget } from '@/page
 import { GuardrailsDialog, useGuardrails } from '@/pages/limits/guardrails'
 import { LoggingPolicyDialog, loggingPolicySummary, useLoggingPolicy } from '@/pages/limits/logging'
 
-import { CreateOrganizationDialog, EditOrganizationDialog, EmailDomainsDialog, ProjectDialog } from './organization-dialogs'
+import { CreateOrganizationDialog, EditOrganizationDialog, EmailDomainsDialog, NominateAdminDialog, ProjectDialog } from './organization-dialogs'
 
 export function OrganizationsPage() {
   const { t } = useTranslation()
@@ -265,6 +265,7 @@ function AllOrganizations() {
   const [creating, setCreating] = useState(false)
   const [toggling, setToggling] = useState<Organization | null>(null)
   const [domainsOf, setDomainsOf] = useState<Organization | null>(null)
+  const [nominatingFor, setNominatingFor] = useState<Organization | null>(null)
 
   const toggle = useAction({
     invalidate: [keys.organizations, ['me']],
@@ -304,6 +305,9 @@ function AllOrganizations() {
                   <TableHead>{t('org.field.slug')}</TableHead>
                   <TableHead>{t('org.field.domains')}</TableHead>
                   <TableHead>{t('org.field.active')}</TableHead>
+                  <TableHead className="w-10">
+                    <span className="sr-only">{t('common.actions')}</span>
+                  </TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -333,6 +337,17 @@ function AllOrganizations() {
                         onCheckedChange={() => setToggling(o)}
                       />
                     </TableCell>
+                    <TableCell>
+                      <Button
+                        variant="ghost"
+                        size="icon-sm"
+                        aria-label={t('org.nominate.title', { name: o.name })}
+                        title={t('org.nominate.title', { name: o.name })}
+                        onClick={() => setNominatingFor(o)}
+                      >
+                        <UserCog aria-hidden />
+                      </Button>
+                    </TableCell>
                   </TableRow>
                 ))}
               </TableBody>
@@ -341,6 +356,7 @@ function AllOrganizations() {
         </QueryState>
       </CardContent>
       <CreateOrganizationDialog open={creating} onOpenChange={setCreating} />
+      {nominatingFor && <NominateAdminDialog organization={nominatingFor} open onOpenChange={(o) => !o && setNominatingFor(null)} />}
       {domainsOf && <EmailDomainsDialog organization={domainsOf} open onOpenChange={(o) => !o && setDomainsOf(null)} />}
       <ConfirmDialog
         open={toggling !== null}

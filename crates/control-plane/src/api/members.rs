@@ -15,6 +15,7 @@ use time::{Duration, OffsetDateTime};
 use crate::audit::{self, Event};
 use crate::auth::{OrgRole, Principal, ProjectRole};
 use crate::crypto::new_id;
+use crate::directory::{self, Author};
 use crate::error::{ApiError, ApiResult};
 use crate::http::{
     PageParams, change_reason, check_if_match, no_content, page, parse_body, resource, ts, ts_opt,
@@ -129,7 +130,8 @@ async fn member_json(
 ) -> ApiResult<(i64, Value)> {
     let r = sqlx::query(
         "SELECT u.id, u.email, u.display_name, u.last_login_at, m.payload_reader, m.deactivated_at,
-            m.revision, m.updated_at
+            m.revision, m.updated_at, EXISTS (SELECT 1 FROM directory_users d
+                WHERE d.organization_id = m.organization_id AND d.user_id = m.user_id) AS managed
          FROM organization_members m JOIN users u ON u.id = m.user_id
          WHERE m.organization_id = $1 AND m.user_id = $2",
     )
@@ -177,6 +179,7 @@ async fn member_json(
             "user_id": r.try_get::<String, _>("id")?,
             "active": deactivated_at.is_none(),
             "deactivated_at": ts_opt(deactivated_at),
+            "managed": r.try_get::<bool, _>("managed")?,
             "active_keys": active_keys,
             "email": r.try_get::<String, _>("email")?,
             "display_name": r.try_get::<String, _>("display_name")?,
@@ -258,6 +261,14 @@ pub async fn deactivate(conn: &mut PgConnection, org_id: &str, user_id: &str) ->
     Ok(Ended { sessions, tokens })
 }
 
+/// A change that only the directory can make.
+fn managed() -> ApiError {
+    ApiError::conflict(
+        "member_managed",
+        "The company directory manages this person: make the change there.",
+    )
+}
+
 /// Refuses a change that leaves the organization without an active administrator.
 async fn keep_an_admin(conn: &mut PgConnection, org_id: &str, leaving: &str) -> ApiResult<()> {
     let others: i64 = sqlx::query_scalar(
@@ -321,6 +332,12 @@ pub async fn patch(
     )
     .await?;
     let active = input.active.unwrap_or(was_active);
+    // An urgent exit can be done here too; only the directory takes it back (ADR-0068).
+    if (input.roles.is_some() || input.projects.is_some() || (active && !was_active))
+        && directory::is_managed(&mut tx, &org_id, &user_id).await?
+    {
+        return Err(managed());
+    }
     if !active && input.payload_reader == Some(true) {
         return Err(ApiError::validation(
             "/payload_reader",
@@ -418,6 +435,7 @@ pub async fn patch(
         )
         .await?;
     }
+    directory::settle_admins(&mut tx, &Author::person(&who), &org_id).await?;
     let (rev, body) = member_json(&mut tx, &org_id, &user_id).await?;
     tx.commit().await?;
     Ok(resource(StatusCode::OK, rev, None, None, body))
@@ -440,6 +458,9 @@ pub async fn remove(
     .await?
     .ok_or_else(ApiError::not_found)?;
     check_if_match(&headers, rev)?;
+    if directory::is_managed(&mut tx, &org_id, &user_id).await? {
+        return Err(managed());
+    }
     keep_an_admin(&mut tx, &org_id, &user_id).await?;
     sqlx::query("DELETE FROM organization_members WHERE organization_id = $1 AND user_id = $2")
         .bind(&org_id)
@@ -458,6 +479,101 @@ pub async fn remove(
     .await?;
     tx.commit().await?;
     Ok(no_content(None))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Nomination {
+    email: String,
+}
+
+/// The installation administrator gives an organization an administrator (ADR-0009): a way out
+/// when it is left without one.
+pub async fn nominate_admin(
+    State(state): State<Arc<AppState>>,
+    who: Principal,
+    headers: HeaderMap,
+    Path(org_id): Path<String>,
+    Json(body): Json<Value>,
+) -> ApiResult<Json<Value>> {
+    who.require_installation_admin()?;
+    let input: Nomination = parse_body(body)?;
+    let email = input.email.trim().to_lowercase();
+    if !valid_email(&email) {
+        return Err(ApiError::validation("/email", "not an email address"));
+    }
+    let admin = ["org_admin".to_string()];
+    let mut tx = state.pool.begin().await?;
+    if !owns_domain(&mut tx, &org_id, &email)
+        .await?
+        .ok_or_else(ApiError::not_found)?
+    {
+        return Err(domain_not_allowed());
+    }
+    let member: Option<(String, bool)> = sqlx::query_as(
+        "SELECT m.user_id, m.deactivated_at IS NULL
+         FROM organization_members m JOIN users u ON u.id = m.user_id
+         WHERE m.organization_id = $1 AND u.email = $2 FOR UPDATE OF m",
+    )
+    .bind(&org_id)
+    .bind(&email)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let (outcome, kind, id) = match member {
+        Some((_, false)) => {
+            return Err(ApiError::conflict(
+                "member_deactivated",
+                "This person was deactivated in the organization: nominate somebody else.",
+            ));
+        }
+        Some((user_id, true)) => {
+            if directory::is_managed(&mut tx, &org_id, &user_id).await? {
+                return Err(managed());
+            }
+            grant(&mut tx, &org_id, &user_id, &admin, &[]).await?;
+            directory::touch(&mut tx, &org_id, &user_id).await?;
+            ("granted", "membership", user_id)
+        }
+        None => {
+            sqlx::query(
+                "UPDATE invitations SET status = 'cancelled', updated_at = now()
+                 WHERE organization_id = $1 AND email = $2 AND status = 'pending'",
+            )
+            .bind(&org_id)
+            .bind(&email)
+            .execute(&mut *tx)
+            .await?;
+            let id = new_id("inv");
+            sqlx::query(
+                "INSERT INTO invitations (id, organization_id, email, roles, projects, expires_at, created_by)
+                 VALUES ($1, $2, $3, $4, '[]'::jsonb, $5, $6)",
+            )
+            .bind(&id)
+            .bind(&org_id)
+            .bind(&email)
+            .bind(json!(admin))
+            .bind(OffsetDateTime::now_utc() + Duration::days(14))
+            .bind(&who.user_id)
+            .execute(&mut *tx)
+            .await?;
+            ("invited", "invitation", id)
+        }
+    };
+    let reason = change_reason(&headers);
+    let answer = json!({"email": email, "outcome": outcome});
+    audit::write(
+        &mut tx,
+        &who,
+        Event::new("organization.administrator_nominated", kind)
+            .resource(&id)
+            .org(&org_id)
+            .reason(reason.as_deref())
+            .details(&answer),
+    )
+    .await?;
+    directory::settle_admins(&mut tx, &Author::person(&who), &org_id).await?;
+    tx.commit().await?;
+    Ok(Json(answer))
 }
 
 // ------------------------------------------------------------- invitations
@@ -533,6 +649,29 @@ pub fn email_domain(email: &str) -> &str {
     email.rsplit_once('@').map(|(_, d)| d).unwrap_or_default()
 }
 
+/// Whether the domain of `email` belongs to the organization; `None` without the organization.
+pub async fn owns_domain(
+    conn: &mut PgConnection,
+    org_id: &str,
+    email: &str,
+) -> ApiResult<Option<bool>> {
+    Ok(
+        sqlx::query_scalar("SELECT allowed_email_domains ? $2 FROM organizations WHERE id = $1")
+            .bind(org_id)
+            .bind(email_domain(email))
+            .fetch_optional(conn)
+            .await?,
+    )
+}
+
+fn domain_not_allowed() -> ApiError {
+    ApiError::unprocessable(
+        "domain_not_allowed",
+        "The email domain is not among the organization's domains.",
+    )
+    .field("/email", "domain not owned by the organization")
+}
+
 pub async fn create_invitation(
     State(state): State<Arc<AppState>>,
     who: Principal,
@@ -556,19 +695,8 @@ pub async fn create_invitation(
         check_grants(&mut tx, &org_id, &input.roles, &input.projects, "/").await?;
         // Only an identity provider of this organization can accept the invitation, and
         // it admits only the organization's domains.
-        let owned: bool = sqlx::query_scalar(
-            "SELECT allowed_email_domains ? $2 FROM organizations WHERE id = $1",
-        )
-        .bind(&org_id)
-        .bind(email_domain(&email))
-        .fetch_one(&mut *tx)
-        .await?;
-        if !owned {
-            return Err(ApiError::unprocessable(
-                "domain_not_allowed",
-                "The email domain is not among the organization's domains.",
-            )
-            .field("/email", "domain not owned by the organization"));
+        if owns_domain(&mut tx, &org_id, &email).await? != Some(true) {
+            return Err(domain_not_allowed());
         }
         let member: bool = sqlx::query_scalar(
             "SELECT EXISTS (SELECT 1 FROM organization_members m JOIN users u ON u.id = m.user_id

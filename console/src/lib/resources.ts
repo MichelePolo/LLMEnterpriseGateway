@@ -24,6 +24,10 @@ export const RESOURCE_TYPES = [
   'installation',
   'user',
   'session',
+  'directory',
+  'directory_token',
+  'directory_user',
+  'directory_group',
 ] as const
 type ResourceType = (typeof RESOURCE_TYPES)[number]
 
