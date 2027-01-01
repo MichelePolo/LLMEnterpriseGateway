@@ -393,12 +393,36 @@ Cosa scrive per ogni CLI ([clients.md](../clients.md) dice con quale versione è
 | `claude-code` | `claude-gw` | `settings.json`, `mcp.json`, `home/` | `CLAUDE_CONFIG_DIR` su `home/`, senza login; le impostazioni in `--settings`, che vincono anche su quelle del progetto, con il menu dei modelli (`modelPicker`); gli alias `opus`, `sonnet`, `haiku` e `fable` sui Claude del gateway se il modello di partenza è un Claude, altrimenti su quello di partenza; i server MCP del gateway con `--mcp-config` | `apiKeyHelper`, che legge il file, e per i server MCP `headersHelper`; il lanciatore toglie `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN` e `CLAUDE_CODE_OAUTH_TOKEN`, che la precederebbero |
 | `codex` | `codex-gw` | `models.json`, `home/` | `CODEX_HOME` su `home/`; provider, modello e catalogo dei modelli (`model_catalog_json`, con il contesto di ognuno) con `-c`; credenziali effimere (`cli_auth_credentials_store`); statistiche, controllo degli aggiornamenti e ricerca web spenti; i server MCP del gateway con `-c` | Nell'ambiente, `LGW_CLIENT_KEY` per `env_key` e `bearer_token_env_var`: Codex toglie le variabili `*KEY*` ai comandi che esegue |
 | `aider` | `aider-gw` | `conf.yml`, `gateway.env`, `model-settings.yml`, `metadata.json`, `sitecustomize.py` | `--config` con il suo file, che Aider legge insieme a quelli della persona e del progetto; l'indirizzo in `gateway.env` (`--env-file`), che Aider carica dopo i `.env` della persona e del progetto e sopra l'ambiente: in ogni variabile che litellm legge per l'indirizzo (`OPENAI_BASE_URL` prima di `OPENAI_API_BASE`, e `AIDER_OPENAI_API_BASE`), con `USE_LITELLM_PROXY` spento; l'indirizzo anche in `model-settings.yml` (`--model-settings-file`), che Aider legge dopo le model settings della persona e del progetto: `api_base` e `base_url` (che litellm preferisce ad `api_base`) in `aider/extra_params`, che vale per ogni modello sopra i suoi parametri e sopra le variabili d'ambiente; senza uno dei due file il lanciatore non parte; statistiche spente per la sola sessione (`analytics: false`); il menu dei modelli con `sitecustomize.py`, che Python carica da `PYTHONPATH` e che si toglie subito dall'ambiente dei programmi avviati da Aider; con un gateway su questo computer, `NO_PROXY` in `gateway.env` | Nell'ambiente, `AIDER_OPENAI_API_KEY`: Aider non sa leggerla altrimenti. I comandi proposti dal modello li esegue solo con il consenso della persona; quelli della configurazione di Aider del progetto (`lint-cmd`) e i programmi che avvia (git) ricevono l'ambiente senza chiedere: per questo il lanciatore si ferma davanti alla configurazione di Aider di un progetto ([sotto](#aider-e-i-progetti)) |
-| `opencode` | `opencode-gw` | `opencode.json` | Il suo file nel formato 1.x in `OPENCODE_CONFIG_CONTENT`, che viene dopo la configurazione della persona e quella del progetto; solo il provider `lgw` abilitato, così un modello scelto altrove fallisce invece di uscire dal gateway; condivisione delle sessioni e aggiornamenti spenti; il modello anche per i compiti minori (`small_model`). Per ogni modello contesto e uscita insieme, o nessuno dei due: senza l'uscita, un quarto del contesto, al massimo 32000 | `{file:...}` nel suo file |
+| `opencode` | `opencode-gw` | `opencode.json`, `home/` | Il suo file nel formato 1.x in `OPENCODE_CONFIG_CONTENT`, che viene dopo la configurazione della persona e quella del progetto; solo il provider `lgw` abilitato, così un modello scelto altrove fallisce invece di uscire dal gateway; condivisione delle sessioni e aggiornamenti spenti; il modello anche per i compiti minori (`small_model`). Per ogni modello contesto e uscita insieme, o nessuno dei due: senza l'uscita, un quarto del contesto, al massimo 32000. Dalla versione 2 anche `--standalone` e `OPENCODE_CONFIG_DIR` su `home/` ([sotto](#opencode-2-e-lapp-desktop)) | `{file:...}` nel suo file |
 | `pi` | `pi-gw` | `models.json`, `settings.json` | `PI_CODING_AGENT_DIR` sulla sua cartella; `PI_OFFLINE`, niente richieste a `pi.dev` all'avvio | `!cat` del file in `models.json` |
 
 Il risultato porta `cli`, `url`, il percorso del `launcher`, la `config_dir`, i `models`
 con i loro dati, il `default_model`, gli `mcp_servers` se chiesti, i `files` scritti con `changed` per ognuno, `run`
 (il comando da lanciare) e `cli_found`.
+
+### OpenCode 2 e l'app desktop
+
+L'app desktop di OpenCode si installa anche lei come `opencode`. `opencode-gw` cerca nel
+`PATH` il primo `opencode` che non è l'app; se trova solo l'app, lo dice ed esce con `1`.
+Anche per `cli_found` e `client.cli_missing` l'app non conta.
+
+Con la versione 1 il lanciatore passa solo il suo file. Dalla versione 2, o se non riconosce
+la versione:
+- usa `--standalone`, un server privato. Senza, OpenCode si collega a un servizio in
+  background, comune alla persona e all'app, che tiene la configurazione con cui è partito e
+  ignora quella del lanciatore senza avvisare;
+- rifiuta `service`, `acp` e `pair`, che usano quel servizio;
+- mette `OPENCODE_CONFIG_DIR` su `home/`: la configurazione globale della persona, che può
+  abilitare altri provider, resta fuori.
+
+Anche la configurazione del progetto può abilitare altri provider. Spegnerla toglierebbe pure
+il suo `AGENTS.md`. Se la cartella corrente, una passata come argomento o una che le contiene
+ha un `opencode.json` o `opencode.jsonc`, anche in `.opencode/`, il lanciatore chiede a
+OpenCode l'elenco dei modelli con quel progetto: se non sono solo quelli di `lgw`, o se
+l'elenco è vuoto, si ferma con i file e i modelli su stderr e uscita `1`. Con
+`LGW_OPENCODE_TRUST_PROJECT=1` la persona dice che le va bene. Il controllo vale all'avvio:
+non copre una sessione di un'altra cartella aperta dopo, né un plugin del progetto, che è
+codice.
 
 ### Aider e i progetti
 

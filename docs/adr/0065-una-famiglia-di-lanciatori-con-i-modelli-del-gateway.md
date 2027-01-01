@@ -38,7 +38,7 @@ scritto da una versione precedente viene tolto quando `lgw client` scrive quello
 | Claude Code | `modelPicker` nelle impostazioni del lanciatore, con `replaceBuiltInOptions` (dalla 2.1.242) |
 | Codex | `model_catalog_json`, un catalogo che sostituisce quello interno |
 | Aider | Un aggancio Python (`sitecustomize.py`), caricato con `PYTHONPATH` per il solo processo di Aider: Aider non ha un'opzione |
-| OpenCode, Pi | Già così: un solo provider, `lgw` |
+| OpenCode, Pi | Già così: un solo provider, `lgw`. Da OpenCode 2 servono altre protezioni ([lgw.md](../spec/lgw.md#opencode-2-e-lapp-desktop)) |
 
 **La scelta fatta nel menu resta nella cartella del lanciatore.**
 - Codex riceve un `CODEX_HOME` suo, come Claude Code ha già il suo `CLAUDE_CONFIG_DIR`.

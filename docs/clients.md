@@ -228,6 +228,7 @@ errori ([roadmap](roadmap.md#fase-77-configurazione-iniziale-in-locale-fatta)).
 | Codex | 0.179.0 | `codex-gw exec resume --last` | Superata, con il profilo AppArmor descritto sotto |
 | Aider | 0.86.2 | `aider-gw --restore-chat-history` | Superata |
 | OpenCode | 1.19.6 | `opencode-gw run --continue` | Superata, dopo la correzione del formato |
+| OpenCode | 2.7.0 (2027-01-01) | `opencode-gw run --continue` | Superata, dopo la correzione per il servizio condiviso ([sotto](#opencode-2-e-lapp-desktop)) |
 | Pi | 1.10.0 | `pi-gw -c -p` | Superata |
 
 Nei consumi del gateway ogni sessione ha la sua chiave, senza errori. I sei file di
@@ -245,7 +246,8 @@ la persona li vede:
 | Claude Code | Niente: tutto il suo stato va in `CLAUDE_CONFIG_DIR` |
 | Codex | Niente dall'[ADR-0065](adr/0065-una-famiglia-di-lanciatori-con-i-modelli-del-gateway.md): il suo stato va in un `CODEX_HOME` del lanciatore. Prima scriveva in `~/.codex` |
 | Aider | `~/.aider/analytics.json` (un identificativo, nessuna scelta) e `~/.aider/installs.json` |
-| OpenCode | Nella sua cartella globale, `~/.config/opencode`, un `.gitignore` che scrive a ogni avvio e, alla prima partenza, il pacchetto `@opencode-ai/plugin` con `package.json`, `package-lock.json` e `node_modules` (circa 3600 file), lo stesso che scriverebbe il suo `opencode`; sessioni e cache in `~/.local/share/opencode` e `~/.cache/opencode` |
+| OpenCode 1 | Nella sua cartella globale, `~/.config/opencode`, un `.gitignore` che scrive a ogni avvio e, alla prima partenza, il pacchetto `@opencode-ai/plugin` con `package.json`, `package-lock.json` e `node_modules` (circa 3600 file), lo stesso che scriverebbe il suo `opencode`; sessioni e cache in `~/.local/share/opencode` e `~/.cache/opencode` |
+| OpenCode 2 | Sessioni e cache nelle stesse due cartelle; niente in `~/.config/opencode` |
 | Pi | Niente: il suo stato va nella cartella del lanciatore |
 
 **Il menu dei modelli** (ADR-0065, provato il 2027-01-01 sul gateway quotidiano con dieci
@@ -362,6 +364,24 @@ programma che lo usa.
   passa `-c 'sandbox_mode="workspace-write"'`.
 - Le CLI in modalità non interattiva leggono stdin: in uno script vanno lanciate con
   `< /dev/null`, altrimenti il resto dello script finisce nel prompt.
+
+### OpenCode 2 e l'app desktop
+
+Provato il 2027-01-01 con la 2.7.0, la riga di comando inclusa nell'app desktop; su npm la
+versione corrente è ancora la 1.19.6.
+
+- **Il servizio condiviso.** OpenCode 2 si collega a un servizio in background, lo stesso
+  dell'app. Fino alla 0.18.0, con il servizio già acceso, `opencode-gw` usava la
+  configurazione della persona, senza avvisare: elencava i modelli di Ollama, non quelli del
+  gateway. Ora usa `--standalone`, e con lo stesso servizio acceso vede solo i modelli del gateway.
+- **Il progetto.** Un `opencode.json` del progetto con `enabled_providers` prevale su quello del
+  lanciatore e riporta gli altri provider. Il lanciatore chiede l'elenco a OpenCode (circa 0,8
+  secondi, solo se il progetto ha una configurazione) e non cerca nel testo: una chiave scritta
+  `enabled\u005fproviders` o `{file:./k}` ha lo stesso effetto.
+- **`AGENTS.md`.** `OPENCODE_DISABLE_PROJECT_CONFIG=1` avrebbe escluso la configurazione del
+  progetto, ma con quella OpenCode non legge più il suo `AGENTS.md`.
+- **L'app** non passa da un lanciatore: si collega al gateway nella configurazione della persona
+  ([guida](install/cli.md#lapp-desktop-di-opencode)).
 
 ## Server MCP pubblici provati
 

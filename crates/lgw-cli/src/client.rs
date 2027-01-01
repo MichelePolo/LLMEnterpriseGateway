@@ -10,6 +10,7 @@
 
 use std::collections::BTreeSet;
 use std::fs;
+use std::io::Read;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -255,12 +256,18 @@ pub fn render(s: &Setup) -> (Vec<Planned>, Vec<PathBuf>) {
             // OPENCODE_CONFIG would come before the configuration of the project, which
             // could pick another provider: the inline one comes after it.
             let file = s.folder.join("opencode.json");
+            let home = s.folder.join("home");
+            dirs.push(home.clone());
             config("opencode.json", pretty(&opencode_config(s)));
             format!(
                 "OPENCODE_CONFIG_CONTENT=$(cat {})\n\
                  export OPENCODE_CONFIG_CONTENT\n\
-                 exec opencode \"$@\"\n",
+                 {}",
                 sh(&file.display().to_string()),
+                OPENCODE_START
+                    .replace("{launcher}", &s.kind.launcher())
+                    .replace("{home}", &sh(&home.display().to_string()))
+                    .replace("{app}", OPENCODE_APP),
             )
         }
         ClientKind::Pi => {
@@ -597,6 +604,92 @@ if [ "${LGW_AIDER_TRUST_PROJECT:-}" != 1 ]; then
     exit 1
   fi
 fi
+"#;
+
+/// A string in the executable of OpenCode's desktop app, and not in its command line.
+const OPENCODE_APP: &str = "ai.opencode.desktop";
+
+/// The part of the OpenCode launcher that finds the command line and starts it.
+const OPENCODE_START: &str = r#"# The desktop app installs itself as `opencode` too, and would only open its window.
+cli=
+app=
+set -f
+IFS=:
+for dir in $PATH; do
+  file=${dir:-.}/opencode
+  if [ -f "$file" ] && [ -x "$file" ]; then
+    if LC_ALL=C grep -qaF '{app}' "$file"; then
+      app=$file
+    else
+      cli=$file
+      break
+    fi
+  fi
+done
+unset IFS
+set +f
+if [ -z "$cli" ]; then
+  if [ -n "$app" ]; then
+    echo "{launcher}: $app è l'app desktop di OpenCode, che non passa da questo lanciatore." >&2
+    echo "Installa la riga di comando di OpenCode, o collega l'app al gateway (docs/install/cli.md)." >&2
+  else
+    echo "{launcher}: OpenCode non è installato (manca opencode nel PATH)" >&2
+  fi
+  exit 1
+fi
+case $("$cli" --version 2>/dev/null </dev/null || true) in
+  1.* | *v1.*) exec "$cli" "$@" ;;
+esac
+# From version 2 a server in the background, shared with the person's own OpenCode and the
+# app, holds the configuration it started with: it would ignore this one, without a word, or
+# keep it for them. --standalone starts a private server; the folder keeps the person's
+# configuration out, which could enable other providers over ours. So could the project's,
+# whose folder also has its AGENTS.md: instead of leaving it out, the launcher stops.
+case ${1:-} in
+  service | acp | pair)
+    echo "{launcher}: «$1» usa il servizio di OpenCode in background, che non conosce il gateway: lancialo con opencode" >&2
+    exit 1
+    ;;
+esac
+OPENCODE_CONFIG_DIR={home}
+export OPENCODE_CONFIG_DIR
+if [ "${LGW_OPENCODE_TRUST_PROJECT:-}" != 1 ]; then
+  for arg in . "$@"; do
+    case $arg in --*=*) arg=${arg#*=} ;; esac
+    [ -d "$arg" ] || continue
+    start=$(CDPATH= cd -- "$arg" && pwd -P)
+    dir=$start
+    found=
+    while :; do
+      for file in "$dir/opencode.json" "$dir/opencode.jsonc" "$dir/.opencode/opencode.json" "$dir/.opencode/opencode.jsonc"; do
+        [ ! -f "$file" ] || found="$found  $file
+"
+      done
+      [ "$dir" != / ] || break
+      dir=$(dirname -- "$dir")
+    done
+    [ -n "$found" ] || continue
+    # OpenCode answers, not a search in the text: a file can write a key in many ways.
+    models=$(cd -- "$start" && "$cli" --standalone models 2>/dev/null </dev/null || true)
+    others=$(printf '%s\n' "$models" | grep -v '^lgw/' || true)
+    if [ -z "$models" ] || [ -n "$others" ]; then
+      echo "{launcher}: con la configurazione del progetto OpenCode non usa solo il gateway:" >&2
+      printf '%s' "$found" >&2
+      if [ -n "$models" ]; then
+        echo "Aggiunge questi modelli:" >&2
+        printf '%s\n' "$others" | head -n 5 | sed 's/^/  /' >&2
+      else
+        echo "OpenCode non ha elencato i modelli: prova «opencode --standalone models»." >&2
+      fi
+      echo "Se ti va bene: LGW_OPENCODE_TRUST_PROJECT=1 {launcher} ..." >&2
+      exit 1
+    fi
+  done
+fi
+case ${1:-} in
+  serve | upgrade | update | uninstall) exec "$cli" "$@" ;;
+esac
+exec "$cli" --standalone "$@"
 "#;
 
 /// The model settings Aider reads last. `aider/extra_params` goes over the parameters of
@@ -1099,11 +1192,32 @@ fn is_our_launcher(path: &Path) -> bool {
             .is_ok_and(|t| t.lines().nth(1).is_some_and(|l| l.starts_with(MARKER)))
 }
 
+/// Whether the file is OpenCode's desktop app, which has the same name as its command line.
+fn is_opencode_app(path: &Path) -> bool {
+    let Ok(mut file) = fs::File::open(path) else {
+        return false;
+    };
+    let needle = OPENCODE_APP.as_bytes();
+    let mut window = vec![0; 1 << 20];
+    let mut kept = 0;
+    // The end of a block stays in front of the next one: the string may be across the two.
+    while let Ok(n @ 1..) = file.read(&mut window[kept..]) {
+        let filled = kept + n;
+        if window[..filled].windows(needle.len()).any(|w| w == needle) {
+            return true;
+        }
+        kept = filled.min(needle.len() - 1);
+        window.copy_within(filled - kept..filled, 0);
+    }
+    false
+}
+
 /// Whether `name` is an executable in one of the folders of `PATH`.
 fn on_path(name: &str, path: &str) -> bool {
     std::env::split_paths(path).any(|dir| {
         fs::metadata(dir.join(name))
             .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+            && !(name == "opencode" && is_opencode_app(&dir.join(name)))
     })
 }
 
@@ -1258,9 +1372,14 @@ fn configure(
         warnings.push(Warning {
             code: WarningCode::ClientCliMissing,
             message: format!(
-                "{} non è installato (manca {} nel PATH): il lanciatore è pronto, la CLI va installata.",
+                "{} non è installato (manca {} nel PATH{}): il lanciatore è pronto, la CLI va installata.",
                 kind.title(),
-                kind.executable()
+                kind.executable(),
+                if kind == ClientKind::Opencode {
+                    "; l'app desktop non conta"
+                } else {
+                    ""
+                }
             ),
         });
     }
@@ -1649,7 +1768,10 @@ mod tests {
             "{launcher}"
         );
         assert!(!launcher.contains("OPENCODE_CONFIG="), "{launcher}");
-        assert!(launcher.ends_with("exec opencode \"$@\"\n"), "{launcher}");
+        assert!(
+            launcher.ends_with("exec \"$cli\" --standalone \"$@\"\n"),
+            "{launcher}"
+        );
 
         let (files, _) = rendered(ClientKind::Pi, &models);
         let pi: Value = serde_json::from_str(file(&files, "models.json")).unwrap();
@@ -1664,6 +1786,119 @@ mod tests {
             launcher.contains("PI_OFFLINE=1\nexport PI_OFFLINE\n"),
             "{launcher}"
         );
+    }
+
+    #[test]
+    fn opencode_gets_a_private_server_from_version_2_and_never_starts_the_app() {
+        use std::os::unix::fs::PermissionsExt;
+        let root = std::env::temp_dir().join(format!("lgw-opencode-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let [one, two, app, folder, project] =
+            ["one", "two", "app", "conf", "project"].map(|d| root.join(d));
+        for d in [&one, &two, &app, &folder, &project.join("sub")] {
+            std::fs::create_dir_all(d).unwrap();
+        }
+        let fake = |dir: &Path, text: &str| {
+            let f = dir.join("opencode");
+            std::fs::write(&f, text).unwrap();
+            std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o755)).unwrap();
+        };
+        let answers = |version: &str| {
+            format!(
+                "#!/bin/sh\n[ \"$1\" != --version ] || {{ echo '{version}'; exit; }}\n\
+                 [ \"$*\" != '--standalone models' ] || {{ cat ../models; exit; }}\n\
+                 echo \"started $* in ${{OPENCODE_CONFIG_DIR:-none}}\"\n"
+            )
+        };
+        fake(&one, &answers("1.19.6"));
+        fake(&two, &answers("opencode v2.7.0"));
+        fake(&app, "#!/bin/sh\n# ai.opencode.desktop\necho window\n");
+        let key = root.join("key");
+        std::fs::write(&key, "not-a-key").unwrap();
+        let launcher = root.join("opencode-gw");
+        let models = [model("m", Some(65_536), true)];
+        let setup = Setup {
+            kind: ClientKind::Opencode,
+            url: "http://127.0.0.1:18080",
+            key_file: &key,
+            models: &models,
+            default: &models[0],
+            mcp_servers: &[],
+            folder: &folder,
+            launcher: &launcher,
+        };
+        for f in render(&setup).0 {
+            std::fs::write(&f.path, &f.text).unwrap();
+        }
+        let run = |bins: &[&Path], dir: &Path, args: &[&str], trust: &str| {
+            let bins: String = bins.iter().map(|b| format!("{}:", b.display())).collect();
+            let out = std::process::Command::new("sh")
+                .arg(&launcher)
+                .args(args)
+                .current_dir(dir)
+                .env("PATH", format!("{bins}/usr/bin:/bin"))
+                .env("LGW_OPENCODE_TRUST_PROJECT", trust)
+                .env_remove("OPENCODE_CONFIG_DIR")
+                .output()
+                .unwrap();
+            let text = String::from_utf8_lossy(&out.stdout).into_owned()
+                + &String::from_utf8_lossy(&out.stderr);
+            (out.status.success(), text)
+        };
+        let sub = project.join("sub");
+        let home = folder.join("home");
+        let private = format!("started --standalone run hi in {}\n", home.display());
+        assert_eq!(
+            run(&[&one], &sub, &["run", "hi"], ""),
+            (true, "started run hi in none\n".into())
+        );
+        assert_eq!(
+            run(&[&two], &sub, &["run", "hi"], ""),
+            (true, private.clone())
+        );
+        // The app first in PATH, then the command line; and the app alone.
+        assert_eq!(
+            run(&[&app, &two], &sub, &["run", "hi"], ""),
+            (true, private.clone())
+        );
+        if !std::path::Path::new("/usr/bin/opencode").exists() {
+            let (ok, text) = run(&[], &sub, &[], "");
+            assert!(!ok && text.contains("non è installato"), "{text}");
+        }
+        let (ok, text) = run(&[&app], &sub, &[], "");
+        assert!(
+            !ok && !text.contains("window") && text.contains("app desktop"),
+            "{text}"
+        );
+        assert!(!on_path("opencode", app.to_str().unwrap()));
+        assert!(on_path("opencode", two.to_str().unwrap()));
+        // The shared service: never with our configuration.
+        assert!(!run(&[&two], &sub, &["service", "start"], "").0);
+        // A project with a configuration passes when OpenCode still lists only our models.
+        let file = project.join("opencode.json");
+        std::fs::write(&file, "{}").unwrap();
+        let lists = |models: &str| std::fs::write(project.join("models"), models).unwrap();
+        lists("lgw/m\n");
+        assert!(run(&[&two], &sub, &["run", "hi"], "").0);
+        lists("lgw/m\nollama/x\n");
+        let (ok, text) = run(&[&two], &sub, &["run", "hi"], "");
+        assert!(!ok && text.contains(&file.display().to_string()), "{text}");
+        assert!(
+            text.contains("  ollama/x\n") && !text.contains("lgw/m"),
+            "{text}"
+        );
+        for arg in [
+            sub.display().to_string(),
+            format!("--dir={}", sub.display()),
+        ] {
+            assert!(!run(&[&two], &root, &[&arg], "").0, "{arg}");
+        }
+        assert_eq!(run(&[&two], &sub, &["run", "hi"], "1"), (true, private));
+        lists("");
+        assert!(!run(&[&two], &sub, &["run", "hi"], "").0);
+        // Version 1 reads ours after the project's.
+        assert!(run(&[&one], &sub, &["run", "hi"], "").0);
+        std::fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]
