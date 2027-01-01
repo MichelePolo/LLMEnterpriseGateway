@@ -1,6 +1,7 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useRef, useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
+import { toast } from 'sonner'
 
 import { ApiError, adminApi, call, etagOf, idempotencyKey } from '@/api/client'
 import { keys, type Organization, type Project } from '@/api/queries'
@@ -399,6 +400,78 @@ function EmailDomainsForm({ organization, onDone }: { organization: Organization
         </Button>
         <Button type="submit" disabled={mutation.isPending}>
           {t('common.save')}
+        </Button>
+      </DialogFooter>
+    </form>
+  )
+}
+
+/** Gives an organization an administrator, by email (installation administrator only). */
+export function NominateAdminDialog({
+  organization,
+  open,
+  onOpenChange,
+}: {
+  organization: Organization
+  open: boolean
+  onOpenChange: (o: boolean) => void
+}) {
+  const { t } = useTranslation()
+  return (
+    <FormDialog
+      open={open}
+      onOpenChange={onOpenChange}
+      title={t('org.nominate.title', { name: organization.name })}
+      description={t('org.nominate.description')}
+    >
+      <NominateAdminForm organization={organization} onDone={() => onOpenChange(false)} />
+    </FormDialog>
+  )
+}
+
+function NominateAdminForm({ organization, onDone }: { organization: Organization; onDone: () => void }) {
+  const { t } = useTranslation()
+  const queryClient = useQueryClient()
+  const [email, setEmail] = useState('')
+  const mutation = useMutation({
+    mutationFn: () =>
+      call(
+        adminApi.POST('/organizations/{org_id}/administrators', {
+          params: { path: { org_id: organization.id } },
+          body: { email: email.trim() },
+        }),
+      ),
+    onSuccess: ({ data }) => {
+      void queryClient.invalidateQueries({ queryKey: keys.members(organization.id) })
+      void queryClient.invalidateQueries({ queryKey: keys.invitations(organization.id) })
+      toast.success(t(`org.nominate.${data.outcome}`, { email: data.email }))
+      onDone()
+    },
+  })
+  const err = mutation.error instanceof ApiError ? mutation.error.field('/email') : undefined
+  return (
+    <form
+      className="grid gap-4"
+      onSubmit={(e) => {
+        e.preventDefault()
+        mutation.mutate()
+      }}
+    >
+      <Field
+        id="na-email"
+        label={t('access.field.email')}
+        error={err}
+        hint={t('org.nominate.hint', { domains: organization.allowed_email_domains?.join(', ') || '—' })}
+      >
+        <Input {...describedBy('na-email', err)} type="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
+      </Field>
+      <ProblemAlert error={mutation.error} />
+      <DialogFooter>
+        <Button type="button" variant="outline" onClick={onDone}>
+          {t('common.cancel')}
+        </Button>
+        <Button type="submit" disabled={mutation.isPending}>
+          {t('org.nominate.submit')}
         </Button>
       </DialogFooter>
     </form>

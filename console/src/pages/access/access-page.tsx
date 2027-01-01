@@ -35,6 +35,7 @@ import { useAction } from '@/lib/use-action'
 import { NoOrganization } from '@/pages/no-organization'
 
 import { IdentityProviderDialog, InviteDialog, MemberDialog } from './access-dialogs'
+import { DirectoryCard } from './directory'
 import { useRoleSummary, type ProjectGrant } from './role-editors'
 
 /** People, invitations and identity providers of the organization (6.3). */
@@ -48,6 +49,7 @@ export function AccessPage() {
       {isOrgAdmin ? (
         <>
           <IdentityProvidersCard orgId={current.organization_id} />
+          <DirectoryCard orgId={current.organization_id} />
           <MembersCard orgId={current.organization_id} />
           <InvitationsCard orgId={current.organization_id} />
           <SessionsCard orgId={current.organization_id} />
@@ -156,6 +158,11 @@ function MembersCard({ orgId }: { orgId: string }) {
                             {t('access.members.you')}
                           </StatusBadge>
                         )}
+                        {m.managed && (
+                          <StatusBadge tone="info" className="ml-2">
+                            {t('access.members.managed')}
+                          </StatusBadge>
+                        )}
                         {!m.active && (
                           <StatusBadge tone="neutral" className="ml-2">
                             <span title={fmt.dateTime(m.deactivated_at)}>{t('access.members.inactive')}</span>
@@ -179,37 +186,42 @@ function MembersCard({ orgId }: { orgId: string }) {
                     </TableCell>
                     <TableCell className="text-muted-foreground text-sm">{fmt.relative(m.last_login_at)}</TableCell>
                     <TableCell>
-                      <DropdownMenu>
-                        <DropdownMenuTrigger asChild>
-                          <Button variant="ghost" size="icon-sm" aria-label={t('common.actionsFor', { name: m.display_name })}>
-                            <MoreHorizontal aria-hidden />
-                          </Button>
-                        </DropdownMenuTrigger>
-                        <DropdownMenuContent align="end">
-                          {m.active && (
-                            <DropdownMenuItem onSelect={() => setEditing(m)}>
-                              <Pencil aria-hidden />
-                              {t('access.members.editRoles')}
-                            </DropdownMenuItem>
-                          )}
-                          {m.active && m.user_id !== me.id && (
-                            <DropdownMenuItem onSelect={() => setClosing(m)}>
-                              <LogOut aria-hidden />
-                              {t('sessions.closeAllOf')}
-                            </DropdownMenuItem>
-                          )}
-                          {m.user_id !== me.id && (
-                            <DropdownMenuItem onSelect={() => setSwitching(m)}>
-                              {m.active ? <UserX aria-hidden /> : <UserCheck aria-hidden />}
-                              {t(m.active ? 'access.members.deactivate' : 'access.members.reactivate')}
-                            </DropdownMenuItem>
-                          )}
-                          <DropdownMenuItem variant="destructive" onSelect={() => setRemoving(m)}>
-                            <UserMinus aria-hidden />
-                            {t('access.members.remove')}
-                          </DropdownMenuItem>
-                        </DropdownMenuContent>
-                      </DropdownMenu>
+                      {/* Who left the directory comes back only from there. */}
+                      {(m.active || !m.managed) && (
+                        <DropdownMenu>
+                          <DropdownMenuTrigger asChild>
+                            <Button variant="ghost" size="icon-sm" aria-label={t('common.actionsFor', { name: m.display_name })}>
+                              <MoreHorizontal aria-hidden />
+                            </Button>
+                          </DropdownMenuTrigger>
+                          <DropdownMenuContent align="end">
+                            {m.active && (
+                              <DropdownMenuItem onSelect={() => setEditing(m)}>
+                                <Pencil aria-hidden />
+                                {t(m.managed ? 'access.members.editPermissions' : 'access.members.editRoles')}
+                              </DropdownMenuItem>
+                            )}
+                            {m.active && m.user_id !== me.id && (
+                              <DropdownMenuItem onSelect={() => setClosing(m)}>
+                                <LogOut aria-hidden />
+                                {t('sessions.closeAllOf')}
+                              </DropdownMenuItem>
+                            )}
+                            {m.user_id !== me.id && (
+                              <DropdownMenuItem onSelect={() => setSwitching(m)}>
+                                {m.active ? <UserX aria-hidden /> : <UserCheck aria-hidden />}
+                                {t(m.active ? 'access.members.deactivate' : 'access.members.reactivate')}
+                              </DropdownMenuItem>
+                            )}
+                            {!m.managed && (
+                              <DropdownMenuItem variant="destructive" onSelect={() => setRemoving(m)}>
+                                <UserMinus aria-hidden />
+                                {t('access.members.remove')}
+                              </DropdownMenuItem>
+                            )}
+                          </DropdownMenuContent>
+                        </DropdownMenu>
+                      )}
                     </TableCell>
                   </TableRow>
                 ))}
@@ -236,6 +248,7 @@ function MembersCard({ orgId }: { orgId: string }) {
           switching && (
             <>
               {t(switching.active ? 'access.members.deactivateDescription' : 'access.members.reactivateDescription')}
+              {switching.managed && <span className="mt-2 block font-medium">{t('access.members.deactivateManaged')}</span>}
               {switching.active && keyCount(switching) > 0 && (
                 <span className="mt-2 block font-medium">
                   {t('access.members.deactivateKeys', { count: keyCount(switching), projects: keyProjects(switching) })}

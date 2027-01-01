@@ -90,6 +90,8 @@ tags:
     description: People, roles and invitations.
   - name: Identity providers
     description: OIDC providers used to log in to the console.
+  - name: Directory
+    description: People and groups sent by the company directory over SCIM 2.0 (ADR-0068).
   - name: Providers
     description: Connections to vendors and self-hosted servers, with their credentials.
   - name: Deployments
@@ -1063,6 +1065,9 @@ paths:
         cannot be deactivated (`409 last_org_admin`). Also audited as `member.deactivated` or
         `member.reactivated`.
 
+        Of a member managed by the directory only `payload_reader` and `active: false` can be
+        changed here (`409 member_managed`): the rest comes from the directory.
+
         Every change is audited as `member.updated`. A change of `payload_reader` also
         writes `member.payload_reader_granted` or `member.payload_reader_revoked`, so that
         who can read recorded payloads is a query on the audit log. An administrator may
@@ -1086,7 +1091,8 @@ paths:
       summary: Remove a member from the organization
       description: |
         For a member added by mistake. Someone who leaves is deactivated instead: once
-        removed, a group mapping would let them in again at the next login. Keys belong to
+        removed, a group mapping would let them in again at the next login. A member managed by
+        the directory cannot be removed (`409 member_managed`). Keys belong to
         projects, not to people, so they keep working.
       x-required-role: org_admin
       parameters:
@@ -1142,6 +1148,179 @@ paths:
       x-required-role: org_admin
       responses:
         '204': {$ref: '#/components/responses/NoContent'}
+        '4XX': {$ref: '#/components/responses/Problem'}
+        default: {$ref: '#/components/responses/Problem'}
+  /organizations/{org_id}/administrators:
+    parameters:
+      - $ref: '#/components/parameters/OrgId'
+    post:
+      operationId: nominateOrganizationAdministrator
+      tags: [Members]
+      summary: Give an organization an administrator, by email
+      description: |
+        For an organization left without one (ADR-0009, ADR-0068). An active member gets
+        `org_admin`; anyone else gets an invitation with that role, which replaces a pending one
+        and is accepted at their first login. The email must be in a domain of the organization
+        (`422 domain_not_allowed`). A deactivated member (`409 member_deactivated`) and one
+        managed by the directory (`409 member_managed`) are refused: nominate somebody else.
+
+        Audited as `organization.administrator_nominated`. It shows nothing of the organization
+        to the installation administrator.
+      x-required-role: installation_admin
+      parameters:
+        - $ref: '#/components/parameters/ChangeReason'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email]
+              properties:
+                email:
+                  type: string
+                  format: email
+              additionalProperties: false
+      responses:
+        '200':
+          description: What happened.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [email, outcome]
+                properties:
+                  email:
+                    type: string
+                    format: email
+                  outcome:
+                    type: string
+                    enum: [granted, invited]
+                    description: '`granted` to a member; `invited` when they join at the next login.'
+        '4XX': {$ref: '#/components/responses/Problem'}
+        default: {$ref: '#/components/responses/Problem'}
+
+  # ---------------------------------------------------------------- directory
+  /organizations/{org_id}/directory:
+    parameters:
+      - $ref: '#/components/parameters/OrgId'
+    get:
+      operationId: getDirectory
+      tags: [Directory]
+      summary: The directory of the organization
+      description: '`404` when there is none.'
+      x-required-role: org_admin
+      responses:
+        '200': {$ref: '#/components/responses/Directory'}
+        '4XX': {$ref: '#/components/responses/Problem'}
+        default: {$ref: '#/components/responses/Problem'}
+    post:
+      operationId: createDirectory
+      tags: [Directory]
+      summary: Connect a directory
+      description: |
+        One per organization (`409 directory_exists`). Then create a token and give it to the
+        directory with `base_url`. Nobody is managed until the directory sends them.
+      x-required-role: org_admin
+      parameters:
+        - $ref: '#/components/parameters/ChangeReason'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/DirectoryInput'}
+      responses:
+        '201': {$ref: '#/components/responses/Directory'}
+        '4XX': {$ref: '#/components/responses/Problem'}
+        default: {$ref: '#/components/responses/Problem'}
+    patch:
+      operationId: updateDirectory
+      tags: [Directory]
+      summary: Change the name or the group mappings
+      description: |
+        New mappings replace the old ones and change the roles of managed people at once. The
+        last active administrator keeps the role until there is another one.
+      x-required-role: org_admin
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+        - $ref: '#/components/parameters/ChangeReason'
+      requestBody:
+        required: true
+        content:
+          application/merge-patch+json:
+            schema: {$ref: '#/components/schemas/DirectoryPatch'}
+      responses:
+        '200': {$ref: '#/components/responses/Directory'}
+        '4XX': {$ref: '#/components/responses/Problem'}
+        default: {$ref: '#/components/responses/Problem'}
+    delete:
+      operationId: deleteDirectory
+      tags: [Directory]
+      summary: Disconnect the directory
+      description: |
+        Its tokens stop working. People stay as they are, active or deactivated, with their
+        roles, and are managed by hand from now on.
+      x-required-role: org_admin
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+        - $ref: '#/components/parameters/ChangeReason'
+      responses:
+        '204': {$ref: '#/components/responses/NoContent'}
+        '4XX': {$ref: '#/components/responses/Problem'}
+        default: {$ref: '#/components/responses/Problem'}
+  /organizations/{org_id}/directory/tokens:
+    parameters:
+      - $ref: '#/components/parameters/OrgId'
+    post:
+      operationId: createDirectoryToken
+      tags: [Directory]
+      summary: Create a token for the directory
+      description: |
+        Shown once. It does not expire, because an expired token would silently stop the exits.
+        At most two at a time (`409 too_many_tokens`), to replace one without interruptions.
+      x-required-role: org_admin
+      parameters:
+        - $ref: '#/components/parameters/ChangeReason'
+      responses:
+        '201':
+          description: Token created.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/DirectoryTokenWithSecret'}
+        '4XX': {$ref: '#/components/responses/Problem'}
+        default: {$ref: '#/components/responses/Problem'}
+  /organizations/{org_id}/directory/tokens/{directory_token_id}:
+    parameters:
+      - $ref: '#/components/parameters/OrgId'
+      - $ref: '#/components/parameters/DirectoryTokenId'
+    delete:
+      operationId: revokeDirectoryToken
+      tags: [Directory]
+      summary: Revoke a token of the directory
+      x-required-role: org_admin
+      parameters:
+        - $ref: '#/components/parameters/ChangeReason'
+      responses:
+        '204': {$ref: '#/components/responses/NoContent'}
+        '4XX': {$ref: '#/components/responses/Problem'}
+        default: {$ref: '#/components/responses/Problem'}
+  /organizations/{org_id}/directory/groups:
+    parameters:
+      - $ref: '#/components/parameters/OrgId'
+    get:
+      operationId: listDirectoryGroups
+      tags: [Directory]
+      summary: Groups the directory has sent
+      x-required-role: org_admin
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: Groups.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/DirectoryGroupPage'}
         '4XX': {$ref: '#/components/responses/Problem'}
         default: {$ref: '#/components/responses/Problem'}
   /organizations/{org_id}/invitations:
@@ -3227,6 +3406,11 @@ components:
       in: path
       required: true
       schema: {$ref: '#/components/schemas/Id'}
+    DirectoryTokenId:
+      name: directory_token_id
+      in: path
+      required: true
+      schema: {$ref: '#/components/schemas/Id'}
     McpServerId:
       name: mcp_server_id
       in: path
@@ -3423,6 +3607,13 @@ components:
       content:
         application/json:
           schema: {$ref: '#/components/schemas/ApiKey'}
+    Directory:
+      description: Directory.
+      headers:
+        ETag: {$ref: '#/components/headers/ETag'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Directory'}
     Membership:
       description: Member.
       headers:
@@ -4377,9 +4568,14 @@ components:
     # ---------------------------------------------------------------- members
     Membership:
       type: object
-      required: [user_id, email, display_name, active, roles, payload_reader, projects, active_keys, updated_at]
+      required: [user_id, email, display_name, active, managed, roles, payload_reader, projects, active_keys, updated_at]
       properties:
         user_id: {$ref: '#/components/schemas/Id'}
+        managed:
+          type: boolean
+          description: |
+            Managed by the directory: roles and projects come from its groups, and only it can
+            reactivate the person.
         active:
           type: boolean
           description: |
@@ -4556,6 +4752,135 @@ components:
         data:
           type: array
           items: {$ref: '#/components/schemas/Invitation'}
+        next_cursor:
+          type: [string, 'null']
+
+    # ------------------------------------------------------------- directory
+    DirectoryGroupMapping:
+      type: object
+      required: [group]
+      properties:
+        group:
+          type: string
+          minLength: 1
+          maxLength: 256
+          description: Name of a group of the directory, case-insensitive. It may not have arrived yet.
+        roles:
+          type: array
+          items:
+            type: string
+            enum: [org_admin, auditor]
+        projects:
+          type: array
+          items: {$ref: '#/components/schemas/ProjectRole'}
+      additionalProperties: false
+    DirectoryInput:
+      type: object
+      required: [display_name]
+      properties:
+        display_name:
+          type: string
+          minLength: 1
+          maxLength: 200
+        group_role_mappings:
+          type: array
+          items: {$ref: '#/components/schemas/DirectoryGroupMapping'}
+      additionalProperties: false
+    DirectoryPatch:
+      type: object
+      properties:
+        display_name:
+          type: string
+          minLength: 1
+          maxLength: 200
+        group_role_mappings:
+          type: array
+          items: {$ref: '#/components/schemas/DirectoryGroupMapping'}
+      additionalProperties: false
+    Directory:
+      allOf:
+        - $ref: '#/components/schemas/ResourceMeta'
+        - type: object
+          required: [organization_id, display_name, base_url, group_role_mappings, tokens, people, groups, only_managed_administrators]
+          properties:
+            organization_id: {$ref: '#/components/schemas/Id'}
+            display_name: {type: string}
+            base_url:
+              type: string
+              format: uri
+              description: SCIM address to give to the directory.
+            group_role_mappings:
+              type: array
+              items: {$ref: '#/components/schemas/DirectoryGroupMapping'}
+            tokens:
+              type: array
+              maxItems: 2
+              items: {$ref: '#/components/schemas/DirectoryToken'}
+            people:
+              type: object
+              required: [active, deactivated]
+              properties:
+                active: {type: integer, minimum: 0}
+                deactivated: {type: integer, minimum: 0}
+            groups:
+              type: integer
+              minimum: 0
+            only_managed_administrators:
+              type: boolean
+              description: |
+                Every active administrator is managed by the directory: a mistake there could leave
+                the organization without one.
+    DirectoryToken:
+      type: object
+      required: [id, prefix, last_four, created_at, last_used_at]
+      properties:
+        id: {$ref: '#/components/schemas/Id'}
+        prefix:
+          type: string
+          description: Public start of the token, for example `lgw_scim_ab12`.
+        last_four: {type: string}
+        created_by:
+          oneOf:
+            - $ref: '#/components/schemas/Id'
+            - type: 'null'
+        created_at: {$ref: '#/components/schemas/Timestamp'}
+        last_used_at:
+          description: To the minute.
+          oneOf:
+            - $ref: '#/components/schemas/Timestamp'
+            - type: 'null'
+        last_used_ip:
+          type: [string, 'null']
+    DirectoryTokenWithSecret:
+      allOf:
+        - $ref: '#/components/schemas/DirectoryToken'
+        - type: object
+          required: [secret]
+          properties:
+            secret:
+              x-secret: true
+              type: string
+              description: The full token. Returned only once, at creation.
+    DirectoryGroup:
+      type: object
+      required: [id, display_name, members, mapped]
+      properties:
+        id: {$ref: '#/components/schemas/Id'}
+        display_name: {type: string}
+        members:
+          type: integer
+          minimum: 0
+          description: How many people it has.
+        mapped:
+          type: boolean
+          description: Whether a mapping names this group.
+    DirectoryGroupPage:
+      type: object
+      required: [data, next_cursor]
+      properties:
+        data:
+          type: array
+          items: {$ref: '#/components/schemas/DirectoryGroup'}
         next_cursor:
           type: [string, 'null']
 
@@ -6839,8 +7164,10 @@ components:
       properties:
         type:
           type: string
-          enum: [user, api_key, system, setup, node]
-          description: "`node` since phase 9.1: a data plane node registering its receipt key."
+          enum: [user, api_key, system, setup, node, directory]
+          description: |
+            `node` since phase 9.1: a data plane node registering its receipt key. `directory`
+            since phase 10.3: the company directory; `id` is its token.
         id:
           type: [string, 'null']
         email:
@@ -6905,6 +7232,7 @@ components:
             `resource_id` of each) and `detached_credentials`.
             `member.deactivated` has `sessions_closed` and `tokens_revoked`, two counts;
             `session.revoked_all` has `sessions_closed`.
+            `organization.administrator_nominated` has `email` and `outcome`.
     AuditEventPage:
       type: object
       required: [data, next_cursor]

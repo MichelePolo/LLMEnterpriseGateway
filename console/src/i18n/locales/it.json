@@ -123,6 +123,14 @@
       "hint": "Separati da virgola, in minuscolo. Con un account Gmail personale serve gmail.com: entra comunque solo chi è invitato.",
       "editFor": "Modifica i domini di {{name}}",
       "saved": "Domini aggiornati"
+    },
+    "nominate": {
+      "title": "Nomina un admin di {{name}}",
+      "description": "Per un'organizzazione rimasta senza amministratori. La nomina resta nell'audit e non ti fa vedere i dati dell'organizzazione.",
+      "hint": "In un dominio dell'organizzazione: {{domains}}.",
+      "submit": "Nomina",
+      "granted": "{{email}} è admin dell'organizzazione",
+      "invited": "Invito creato: {{email}} diventa admin al primo accesso"
     }
   },
   "projects": {
@@ -192,7 +200,8 @@
     "api_key": "Chiave API",
     "system": "Sistema",
     "setup": "Setup iniziale",
-    "node": "Nodo"
+    "node": "Nodo",
+    "directory": "Directory"
   },
   "change": {
     "created": "Creazione",
@@ -1041,7 +1050,11 @@
       "unknown_provider": "Il provider del deployment non esiste più.",
       "version_without_content": "Di questa versione non è stato conservato il contenuto: è nata prima che il gateway lo salvasse.",
       "nothing_to_roll_back": "La configurazione è già come la lascerebbe questa versione: non c'è niente da cambiare.",
-      "rollback_refused": "Non è cambiato niente: alcune risorse di quella versione non passano i controlli di oggi."
+      "rollback_refused": "Non è cambiato niente: alcune risorse di quella versione non passano i controlli di oggi.",
+      "member_managed": "Questa persona la gestisce la directory aziendale: fai la modifica lì.",
+      "member_deactivated": "Questa persona è disattivata nell'organizzazione: scegline un'altra.",
+      "directory_exists": "L'organizzazione ha già una directory.",
+      "too_many_tokens": "La directory ha già due token: revocane uno."
     }
   },
   "placeholder": {
@@ -1075,10 +1088,14 @@
     "logging_policy": "politica di logging",
     "guardrails": "guardrail",
     "price_list": "listino",
-    "config_version": "versione della configurazione"
+    "config_version": "versione della configurazione",
+    "directory": "directory",
+    "directory_token": "token della directory",
+    "directory_user": "persona della directory",
+    "directory_group": "gruppo della directory"
   },
   "access": {
-    "description": "Chi entra nella console dell'organizzazione e con quali ruoli: identity provider, membri, inviti e sessioni aperte.",
+    "description": "Chi entra nella console dell'organizzazione e con quali ruoli: identity provider, directory aziendale, membri, inviti e sessioni aperte.",
     "forbidden": "Solo gli admin dell'organizzazione gestiscono utenti e accessi.",
     "field": {
       "person": "Persona",
@@ -1130,7 +1147,11 @@
       "reactivate": "Riattiva",
       "reactivated": "Persona riattivata",
       "reactivateTitle": "Riattivare {{name}}?",
-      "reactivateDescription": "Può entrare di nuovo con i ruoli di prima. Il permesso di leggere i payload e i token revocati non tornano."
+      "reactivateDescription": "Può entrare di nuovo con i ruoli di prima. Il permesso di leggere i payload e i token revocati non tornano.",
+      "managed": "Dalla directory",
+      "managedHint": "Ruoli e progetti vengono dai gruppi della directory aziendale: si cambiano lì o nelle associazioni dei gruppi.",
+      "editPermissions": "Permessi aggiuntivi",
+      "deactivateManaged": "La gestisce la directory aziendale: disattivala anche lì. Da qui non potrai riattivarla."
     },
     "invitations": {
       "title": "Inviti",
@@ -1202,6 +1223,57 @@
         "role": "Ruolo",
         "add": "Aggiungi mappatura",
         "remove": "Rimuovi mappatura"
+      }
+    },
+    "directory": {
+      "title": "Directory aziendale",
+      "description": "Entra, Okta o un'altra directory avvisa il gateway quando una persona entra, cambia gruppo o esce (SCIM 2.0).",
+      "empty": "Nessuna directory collegata",
+      "emptyHint": "Senza, le persone entrano con inviti e mappature di gruppo, e chi esce si disattiva a mano.",
+      "connect": "Collega una directory",
+      "connectDescription": "Poi crei un token e lo dai alla directory con l'indirizzo. Nessuno cambia finché la directory non manda le persone.",
+      "connected": "Directory collegata",
+      "name": "Nome",
+      "address": "Indirizzo SCIM",
+      "people": "Persone",
+      "peopleCount": "{{active}} attive, {{deactivated}} disattivate",
+      "disconnect": "Scollega",
+      "disconnectTitle": "Scollegare {{name}}?",
+      "disconnectDescription": "I suoi token smettono di funzionare. Le persone restano come sono, con i loro ruoli, e da ora si gestiscono a mano.",
+      "disconnected": "Directory scollegata",
+      "onlyManagedAdmins": "Tutti gli admin vengono dalla directory: un errore lì può lasciare l'organizzazione senza admin. Tienine uno d'emergenza fuori dalla directory.",
+      "token": {
+        "title": "Token",
+        "one": "Token",
+        "hint": "Non scade, perché un token scaduto fermerebbe in silenzio le uscite. Se ne possono avere due, per cambiarlo senza interruzioni.",
+        "create": "Crea token",
+        "created": "Token della directory",
+        "createdDescription": "Scrivilo nella directory, insieme all'indirizzo SCIM.",
+        "lastUsed": "Ultimo uso",
+        "never": "Mai usato",
+        "revoke": "Revoca",
+        "revokeOf": "Revoca il token {{name}}",
+        "revokeTitle": "Revocare {{name}}?",
+        "revokeDescription": "La directory che lo usa smette subito di aggiornare persone e gruppi, uscite comprese.",
+        "revoked": "Token revocato"
+      },
+      "mapping": {
+        "title": "Che cosa danno i gruppi",
+        "hint": "I ruoli di una persona sono la somma di quelli dei suoi gruppi. Scrivi le associazioni prima di avviare la directory: chi arriva senza gruppi associati perde i ruoli che aveva.",
+        "add": "Associa un gruppo",
+        "edit": "Modifica l'associazione",
+        "formDescription": "Ogni modifica cambia subito i ruoli di chi è nel gruppo.",
+        "group": "Gruppo",
+        "groupHint": "Il nome che ha nella directory. Può non essere ancora arrivato.",
+        "notArrived": "Non ancora arrivato",
+        "unmapped": "Gruppi arrivati senza associazione: {{names}}.",
+        "editOf": "Modifica l'associazione di {{name}}",
+        "removeOf": "Togli l'associazione di {{name}}",
+        "remove": "Togli",
+        "removeTitle": "Togliere l'associazione di {{name}}?",
+        "removeDescription": "Chi è nel gruppo perde subito i ruoli che gli dava.",
+        "removed": "Associazione tolta",
+        "saved": "Associazione salvata"
       }
     }
   },

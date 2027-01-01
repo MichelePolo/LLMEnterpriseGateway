@@ -19,6 +19,7 @@ pub mod compiler;
 pub mod config_document;
 pub mod console;
 pub mod crypto;
+pub mod directory;
 pub mod distribution;
 pub mod egress;
 pub mod error;
@@ -31,6 +32,7 @@ pub mod oidc;
 pub mod payload_store;
 pub mod provider_tests;
 pub mod receipt_keys;
+pub mod scim;
 pub mod spend;
 pub mod state;
 
@@ -49,6 +51,7 @@ pub fn app_with_console(state: Arc<AppState>, files: Option<console::Assets>) ->
     let mut router = Router::new()
         .route("/healthz", get(|| async { "ok" }))
         .nest("/admin/v1", api::router())
+        .nest("/scim/v2", scim::router())
         .route("/distribution/v1/snapshot", get(distribution::snapshot))
         .route("/distribution/v1/spend", get(spend::baseline))
         .route(

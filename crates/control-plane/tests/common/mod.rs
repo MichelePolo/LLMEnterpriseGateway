@@ -3,6 +3,8 @@
 //! server where the user may create databases (CI and `deploy/dev/compose.yaml`).
 #![allow(dead_code)]
 
+pub mod oidc;
+
 use std::sync::Arc;
 use std::time::Duration;
 

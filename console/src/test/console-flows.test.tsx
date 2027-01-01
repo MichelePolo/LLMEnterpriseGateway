@@ -301,6 +301,10 @@ describe('users and access', () => {
     }),
     'GET /organizations/org_0000000001/invitations': () => ({ body: { data: [], next_cursor: null } }),
     'GET /organizations/org_0000000001/sessions': () => ({ body: { data: [], next_cursor: null } }),
+    'GET /organizations/org_0000000001/directory': () => ({
+      status: 404,
+      body: { type: 'about:blank', title: 'Not Found', status: 404, code: 'not_found' },
+    }),
     'GET /organizations/org_0000000001/projects': () => ({ body: { data: [], next_cursor: null } }),
     'GET /organizations/org_0000000001': () => ({
       body: {
@@ -457,6 +461,143 @@ describe('users and access', () => {
     await menu()
     expect(await screen.findByRole('menuitem', { name: 'Riattiva' })).toBeTruthy()
     expect(screen.queryByRole('menuitem', { name: 'Modifica ruoli' })).toBeNull()
+  })
+
+  const DIRECTORY = {
+    id: 'dir_0000000001',
+    organization_id: 'org_0000000001',
+    display_name: 'Entra ID',
+    base_url: 'https://gateway.example.com/scim/v2',
+    group_role_mappings: [] as unknown[],
+    tokens: [] as unknown[],
+    people: { active: 3, deactivated: 1 },
+    groups: 1,
+    only_managed_administrators: true,
+    created_at: '2026-12-13T08:00:00Z',
+    updated_at: '2026-12-13T08:00:00Z',
+  }
+
+  it('connects a directory, gives it a token and maps its groups', async () => {
+    tokenStore.set(ACCESS, false)
+    let directory: typeof DIRECTORY | null = null
+    const token = { id: 'dtk_0000000001', prefix: 'lgw_scim_ab12', last_four: 'wxyz', created_at: '2026-12-13T08:00:00Z', last_used_at: null }
+    const { calls } = mockAdminApi({
+      'GET /setup': () => ({ body: { required: false } }),
+      'GET /me': () => ({ body: ME }),
+      ...ORG_READS,
+      ...ACCESS_READS,
+      'GET /organizations/org_0000000001/identity-providers': () => ({ body: { data: [], next_cursor: null } }),
+      'GET /organizations/org_0000000001/directory': () =>
+        directory
+          ? { body: directory, headers: { ETag: '"7"' } }
+          : { status: 404, body: { type: 'about:blank', title: 'Not Found', status: 404, code: 'not_found' } },
+      'GET /organizations/org_0000000001/directory/groups': () => ({
+        body: { data: [{ id: 'grp_0000000001', display_name: 'LGW Audit', members: 2, mapped: false }], next_cursor: null },
+      }),
+      'POST /organizations/org_0000000001/directory': () => {
+        directory = DIRECTORY
+        return { status: 201, body: directory, headers: { ETag: '"1"' } }
+      },
+      'POST /organizations/org_0000000001/directory/tokens': () => {
+        directory = { ...DIRECTORY, tokens: [token] }
+        return { status: 201, body: { ...token, secret: 'lgw_scim_not-a-real-secret' } }
+      },
+      'PATCH /organizations/org_0000000001/directory': (_req, body) => {
+        directory = { ...DIRECTORY, tokens: [token], ...(body as object) }
+        return { body: directory, headers: { ETag: '"8"' } }
+      },
+    })
+    await renderApp('/access')
+    expect(await screen.findByText('Nessuna directory collegata')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Collega una directory' }))
+    fireEvent.change(await screen.findByLabelText('Nome'), { target: { value: 'Entra ID' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Collega una directory' }))
+    expect(await screen.findByText('https://gateway.example.com/scim/v2')).toBeTruthy()
+    expect(screen.getByText('3 attive, 1 disattivate')).toBeTruthy()
+    expect(screen.getByText(/Tienine uno d'emergenza/)).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Crea token' }))
+    expect((await screen.findByTestId('secret-value')).textContent).toBe('lgw_scim_not-a-real-secret')
+    fireEvent.click(screen.getByRole('checkbox'))
+    fireEvent.click(screen.getAllByRole('button', { name: 'Chiudi' })[0])
+    expect(await screen.findByText('Mai usato')).toBeTruthy()
+    expect(screen.queryByText('lgw_scim_not-a-real-secret')).toBeNull()
+
+    expect(screen.getByText('Gruppi arrivati senza associazione: LGW Audit.')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Associa un gruppo' }))
+    fireEvent.change(await screen.findByLabelText('Gruppo'), { target: { value: 'LGW Audit' } })
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Auditor' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Salva' }))
+    await waitFor(() => expect(calls.some((c) => c.method === 'PATCH')).toBe(true))
+    expect(calls.find((c) => c.method === 'PATCH')?.body).toEqual({
+      group_role_mappings: [{ group: 'LGW Audit', roles: ['auditor'], projects: [] }],
+    })
+    expect(await screen.findByRole('button', { name: "Modifica l'associazione di LGW Audit" })).toBeTruthy()
+  })
+
+  it('leaves the roles of managed people to the directory', async () => {
+    tokenStore.set(ACCESS, false)
+    const managed = (id: string, name: string, active: boolean) => ({
+      user_id: id,
+      email: `${name.toLowerCase()}@example.com`,
+      display_name: name,
+      active,
+      managed: true,
+      active_keys: [],
+      roles: ['auditor'],
+      payload_reader: false,
+      projects: [],
+      updated_at: '2026-12-13T08:00:00Z',
+    })
+    const bea = managed('usr_0000000002', 'Bea', true)
+    const { calls } = mockAdminApi({
+      'GET /setup': () => ({ body: { required: false } }),
+      'GET /me': () => ({ body: ME }),
+      ...ORG_READS,
+      ...ACCESS_READS,
+      'GET /organizations/org_0000000001/members': () => ({
+        body: { data: [bea, managed('usr_0000000003', 'Carlo', false)], next_cursor: null },
+      }),
+      'GET /organizations/org_0000000001/identity-providers': () => ({ body: { data: [], next_cursor: null } }),
+      'GET /organizations/org_0000000001/members/usr_0000000002': () => ({ body: bea, headers: { ETag: '"3"' } }),
+      'PATCH /organizations/org_0000000001/members/usr_0000000002': () => ({ body: bea, headers: { ETag: '"4"' } }),
+    })
+    await renderApp('/access')
+    expect(await screen.findAllByText('Dalla directory')).toHaveLength(2)
+    // Out: only the directory brings them back.
+    expect(screen.queryByRole('button', { name: 'Azioni per Carlo' })).toBeNull()
+    fireEvent.pointerDown(screen.getByRole('button', { name: 'Azioni per Bea' }), { button: 0, ctrlKey: false })
+    expect(await screen.findByRole('menuitem', { name: 'Disattiva' })).toBeTruthy()
+    expect(screen.queryByRole('menuitem', { name: "Rimuovi dall'organizzazione" })).toBeNull()
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Permessi aggiuntivi' }))
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Lettore di payload' }))
+    expect(screen.queryByRole('checkbox', { name: 'Auditor' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Salva' }))
+    await waitFor(() => expect(calls.find((c) => c.method === 'PATCH')?.body).toEqual({ payload_reader: true }))
+  })
+
+  it('names an administrator of an organization left without one', async () => {
+    const said = vi.spyOn(toast, 'success')
+    tokenStore.set(ACCESS, false)
+    const { calls } = mockAdminApi({
+      'GET /setup': () => ({ body: { required: false } }),
+      'GET /me': () => ({ body: ME }),
+      ...ORG_READS,
+      ...ACCESS_READS,
+      'GET /organizations': () => ({
+        body: {
+          data: [{ id: 'org_0000000002', name: 'Other', slug: 'other', status: 'active', allowed_email_domains: ['other.example'], settings: {} }],
+          next_cursor: null,
+        },
+      }),
+      'POST /organizations/org_0000000002/administrators': () => ({ body: { email: 'dora@other.example', outcome: 'invited' } }),
+    })
+    await renderApp('/organizations')
+    fireEvent.click(await screen.findByRole('button', { name: 'Nomina un admin di Other' }))
+    fireEvent.change(await screen.findByLabelText('Email'), { target: { value: 'dora@other.example' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Nomina' }))
+    await waitFor(() => expect(said).toHaveBeenCalledWith('Invito creato: dora@other.example diventa admin al primo accesso'))
+    expect(calls.find((c) => c.method === 'POST')?.body).toEqual({ email: 'dora@other.example' })
   })
 
   it('closes a session of the organization', async () => {

@@ -69,6 +69,11 @@ impl AppState {
         )
     }
 
+    /// The address the company directory calls (docs/spec/scim.md).
+    pub fn scim_url(&self) -> String {
+        format!("{}/scim/v2", self.public_url.trim_end_matches('/'))
+    }
+
     /// Whether cookies can carry `Secure`: https, or a loopback host, which browsers treat
     /// as a secure context.
     pub fn secure_cookies(&self) -> bool {

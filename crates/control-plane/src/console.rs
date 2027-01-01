@@ -126,7 +126,7 @@ fn content_type(name: &str) -> &'static str {
 /// The paths of the APIs: what is unknown under them is never the console.
 fn is_api(path: &str) -> bool {
     path == "/healthz"
-        || ["/admin", "/distribution"]
+        || ["/admin", "/distribution", "/scim"]
             .iter()
             .any(|p| path == *p || path.strip_prefix(p).is_some_and(|r| r.starts_with('/')))
 }
@@ -250,6 +250,7 @@ mod tests {
             "/admin/v1/nope",
             "/admin/v2",
             "/distribution/v1/x",
+            "/scim/v2/Nope",
         ] {
             assert!(is_api(p), "{p}");
         }

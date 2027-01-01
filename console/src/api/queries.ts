@@ -1,7 +1,7 @@
 import { queryOptions, useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef } from 'react'
 
-import { adminApi, call, fetchAll, type Schemas } from './client'
+import { ApiError, adminApi, call, fetchAll, type Schemas } from './client'
 
 /**
  * Read hooks of the Admin API. Query keys start with `['org', orgId, ...]` for tenant
@@ -23,6 +23,10 @@ export type AuditEvent = Schemas['AuditEvent']
 export type Membership = Schemas['Membership']
 export type ConsoleSession = Schemas['ConsoleSession']
 export type Invitation = Schemas['Invitation']
+export type Directory = Schemas['Directory']
+export type DirectoryToken = Schemas['DirectoryToken']
+export type DirectoryGroup = Schemas['DirectoryGroup']
+export type DirectoryGroupMapping = Schemas['DirectoryGroupMapping']
 export type IdentityProvider = Schemas['IdentityProvider']
 export type PriceList = Schemas['PriceList']
 export type UsageReport = Schemas['UsageReport']
@@ -47,6 +51,8 @@ export const keys = {
   members: (org: string) => ['org', org, 'members'] as const,
   sessions: (org: string) => ['org', org, 'sessions'] as const,
   invitations: (org: string) => ['org', org, 'invitations'] as const,
+  directory: (org: string) => ['org', org, 'directory'] as const,
+  directoryGroups: (org: string) => ['org', org, 'directory-groups'] as const,
   identityProviders: (org: string) => ['org', org, 'identity-providers'] as const,
   priceLists: (org: string) => ['org', org, 'price-lists'] as const,
   usage: (org: string) => ['org', org, 'usage'] as const,
@@ -285,6 +291,35 @@ export function useInvitations(org: string) {
       fetchAll<Invitation>((cursor) =>
         call(
           adminApi.GET('/organizations/{org_id}/invitations', {
+            params: { path: { org_id: org }, query: { limit: PAGE, cursor } },
+          }),
+        ),
+      ),
+  })
+}
+
+/** The company directory; `null` when the organization has none. */
+export function useDirectory(org: string) {
+  return useQuery({
+    queryKey: keys.directory(org),
+    queryFn: async () => {
+      try {
+        return (await call(adminApi.GET('/organizations/{org_id}/directory', { params: { path: { org_id: org } } }))).data
+      } catch (e) {
+        if (e instanceof ApiError && e.code === 'not_found') return null
+        throw e
+      }
+    },
+  })
+}
+
+export function useDirectoryGroups(org: string) {
+  return useQuery({
+    queryKey: keys.directoryGroups(org),
+    queryFn: () =>
+      fetchAll<DirectoryGroup>((cursor) =>
+        call(
+          adminApi.GET('/organizations/{org_id}/directory/groups', {
             params: { path: { org_id: org }, query: { limit: PAGE, cursor } },
           }),
         ),

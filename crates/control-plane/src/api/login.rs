@@ -630,6 +630,17 @@ async fn admit(
         }
     }
 
+    // Somebody new may be an administrator: who kept the role for lack of one gives it back.
+    if member.is_none() {
+        crate::directory::settle_admins(
+            &mut *tx,
+            &crate::directory::Author::person(&principal),
+            org_id,
+        )
+        .await
+        .map_err(Err)?;
+    }
+
     let token = format!("lgw_ses_{}", random_secret());
     let Credential::Session { id: session_id, .. } = &principal.credential else {
         unreachable!("built above as a session");
@@ -694,7 +705,17 @@ async fn may_link_by_email(
     {
         return Ok(true);
     }
-    let reaches_beyond: bool = sqlx::query_scalar(
+    Ok(!reaches_beyond(conn, org_id, user_id).await?)
+}
+
+/// Whether an account is more than a member of `org_id`: an installation administrator, or a
+/// member elsewhere. One organization alone does not decide about such an account.
+pub async fn reaches_beyond(
+    conn: &mut PgConnection,
+    org_id: &str,
+    user_id: &str,
+) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar(
         "SELECT u.installation_admin OR EXISTS (
              SELECT 1 FROM organization_members m WHERE m.user_id = u.id AND m.organization_id <> $2)
          FROM users u WHERE u.id = $1",
@@ -702,8 +723,7 @@ async fn may_link_by_email(
     .bind(user_id)
     .bind(org_id)
     .fetch_one(&mut *conn)
-    .await?;
-    Ok(!reaches_beyond)
+    .await
 }
 
 /// Group mappings of the identity provider that match the verified claims.

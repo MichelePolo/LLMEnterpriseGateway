@@ -11,6 +11,7 @@ pub mod access_policies;
 pub mod capability_tests;
 pub mod chat;
 pub mod config;
+pub mod directory;
 pub mod guardrails;
 pub mod identity_providers;
 pub mod installation;
@@ -120,6 +121,26 @@ pub fn router() -> Router<Arc<AppState>> {
             &format!("{org}/sessions/{{session_id}}"),
             axum::routing::delete(sessions::close_in_org),
         )
+        .route(
+            &format!("{org}/administrators"),
+            post(members::nominate_admin),
+        )
+        .route(
+            &format!("{org}/directory"),
+            get(directory::get)
+                .post(directory::create)
+                .patch(directory::patch)
+                .delete(directory::delete),
+        )
+        .route(
+            &format!("{org}/directory/tokens"),
+            post(directory::create_token),
+        )
+        .route(
+            &format!("{org}/directory/tokens/{{directory_token_id}}"),
+            axum::routing::delete(directory::revoke_token),
+        )
+        .route(&format!("{org}/directory/groups"), get(directory::groups))
         .route(
             &format!("{org}/invitations"),
             get(members::list_invitations).post(members::create_invitation),

@@ -123,6 +123,14 @@
       "hint": "Comma separated, lowercase. A personal Gmail account needs gmail.com: only invited people get in anyway.",
       "editFor": "Edit the domains of {{name}}",
       "saved": "Domains updated"
+    },
+    "nominate": {
+      "title": "Name an administrator of {{name}}",
+      "description": "For an organization left without administrators. It stays in the audit log and does not show you the organization's data.",
+      "hint": "In a domain of the organization: {{domains}}.",
+      "submit": "Name",
+      "granted": "{{email}} is an administrator of the organization",
+      "invited": "Invitation created: {{email}} becomes an administrator at the first login"
     }
   },
   "projects": {
@@ -192,7 +200,8 @@
     "api_key": "API key",
     "system": "System",
     "setup": "First-run setup",
-    "node": "Node"
+    "node": "Node",
+    "directory": "Directory"
   },
   "change": {
     "created": "created",
@@ -1041,7 +1050,11 @@
       "unknown_provider": "The provider of the deployment no longer exists.",
       "version_without_content": "The content of this version was not kept: it was created before the gateway saved it.",
       "nothing_to_roll_back": "The configuration is already as this version would leave it: there is nothing to change.",
-      "rollback_refused": "Nothing changed: some resources of that version do not pass today's checks."
+      "rollback_refused": "Nothing changed: some resources of that version do not pass today's checks.",
+      "member_managed": "The company directory manages this person: make the change there.",
+      "member_deactivated": "This person is deactivated in the organization: choose somebody else.",
+      "directory_exists": "The organization already has a directory.",
+      "too_many_tokens": "The directory already has two tokens: revoke one."
     }
   },
   "placeholder": {
@@ -1075,10 +1088,14 @@
     "logging_policy": "logging policy",
     "guardrails": "guardrails",
     "price_list": "price list",
-    "config_version": "configuration version"
+    "config_version": "configuration version",
+    "directory": "directory",
+    "directory_token": "directory token",
+    "directory_user": "directory person",
+    "directory_group": "directory group"
   },
   "access": {
-    "description": "Who can sign in to the organization's console and with which roles: identity providers, members, invitations and open sessions.",
+    "description": "Who can sign in to the organization's console and with which roles: identity providers, company directory, members, invitations and open sessions.",
     "forbidden": "Only organization administrators manage people and access.",
     "field": {
       "person": "Person",
@@ -1130,7 +1147,11 @@
       "reactivate": "Reactivate",
       "reactivated": "Person reactivated",
       "reactivateTitle": "Reactivate {{name}}?",
-      "reactivateDescription": "They can sign in again with the roles they had. The permission to read payloads and the revoked tokens do not come back."
+      "reactivateDescription": "They can sign in again with the roles they had. The permission to read payloads and the revoked tokens do not come back.",
+      "managed": "From the directory",
+      "managedHint": "Roles and projects come from the groups of the company directory: change them there or in the group mappings.",
+      "editPermissions": "Extra permissions",
+      "deactivateManaged": "The company directory manages this person: deactivate them there too. You cannot reactivate them from here."
     },
     "invitations": {
       "title": "Invitations",
@@ -1202,6 +1223,57 @@
         "role": "Role",
         "add": "Add mapping",
         "remove": "Remove mapping"
+      }
+    },
+    "directory": {
+      "title": "Company directory",
+      "description": "Entra, Okta or another directory tells the gateway when a person joins, changes group or leaves (SCIM 2.0).",
+      "empty": "No directory connected",
+      "emptyHint": "Without one, people join through invitations and group mappings, and who leaves is deactivated by hand.",
+      "connect": "Connect a directory",
+      "connectDescription": "Then create a token and give it to the directory with the address. Nobody changes until the directory sends people.",
+      "connected": "Directory connected",
+      "name": "Name",
+      "address": "SCIM address",
+      "people": "People",
+      "peopleCount": "{{active}} active, {{deactivated}} deactivated",
+      "disconnect": "Disconnect",
+      "disconnectTitle": "Disconnect {{name}}?",
+      "disconnectDescription": "Its tokens stop working. People stay as they are, with their roles, and from now on are managed by hand.",
+      "disconnected": "Directory disconnected",
+      "onlyManagedAdmins": "Every administrator comes from the directory: a mistake there can leave the organization without one. Keep an emergency administrator outside the directory.",
+      "token": {
+        "title": "Tokens",
+        "one": "Token",
+        "hint": "It does not expire, because an expired token would silently stop the exits. There can be two, to replace one without interruptions.",
+        "create": "Create token",
+        "created": "Directory token",
+        "createdDescription": "Write it in the directory, with the SCIM address.",
+        "lastUsed": "Last used",
+        "never": "Never used",
+        "revoke": "Revoke",
+        "revokeOf": "Revoke the token {{name}}",
+        "revokeTitle": "Revoke {{name}}?",
+        "revokeDescription": "The directory that uses it stops updating people and groups at once, exits included.",
+        "revoked": "Token revoked"
+      },
+      "mapping": {
+        "title": "What groups give",
+        "hint": "The roles of a person are the sum of those of their groups. Write the mappings before starting the directory: who arrives without a mapped group loses the roles they had.",
+        "add": "Map a group",
+        "edit": "Edit the mapping",
+        "formDescription": "Every change applies at once to the people in the group.",
+        "group": "Group",
+        "groupHint": "Its name in the directory. It may not have arrived yet.",
+        "notArrived": "Not arrived yet",
+        "unmapped": "Groups arrived without a mapping: {{names}}.",
+        "editOf": "Edit the mapping of {{name}}",
+        "removeOf": "Remove the mapping of {{name}}",
+        "remove": "Remove",
+        "removeTitle": "Remove the mapping of {{name}}?",
+        "removeDescription": "People in the group lose at once the roles it gave them.",
+        "removed": "Mapping removed",
+        "saved": "Mapping saved"
       }
     }
   },
