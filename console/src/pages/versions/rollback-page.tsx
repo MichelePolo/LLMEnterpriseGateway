@@ -25,6 +25,7 @@ import { NoOrganization } from '@/pages/no-organization'
 import { NotFoundPage } from '@/pages/not-found-page'
 
 import { ChangeList } from './change-list'
+import { useNames } from './names'
 import { VersionsAdminOnly } from './versions-page'
 
 type Plan = Schemas['RollbackPlan']
@@ -88,7 +89,7 @@ function Rollback({ orgId, version }: { orgId: string; version: number }) {
       <QueryState query={plan} rows={6}>
         {(p) => (
           <>
-            <PlanSummary plan={p} />
+            <PlanSummary orgId={orgId} plan={p} />
             {p.valid && p.changes.length + p.protections.length > 0 && (
               <ConfirmForm
                 // A new plan has to be read again.
@@ -119,8 +120,9 @@ function Section({ title, description, children }: { title: string; description?
   )
 }
 
-function PlanSummary({ plan }: { plan: Plan }) {
+function PlanSummary({ orgId, plan }: { orgId: string; plan: Plan }) {
   const { t } = useTranslation()
+  const names = useNames(orgId, [plan.from_version, plan.current_version])
   const resourceName = useResourceName()
   const codeMessage = useCodeMessage()
   const version = plan.from_version
@@ -152,7 +154,7 @@ function PlanSummary({ plan }: { plan: Plan }) {
       )}
       {plan.protections.length > 0 && (
         <Section title={t('versions.rollback.protections')} description={t('versions.rollback.protectionsHint')}>
-          <ChangeList changes={plan.protections} />
+          <ChangeList changes={plan.protections} names={names} />
         </Section>
       )}
       {consequences > 0 && (
@@ -178,16 +180,12 @@ function PlanSummary({ plan }: { plan: Plan }) {
       )}
       {plan.changes.length > 0 && (
         <Section title={t('versions.rollback.changes')} description={t('versions.rollback.changesHint')}>
-          <ChangeList changes={plan.changes} />
+          <ChangeList changes={plan.changes} names={names} />
         </Section>
       )}
       {plan.not_restored.length > 0 && (
         <Section title={t('versions.rollback.notRestored')} description={t('versions.rollback.notRestoredHint', { version })}>
-          <ChangeList
-            changes={plan.not_restored}
-            actions={false}
-            labels={{ removed: t('versions.rollback.stays'), added: t('versions.rollback.inVersion', { version }) }}
-          />
+          <ChangeList changes={plan.not_restored} names={names} stays={version} />
         </Section>
       )}
       {plan.changed_keys_total > 0 && (

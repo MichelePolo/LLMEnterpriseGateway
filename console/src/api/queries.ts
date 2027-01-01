@@ -49,6 +49,7 @@ export const keys = {
   priceLists: (org: string) => ['org', org, 'price-lists'] as const,
   usage: (org: string) => ['org', org, 'usage'] as const,
   versions: (org: string) => ['org', org, 'config', 'versions'] as const,
+  configDocument: (org: string, version: number) => ['org', org, 'config', 'document', version] as const,
   versionDiff: (org: string, from: number, to: number) => ['org', org, 'config', 'diff', from, to] as const,
   // Not under `config`: a save must not run the plan again behind the page.
   rollbackPlan: (org: string, version: number) => ['org', org, 'rollback-plan', version] as const,

@@ -2034,7 +2034,11 @@
       "reasonHint": "Resta nella cronologia delle versioni e nell'audit.",
       "read_one": "Ho visto che cambia una protezione",
       "read_other": "Ho visto che cambiano {{count}} protezioni",
-      "submit": "Torna alla versione {{version}}"
+      "submit": "Torna alla versione {{version}}",
+      "only": {
+        "created": "c'era nella versione {{version}}, ora non c'è",
+        "deleted": "non c'era nella versione {{version}}"
+      }
     }
   }
 }

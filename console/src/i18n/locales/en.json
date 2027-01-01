@@ -2034,7 +2034,11 @@
       "reasonHint": "It stays in the history of the versions and in the audit log.",
       "read_one": "I have seen that a protection changes",
       "read_other": "I have seen that {{count}} protections change",
-      "submit": "Go back to version {{version}}"
+      "submit": "Go back to version {{version}}",
+      "only": {
+        "created": "was in version {{version}}, is not here now",
+        "deleted": "was not in version {{version}}"
+      }
     }
   }
 }

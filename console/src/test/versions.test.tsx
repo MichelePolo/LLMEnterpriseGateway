@@ -40,13 +40,16 @@ const PLAN = {
   disabled: [{ resource_type: 'provider', resource_id: 'prv_1', name: 'nuovo', reason: 'created_later' }],
   detached_credentials: [{ resource_type: 'mcp_server', resource_id: 'mcp_1', name: 'docs' }],
   unroutable_models: [{ resource_type: 'logical_model', resource_id: 'mdl_2', name: 'orfano' }],
-  not_restored: [change('updated', 'identity_provider', 'sso', [{ field: '/enabled', before: false, after: true }])],
+  not_restored: [
+    change('updated', 'identity_provider', 'sso', [{ field: '/enabled', before: false, after: true }]),
+    change('deleted', 'provider', 'nuovo', [{ field: '/enabled', before: false, after: null }]),
+  ],
   changed_keys: [{ id: 'key_1', name: 'ci', project_id: 'prj_1', status: 'revoked', last_version: 11 }],
   changed_keys_total: 3,
 }
 
 /** Renders a page; `seen` are the requests whose query and headers a test looks at. */
-async function open(path: string, routes: Parameters<typeof mockAdminApi>[0] = {}, me: unknown = ME) {
+async function open(path: string, routes: Parameters<typeof mockAdminApi>[0] = {}, me: unknown = ME, document: object = { resources: {} }) {
   tokenStore.set('test', false)
   const seen: Request[] = []
   const record = Object.fromEntries(
@@ -56,6 +59,7 @@ async function open(path: string, routes: Parameters<typeof mockAdminApi>[0] = {
     'GET /setup': () => ({ body: { required: false } }),
     'GET /me': () => ({ body: me }),
     [`GET ${ORG}/config/versions`]: () => ({ body: { data: VERSIONS, next_cursor: null } }),
+    [`GET ${ORG}/config/export`]: () => ({ body: document }),
     ...record,
   })
   await renderApp(path)
@@ -95,19 +99,25 @@ describe('versions', () => {
       patch: [],
       changes: [
         change('updated', 'logical_model', 'smart', [
-          { field: '/route/targets', before: [{ weight: 1 }], after: [{ weight: 2 }] },
+          { field: '/route/targets', before: [{ weight: 1, id: 'dep_1' }], after: [{ weight: 2, id: 'dep_1' }] },
           { field: '/description', before: null, after: 'nuova\u202E' },
         ]),
       ],
     }
-    const seen = await open('/versions', { [`GET ${ORG}/config/versions/12/diff`]: () => ({ body: diff }) })
+    const seen = await open('/versions', {
+      [`GET ${ORG}/config/versions/12/diff`]: () => ({ body: diff }),
+    }, ME, { resources: { deployments: { dep_1: { name: 'veloce' }, dep_2: { name: 'altro' } } } })
     fireEvent.click(await screen.findByRole('button', { name: 'Che cosa è cambiato nella versione 12' }, { timeout: 3000 }))
+    expect(document.activeElement?.textContent).toBe('Confronta due versioni')
     const result = await screen.findByRole('region', { name: 'Differenze dalla versione 11 alla 12' })
     await within(result).findByText('1 risorsa cambiata dalla versione 11 alla 12.')
     expect(query(seen[0]).get('against')).toBe('11')
     const targets = within(result).getByText('/route/targets').parentElement!
     expect(targets.textContent).toContain('prima: −     "weight": 1')
     expect(targets.textContent).toContain('dopo: +     "weight": 2')
+    // An id says nothing to a reader: its name is next to it, and only its own.
+    await waitFor(() => expect(targets.textContent).toContain('dep_1: veloce'))
+    expect(targets.textContent).not.toContain('altro')
     // A field that was not there has no line of its own before; hidden characters are seen.
     const description = within(result).getByText('/description').parentElement!
     expect(description.querySelectorAll('pre > span')).toHaveLength(1)
@@ -135,7 +145,8 @@ describe('versions', () => {
     expect(stays).toContain('resta così: − false')
     expect(stays).toContain('nella versione 10: + true')
     // Nothing is modified there: it must not read like an action.
-    expect(stays).not.toContain('Modifica')
+    expect(stays).toContain('providernuovonon c\'era nella versione 10')
+    for (const action of ['Modifica', 'Eliminazione']) expect(stays).not.toContain(action)
     const keys = await section('Chiavi cambiate da allora')
     expect(keys).toContain('ci')
     expect(keys).toContain('Revocata')
@@ -148,6 +159,7 @@ describe('versions', () => {
     fireEvent.click(submit()!)
     // Then what changed, and the plan is not run again.
     await screen.findByText('Nessuna differenza: le due versioni dicono la stessa cosa.')
+    expect(document.activeElement?.textContent).toBe('Confronta due versioni')
     const [dry, real, ...more] = seen.filter((r) => r.method === 'POST')
     expect(more).toEqual([])
     expect(query(dry).get('dry_run')).toBe('true')

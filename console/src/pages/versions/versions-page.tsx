@@ -1,5 +1,6 @@
 import { useInfiniteQuery, useMutation, useQuery } from '@tanstack/react-query'
 import { Download, GitCompareArrows, History, ShieldBan, Undo2 } from 'lucide-react'
+import { useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useSearchParams } from 'react-router'
 import { toast } from 'sonner'
@@ -22,8 +23,10 @@ import { useResourceName } from '@/lib/resources'
 import { NoOrganization } from '@/pages/no-organization'
 
 import { ChangeList } from './change-list'
+import { useNames } from './names'
 
 type ConfigVersion = Schemas['ConfigVersion']
+const COMPARE_ID = 'versions-compare'
 
 export function VersionsPage() {
   const { current, isOrgAdmin } = useOrganization()
@@ -121,11 +124,22 @@ function Comparison({
     </>
   )
   const latest = kept[0]?.version
+  // Coming from a rollback, or with a link to a comparison, that is what to read first.
+  const asked = from !== null && to !== null
+  useEffect(() => {
+    if (asked) document.getElementById(COMPARE_ID)?.focus()
+    // Only on arrival: choosing a version must not take the focus from the select.
+    // oxlint-disable-next-line react/exhaustive-deps
+  }, [])
   if (kept.length < 2 && from === null && to === null) return null
   return (
     <Card>
       <CardHeader>
-        <CardTitle>{t('versions.compare.title')}</CardTitle>
+        <CardTitle>
+          <h2 id={COMPARE_ID} tabIndex={-1} className="w-fit scroll-mt-20 outline-none">
+            {t('versions.compare.title')}
+          </h2>
+        </CardTitle>
         <CardDescription>{t('versions.compare.description')}</CardDescription>
       </CardHeader>
       <CardContent className="grid gap-4">
@@ -141,7 +155,7 @@ function Comparison({
             </NativeSelect>
           </Field>
         </div>
-        {from !== null && to !== null && <Differences orgId={orgId} from={from} to={to} />}
+        {asked && <Differences orgId={orgId} from={from} to={to} />}
       </CardContent>
     </Card>
   )
@@ -149,6 +163,7 @@ function Comparison({
 
 function Differences({ orgId, from, to }: { orgId: string; from: number; to: number }) {
   const { t } = useTranslation()
+  const names = useNames(orgId, [from, to])
   const diff = useQuery({
     queryKey: keys.versionDiff(orgId, from, to),
     queryFn: async () =>
@@ -171,7 +186,7 @@ function Differences({ orgId, from, to }: { orgId: string; from: number; to: num
           ) : (
             <>
               <p className="text-sm">{t('versions.compare.count', { count: d.changes.length, from, to })}</p>
-              <ChangeList changes={d.changes} />
+              <ChangeList changes={d.changes} names={names} />
             </>
           )
         }
@@ -259,7 +274,8 @@ function VersionsTable({
                       aria-label={t('versions.comparePreviousFor', { version: v.version })}
                       onClick={() => {
                         onCompare(v.version - 1, v.version)
-                        window.scrollTo({ top: 0 })
+                        // The answer is above the table: the focus goes there, and the page with it.
+                        document.getElementById(COMPARE_ID)?.focus()
                       }}
                     >
                       <GitCompareArrows aria-hidden />
