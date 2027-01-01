@@ -608,7 +608,9 @@
       "copy": "Copia l'indirizzo per {{client}}",
       "missing": "L'URL del gateway non è ancora impostato: comparirà nella pagina Endpoint quando l'amministratore dell'installazione lo imposta.",
       "all": "Tutti gli endpoint e le guide"
-    }
+    },
+    "creatorLeft": "Creata da chi è uscito",
+    "creatorLeftHint": "Chi l'ha creata non è più attivo nell'organizzazione e può averne una copia: ruotala o revocala."
   },
   "endpoints": {
     "description": "Gli indirizzi che software e agenti chiamano con una chiave API del gateway, raggruppati per caso d'uso.",
@@ -852,7 +854,7 @@
   },
   "account": {
     "title": "Account",
-    "description": "Il tuo profilo, i tuoi ruoli e i token di accesso personali.",
+    "description": "Il tuo profilo, i tuoi ruoli, le sessioni aperte e i token di accesso personali.",
     "installation": "Installazione",
     "tokens": {
       "title": "Token di accesso personali",
@@ -880,6 +882,33 @@
     "viaSession": "Identity provider, sessione valida fino a {{until}} al massimo",
     "viaToken": "Token di accesso personale, scade il {{until}}"
   },
+  "sessions": {
+    "title": "Sessioni aperte",
+    "ownDescription": "Dove hai la console aperta. Se non riconosci una sessione, chiudila.",
+    "orgDescription": "Chi ha la console aperta adesso. Chiudere una sessione non impedisce di entrare di nuovo: per quello disattiva la persona.",
+    "browser": "Browser",
+    "unknownBrowser": "Browser sconosciuto",
+    "address": "Indirizzo",
+    "started": "Inizio",
+    "lastSeen": "Ultimo uso",
+    "current": "questa sessione",
+    "empty": "Nessuna sessione aperta",
+    "close": "Chiudi sessione",
+    "closeFor": "Chiudi la sessione {{name}}",
+    "closeOf": "Chiudi la sessione {{name}} di {{person}}",
+    "closeTitle": "Chiudere la sessione?",
+    "closeDescription": "La sessione {{name}} finisce subito.",
+    "closeOfDescription": "La sessione {{name}} di {{person}} finisce subito. La persona può entrare di nuovo.",
+    "closed": "Sessione chiusa",
+    "closeOthers": "Chiudi le altre",
+    "closeOthersTitle": "Chiudere le altre sessioni?",
+    "closeOthersDescription": "Finiscono subito tutte le tue sessioni, tranne questa. I token di accesso restano validi.",
+    "closedOthers": "Altre sessioni chiuse",
+    "closeAllOf": "Chiudi le sessioni",
+    "closeAllOfTitle": "Chiudere le sessioni di {{name}}?",
+    "closeAllOfDescription": "Finiscono subito tutte le sue sessioni in questa organizzazione. La persona può entrare di nuovo: per impedirlo, disattivala.",
+    "closedOf": "Sessioni chiuse"
+  },
   "login": {
     "title": "Accedi alla console",
     "description": "Entra con l'account della tua organizzazione.",
@@ -904,6 +933,7 @@
       "domain_not_allowed": "Il dominio della tua email non è ammesso da questo identity provider.",
       "identity_conflict": "Questa email è già collegata a un altro account. Entra con quello, o chiedi a un amministratore.",
       "not_a_member": "Non sei membro dell'organizzazione. Chiedi un invito a un amministratore.",
+      "member_deactivated": "Il tuo accesso a questa organizzazione è stato disattivato. Rivolgiti a un amministratore.",
       "organization_disabled": "L'organizzazione è disattivata."
     }
   },
@@ -1048,7 +1078,7 @@
     "config_version": "versione della configurazione"
   },
   "access": {
-    "description": "Chi entra nella console dell'organizzazione e con quali ruoli: identity provider, membri e inviti.",
+    "description": "Chi entra nella console dell'organizzazione e con quali ruoli: identity provider, membri, inviti e sessioni aperte.",
     "forbidden": "Solo gli admin dell'organizzazione gestiscono utenti e accessi.",
     "field": {
       "person": "Persona",
@@ -1086,8 +1116,21 @@
       "saved": "Ruoli aggiornati",
       "remove": "Rimuovi dall'organizzazione",
       "removeTitle": "Rimuovere {{name}}?",
-      "removeDescription": "Perde ogni ruolo nell'organizzazione e le sue sessioni nella console finiscono subito. I suoi token di accesso restano, ma non vedono più l'organizzazione.",
-      "removed": "Membro rimosso"
+      "removeDescription": "Perde ogni ruolo nell'organizzazione e le sue sessioni nella console finiscono subito. Se il suo gruppo è mappato in un identity provider può rientrare al prossimo accesso: se la persona è uscita, disattivala invece di rimuoverla.",
+      "removed": "Membro rimosso",
+      "inactive": "Disattivato",
+      "keysLeft_one": "{{count}} chiave attiva",
+      "keysLeft_other": "{{count}} chiavi attive",
+      "deactivate": "Disattiva",
+      "deactivated": "Persona disattivata",
+      "deactivateTitle": "Disattivare {{name}}?",
+      "deactivateDescription": "Da usare quando una persona esce. Le sue sessioni finiscono subito e non può più entrare, nemmeno con un gruppo dell'identity provider. I suoi token di accesso si revocano, a meno che servano in un'altra organizzazione. Resta nell'elenco e puoi riattivarla.",
+      "deactivateKeys_one": "Ha creato {{count}} chiave API ancora attiva, che continua a funzionare: {{projects}}. Se può averne una copia, ruotala o revocala.",
+      "deactivateKeys_other": "Ha creato {{count}} chiavi API ancora attive, che continuano a funzionare: {{projects}}. Se può averne una copia, ruotale o revocale.",
+      "reactivate": "Riattiva",
+      "reactivated": "Persona riattivata",
+      "reactivateTitle": "Riattivare {{name}}?",
+      "reactivateDescription": "Può entrare di nuovo con i ruoli di prima. Il permesso di leggere i payload e i token revocati non tornano."
     },
     "invitations": {
       "title": "Inviti",

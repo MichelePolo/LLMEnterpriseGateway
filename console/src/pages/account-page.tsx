@@ -4,7 +4,7 @@ import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { ApiError, adminApi, call, fetchAll, idempotencyKey } from '@/api/client'
-import { keys, type AccessToken } from '@/api/queries'
+import { keys, type AccessToken, type ConsoleSession } from '@/api/queries'
 import { useMe, useSession } from '@/auth/session'
 import { tokenStore } from '@/auth/token-store'
 import { ConfirmDialog } from '@/components/app/confirm-dialog'
@@ -13,6 +13,7 @@ import { PageHeader } from '@/components/app/page-header'
 import { ProblemAlert } from '@/components/app/problem-alert'
 import { QueryState } from '@/components/app/query-state'
 import { SecretOnce } from '@/components/app/secret-once'
+import { SessionsTable } from '@/components/app/sessions-table'
 import { StatusBadge } from '@/components/app/status-badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -72,8 +73,63 @@ export function AccountPage() {
           </dl>
         </CardContent>
       </Card>
+      <SessionsCard />
       <TokensCard />
     </>
+  )
+}
+
+/** Where the signed-in user has the console open (ADR-0068). */
+function SessionsCard() {
+  const { t } = useTranslation()
+  const sessions = useQuery({
+    queryKey: keys.ownSessions,
+    queryFn: async () => (await call(adminApi.GET('/me/sessions'))).data.data,
+  })
+  const [closingAll, setClosingAll] = useState(false)
+  const close = useAction({
+    invalidate: [keys.ownSessions],
+    success: t('sessions.closed'),
+    run: (s: ConsoleSession) => call(adminApi.DELETE('/me/sessions/{session_id}', { params: { path: { session_id: s.id } } })),
+  })
+  const closeOthers = useAction({
+    invalidate: [keys.ownSessions],
+    success: t('sessions.closedOthers'),
+    run: () => call(adminApi.DELETE('/me/sessions')),
+  })
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>{t('sessions.title')}</CardTitle>
+        <CardDescription>{t('sessions.ownDescription')}</CardDescription>
+        {sessions.data?.some((s) => !s.current) && (
+          <CardAction>
+            <Button size="sm" variant="outline" onClick={() => setClosingAll(true)}>
+              {t('sessions.closeOthers')}
+            </Button>
+          </CardAction>
+        )}
+      </CardHeader>
+      <CardContent>
+        <QueryState query={sessions}>
+          {(list) =>
+            list.length === 0 ? (
+              <p className="text-muted-foreground text-sm">{t('sessions.empty')}</p>
+            ) : (
+              <SessionsTable sessions={list} onClose={(s) => close.mutate(s)} />
+            )
+          }
+        </QueryState>
+      </CardContent>
+      <ConfirmDialog
+        open={closingAll}
+        onOpenChange={setClosingAll}
+        title={t('sessions.closeOthersTitle')}
+        description={t('sessions.closeOthersDescription')}
+        confirmLabel={t('sessions.closeOthers')}
+        onConfirm={() => closeOthers.mutate(undefined)}
+      />
+    </Card>
   )
 }
 

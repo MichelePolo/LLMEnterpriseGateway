@@ -573,15 +573,24 @@ async fn admit(
     }
 
     // Membership: already a member, or an invitation, or a group mapping.
-    let member: bool = sqlx::query_scalar(
-        "SELECT EXISTS (SELECT 1 FROM organization_members WHERE organization_id = $1 AND user_id = $2)",
+    // The lock keeps a deactivation from passing between this check and the session below.
+    let member: Option<bool> = sqlx::query_scalar(
+        "SELECT deactivated_at IS NULL FROM organization_members
+         WHERE organization_id = $1 AND user_id = $2 FOR SHARE",
     )
     .bind(org_id)
     .bind(&user_id)
-    .fetch_one(&mut *tx)
+    .fetch_optional(&mut *tx)
     .await
     .map_err(db)?;
-    if !member {
+    if member == Some(false) {
+        // Whatever the invitations, the groups or the installation roles say (ADR-0068).
+        return Err(Ok(denied(
+            "member_deactivated",
+            "deactivated in the organization",
+        )));
+    }
+    if member.is_none() {
         if let Some(inv) = accept_invitation(tx, org_id, &user_id, &email)
             .await
             .map_err(Err)?
@@ -670,7 +679,6 @@ async fn admit(
     Ok(token)
 }
 
-/// Group mappings of the identity provider that match the verified claims.
 /// Whether a first login from this provider may link the existing account `user_id`,
 /// found by email. Google and providers configured by an installation admin are trusted
 /// for any account; a provider configured by an organization admin only for accounts that
@@ -698,6 +706,7 @@ async fn may_link_by_email(
     Ok(!reaches_beyond)
 }
 
+/// Group mappings of the identity provider that match the verified claims.
 fn mappings(idp_row: &PgRow, claims: &Value) -> Vec<GroupRoleMapping> {
     serde_json::from_value::<Vec<GroupRoleMapping>>(idp_row.get("group_role_mappings"))
         .unwrap_or_default()

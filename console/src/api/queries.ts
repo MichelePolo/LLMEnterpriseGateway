@@ -21,6 +21,7 @@ export type ReceiptKey = Schemas['ReceiptKey']
 export type ConfigVersion = Schemas['ConfigVersion']
 export type AuditEvent = Schemas['AuditEvent']
 export type Membership = Schemas['Membership']
+export type ConsoleSession = Schemas['ConsoleSession']
 export type Invitation = Schemas['Invitation']
 export type IdentityProvider = Schemas['IdentityProvider']
 export type PriceList = Schemas['PriceList']
@@ -44,6 +45,7 @@ export const keys = {
   mcpCatalog: (org: string, server: string) => ['org', org, 'mcp-servers', server, 'catalog'] as const,
   apiKeys: (org: string, project: string) => ['org', org, 'keys', project] as const,
   members: (org: string) => ['org', org, 'members'] as const,
+  sessions: (org: string) => ['org', org, 'sessions'] as const,
   invitations: (org: string) => ['org', org, 'invitations'] as const,
   identityProviders: (org: string) => ['org', org, 'identity-providers'] as const,
   priceLists: (org: string) => ['org', org, 'price-lists'] as const,
@@ -55,6 +57,7 @@ export const keys = {
   rollbackPlan: (org: string, version: number) => ['org', org, 'rollback-plan', version] as const,
   propagation: (org: string) => ['org', org, 'config', 'propagation'] as const,
   accessTokens: ['me', 'access-tokens'] as const,
+  ownSessions: ['me', 'sessions'] as const,
   installationSettings: ['installation', 'settings'] as const,
   clientAccess: ['installation', 'client-access'] as const,
   nodes: ['installation', 'nodes'] as const,
@@ -253,6 +256,21 @@ export function useMembers(org: string) {
       fetchAll<Membership>((cursor) =>
         call(
           adminApi.GET('/organizations/{org_id}/members', {
+            params: { path: { org_id: org }, query: { limit: PAGE, cursor } },
+          }),
+        ),
+      ),
+  })
+}
+
+/** Open console sessions of the organization, for its administrators. */
+export function useSessions(org: string) {
+  return useQuery({
+    queryKey: keys.sessions(org),
+    queryFn: () =>
+      fetchAll<ConsoleSession>((cursor) =>
+        call(
+          adminApi.GET('/organizations/{org_id}/sessions', {
             params: { path: { org_id: org }, query: { limit: PAGE, cursor } },
           }),
         ),

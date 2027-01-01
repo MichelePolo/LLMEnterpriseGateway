@@ -1,4 +1,4 @@
-import { Fingerprint, MailPlus, MoreHorizontal, Pencil, Plus, ShieldOff, Trash2, UserMinus, Users, X } from 'lucide-react'
+import { Fingerprint, LogOut, MailPlus, MoreHorizontal, Pencil, Plus, ShieldOff, Trash2, UserCheck, UserMinus, Users, UserX, X } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -9,6 +9,8 @@ import {
   useInvitations,
   useMembers,
   useProjects,
+  useSessions,
+  type ConsoleSession,
   type IdentityProvider,
   type Invitation,
   type Membership,
@@ -20,6 +22,7 @@ import { CopyButton } from '@/components/app/copy-button'
 import { EmptyState } from '@/components/app/empty-state'
 import { PageHeader } from '@/components/app/page-header'
 import { QueryState } from '@/components/app/query-state'
+import { SessionsTable } from '@/components/app/sessions-table'
 import { StatusBadge, type StatusTone } from '@/components/app/status-badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -47,6 +50,7 @@ export function AccessPage() {
           <IdentityProvidersCard orgId={current.organization_id} />
           <MembersCard orgId={current.organization_id} />
           <InvitationsCard orgId={current.organization_id} />
+          <SessionsCard orgId={current.organization_id} />
         </>
       ) : (
         <EmptyState icon={ShieldOff} title={t('access.forbidden')} />
@@ -69,6 +73,43 @@ function MembersCard({ orgId }: { orgId: string }) {
   const summary = useRoleSummary()
   const [editing, setEditing] = useState<Membership | null>(null)
   const [removing, setRemoving] = useState<Membership | null>(null)
+  const [switching, setSwitching] = useState<Membership | null>(null)
+  const [closing, setClosing] = useState<Membership | null>(null)
+
+  const setActive = async (m: Membership, active: boolean) => {
+    const path = { org_id: orgId, user_id: m.user_id }
+    const cur = await call(adminApi.GET('/organizations/{org_id}/members/{user_id}', { params: { path } }))
+    return call(
+      adminApi.PATCH('/organizations/{org_id}/members/{user_id}', {
+        params: { path, header: { 'If-Match': etagOf(cur.response) } },
+        headers: MERGE_PATCH,
+        body: { active },
+      }),
+    )
+  }
+  const touched = [keys.members(orgId), keys.sessions(orgId), ['org', orgId, 'keys']]
+  const deactivate = useAction({
+    invalidate: touched,
+    success: t('access.members.deactivated'),
+    run: (m: Membership) => setActive(m, false),
+  })
+  const reactivate = useAction({
+    invalidate: touched,
+    success: t('access.members.reactivated'),
+    run: (m: Membership) => setActive(m, true),
+  })
+  const closeSessions = useAction({
+    invalidate: [keys.sessions(orgId)],
+    success: t('sessions.closedOf'),
+    run: (m: Membership) =>
+      call(
+        adminApi.DELETE('/organizations/{org_id}/members/{user_id}/sessions', {
+          params: { path: { org_id: orgId, user_id: m.user_id } },
+        }),
+      ),
+  })
+  const keyCount = (m: Membership) => m.active_keys.reduce((n, k) => n + k.count, 0)
+  const keyProjects = (m: Membership) => m.active_keys.map((k) => `${names.get(k.project_id) ?? k.project_id} (${k.count})`).join(', ')
 
   const remove = useAction({
     invalidate: [keys.members(orgId)],
@@ -115,6 +156,11 @@ function MembersCard({ orgId }: { orgId: string }) {
                             {t('access.members.you')}
                           </StatusBadge>
                         )}
+                        {!m.active && (
+                          <StatusBadge tone="neutral" className="ml-2">
+                            <span title={fmt.dateTime(m.deactivated_at)}>{t('access.members.inactive')}</span>
+                          </StatusBadge>
+                        )}
                       </div>
                       <div className="text-muted-foreground text-xs">{m.email}</div>
                     </TableCell>
@@ -123,6 +169,11 @@ function MembersCard({ orgId }: { orgId: string }) {
                       {m.payload_reader && (
                         <StatusBadge tone="warning" className="ml-2">
                           {t('access.payloadReader.label')}
+                        </StatusBadge>
+                      )}
+                      {!m.active && keyCount(m) > 0 && (
+                        <StatusBadge tone="warning" className="ml-2">
+                          <span title={keyProjects(m)}>{t('access.members.keysLeft', { count: keyCount(m) })}</span>
                         </StatusBadge>
                       )}
                     </TableCell>
@@ -135,10 +186,24 @@ function MembersCard({ orgId }: { orgId: string }) {
                           </Button>
                         </DropdownMenuTrigger>
                         <DropdownMenuContent align="end">
-                          <DropdownMenuItem onSelect={() => setEditing(m)}>
-                            <Pencil aria-hidden />
-                            {t('access.members.editRoles')}
-                          </DropdownMenuItem>
+                          {m.active && (
+                            <DropdownMenuItem onSelect={() => setEditing(m)}>
+                              <Pencil aria-hidden />
+                              {t('access.members.editRoles')}
+                            </DropdownMenuItem>
+                          )}
+                          {m.active && m.user_id !== me.id && (
+                            <DropdownMenuItem onSelect={() => setClosing(m)}>
+                              <LogOut aria-hidden />
+                              {t('sessions.closeAllOf')}
+                            </DropdownMenuItem>
+                          )}
+                          {m.user_id !== me.id && (
+                            <DropdownMenuItem onSelect={() => setSwitching(m)}>
+                              {m.active ? <UserX aria-hidden /> : <UserCheck aria-hidden />}
+                              {t(m.active ? 'access.members.deactivate' : 'access.members.reactivate')}
+                            </DropdownMenuItem>
+                          )}
                           <DropdownMenuItem variant="destructive" onSelect={() => setRemoving(m)}>
                             <UserMinus aria-hidden />
                             {t('access.members.remove')}
@@ -163,6 +228,69 @@ function MembersCard({ orgId }: { orgId: string }) {
         destructive
         onConfirm={() => removing && remove.mutate(removing)}
       />
+      <ConfirmDialog
+        open={switching !== null}
+        onOpenChange={(o) => !o && setSwitching(null)}
+        title={t(switching?.active ? 'access.members.deactivateTitle' : 'access.members.reactivateTitle', { name: switching?.display_name ?? '' })}
+        description={
+          switching && (
+            <>
+              {t(switching.active ? 'access.members.deactivateDescription' : 'access.members.reactivateDescription')}
+              {switching.active && keyCount(switching) > 0 && (
+                <span className="mt-2 block font-medium">
+                  {t('access.members.deactivateKeys', { count: keyCount(switching), projects: keyProjects(switching) })}
+                </span>
+              )}
+            </>
+          )
+        }
+        confirmLabel={t(switching?.active ? 'access.members.deactivate' : 'access.members.reactivate')}
+        destructive={switching?.active ?? false}
+        onConfirm={() => switching && (switching.active ? deactivate : reactivate).mutate(switching)}
+      />
+      <ConfirmDialog
+        open={closing !== null}
+        onOpenChange={(o) => !o && setClosing(null)}
+        title={t('sessions.closeAllOfTitle', { name: closing?.display_name ?? '' })}
+        description={t('sessions.closeAllOfDescription')}
+        confirmLabel={t('sessions.closeAllOf')}
+        onConfirm={() => closing && closeSessions.mutate(closing)}
+      />
+    </Card>
+  )
+}
+
+/** Who has the console open now, and the way to close it (ADR-0068). */
+function SessionsCard({ orgId }: { orgId: string }) {
+  const { t } = useTranslation()
+  const sessions = useSessions(orgId)
+  const close = useAction({
+    invalidate: [keys.sessions(orgId)],
+    success: t('sessions.closed'),
+    run: (s: ConsoleSession) =>
+      call(
+        adminApi.DELETE('/organizations/{org_id}/sessions/{session_id}', {
+          params: { path: { org_id: orgId, session_id: s.id } },
+        }),
+      ),
+  })
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>{t('sessions.title')}</CardTitle>
+        <CardDescription>{t('sessions.orgDescription')}</CardDescription>
+      </CardHeader>
+      <CardContent>
+        <QueryState query={sessions}>
+          {(list) =>
+            list.length === 0 ? (
+              <EmptyState icon={Users} title={t('sessions.empty')} />
+            ) : (
+              <SessionsTable sessions={list} people onClose={(s) => close.mutate(s)} />
+            )
+          }
+        </QueryState>
+      </CardContent>
     </Card>
   )
 }

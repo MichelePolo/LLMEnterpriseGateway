@@ -256,7 +256,8 @@ pub async fn audit_events(
     let rows = sqlx::query(
         "SELECT * FROM audit_events e WHERE
            (($1::text IS NOT NULL AND e.organization_id = $1) OR ($1::text IS NULL AND (
-              e.organization_id IN (SELECT organization_id FROM memberships WHERE user_id = $2 AND role IN ('org_admin', 'auditor')
+              e.organization_id IN (SELECT organization_id FROM memberships JOIN organization_members USING (organization_id, user_id)
+                                    WHERE user_id = $2 AND role IN ('org_admin', 'auditor') AND deactivated_at IS NULL
                                     AND ($12::text IS NULL OR organization_id = $12))
               OR ($3 AND e.organization_id IS NULL))))
            AND ($4::text IS NULL OR e.project_id = $4)

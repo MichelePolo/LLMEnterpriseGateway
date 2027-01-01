@@ -608,7 +608,9 @@
       "copy": "Copy the address for {{client}}",
       "missing": "The gateway URL is not set yet: it will appear on the Endpoints page once the installation administrator sets it.",
       "all": "All endpoints and guides"
-    }
+    },
+    "creatorLeft": "Created by someone who left",
+    "creatorLeftHint": "Who created it is no longer active in the organization and may have a copy: rotate or revoke it."
   },
   "endpoints": {
     "description": "The addresses software and agents call with a gateway API key, grouped by use case.",
@@ -852,7 +854,7 @@
   },
   "account": {
     "title": "Account",
-    "description": "Your profile, your roles and your personal access tokens.",
+    "description": "Your profile, your roles, your open sessions and your personal access tokens.",
     "installation": "Installation",
     "tokens": {
       "title": "Personal access tokens",
@@ -880,6 +882,33 @@
     "viaSession": "Identity provider, session valid until {{until}} at most",
     "viaToken": "Personal access token, expires on {{until}}"
   },
+  "sessions": {
+    "title": "Open sessions",
+    "ownDescription": "Where you have the console open. If you do not recognize a session, close it.",
+    "orgDescription": "Who has the console open now. Closing a session does not keep a person from signing in again: deactivate them for that.",
+    "browser": "Browser",
+    "unknownBrowser": "Unknown browser",
+    "address": "Address",
+    "started": "Started",
+    "lastSeen": "Last used",
+    "current": "this session",
+    "empty": "No open sessions",
+    "close": "Close session",
+    "closeFor": "Close the session {{name}}",
+    "closeOf": "Close the session {{name}} of {{person}}",
+    "closeTitle": "Close the session?",
+    "closeDescription": "The session {{name}} ends now.",
+    "closeOfDescription": "The session {{name}} of {{person}} ends now. They can sign in again.",
+    "closed": "Session closed",
+    "closeOthers": "Close the others",
+    "closeOthersTitle": "Close the other sessions?",
+    "closeOthersDescription": "All your sessions end now, except this one. Access tokens stay valid.",
+    "closedOthers": "Other sessions closed",
+    "closeAllOf": "Close sessions",
+    "closeAllOfTitle": "Close the sessions of {{name}}?",
+    "closeAllOfDescription": "All their sessions in this organization end now. They can sign in again: deactivate them to prevent it.",
+    "closedOf": "Sessions closed"
+  },
   "login": {
     "title": "Sign in to the console",
     "description": "Sign in with your organization account.",
@@ -904,6 +933,7 @@
       "domain_not_allowed": "Your email domain is not allowed by this identity provider.",
       "identity_conflict": "This email is already linked to another account. Sign in with that one, or ask an administrator.",
       "not_a_member": "You are not a member of the organization. Ask an administrator for an invitation.",
+      "member_deactivated": "Your access to this organization has been deactivated. Contact an administrator.",
       "organization_disabled": "The organization is disabled."
     }
   },
@@ -1048,7 +1078,7 @@
     "config_version": "configuration version"
   },
   "access": {
-    "description": "Who can sign in to the organization's console and with which roles: identity providers, members and invitations.",
+    "description": "Who can sign in to the organization's console and with which roles: identity providers, members, invitations and open sessions.",
     "forbidden": "Only organization administrators manage people and access.",
     "field": {
       "person": "Person",
@@ -1086,8 +1116,21 @@
       "saved": "Roles updated",
       "remove": "Remove from organization",
       "removeTitle": "Remove {{name}}?",
-      "removeDescription": "They lose every role in the organization and their console sessions end at once. Their access tokens remain but no longer reach the organization.",
-      "removed": "Member removed"
+      "removeDescription": "They lose every role in the organization and their console sessions end now. If an identity provider maps their group, they can come back at the next sign-in: if the person left, deactivate them instead of removing them.",
+      "removed": "Member removed",
+      "inactive": "Deactivated",
+      "keysLeft_one": "{{count}} working key",
+      "keysLeft_other": "{{count}} working keys",
+      "deactivate": "Deactivate",
+      "deactivated": "Person deactivated",
+      "deactivateTitle": "Deactivate {{name}}?",
+      "deactivateDescription": "For a person who leaves. Their sessions end now and they cannot sign in any more, not even through a group of the identity provider. Their access tokens are revoked, unless another organization needs them. They stay in the list and you can reactivate them.",
+      "deactivateKeys_one": "They created {{count}} API key that still works and goes on working: {{projects}}. If they may have a copy, rotate or revoke it.",
+      "deactivateKeys_other": "They created {{count}} API keys that still work and go on working: {{projects}}. If they may have a copy, rotate or revoke them.",
+      "reactivate": "Reactivate",
+      "reactivated": "Person reactivated",
+      "reactivateTitle": "Reactivate {{name}}?",
+      "reactivateDescription": "They can sign in again with the roles they had. The permission to read payloads and the revoked tokens do not come back."
     },
     "invitations": {
       "title": "Invitations",

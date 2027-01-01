@@ -17,7 +17,7 @@ lavoro esplorativo dichiarato.
 | 7. Primo rilascio | Aggiornamenti senza fermare il traffico, credenziali dall'Admin API, chat nella console, sicurezza, più nodi, pacchetto e guida d'installazione per agenti ([ADR-0030](adr/0030-installazione-eseguibile-da-un-agente.md)), misure finali, configurazione iniziale in locale con Ollama e le CLI di coding ([ADR-0052](adr/0052-configurazione-iniziale-in-locale.md)) | Un criterio per sotto-fase (sotto); il primo rilascio pubblico chiude la fase | Fatto il 2026-12-21 con la 0.5.0, il primo rilascio pubblico. Due prove di Michele, Codex nella prova con un agente (7.5) e xAI con la chiave vera (7.6), sono [rinviate](#prove-rinviate) dal 2026-12-30. Le tracce verso Bifrost sono fatte dal 2026-12-26 |
 | 8. Verificabilità | Vincoli dichiarati dall'applicazione e ricevuta di ogni richiesta ([ADR-0054](adr/0054-vincoli-della-richiesta-e-ricevuta.md)), prova di confinamento con `lgw confine` ([ADR-0055](adr/0055-prova-di-confinamento.md)), prove di capacità, operazioni da agente, inoltro dei campi sconosciuti | Un criterio per sotto-fase (sotto); un'applicazione reale usa vincoli e ricevute e passa la prova di confinamento nella sua CI | Fatto il 2026-12-30, scelta di Michele, che usa il gateway ogni giorno sul suo PC. Le cinque sotto-fasi sono uscite dalla 0.6.0 alla 0.10.0. La dimostrazione che parte dal README e il resto della prova sull'applicazione reale sono [rinviati](#prove-rinviate) |
 | 9. Fiducia e strumenti | Ricevute firmate, guardrail, gateway MCP | Un criterio per sotto-fase ([sotto](#fase-9-fiducia-e-strumenti)) | Fatto il 2026-12-31 |
-| 10. Azienda | Versioni e rollback della configurazione, proxy aziendali in uscita, SCIM | Un criterio per sotto-fase ([sotto](#fase-10-azienda)) | In corso: 10.1 e 10.2 fatte il 2027-01-01 |
+| 10. Azienda | Versioni e rollback della configurazione, proxy aziendali in uscita, SCIM | Un criterio per sotto-fase ([sotto](#fase-10-azienda)) | In corso: 10.1 e 10.2 fatte il 2027-01-01; della 10.3 è fatta la prima parte |
 | 11. Qualità ed efficienza | Cache semantica, routing per qualità misurata | Un criterio per sotto-fase ([sotto](#fase-11-qualità-ed-efficienza)) | Da fare |
 
 ## Prossimo passo consigliato
@@ -2221,9 +2221,14 @@ all'avvio il suo catalogo.
 Utenti e gruppi arrivano dalla directory aziendale con SCIM 2.0. La parte che conta è
 l'uscita: chi lascia l'azienda perde l'accesso subito.
 
-- **Da decidere:** il rapporto con gli inviti e con le mappature di gruppo del login OIDC, e
-  la sorte di sessioni, token personali e chiavi di una persona disattivata. L'elenco e la
-  revoca delle sessioni servono qui.
+Decisioni nell'[ADR-0068](adr/0068-persone-dalla-directory-aziendale.md). In due parti:
+
+1. **Uscita e sessioni, per tutti** (fatta il 2027-01-01): una persona si disattiva invece di
+   cancellarla, e da quel momento non entra più da nessuna strada; le chiavi API che ha creato
+   restano attive e si segnalano; ognuno vede le proprie sessioni, un admin quelle
+   dell'organizzazione, e si chiudono con un pulsante.
+2. **La directory** (da fare): gli endpoint SCIM, i gruppi associati ai ruoli, e la nomina di un
+   admin da parte dell'admin di installazione.
 
 **Criterio di uscita:** con un client SCIM di prova, creare una persona e metterla in un
 gruppo le dà il ruolo atteso; disattivarla chiude le sue sessioni e i suoi token.

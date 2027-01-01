@@ -386,7 +386,7 @@ impl Principal {
     }
 }
 
-/// Roles of a user in an organization, `None` if not a member.
+/// Roles of a user in an organization, `None` if not a member or deactivated (ADR-0068).
 pub async fn load_access(
     state: &AppState,
     org_id: &str,
@@ -395,7 +395,7 @@ pub async fn load_access(
     let member = sqlx::query(
         "SELECT m.payload_reader FROM organization_members m
          JOIN organizations o ON o.id = m.organization_id
-         WHERE m.organization_id = $1 AND m.user_id = $2",
+         WHERE m.organization_id = $1 AND m.user_id = $2 AND m.deactivated_at IS NULL",
     )
     .bind(org_id)
     .bind(user_id)

@@ -955,3 +955,376 @@ async fn sessions_and_tokens_end_at_their_expiry() {
     .await;
     assert_eq!(with_token().await, 401, "revoked, whatever its expiry");
 }
+
+/// Reads `path` with a session cookie.
+async fn read(h: &Harness, session: &str, path: &str) -> Res {
+    raw(h, "GET", path, &[session], &[], None).await
+}
+
+/// A write with a session cookie, as the console sends it.
+async fn write(h: &Harness, session: &str, method: &str, path: &str, body: Option<Value>) -> Res {
+    raw(
+        h,
+        method,
+        path,
+        &[session],
+        &[("x-gateway-csrf", "1")],
+        body,
+    )
+    .await
+}
+
+/// Changes a resource that wants `If-Match`.
+async fn patch(h: &Harness, token: &str, path: &str, body: Value) -> Res {
+    let etag = h.etag(path, token).await;
+    h.call("PATCH", path, token, &[("if-match", &etag)], Some(body))
+        .await
+}
+
+/// Lets the group `eng` in, with roles that reach the whole organization and its keys.
+async fn map_engineers(h: &Harness, token: &str, org: &str, idp: &str) {
+    let r = patch(
+        h,
+        token,
+        &format!("/admin/v1/organizations/{org}/identity-providers/{idp}"),
+        json!({"group_role_mappings": [{"claim": "groups", "value": "eng", "roles": ["org_admin"]}]}),
+    )
+    .await;
+    assert_eq!(r.status, 200, "{}", r.body);
+}
+
+/// ADR-0068: someone who leaves is out of the organization by every way in, their keys go on
+/// and say so, and coming back gives the roles and nothing else.
+#[tokio::test]
+async fn a_deactivated_member_is_out_by_every_way_in() {
+    let Some(h) = harness().await else { return };
+    let idp = dev_oidc(vec![
+        user("sub-admin", "admin@example.com", &[]),
+        user("sub-eng", "eng@example.com", &["eng"]),
+    ])
+    .await;
+    let (token, org, project, idp_id) = prepared(&h, &idp).await;
+    map_engineers(&h, &token, &org, &idp_id).await;
+    let org_path = format!("/admin/v1/organizations/{org}");
+
+    let session = login(&h, json!({"email": "eng@example.com"}))
+        .await
+        .unwrap();
+    let eng = me_id(&h, &session).await;
+    let r = write(
+        &h,
+        &session,
+        "POST",
+        "/admin/v1/me/access-tokens",
+        Some(json!({"name": "ci"})),
+    )
+    .await;
+    assert_eq!(r.status, 201, "{}", r.body);
+    let eng_token = r.body["secret"].as_str().unwrap().to_string();
+    let keys = format!("{org_path}/projects/{project}/keys");
+    let r = h
+        .call("POST", &keys, &eng_token, &[], Some(json!({"name": "app"})))
+        .await;
+    assert_eq!(r.status, 201, "{}", r.body);
+    assert_eq!(r.body["creator_active"], true);
+    let key = format!("{keys}/{}", r.body["id"].as_str().unwrap());
+
+    let member = format!("{org_path}/members/{eng}");
+    let r = patch(&h, &token, &member, json!({"payload_reader": true})).await;
+    assert_eq!(r.body["active"], true);
+    assert_eq!(
+        r.body["active_keys"],
+        json!([{"project_id": project, "count": 1}])
+    );
+
+    // The new key is still being published: wait, or its snapshot would look like ours.
+    let version = h.settled().await.version();
+    let r = patch(&h, &token, &member, json!({"active": false})).await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    assert_eq!(r.body["active"], false);
+    assert!(r.body["deactivated_at"].is_string());
+    assert_eq!(r.body["payload_reader"], false);
+    assert_eq!(
+        r.body["roles"],
+        json!(["org_admin"]),
+        "kept, without effect"
+    );
+    assert_eq!(
+        h.settled().await.version(),
+        version,
+        "people are not in the snapshot"
+    );
+
+    // The session, the token, the login with a mapped group, an invitation.
+    assert_eq!(read(&h, &session, "/admin/v1/me").await.status, 401);
+    let r = h.call("GET", "/admin/v1/me", &eng_token, &[], None).await;
+    assert_eq!(r.status, 401);
+    assert_eq!(
+        login(&h, json!({"email": "eng@example.com"})).await,
+        Err("member_deactivated".into())
+    );
+    let r = h
+        .call(
+            "POST",
+            &format!("{org_path}/invitations"),
+            &token,
+            &[],
+            Some(json!({"email": "eng@example.com"})),
+        )
+        .await;
+    assert_eq!(r.body["code"], "already_member");
+
+    // The key goes on, and says that its creator left.
+    let r = h.call("GET", &key, &token, &[], None).await;
+    assert_eq!(r.body["status"], "active");
+    assert_eq!(r.body["creator_active"], false);
+    let r = h.call("GET", &keys, &token, &[], None).await;
+    assert_eq!(r.body["data"][0]["creator_active"], false);
+
+    let r = h
+        .call(
+            "GET",
+            &format!("/admin/v1/audit-events?organization_id={org}&action=member.deactivated"),
+            &token,
+            &[],
+            None,
+        )
+        .await;
+    assert_eq!(r.body["data"][0]["resource"]["id"], json!(eng));
+    assert_eq!(
+        r.body["data"][0]["details"],
+        json!({"sessions_closed": 1, "tokens_revoked": 1})
+    );
+
+    // Back again: the roles, not the token nor the right to read payloads.
+    let r = patch(&h, &token, &member, json!({"active": true})).await;
+    assert_eq!(r.body["active"], true, "{}", r.body);
+    assert_eq!(r.body["payload_reader"], false);
+    let r = h.call("GET", "/admin/v1/me", &eng_token, &[], None).await;
+    assert_eq!(r.status, 401);
+    assert_eq!(read(&h, &session, "/admin/v1/me").await.status, 401);
+    let again = login(&h, json!({"email": "eng@example.com"}))
+        .await
+        .unwrap();
+    let me = read(&h, &again, "/admin/v1/me").await;
+    assert_eq!(me.body["organizations"][0]["roles"], json!(["org_admin"]));
+}
+
+/// A token that stays valid, because its owner belongs elsewhere too, reaches nothing of the
+/// organization that deactivated them: every query that looks for roles is checked here.
+#[tokio::test]
+async fn the_roles_of_a_deactivated_member_count_nowhere() {
+    let Some(h) = harness().await else { return };
+    let idp = dev_oidc(vec![
+        user("sub-admin", "admin@example.com", &[]),
+        user("sub-eng", "eng@example.com", &["eng"]),
+    ])
+    .await;
+    let (token, org, _, idp_id) = prepared(&h, &idp).await;
+    map_engineers(&h, &token, &org, &idp_id).await;
+    let session = login(&h, json!({"email": "eng@example.com"}))
+        .await
+        .unwrap();
+    let eng = me_id(&h, &session).await;
+    let r = write(
+        &h,
+        &session,
+        "POST",
+        "/admin/v1/me/access-tokens",
+        Some(json!({"name": "ci"})),
+    )
+    .await;
+    let eng_token = r.body["secret"].as_str().unwrap().to_string();
+    let r = h
+        .call(
+            "POST",
+            "/admin/v1/organizations",
+            &token,
+            &[],
+            Some(json!({"name": "Other", "slug": "other"})),
+        )
+        .await;
+    assert_eq!(r.status, 201, "{}", r.body);
+    let other = r.body["id"].as_str().unwrap().to_string();
+    sqlx::query("INSERT INTO organization_members (organization_id, user_id) VALUES ($1, $2)")
+        .bind(&other)
+        .bind(&eng)
+        .execute(&h.state.pool)
+        .await
+        .unwrap();
+
+    let org_path = format!("/admin/v1/organizations/{org}");
+    let see = async |path: &str| h.call("GET", path, &eng_token, &[], None).await;
+    assert_eq!(see(&org_path).await.status, 200);
+    assert!(
+        !see("/admin/v1/audit-events").await.body["data"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+
+    let member = format!("{org_path}/members/{eng}");
+    let r = patch(&h, &token, &member, json!({"active": false})).await;
+    assert_eq!(r.status, 200, "{}", r.body);
+
+    let me = see("/admin/v1/me").await;
+    assert_eq!(me.status, 200, "the token still reaches the other one");
+    let orgs = me.body["organizations"].as_array().unwrap();
+    assert_eq!(orgs.len(), 1);
+    assert_eq!(orgs[0]["organization_id"], json!(other));
+    assert_eq!(see("/admin/v1/organizations").await.body["data"], json!([]));
+    assert_eq!(see("/admin/v1/audit-events").await.body["data"], json!([]));
+    for path in [
+        "",
+        "/members",
+        "/sessions",
+        "/providers",
+        "/models",
+        "/projects",
+        "/limits",
+        "/config/versions",
+        "/payloads",
+        "/identity-providers",
+        "/mcp-servers",
+    ] {
+        let r = see(&format!("{org_path}{path}")).await;
+        assert_eq!(r.status, 404, "{path}: {}", r.body);
+    }
+    let day = |ago: i64| (time::OffsetDateTime::now_utc() - time::Duration::days(ago)).date();
+    let (from, to) = (
+        format!("{}T00:00:00Z", day(1)),
+        format!("{}T00:00:00Z", day(0)),
+    );
+    for path in ["usage", "audit-events", "usage/receipts", "usage/mcp"] {
+        let r = see(&format!(
+            "/admin/v1/{path}?organization_id={org}&from={from}&to={to}"
+        ))
+        .await;
+        assert_eq!(r.status, 404, "{path}: {}", r.body);
+    }
+
+    // They do not count as the administrator who is left, either.
+    let admin = h.call("GET", "/admin/v1/me", &token, &[], None).await.body["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let myself = format!("{org_path}/members/{admin}");
+    for change in [json!({"active": false}), json!({"roles": []})] {
+        let r = patch(&h, &token, &myself, change).await;
+        assert_eq!(r.status, 409, "{}", r.body);
+        assert_eq!(r.body["code"], "last_org_admin");
+    }
+}
+
+#[tokio::test]
+async fn sessions_are_listed_and_closed_by_their_owner_and_by_an_administrator() {
+    let Some(h) = harness().await else { return };
+    let idp = dev_oidc(vec![
+        user("sub-admin", "admin@example.com", &[]),
+        user("sub-dev", "dev@example.com", &["dev"]),
+    ])
+    .await;
+    let (token, org, _, idp_id) = prepared(&h, &idp).await;
+    let r = patch(
+        &h,
+        &token,
+        &format!("/admin/v1/organizations/{org}/identity-providers/{idp_id}"),
+        json!({"group_role_mappings": [{"claim": "groups", "value": "dev", "roles": ["auditor"]}]}),
+    )
+    .await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    let mut dev = Vec::new();
+    for _ in 0..3 {
+        dev.push(
+            login(&h, json!({"email": "dev@example.com"}))
+                .await
+                .unwrap(),
+        );
+    }
+    let admin = login(&h, json!({"email": "admin@example.com"}))
+        .await
+        .unwrap();
+    let dev_id = me_id(&h, &dev[0]).await;
+
+    let r = read(&h, &dev[2], "/admin/v1/me/sessions").await;
+    let own = r.body["data"].as_array().unwrap().clone();
+    assert_eq!(own.len(), 3, "{}", r.body);
+    assert_eq!(own[0]["current"], true, "the latest first");
+    assert_eq!(own[0]["identity_provider"], "Dev");
+    assert_eq!(own.iter().filter(|s| s["current"] == true).count(), 1);
+    for cookie in &dev {
+        let secret = cookie.split_once('=').unwrap().1;
+        assert!(!String::from_utf8_lossy(&r.raw).contains(secret));
+    }
+
+    // One of their own, never someone else's, and nobody's list without the role.
+    let org_sessions = format!("/admin/v1/organizations/{org}/sessions");
+    assert_eq!(read(&h, &dev[2], &org_sessions).await.status, 403);
+    let r = read(&h, &admin, &org_sessions).await;
+    assert_eq!(r.body["data"].as_array().unwrap().len(), 4);
+    let admins = r.body["data"][0]["id"].as_str().unwrap().to_string();
+    assert_eq!(r.body["data"][0]["email"], "admin@example.com");
+    let r = read(&h, &admin, &format!("{org_sessions}?limit=3")).await;
+    let cursor = r.body["next_cursor"].as_str().unwrap();
+    let r = read(
+        &h,
+        &admin,
+        &format!("{org_sessions}?limit=3&cursor={cursor}"),
+    )
+    .await;
+    assert_eq!(r.body["data"].as_array().unwrap().len(), 1);
+
+    let close = |id: &str| format!("/admin/v1/me/sessions/{id}");
+    let r = write(&h, &dev[2], "DELETE", &close(&admins), None).await;
+    assert_eq!(r.status, 404);
+    let first = own[2]["id"].as_str().unwrap();
+    let r = write(&h, &dev[2], "DELETE", &close(first), None).await;
+    assert_eq!(r.status, 204, "{}", r.body);
+    assert_eq!(read(&h, &dev[0], "/admin/v1/me").await.status, 401);
+    let r = write(&h, &dev[2], "DELETE", &close(first), None).await;
+    assert_eq!(r.status, 404, "already closed");
+
+    // The others, not the one in use.
+    let r = write(&h, &dev[2], "DELETE", "/admin/v1/me/sessions", None).await;
+    assert_eq!(r.status, 204);
+    assert_eq!(read(&h, &dev[1], "/admin/v1/me").await.status, 401);
+    assert_eq!(read(&h, &dev[2], "/admin/v1/me").await.status, 200);
+
+    // An administrator: one, then all of a person. They may log in again.
+    let id = own[0]["id"].as_str().unwrap();
+    let r = write(&h, &admin, "DELETE", &format!("{org_sessions}/{id}"), None).await;
+    assert_eq!(r.status, 204);
+    assert_eq!(read(&h, &dev[2], "/admin/v1/me").await.status, 401);
+    let again = login(&h, json!({"email": "dev@example.com"}))
+        .await
+        .unwrap();
+    let all = format!("/admin/v1/organizations/{org}/members/{dev_id}/sessions");
+    assert_eq!(write(&h, &again, "DELETE", &all, None).await.status, 403);
+    assert_eq!(write(&h, &admin, "DELETE", &all, None).await.status, 204);
+    assert_eq!(read(&h, &again, "/admin/v1/me").await.status, 401);
+    let r = read(&h, &admin, &org_sessions).await;
+    assert_eq!(r.body["data"].as_array().unwrap().len(), 1);
+
+    // Another organization's administrator does not reach them.
+    let r = h
+        .call(
+            "POST",
+            "/admin/v1/organizations",
+            &token,
+            &[],
+            Some(json!({"name": "Other", "slug": "other"})),
+        )
+        .await;
+    let other = r.body["id"].as_str().unwrap();
+    let r = h
+        .call(
+            "DELETE",
+            &format!("/admin/v1/organizations/{other}/sessions/{admins}"),
+            &token,
+            &[],
+            None,
+        )
+        .await;
+    assert_eq!(r.status, 404);
+    assert_eq!(read(&h, &admin, "/admin/v1/me").await.status, 200);
+}

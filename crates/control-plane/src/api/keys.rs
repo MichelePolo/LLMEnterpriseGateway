@@ -58,6 +58,35 @@ fn key_json(r: &PgRow) -> ApiResult<Value> {
     }))
 }
 
+/// Keys as the API shows them: with `creator_active`, which says whether who created the key
+/// is still an active member. A key outlives its creator (ADR-0068).
+async fn shown(state: &AppState, org_id: &str, rows: &[PgRow]) -> ApiResult<Vec<Value>> {
+    let mut keys = rows.iter().map(key_json).collect::<ApiResult<Vec<_>>>()?;
+    let creators: Vec<&str> = keys
+        .iter()
+        .filter_map(|k| k["created_by"].as_str())
+        .collect();
+    let active: std::collections::HashSet<String> = sqlx::query_scalar(
+        "SELECT user_id FROM organization_members
+         WHERE organization_id = $1 AND user_id = ANY($2) AND deactivated_at IS NULL",
+    )
+    .bind(org_id)
+    .bind(&creators)
+    .fetch_all(&state.pool)
+    .await?
+    .into_iter()
+    .collect();
+    for key in &mut keys {
+        let creator_active = key["created_by"].as_str().map(|id| active.contains(id));
+        key["creator_active"] = json!(creator_active);
+    }
+    Ok(keys)
+}
+
+async fn shown_one(state: &AppState, org_id: &str, row: PgRow) -> ApiResult<Value> {
+    Ok(shown(state, org_id, &[row]).await?.remove(0))
+}
+
 /// What an audit event says of a key, before and after: never its secret, its hash or the
 /// visible parts of the secret.
 fn changes(before: Option<&PgRow>, after: &PgRow) -> ApiResult<Vec<Value>> {
@@ -174,8 +203,7 @@ pub async fn list(
     .await?;
     let mut ids = Vec::new();
     let mut items = Vec::new();
-    for r in &rows {
-        let k = key_json(r)?;
+    for (r, k) in rows.iter().zip(shown(&state, &org_id, &rows).await?) {
         if f.status.as_deref().is_none_or(|s| k["status"] == s) {
             ids.push(r.get::<String, _>("id"));
             items.push(k);
@@ -276,7 +304,7 @@ pub async fn create(
         .await?;
         tx.commit().await?;
         state.config_changed();
-        let mut body = key_json(&row)?;
+        let mut body = shown_one(&state, &org_id, row).await?;
         body["secret"] = Value::String(t.secret);
         Ok(resource(
             StatusCode::CREATED,
@@ -327,7 +355,7 @@ pub async fn get(
         row.try_get("revision")?,
         None,
         None,
-        key_json(&row)?,
+        shown_one(&state, &org_id, row).await?,
     ))
 }
 
@@ -400,7 +428,7 @@ pub async fn patch(
         updated.try_get("revision")?,
         Some(v),
         None,
-        key_json(&updated)?,
+        shown_one(&state, &org_id, updated).await?,
     ))
 }
 
@@ -517,7 +545,7 @@ pub async fn rotate(
     .await?;
     tx.commit().await?;
     state.config_changed();
-    let mut body = key_json(&row)?;
+    let mut body = shown_one(&state, &org_id, row).await?;
     body["secret"] = Value::String(t.secret);
     Ok(resource(
         StatusCode::CREATED,
@@ -573,6 +601,6 @@ pub async fn revoke(
         updated.try_get("revision")?,
         Some(v),
         None,
-        key_json(&updated)?,
+        shown_one(&state, &org_id, updated).await?,
     ))
 }

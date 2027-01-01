@@ -212,6 +212,47 @@ paths:
         default: {$ref: '#/components/responses/Problem'}
 
   # ------------------------------------------------------------- auth (OIDC)
+  /me/sessions:
+    get:
+      operationId: listSessions
+      tags: [Session]
+      summary: Open console sessions of the current user
+      description: |
+        With a console session, only those of the same organization: a session never sees
+        beyond the organization of its identity provider. With a personal access token, all.
+      x-required-role: any
+      responses:
+        '200':
+          description: Open sessions, the latest first.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ConsoleSessionList'}
+        '4XX': {$ref: '#/components/responses/Problem'}
+        default: {$ref: '#/components/responses/Problem'}
+    delete:
+      operationId: closeOtherSessions
+      tags: [Session]
+      summary: Close the other console sessions of the current user
+      description: |
+        Closes the sessions of the list, except the one used for this call, if any. Audited as
+        `session.revoked_all`.
+      x-required-role: any
+      responses:
+        '204': {$ref: '#/components/responses/NoContent'}
+        '4XX': {$ref: '#/components/responses/Problem'}
+        default: {$ref: '#/components/responses/Problem'}
+  /me/sessions/{session_id}:
+    parameters:
+      - $ref: '#/components/parameters/SessionId'
+    delete:
+      operationId: closeSession
+      tags: [Session]
+      summary: Close a console session of the current user
+      x-required-role: any
+      responses:
+        '204': {$ref: '#/components/responses/NoContent'}
+        '4XX': {$ref: '#/components/responses/Problem'}
+        default: {$ref: '#/components/responses/Problem'}
   /auth/identity-providers:
     get:
       operationId: listLoginProviders
@@ -299,7 +340,7 @@ paths:
         cookie; failure answers `303` to `/login?error=<code>`, where code is one of
         `login_expired`, `login_failed`, `identity_provider_denied`,
         `identity_provider_error`, `invalid_id_token`, `email_not_verified`,
-        `domain_not_allowed`, `identity_conflict`, `not_a_member`,
+        `domain_not_allowed`, `identity_conflict`, `not_a_member`, `member_deactivated`,
         `organization_disabled`. Refusals are audited (`login.failed`).
       security: []
       x-required-role: none
@@ -1014,6 +1055,14 @@ paths:
       tags: [Members]
       summary: Change the roles of a member
       description: |
+        `active: false` deactivates the member, for a person who leaves (ADR-0068): their
+        sessions in this organization end, they lose `payload_reader`, and no login, group
+        mapping or token lets them back in until `active: true`. Their personal access tokens
+        are revoked too, unless they are an installation administrator or an active member of
+        another organization. Roles are kept, without effect. The last active administrator
+        cannot be deactivated (`409 last_org_admin`). Also audited as `member.deactivated` or
+        `member.reactivated`.
+
         Every change is audited as `member.updated`. A change of `payload_reader` also
         writes `member.payload_reader_granted` or `member.payload_reader_revoked`, so that
         who can read recorded payloads is a query on the audit log. An administrator may
@@ -1035,11 +1084,62 @@ paths:
       operationId: removeOrganizationMember
       tags: [Members]
       summary: Remove a member from the organization
-      description: Keys belong to projects, not to people, so they keep working.
+      description: |
+        For a member added by mistake. Someone who leaves is deactivated instead: once
+        removed, a group mapping would let them in again at the next login. Keys belong to
+        projects, not to people, so they keep working.
       x-required-role: org_admin
       parameters:
         - $ref: '#/components/parameters/IfMatch'
         - $ref: '#/components/parameters/ChangeReason'
+      responses:
+        '204': {$ref: '#/components/responses/NoContent'}
+        '4XX': {$ref: '#/components/responses/Problem'}
+        default: {$ref: '#/components/responses/Problem'}
+  /organizations/{org_id}/members/{user_id}/sessions:
+    parameters:
+      - $ref: '#/components/parameters/OrgId'
+      - $ref: '#/components/parameters/UserId'
+    delete:
+      operationId: closeMemberSessions
+      tags: [Members]
+      summary: Close every console session of a member in the organization
+      description: |
+        They can log in again: to keep someone out, deactivate them. Audited as
+        `session.revoked_all`.
+      x-required-role: org_admin
+      responses:
+        '204': {$ref: '#/components/responses/NoContent'}
+        '4XX': {$ref: '#/components/responses/Problem'}
+        default: {$ref: '#/components/responses/Problem'}
+  /organizations/{org_id}/sessions:
+    parameters:
+      - $ref: '#/components/parameters/OrgId'
+    get:
+      operationId: listOrganizationSessions
+      tags: [Members]
+      summary: Open console sessions of the organization
+      x-required-role: org_admin
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: Open sessions, the latest first.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ConsoleSessionPage'}
+        '4XX': {$ref: '#/components/responses/Problem'}
+        default: {$ref: '#/components/responses/Problem'}
+  /organizations/{org_id}/sessions/{session_id}:
+    parameters:
+      - $ref: '#/components/parameters/OrgId'
+      - $ref: '#/components/parameters/SessionId'
+    delete:
+      operationId: closeOrganizationSession
+      tags: [Members]
+      summary: Close a console session of the organization
+      x-required-role: org_admin
       responses:
         '204': {$ref: '#/components/responses/NoContent'}
         '4XX': {$ref: '#/components/responses/Problem'}
@@ -3117,6 +3217,11 @@ components:
       in: path
       required: true
       schema: {$ref: '#/components/schemas/Id'}
+    SessionId:
+      name: session_id
+      in: path
+      required: true
+      schema: {$ref: '#/components/schemas/Id'}
     UserId:
       name: user_id
       in: path
@@ -4230,6 +4335,12 @@ components:
               type: array
               items: {$ref: '#/components/schemas/Id'}
             created_by: {$ref: '#/components/schemas/Id'}
+            creator_active:
+              type: [boolean, 'null']
+              description: |
+                Whether who created the key is still an active member of the organization;
+                null if unknown. A key outlives its creator, who may have kept a copy:
+                `false` asks an administrator to rotate or revoke it (ADR-0068).
             rotated_from:
               oneOf:
                 - $ref: '#/components/schemas/Id'
@@ -4266,9 +4377,30 @@ components:
     # ---------------------------------------------------------------- members
     Membership:
       type: object
-      required: [user_id, email, display_name, roles, payload_reader, projects, updated_at]
+      required: [user_id, email, display_name, active, roles, payload_reader, projects, active_keys, updated_at]
       properties:
         user_id: {$ref: '#/components/schemas/Id'}
+        active:
+          type: boolean
+          description: |
+            `false` for a deactivated member: no access to the organization, whatever the
+            roles below.
+        deactivated_at:
+          oneOf:
+            - $ref: '#/components/schemas/Timestamp'
+            - type: 'null'
+        active_keys:
+          type: array
+          description: |
+            How many working keys this person created, by project. They outlive their creator.
+          items:
+            type: object
+            required: [project_id, count]
+            properties:
+              project_id: {$ref: '#/components/schemas/Id'}
+              count:
+                type: integer
+                minimum: 1
         email:
           type: string
           format: email
@@ -4298,9 +4430,62 @@ components:
           type: string
           enum: [project_admin, project_member, project_viewer]
       additionalProperties: false
+    ConsoleSession:
+      type: object
+      required: [id, user_id, email, display_name, organization_id, current, created_at, last_seen_at, expires_at]
+      properties:
+        id:
+          type: string
+          description: Identifier of the session, never the cookie.
+        user_id: {$ref: '#/components/schemas/Id'}
+        email:
+          type: string
+          format: email
+        display_name:
+          type: string
+        organization_id: {$ref: '#/components/schemas/Id'}
+        identity_provider:
+          type: [string, 'null']
+          description: Name of the identity provider that opened the session.
+        current:
+          type: boolean
+          description: Whether this call uses the session.
+        created_at: {$ref: '#/components/schemas/Timestamp'}
+        last_seen_at:
+          description: Last request, to the minute.
+          allOf:
+            - $ref: '#/components/schemas/Timestamp'
+        expires_at:
+          description: End at the latest. Two hours without requests end it earlier.
+          allOf:
+            - $ref: '#/components/schemas/Timestamp'
+        ip:
+          type: [string, 'null']
+          description: Client address at the login.
+        user_agent:
+          type: [string, 'null']
+    ConsoleSessionList:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: array
+          items: {$ref: '#/components/schemas/ConsoleSession'}
+    ConsoleSessionPage:
+      type: object
+      required: [data, next_cursor]
+      properties:
+        data:
+          type: array
+          items: {$ref: '#/components/schemas/ConsoleSession'}
+        next_cursor:
+          type: [string, 'null']
     MembershipPatch:
       type: object
       properties:
+        active:
+          type: boolean
+          description: '`false` deactivates the member, `true` lets them in again.'
         roles:
           type: array
           items:
@@ -6718,6 +6903,8 @@ components:
             `key.rotated` also has `replaced_key`, with `id` and `changes` of the old key.
             `config.rolled_back` has `from_version`, `resources` (`action`, `resource_type` and
             `resource_id` of each) and `detached_credentials`.
+            `member.deactivated` has `sessions_closed` and `tokens_revoked`, two counts;
+            `session.revoked_all` has `sessions_closed`.
     AuditEventPage:
       type: object
       required: [data, next_cursor]

@@ -139,6 +139,11 @@ function Keys({ orgId }: { orgId: string }) {
                       </TableCell>
                       <TableCell>
                         <StatusBadge tone={STATUS_TONE[k.status]}>{t(`keys.status.${k.status}`)}</StatusBadge>
+                        {live && k.creator_active === false && (
+                          <StatusBadge tone="warning" className="ml-2">
+                            <span title={t('keys.creatorLeftHint')}>{t('keys.creatorLeft')}</span>
+                          </StatusBadge>
+                        )}
                       </TableCell>
                       <TableCell title={fmt.dateTime(k.expires_at)}>{k.expires_at ? fmt.date(k.expires_at) : t('keys.never')}</TableCell>
                       <TableCell title={fmt.dateTime(k.last_used_at)}>{fmt.relative(k.last_used_at)}</TableCell>
