@@ -128,6 +128,7 @@
       "title": "Name an administrator of {{name}}",
       "description": "For an organization left without administrators. It stays in the audit log and does not show you the organization's data.",
       "hint": "In a domain of the organization: {{domains}}.",
+      "noDomains": "The organization has no email domains yet: assign them before nominating an administrator.",
       "submit": "Name",
       "granted": "{{email}} is an administrator of the organization",
       "invited": "Invitation created: {{email}} becomes an administrator at the first login"

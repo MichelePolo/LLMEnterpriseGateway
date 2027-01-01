@@ -449,6 +449,7 @@ function NominateAdminForm({ organization, onDone }: { organization: Organizatio
     },
   })
   const err = mutation.error instanceof ApiError ? mutation.error.field('/email') : undefined
+  const domains = (organization.allowed_email_domains ?? []).join(', ')
   return (
     <form
       className="grid gap-4"
@@ -461,7 +462,7 @@ function NominateAdminForm({ organization, onDone }: { organization: Organizatio
         id="na-email"
         label={t('access.field.email')}
         error={err}
-        hint={t('org.nominate.hint', { domains: organization.allowed_email_domains?.join(', ') || '—' })}
+        hint={domains ? t('org.nominate.hint', { domains }) : t('org.nominate.noDomains')}
       >
         <Input {...describedBy('na-email', err)} type="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
       </Field>
@@ -470,7 +471,7 @@ function NominateAdminForm({ organization, onDone }: { organization: Organizatio
         <Button type="button" variant="outline" onClick={onDone}>
           {t('common.cancel')}
         </Button>
-        <Button type="submit" disabled={mutation.isPending}>
+        <Button type="submit" disabled={mutation.isPending || !domains}>
           {t('org.nominate.submit')}
         </Button>
       </DialogFooter>

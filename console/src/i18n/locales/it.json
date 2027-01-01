@@ -128,6 +128,7 @@
       "title": "Nomina un admin di {{name}}",
       "description": "Per un'organizzazione rimasta senza amministratori. La nomina resta nell'audit e non ti fa vedere i dati dell'organizzazione.",
       "hint": "In un dominio dell'organizzazione: {{domains}}.",
+      "noDomains": "L'organizzazione non ha ancora domini email: assegnali prima di nominare un admin.",
       "submit": "Nomina",
       "granted": "{{email}} è admin dell'organizzazione",
       "invited": "Invito creato: {{email}} diventa admin al primo accesso"

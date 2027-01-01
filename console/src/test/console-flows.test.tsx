@@ -181,6 +181,12 @@ describe('sign-in', () => {
     expect(await screen.findByText("Non sei membro dell'organizzazione. Chiedi un invito a un amministratore.")).toBeTruthy()
   })
 
+  it('tells who was deactivated, instead of inviting to try again', async () => {
+    mockAdminApi({ 'GET /setup': () => ({ body: { required: false } }), 'GET /me': () => problem(401, 'unauthorized') })
+    await renderApp('/login?error=member_deactivated')
+    expect(await screen.findByText(/^Il tuo accesso a questa organizzazione è stato disattivato/)).toBeTruthy()
+  })
+
   it('uses the session cookie of an OIDC login and ends it at logout', async () => {
     let loggedOut = false
     const { calls } = mockAdminApi({
