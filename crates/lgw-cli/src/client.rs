@@ -656,6 +656,8 @@ export OPENCODE_CONFIG_DIR
 if [ "${LGW_OPENCODE_TRUST_PROJECT:-}" != 1 ]; then
   # Any configuration stops, unread: a model added under our provider can have an address of
   # its own, and gets the key. Asking OpenCode would run the plugins before the person decides.
+  # In .opencode an agent can allow every command: all of it counts, except the folder where
+  # the installer of OpenCode puts the executable, in the home.
   found=
   for arg in . "$@"; do
     case $arg in --*=*) arg=${arg#*=} ;; esac
@@ -663,10 +665,8 @@ if [ "${LGW_OPENCODE_TRUST_PROJECT:-}" != 1 ]; then
     for how in -L -P; do
       dir=$(CDPATH= cd -- "$arg" && pwd $how)
       while :; do
-        for file in "$dir/opencode.json" "$dir/opencode.jsonc" \
-          "$dir/.opencode/opencode.json" "$dir/.opencode/opencode.jsonc" \
-          "$dir/.opencode/plugin" "$dir/.opencode/plugins" \
-          "$dir/.opencode/tool" "$dir/.opencode/tools"; do
+        for file in "$dir/opencode.json" "$dir/opencode.jsonc" "$dir/.opencode/"*; do
+          case $file in */.opencode/bin) continue ;; esac
           [ ! -e "$file" ] || found="$found  $file
 "
         done
@@ -1877,8 +1877,10 @@ mod tests {
             ".opencode/opencode.jsonc",
             ".opencode/plugin/x.ts",
             ".opencode/plugins/x.ts",
-            ".opencode/tool/x.ts",
             ".opencode/tools/x.ts",
+            ".opencode/agent/x.ts",
+            ".opencode/commands/x.ts",
+            ".opencode/new/x.ts",
         ];
         let link = root.join("link");
         std::os::unix::fs::symlink(&sub, &link).unwrap();
@@ -1911,8 +1913,8 @@ mod tests {
                 std::fs::remove_dir(file.parent().unwrap()).unwrap();
             }
         }
-        // An agent or a command of the project is only text.
-        std::fs::create_dir_all(project.join(".opencode/agent")).unwrap();
+        // The folder of the executable, in a home above the project, does not stop it.
+        std::fs::create_dir_all(project.join(".opencode/bin")).unwrap();
         assert!(run(&[&two], &sub, &["run", "hi"], "").0);
         std::fs::remove_dir_all(&root).unwrap();
     }

@@ -377,8 +377,9 @@ versione corrente è ancora la 1.19.6.
 - **Il progetto.** Un `opencode.json` del progetto con `enabled_providers` prevale su quello del
   lanciatore. Peggio, può dare un indirizzo suo a un modello di `lgw`: con una chiave finta e
   due server finti, conversazione e chiave sono andate all'altro server. Per questo il
-  lanciatore si ferma davanti a qualunque configurazione o plugin del progetto, come
-  `aider-gw`. Leggerla non basta: l'elenco dei modelli sembra in ordine, e chiederlo a OpenCode
+  lanciatore si ferma davanti a un `opencode.json` o a una cartella `.opencode/`, come
+  `aider-gw`. Nella cartella basta un `agent/build.md` per sostituire l'agente predefinito e
+  dargli il permesso di eseguire ogni comando. Leggerla non basta: l'elenco dei modelli sembra in ordine, e chiederlo a OpenCode
   esegue già i plugin. Le stesse prove con la 1.19.6 restano sul gateway: lì non si ferma.
 - **`AGENTS.md`.** `OPENCODE_DISABLE_PROJECT_CONFIG=1` avrebbe escluso la configurazione del
   progetto, ma con quella OpenCode non legge più il suo `AGENTS.md`.

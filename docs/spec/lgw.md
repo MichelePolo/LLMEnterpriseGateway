@@ -418,10 +418,11 @@ la versione:
 Anche la configurazione del progetto può abilitare altri provider, o aggiungere a `lgw` un
 modello con un indirizzo suo, che riceverebbe la conversazione e la chiave del gateway.
 Spegnerla toglierebbe pure il suo `AGENTS.md`. Il lanciatore guarda la cartella corrente,
-quelle passate come argomento e quelle che le contengono: se trova `opencode.json` o
-`opencode.jsonc`, anche in `.opencode/`, oppure `plugin`, `plugins`, `tool` o `tools` in
-`.opencode/`, si ferma con l'elenco su stderr e uscita `1`, prima di avviare OpenCode con quel
-progetto. Con `LGW_OPENCODE_TRUST_PROJECT=1` la persona dice che si fida. Il controllo vale
+quelle passate come argomento e quelle che le contengono: se trova `opencode.json`,
+`opencode.jsonc` o qualunque cosa in `.opencode/`, si ferma con l'elenco su stderr e uscita
+`1`, prima di avviare OpenCode con quel progetto. In `.opencode/` ci sono anche plugin, che
+sono codice, e agenti, che possono permettersi ogni comando senza chiedere. Fa eccezione
+`.opencode/bin`, dove l'installatore di OpenCode mette l'eseguibile nella home. Con `LGW_OPENCODE_TRUST_PROJECT=1` la persona dice che si fida. Il controllo vale
 all'avvio: non copre una sessione di un'altra cartella aperta dopo.
 
 ### Aider e i progetti
