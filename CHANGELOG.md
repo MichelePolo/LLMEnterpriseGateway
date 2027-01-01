@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.19.0](https://github.com/MichelePolo/LLMEnterpriseGateway/compare/v0.18.1...v0.19.0) (2027-01-01)
+
+
+### Novità
+
+* versioni della configurazione, con confronto, esportazione e ritorno a una precedente ([#238](https://github.com/MichelePolo/LLMEnterpriseGateway/issues/238)) ([99f8430](https://github.com/MichelePolo/LLMEnterpriseGateway/commit/99f84306554a0b8914358b65fca7803145a23fa7))
+
 ## [0.18.1](https://github.com/MichelePolo/LLMEnterpriseGateway/compare/v0.18.0...v0.18.1) (2027-01-01)
 
 
