@@ -49,6 +49,14 @@ async fn main() -> anyhow::Result<()> {
             }
         }
     }
+    lgw_control_plane::config_document::ensure_current(&pool)
+        .await
+        .map_err(|e| {
+            anyhow::anyhow!(
+                "cannot keep the content of the current versions: {}",
+                e.detail
+            )
+        })?;
     let (publish, published) = watch::channel(compiler::latest(&pool).await?.map(Arc::new));
     let (stop, shutdown) = watch::channel(false);
     let state = Arc::new(AppState {

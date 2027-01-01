@@ -16,6 +16,7 @@ pub mod audit;
 pub mod auth;
 pub mod capability_tests;
 pub mod compiler;
+pub mod config_document;
 pub mod console;
 pub mod crypto;
 pub mod distribution;

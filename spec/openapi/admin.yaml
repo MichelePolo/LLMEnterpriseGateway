@@ -2591,7 +2591,12 @@ paths:
       operationId: diffConfigVersions
       tags: [Configuration]
       summary: Differences between two versions
-      description: JSON Patch (RFC 6902) that turns version `against` into `version`, on the export document.
+      description: |
+        What turns version `against` into `version`: a JSON Patch (RFC 6902) on the export
+        document, without its `source_version` and `exported_at`, and the same changes grouped
+        by resource. Keys are not in the document (ADR-0066): their changes are in the audit
+        events. `409 version_without_content` for a version created before the documents were
+        kept (`has_content` false).
       x-required-role: org_admin
       parameters:
         - name: against
@@ -2617,28 +2622,53 @@ paths:
       tags: [Configuration]
       summary: Apply an earlier version as a new version
       description: |
-        History is never rewritten: the content of `version` becomes a new version.
-        Secrets are not part of versions, so the current credentials stay in place,
-        except for providers whose destination would change: their credential is
-        detached and the provider is disabled until a new credential is set.
-        Installation-scoped values (organization email domains, egress allowlist) are
-        never changed by a rollback. Every identity provider of the restored version is
-        re-validated against the current organization domains; if one fails, the rollback
-        is refused (`422 domain_not_allowed`).
+        History is never rewritten: what `version` says about the traffic becomes a new
+        version (ADR-0066). With `dry_run=true` (the default) nothing changes and the
+        response is the plan; the plan comes from the same code, run and undone.
+
+        - Models and routes, access policies, and the limits, logging policies and guardrails
+          of the organization and its projects go back as they were; those created later are
+          deleted.
+        - Providers and deployments go back as they were; those created later are turned off,
+          never deleted. A deleted one comes back with its id, and a provider that had a
+          credential comes back without it and turned off.
+        - MCP servers go back to their address, timeout and state; those created later are
+          turned off. Assigned projects, `elicitation` and approvals stay as they are now. A
+          deleted one comes back turned off, with no project and no approval.
+        - When `family` or `base_url` of a provider, or `url` or `credential_header` of an MCP
+          server, would change, its credential is detached and it is turned off until a new
+          credential is set, unless it has none now and had none then.
+        - Keys, members, identity providers, email domains, price lists, the organization and
+          its projects are never changed: the plan lists what changed there since `version`.
+
+        Everything that changes passes the checks of a normal save, egress rules included. One
+        problem and nothing changes: `422 rollback_refused`, with the plan in `plan`. Other
+        errors: `409 version_without_content`, `409 nothing_to_roll_back` (only with
+        `dry_run=false`: a plan with nothing to do is still a plan).
         `If-Match` carries the current version number, to avoid rolling back over a
         change made in the meantime.
       x-required-role: org_admin
       parameters:
+        - name: dry_run
+          in: query
+          schema:
+            type: boolean
+            default: true
         - $ref: '#/components/parameters/IfMatch'
         - $ref: '#/components/parameters/ChangeReason'
       responses:
+        '200':
+          description: Dry run result.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/RollbackPlan'}
         '201':
-          description: New version created.
+          description: Rolled back; `new_version` is the version created.
           headers:
             x-gateway-config-version: {$ref: '#/components/headers/ConfigVersion'}
           content:
             application/json:
-              schema: {$ref: '#/components/schemas/ConfigVersion'}
+              schema: {$ref: '#/components/schemas/RollbackPlan'}
         '4XX': {$ref: '#/components/responses/Problem'}
         default: {$ref: '#/components/responses/Problem'}
   /organizations/{org_id}/config/propagation:
@@ -2674,8 +2704,10 @@ paths:
       tags: [Configuration]
       summary: Export the configuration of the organization
       description: |
-        The document validates against the configuration JSON Schema (to be published
-        with `docs/spec/configuration.md`). It never contains secrets, only references.
+        The document of one version, the current one by default. It validates against
+        `spec/schemas/configuration/0.1/configuration.schema.json`. It never contains secrets:
+        a credential is only `has_credential`. Keys and members are not in it.
+        `409 version_without_content` for a version without a document.
       x-required-role: org_admin
       parameters:
         - name: version
@@ -2690,9 +2722,6 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/ConfigDocument'}
-            application/yaml:
-              schema:
-                type: string
         '4XX': {$ref: '#/components/responses/Problem'}
         default: {$ref: '#/components/responses/Problem'}
   /organizations/{org_id}/config/import:
@@ -3191,7 +3220,7 @@ components:
       name: x-gateway-change-reason
       in: header
       required: false
-      description: Free text stored with the configuration version and the audit event.
+      description: Free text in UTF-8, stored with the configuration version and the audit event.
       schema:
         type: string
         maxLength: 500
@@ -6332,7 +6361,7 @@ components:
     # ---------------------------------------------------------- configuration
     ConfigVersion:
       type: object
-      required: [organization_id, version, created_at, author, changes]
+      required: [organization_id, version, created_at, author, has_content, changes]
       properties:
         organization_id: {$ref: '#/components/schemas/Id'}
         version:
@@ -6346,6 +6375,12 @@ components:
         rolled_back_from:
           type: [integer, 'null']
           description: Set when this version re-applies an earlier one.
+        has_content:
+          type: boolean
+          description: |
+            Whether the document of this version is kept: without it the version cannot be
+            compared, exported or applied again. False for the versions created before
+            ADR-0066.
         changes:
           type: array
           description: Short summary of what changed.
@@ -6368,9 +6403,42 @@ components:
           items: {$ref: '#/components/schemas/ConfigVersion'}
         next_cursor:
           type: [string, 'null']
+    ConfigFieldChange:
+      type: object
+      required: [field, before, after]
+      properties:
+        field:
+          type: string
+          description: JSON Pointer inside the resource, such as `/route/targets`. Lists change as a whole.
+        before:
+          description: '`null` when the field was not there.'
+        after:
+          description: '`null` when the field is no longer there.'
+      additionalProperties: false
+    ConfigChange:
+      type: object
+      description: How one resource differs between two documents.
+      required: [action, resource_type, resource_id, name, fields]
+      properties:
+        action:
+          type: string
+          enum: [created, updated, deleted]
+        resource_type:
+          type: string
+          enum: [organization, project, provider, deployment, logical_model, access_policy, limits, logging_policy, guardrails, price_list, identity_provider, mcp_server]
+        resource_id:
+          $ref: '#/components/schemas/Id'
+          description: For `limits`, `logging_policy` and `guardrails`, the organization or the project they are set on.
+        name:
+          type: [string, 'null']
+          description: Name of the resource, or of the level the setting is on.
+        fields:
+          type: array
+          items: {$ref: '#/components/schemas/ConfigFieldChange'}
+      additionalProperties: false
     ConfigDiff:
       type: object
-      required: [from_version, to_version, patch]
+      required: [from_version, to_version, patch, changes]
       properties:
         from_version:
           type: integer
@@ -6391,6 +6459,117 @@ components:
               from:
                 type: string
               value: {}
+        changes:
+          type: array
+          description: The same differences grouped by resource.
+          items: {$ref: '#/components/schemas/ConfigChange'}
+    RollbackPlan:
+      type: object
+      description: What a rollback does, or did (ADR-0066).
+      required: [dry_run, valid, from_version, current_version, new_version, problems, changes, protections, disabled, detached_credentials, unroutable_models, not_restored, changed_keys, changed_keys_total]
+      properties:
+        dry_run:
+          type: boolean
+        valid:
+          type: boolean
+          description: False with at least one problem. The rest of the plan is then what would happen without the resources that have one.
+        from_version:
+          type: integer
+          description: The version being applied again.
+        current_version:
+          type: integer
+          description: The version the plan was made on, for `If-Match`.
+        new_version:
+          type: [integer, 'null']
+          description: Null in a dry run.
+        problems:
+          type: array
+          description: What prevents the rollback.
+          items:
+            type: object
+            required: [resource_type, resource_id, name, code, detail]
+            properties:
+              resource_type:
+                type: string
+              resource_id: {$ref: '#/components/schemas/Id'}
+              name:
+                type: [string, 'null']
+              code:
+                type: string
+                examples: [egress_denied, mcp_server_name_taken, policy_invalid, currency_changed]
+              detail:
+                type: string
+            additionalProperties: false
+        changes:
+          type: array
+          description: Changes to providers, deployments, models and MCP servers.
+          items: {$ref: '#/components/schemas/ConfigChange'}
+        protections:
+          type: array
+          description: |
+            Changes to what restricts the traffic: access policies, guardrails, limits, logging
+            policies, and the `project_ids` of a model. A rollback can remove one added later.
+          items: {$ref: '#/components/schemas/ConfigChange'}
+        disabled:
+          type: array
+          description: Resources the rollback turns off, or that come back turned off although they were on.
+          items:
+            allOf:
+              - $ref: '#/components/schemas/RollbackResource'
+              - type: object
+                required: [reason]
+                properties:
+                  reason:
+                    type: string
+                    enum: [created_later, destination_changed, recreated]
+        detached_credentials:
+          type: array
+          description: Resources that lose the credential they have now, because their destination changes.
+          items: {$ref: '#/components/schemas/RollbackResource'}
+        unroutable_models:
+          type: array
+          description: Models that are on and, after the rollback, have no target that is on.
+          items: {$ref: '#/components/schemas/RollbackResource'}
+        not_restored:
+          type: array
+          description: |
+            What stays different from `from_version`: `before` is the value that stays, `after`
+            the one of that version. Identity providers, the organization, projects, price
+            lists, projects and approvals of MCP servers are here on purpose: a rollback does
+            not open an access again.
+          items: {$ref: '#/components/schemas/ConfigChange'}
+        changed_keys:
+          type: array
+          description: Keys changed since `from_version` and left as they are, the latest first, at most 100.
+          items:
+            type: object
+            required: [id, name, project_id, status, last_version]
+            properties:
+              id: {$ref: '#/components/schemas/Id'}
+              name:
+                type: string
+              project_id: {$ref: '#/components/schemas/Id'}
+              status:
+                type: string
+                enum: [active, expiring, expired, revoked]
+              last_version:
+                type: integer
+                description: The latest version that changed the key.
+            additionalProperties: false
+        changed_keys_total:
+          type: integer
+          minimum: 0
+      additionalProperties: false
+    RollbackResource:
+      type: object
+      required: [resource_type, resource_id, name]
+      properties:
+        resource_type:
+          type: string
+          enum: [provider, deployment, logical_model, mcp_server]
+        resource_id: {$ref: '#/components/schemas/Id'}
+        name:
+          type: string
     ConfigPropagation:
       type: object
       description: |
@@ -6422,8 +6601,9 @@ components:
     ConfigDocument:
       type: object
       description: |
-        Export document of an organization. Its full JSON Schema is part of the
-        configuration specification (to be written); here only the envelope is fixed.
+        Configuration of an organization without secrets, keys and members (ADR-0066). Here
+        only the envelope: the full JSON Schema is
+        `spec/schemas/configuration/0.1/configuration.schema.json`.
       required: [schema_version, organization, resources]
       properties:
         schema_version:
@@ -6438,10 +6618,12 @@ components:
           type: integer
         resources:
           type: object
-          description: Resources by type (projects, providers, deployments, models, ...). Secrets appear only as references.
+          description: |
+            Resources by type (`projects`, `providers`, `deployments`, `models`, ...), each an
+            object by resource id: `/resources/models/mdl_.../route`.
           additionalProperties:
-            type: array
-            items:
+            type: object
+            additionalProperties:
               type: object
               additionalProperties: true
       additionalProperties: false
@@ -6530,6 +6712,12 @@ components:
             Facts of the action that the other fields cannot say; absent for most actions.
             `mcp_server.approved` and `mcp_server.approval_revoked` have `elements` (`kind`,
             `key` and `digest` of each) and `instructions_digest`.
+            Events on a key (`key.created`, `key.updated`, `key.rotated`, `key.revoked`, and
+            `limits.updated`, `logging_policy.updated` and `guardrails.updated` of a key) have
+            `changes`, a list of `ConfigFieldChange`: never the secret, nor its hash.
+            `key.rotated` also has `replaced_key`, with `id` and `changes` of the old key.
+            `config.rolled_back` has `from_version`, `resources` (`action`, `resource_type` and
+            `resource_id` of each) and `detached_credentials`.
     AuditEventPage:
       type: object
       required: [data, next_cursor]

@@ -15,7 +15,7 @@ altro client.
 | Identificatori | Stringhe opache con prefisso di tipo (`org_`, `prj_`, `key_`...); i nomi possono cambiare, gli id no | |
 | Concorrenza | `ETag` su ogni risorsa; scritture con `If-Match` obbligatorio: senza dà `428`, se vecchio dà `412` | RFC 9110 |
 | Modifiche parziali | `PATCH` con JSON Merge Patch; le impostazioni singole (limiti, logging) si sostituiscono con `PUT` | RFC 7396 |
-| Versioni | Ogni scrittura crea una versione della configurazione dell'organizzazione (header `x-gateway-config-version`) e una voce di audit; motivo facoltativo in `x-gateway-change-reason` | |
+| Versioni | Ogni scrittura crea una versione della configurazione dell'organizzazione (header `x-gateway-config-version`) e una voce di audit; motivo facoltativo in `x-gateway-change-reason`, testo in UTF-8 | |
 | Creazioni ripetibili | `Idempotency-Key` sui `POST` di creazione: un nuovo tentativo con la stessa chiave e lo stesso token di accesso restituisce il primo risultato per 24 ore; la chiave vale solo per quel token, perché il risultato può contenere un segreto mostrato una volta | Bozza IETF |
 | Paginazione | A cursore: `limit` e `cursor`, risposta con `next_cursor`; filtri espliciti, nessuna query libera | |
 | Errori | Problem Details con un `code` stabile ed errori per campo con JSON Pointer | RFC 9457, RFC 6901 |
@@ -55,9 +55,9 @@ riga prima dell'update e avvisa se qualcun altro l'ha cambiata nel frattempo.
 | Impostazioni effettive | `.../keys/{key}/effective-settings` | (sola lettura) Budget e rate limit di chiave, progetto e organizzazione, ognuno con il livello di origine; per ogni budget la spesa del periodo dal ledger; la politica di logging risolta, con il livello che decide ogni parametro |
 | Anteprima | `/organizations/{org}/settings-previews` | Admin di progetto |
 | Policy di accesso | `/organizations/{org}/policies`, con `/validate` (diagnosi mentre si scrive) e `/evaluate` (prova di una richiesta, anche con una bozza) | Admin di organizzazione; solo regole `forbid` sullo schema `spec/cedar/gateway.cedarschema` ([ADR-0026](../adr/0026-policy-cedar-sulle-destinazioni.md)) |
-| Versioni, diff, rollback | `/organizations/{org}/config/versions`; diff e rollback non ancora implementati | Admin di organizzazione |
+| Versioni, confronto, ritorno | `/organizations/{org}/config/versions`, con `/{version}/diff` e `/{version}/rollback` ([sotto](#confronto-e-ritorno-a-una-versione)) | Admin di organizzazione. Fase 10.1 |
 | Propagazione | `/organizations/{org}/config/propagation` | (sola lettura) |
-| Export e import | `/organizations/{org}/config/export`, `/import` (anteprima di default); non ancora implementati | Admin di organizzazione |
+| Esportazione e importazione | `/organizations/{org}/config/export`, in JSON, di una versione o di quella corrente; `/import` non ancora implementato | Admin di organizzazione |
 | Audit | `/audit-events` (JSON o NDJSON per l'export) | Sola lettura: admin, auditor |
 | Consumi | `/usage` (JSON o CSV) | Sola lettura, sul proprio perimetro (organizzazione intera per admin e auditor, altrimenti i progetti del proprio ruolo); periodi in UTC con `from` arrotondato all'unità, al massimo 31 giorni a granularità oraria e 1100 giorni nelle altre (`422 range_too_large`) |
 | Ricevute | `/usage/receipts` | Fase 8.1, dalla 0.6.0 ([ADR-0054](../adr/0054-vincoli-della-richiesta-e-ricevuta.md)): una ricevuta per richiesta dal ledger, la più recente prima, con lo stesso perimetro di `/usage`. Tentativi con `local`, traduzione, vincoli, modalità, avvisi e versione della configurazione; filtri per progetto, chiave, finestra di tempo (al massimo 31 giorni, `422 range_too_large`) e `local`. Il filtro facoltativo `request_id` cerca una corrispondenza esatta nello stesso perimetro. Il campo facoltativo `attempts[].trace_id` identifica una traccia campionata. `local_jaeger` sulla pagina indica la configurazione locale. Dalla fase 9.1 il campo facoltativo `signed_receipt` è la [ricevuta firmata](inference-api.md#ricevuta-firmata), così come l'ha avuta il client. La usa `lgw confine` ([ADR-0055](../adr/0055-prova-di-confinamento.md)) |
@@ -74,12 +74,9 @@ installazione senza rompere l'API.
 
 ## Implementazione
 
-Il piano di controllo implementa tutto il contratto tranne queste operazioni, che rispondono
-`404`:
-
-- diff e rollback delle versioni (`config/versions/{version}/diff`, `.../rollback`), della
-  [fase 10.1](../roadmap.md#fase-101-versioni-e-rollback-della-configurazione);
-- export e import (`config/export`, `config/import`), senza ancora una fase.
+Il piano di controllo implementa tutto il contratto tranne l'importazione
+(`config/import`), che risponde `404` e non ha ancora una fase
+([ADR-0066](../adr/0066-versioni-confronto-e-rollback.md)).
 
 Note sull'implementazione:
 
@@ -136,11 +133,43 @@ Note sull'implementazione:
   mostra le impostazioni effettive prima e dopo sul livello e su quelli sotto che hanno
   limiti o una politica di logging propri (al massimo 200), più gli errori che il
   salvataggio darebbe.
-- **Diff** tra due versioni e **rollback** (non ancora implementati), che crea una nuova
-  versione senza riscrivere la storia. I segreti non fanno parte delle versioni, quindi il
-  rollback non riporta indietro le credenziali.
+- **Confronto** fra due versioni e **ritorno** a una precedente, che crea una versione nuova
+  senza riscrivere la storia ([sotto](#confronto-e-ritorno-a-una-versione)).
 - **Propagazione**: dopo ogni salvataggio la console mostra quanti nodi hanno applicato la
   versione.
+
+### Confronto e ritorno a una versione
+
+Dalla fase 10.1 ogni versione conserva la configurazione a cui corrisponde, in un
+[documento senza segreti](configuration.md#documento-di-una-versione)
+([ADR-0066](../adr/0066-versioni-confronto-e-rollback.md)). Le versioni nate prima hanno
+`has_content: false`: restano in elenco, ma ogni operazione che ne chiede il contenuto risponde
+`409 version_without_content`.
+
+- **Confronto:** `GET .../versions/{version}/diff?against={altra}` dice che cosa porta da
+  `against` a `version`, due volte: `patch` è una JSON Patch (RFC 6902) sul documento, `changes`
+  le stesse differenze per risorsa, con ogni campo prima e dopo. Le liste cambiano intere.
+- **Il piano:** `POST .../versions/{version}/rollback` con `dry_run=true`, il valore
+  predefinito, non cambia niente. È il ritorno vero, eseguito in una transazione e annullato.
+- **Il ritorno:** con `dry_run=false` crea una versione sola, con `rolled_back_from`, e un solo
+  evento d'audit `config.rolled_back`. `If-Match` porta il numero della versione corrente, fra
+  virgolette come un `ETag`: se qualcuno ha salvato nel frattempo è `412`.
+
+| Nel piano | Che cosa dice |
+| --- | --- |
+| `problems`, `valid` | Che cosa impedisce il ritorno. Valgono i controlli di un salvataggio di oggi, regole di uscita comprese: con un problema non cambia niente (`422 rollback_refused`, con il piano in `plan`) |
+| `protections` | Modifiche a policy, guardrail, limiti, politica di logging e `project_ids` di un modello: un ritorno può togliere una protezione aggiunta dopo |
+| `changes` | Modifiche a provider, deployment, modelli e server MCP |
+| `disabled`, `detached_credentials`, `unroutable_models` | Che cosa resta spento, chi perde la credenziale, quali modelli accesi restano senza una destinazione accesa |
+| `not_restored` | Che cosa resta diverso da quella versione: `before` è il valore che resta, `after` quello di allora |
+| `changed_keys` | Chiavi cambiate da allora e lasciate come sono, al massimo 100; `changed_keys_total` le conta tutte |
+
+Un ritorno **non riapre accessi**: chiavi, membri, identity provider, domini, organizzazione,
+progetti, listini, e progetti e approvazioni dei server MCP restano quelli di oggi. Chi cerca un
+guasto fra questi li trova in `not_restored` e nell'audit, e li corregge a mano.
+
+Gli eventi d'audit di una chiave portano in `details.changes` i campi cambiati, prima e dopo: le
+chiavi non sono nel documento, quindi il confronto non le mostra. Mai il segreto né il suo hash.
 
 ### Prove di capacità
 
@@ -245,7 +274,8 @@ Fase 9.3 ([ADR-0064](../adr/0064-gateway-mcp.md), [specifica](mcp.md)).
 | Il test di connessione o il traffico usati per raggiungere servizi interni (SSRF) | Destinazione controllata dopo la risoluzione DNS e a ogni connessione, redirect non seguiti, metadati cloud e link-local sempre vietati. Reti private e loopback solo se presenti nella lista di installazione, gestita dall'admin di installazione: serve per vLLM, Ollama e LM Studio interni. La lista arriva ai nodi con lo snapshot e vale anche per il client OIDC del piano di controllo, senza il proxy delle variabili d'ambiente ([ADR-0038](../adr/0038-controlli-di-rete-a-ogni-connessione.md)). Errori con codici fissi, mai il corpo della risposta remota |
 | Un modello esterno fatto passare per locale, per aggirare una policy «solo modelli locali» | `on_premises` lo imposta l'admin sul provider ed è sempre falso per le famiglie dei fornitori; `remote_execution` del deployment può solo togliere la qualifica, mai darla. Le modifiche passano dall'audit di provider e deployment ([ADR-0039](../adr/0039-modelli-ospitati-in-casa.md)) |
 | Un client finge un altro indirizzo per aggirare i limiti sul login o sporcare l'audit | L'indirizzo viene da un'intestazione solo se la connessione arriva da un proxy di `trusted_proxies`, che non può contenere una rete di prefisso 0, e solo dall'intestazione scelta in `client_address_header` (`X-Forwarded-For` di default, o `Forwarded`): l'altra si ignora, perché il proxy la lascia passare dal client. Limiti per indirizzo su `POST /auth/login` (10 al minuto), `GET /auth/callback` (30) e `POST /setup` (10), con `429 rate_limited` e `Retry-After` ([ADR-0040](../adr/0040-ip-del-client-e-limiti-sul-login.md), [ADR-0041](../adr/0041-intestazione-dell-indirizzo-del-client.md)) |
-| Una credenziale salvata viene spedita a un host diverso cambiando `base_url` | Cambiare `base_url` o `family` richiede una nuova credenziale nella stessa richiesta. Rollback e import che cambierebbero la destinazione staccano la credenziale e disattivano il provider |
+| Una credenziale salvata viene spedita a un host diverso cambiando `base_url` | Cambiare `base_url` o `family` richiede una nuova credenziale nella stessa richiesta. Un ritorno a una versione che cambia la destinazione stacca la credenziale e spegne il provider, o il server MCP |
+| Un ritorno a una versione riapre un accesso chiuso apposta (un login spento, una chiave revocata, uno strumento non più approvato), o toglie in silenzio una protezione | Gli accessi non fanno parte del ritorno: restano quelli di oggi e il piano li elenca. Le protezioni che cambiano sono a parte nel piano, e la console chiede di confermarle ([ADR-0066](../adr/0066-versioni-confronto-e-rollback.md)) |
 
 ## Regole di validazione importanti
 
@@ -259,6 +289,8 @@ Fase 9.3 ([ADR-0064](../adr/0064-gateway-mcp.md), [specifica](mcp.md)).
 | Si toglie il ruolo o si rimuove l'ultimo admin dell'organizzazione | `409 last_org_admin` |
 | Si invita chi è già membro, o chi ha già un invito in attesa | `409 already_member`, `409 invitation_pending` |
 | Si toglie a un'organizzazione un dominio usato da un suo identity provider | `409 domain_in_use` |
+| Si torna a una versione senza contenuto, o che lascerebbe tutto com'è | `409 version_without_content`, `409 nothing_to_roll_back` |
+| Si torna a una versione con una risorsa che oggi non si potrebbe salvare | `422 rollback_refused`, con il piano in `plan` |
 | Login per un'email il cui dominio non ha identity provider | `422 no_identity_provider` |
 | Scrittura con il cookie di sessione senza header `X-Gateway-CSRF` | `403 csrf_header_missing` |
 | Token della chat chiesto per un'organizzazione che ha spento la chat | `403 chat_disabled` |

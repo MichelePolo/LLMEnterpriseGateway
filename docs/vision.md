@@ -87,8 +87,8 @@ arriva al repository:
 **Dopo** (le fasi sono nella [roadmap](roadmap.md)):
 
 - Ricevute firmate, guardrail avanzati e gateway di tool tramite MCP: fase 9, fatta.
-- Confronto, rollback ed esportazione della configurazione, proxy aziendali in uscita, SCIM
-  per il provisioning automatico: fase 10.
+- Confronto, rollback ed esportazione della configurazione: fase 10.1, fatta. Proxy aziendali
+  in uscita e SCIM per il provisioning automatico: fasi 10.2 e 10.3.
 - Cache semantica e routing per qualità misurata: fase 11.
 - Senza una fase:
   - funzioni con stato della Responses API (risposte salvate lato server);

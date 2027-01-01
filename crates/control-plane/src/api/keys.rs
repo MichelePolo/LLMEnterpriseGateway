@@ -14,6 +14,7 @@ use time::{Duration, OffsetDateTime};
 
 use crate::audit::{self, Change, Event};
 use crate::auth::{Principal, ProjectRole};
+use crate::config_document::field_changes;
 use crate::crypto::{NewToken, new_id, new_token};
 use crate::error::{ApiError, ApiResult};
 use crate::http::{
@@ -28,7 +29,7 @@ use super::orgs::fetch_project;
 pub const KEY_KIND: &str = "lgw_";
 
 /// `expired` is derived: a key past its expiry, unless revoked.
-fn status(stored: &str, expires_at: Option<OffsetDateTime>) -> &str {
+pub(super) fn status(stored: &str, expires_at: Option<OffsetDateTime>) -> &str {
     match (stored, expires_at) {
         ("revoked", _) => "revoked",
         (_, Some(t)) if t <= OffsetDateTime::now_utc() => "expired",
@@ -55,6 +56,24 @@ fn key_json(r: &PgRow) -> ApiResult<Value> {
         "rotated_from": r.try_get::<Option<String>, _>("rotated_from")?,
         "last_used_at": ts_opt(r.try_get("last_used_at")?),
     }))
+}
+
+/// What an audit event says of a key, before and after: never its secret, its hash or the
+/// visible parts of the secret.
+fn changes(before: Option<&PgRow>, after: &PgRow) -> ApiResult<Vec<Value>> {
+    let facts = |r: &PgRow| -> ApiResult<Value> {
+        let mut key = key_json(r)?;
+        let all = key.as_object_mut().expect("object");
+        all.retain(|field, _| {
+            matches!(
+                field.as_str(),
+                "name" | "status" | "expires_at" | "allowed_models" | "rotated_from"
+            )
+        });
+        Ok(key)
+    };
+    let before = before.map(facts).transpose()?.unwrap_or_else(|| json!({}));
+    Ok(field_changes(&before, &facts(after)?))
 }
 
 /// `allowed_models` are logical model ids of the organization.
@@ -241,6 +260,7 @@ pub async fn create(
         )
         .await?;
         let id: String = row.try_get("id")?;
+        let details = json!({"changes": changes(None, &row)?});
         let reason = change_reason(&headers);
         let v = audit::config_change(
             &mut tx,
@@ -250,7 +270,8 @@ pub async fn create(
             Event::new("key.created", "api_key")
                 .resource(&id)
                 .org(&org_id)
-                .project(&project_id),
+                .project(&project_id)
+                .details(&details),
         )
         .await?;
         tx.commit().await?;
@@ -358,6 +379,7 @@ pub async fn patch(
     .bind((!input.allowed_models.is_empty()).then(|| json!(input.allowed_models)))
     .fetch_one(&mut *tx)
     .await?;
+    let details = json!({"changes": changes(Some(&row), &updated)?});
     let reason = change_reason(&headers);
     let v = audit::config_change(
         &mut tx,
@@ -367,7 +389,8 @@ pub async fn patch(
         Event::new("key.updated", "api_key")
             .resource(&key_id)
             .org(&org_id)
-            .project(&project_id),
+            .project(&project_id)
+            .details(&details),
     )
     .await?;
     tx.commit().await?;
@@ -448,13 +471,13 @@ pub async fn rotate(
     let old_expiry: Option<OffsetDateTime> = old.try_get("expires_at")?;
     let end = OffsetDateTime::now_utc() + Duration::seconds(overlap);
     let new_old_expiry = old_expiry.map_or(end, |t| t.min(end));
-    sqlx::query(
+    let replaced = sqlx::query(
         "UPDATE api_keys SET status = 'expiring', expires_at = $2, revision = revision + 1, updated_at = now()
-         WHERE id = $1",
+         WHERE id = $1 RETURNING *",
     )
     .bind(&key_id)
     .bind(new_old_expiry)
-    .execute(&mut *tx)
+    .fetch_one(&mut *tx)
     .await?;
     let allowed: Vec<String> = old
         .try_get::<Option<Value>, _>("allowed_models")?
@@ -475,6 +498,10 @@ pub async fn rotate(
     .await?;
     let new_id: String = row.try_get("id")?;
     copy_settings(&mut tx, &key_id, &new_id).await?;
+    let details = json!({
+        "changes": changes(None, &row)?,
+        "replaced_key": {"id": key_id, "changes": changes(Some(&old), &replaced)?},
+    });
     let reason = change_reason(&headers);
     let v = audit::config_change(
         &mut tx,
@@ -484,7 +511,8 @@ pub async fn rotate(
         Event::new("key.rotated", "api_key")
             .resource(&new_id)
             .org(&org_id)
-            .project(&project_id),
+            .project(&project_id)
+            .details(&details),
     )
     .await?;
     tx.commit().await?;
@@ -524,6 +552,7 @@ pub async fn revoke(
     .bind(&key_id)
     .fetch_one(&mut *tx)
     .await?;
+    let details = json!({"changes": changes(Some(&row), &updated)?});
     let reason = change_reason(&headers);
     let v = audit::config_change(
         &mut tx,
@@ -533,7 +562,8 @@ pub async fn revoke(
         Event::new("key.revoked", "api_key")
             .resource(&key_id)
             .org(&org_id)
-            .project(&project_id),
+            .project(&project_id)
+            .details(&details),
     )
     .await?;
     tx.commit().await?;

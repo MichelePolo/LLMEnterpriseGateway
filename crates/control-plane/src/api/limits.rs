@@ -23,6 +23,7 @@ use crate::api::pricing::valid_decimal;
 use crate::api::{guardrails, logging};
 use crate::audit::{self, Change, Event};
 use crate::auth::{OrgRole, Principal, ProjectRole};
+use crate::config_document::field_changes;
 use crate::error::{ApiError, ApiResult};
 use crate::http::{change_reason, check_if_match, parse_body, resource, ts};
 use crate::spend::{self, level_str};
@@ -66,7 +67,7 @@ pub struct RateLimit {
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct LimitsInput {
+pub(super) struct LimitsInput {
     #[serde(default)]
     budget: Option<BudgetInput>,
     #[serde(default)]
@@ -124,6 +125,21 @@ pub(crate) struct Scope {
 }
 
 impl Scope {
+    /// The project and the key of this level, as the tables of the settings keep them.
+    pub fn owners(&self) -> (Option<String>, Option<String>) {
+        match self.level {
+            LimitLevel::Organization => (None, None),
+            LimitLevel::Project => (Some(self.id.clone()), None),
+            LimitLevel::Key => (self.project.clone(), Some(self.id.clone())),
+        }
+    }
+
+    /// What the audit event of a setting says: on a key, the fields that changed, because
+    /// keys are not in the content of the versions (ADR-0066).
+    pub fn key_details(&self, before: &Value, after: &Value) -> Option<Value> {
+        (self.level == LimitLevel::Key).then(|| json!({"changes": field_changes(before, after)}))
+    }
+
     /// This level and the ones above it, nearest first.
     pub fn chain(&self) -> Vec<(LimitLevel, String)> {
         let mut out = vec![(self.level, self.id.clone())];
@@ -235,7 +251,11 @@ pub async fn load(
 impl LimitsInput {
     /// Checks the input on its own and against the levels above (`parents`, nearest
     /// first); returns what to store.
-    fn validate(self, currency: &str, parents: &[(LimitLevel, Stored)]) -> ApiResult<Stored> {
+    pub(super) fn validate(
+        self,
+        currency: &str,
+        parents: &[(LimitLevel, Stored)],
+    ) -> ApiResult<Stored> {
         let budget = match self.budget {
             None => None,
             Some(b) => {
@@ -408,37 +428,20 @@ async fn get_scope(state: &AppState, scope: Scope) -> ApiResult<Response> {
     Ok(limits_response(&stored, revision, &currency, None))
 }
 
-async fn put_scope(
-    state: &AppState,
-    who: &Principal,
-    headers: &HeaderMap,
-    scope: Scope,
-    body: Value,
-) -> ApiResult<Response> {
-    let input: LimitsInput = parse_body(body)?;
-    let mut tx = state.pool.begin().await?;
-    // The organization row serializes writes of its limits (and its config versions).
-    sqlx::query("SELECT 1 FROM organizations WHERE id = $1 FOR UPDATE")
-        .bind(&scope.org)
-        .execute(&mut *tx)
-        .await?;
-    let (_, revision) = load(&mut tx, scope.level, &scope.id).await?;
-    check_if_match(headers, revision)?;
-    let currency = currency_of(&mut tx, &scope.org).await?;
-    let parents = parents_of(&mut tx, &scope).await?;
-    let stored = input.validate(&currency, &parents)?;
-    let (project_id, key_id) = match scope.level {
-        LimitLevel::Organization => (None, None),
-        LimitLevel::Project => (Some(scope.id.clone()), None),
-        LimitLevel::Key => (scope.project.clone(), Some(scope.id.clone())),
-    };
+/// Writes the limits of a level, checked before, and returns its new revision.
+pub(crate) async fn store(
+    conn: &mut PgConnection,
+    scope: &Scope,
+    stored: &Stored,
+) -> ApiResult<i64> {
+    let (project_id, key_id) = scope.owners();
     let budget = stored
         .budget
         .as_ref()
         .map(serde_json::to_value)
         .transpose()
         .map_err(|_| ApiError::internal())?;
-    let new_revision: i64 = sqlx::query_scalar(
+    Ok(sqlx::query_scalar(
         "INSERT INTO limit_sets (level, target_id, organization_id, project_id, api_key_id,
                                  budget, rate_limits)
          VALUES ($1, $2, $3, $4, $5, $6, $7)
@@ -454,8 +457,30 @@ async fn put_scope(
     .bind(key_id.as_deref())
     .bind(budget)
     .bind(serde_json::to_value(&stored.rate_limits).map_err(|_| ApiError::internal())?)
-    .fetch_one(&mut *tx)
-    .await?;
+    .fetch_one(conn)
+    .await?)
+}
+
+async fn put_scope(
+    state: &AppState,
+    who: &Principal,
+    headers: &HeaderMap,
+    scope: Scope,
+    body: Value,
+) -> ApiResult<Response> {
+    let input: LimitsInput = parse_body(body)?;
+    let mut tx = state.pool.begin().await?;
+    // The organization row serializes writes of its limits (and its config versions).
+    sqlx::query("SELECT 1 FROM organizations WHERE id = $1 FOR UPDATE")
+        .bind(&scope.org)
+        .execute(&mut *tx)
+        .await?;
+    let (before, revision) = load(&mut tx, scope.level, &scope.id).await?;
+    check_if_match(headers, revision)?;
+    let currency = currency_of(&mut tx, &scope.org).await?;
+    let parents = parents_of(&mut tx, &scope).await?;
+    let stored = input.validate(&currency, &parents)?;
+    let new_revision = store(&mut tx, &scope, &stored).await?;
     let reason = change_reason(headers);
     let mut event = Event::new("limits.updated", "limits")
         .resource(&scope.id)
@@ -463,6 +488,10 @@ async fn put_scope(
         .reason(reason.as_deref());
     if let Some(p) = &scope.project {
         event = event.project(p);
+    }
+    let details = scope.key_details(&before.to_json(&currency), &stored.to_json(&currency));
+    if let Some(details) = &details {
+        event = event.details(details);
     }
     let change = if stored.is_empty() {
         Change::Deleted

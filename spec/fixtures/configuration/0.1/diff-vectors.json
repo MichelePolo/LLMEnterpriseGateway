@@ -1,0 +1,1097 @@
+{
+  "schema_version": "0.1.0",
+  "cases": [
+    {
+      "name": "Una risorsa per ogni azione, con chiavi da proteggere in un puntatore JSON",
+      "from": {
+        "schema_version": "0.1.0",
+        "organization": {
+          "id": "org_0000000001",
+          "name": "Produzione",
+          "slug": "default",
+          "status": "active",
+          "allowed_email_domains": [
+            "example.com"
+          ],
+          "settings": {
+            "members_can_create_keys": true,
+            "disclose_deployment_header": false,
+            "chat_enabled": true,
+            "currency": "EUR"
+          }
+        },
+        "resources": {
+          "projects": {
+            "prj_0000000001": {
+              "name": "Predefinito",
+              "slug": "default",
+              "status": "active"
+            }
+          },
+          "providers": {
+            "prv_0000000001": {
+              "name": "Ollama",
+              "family": "ollama",
+              "base_url": "http://192.168.1.10:11434",
+              "on_premises": true,
+              "has_credential": false,
+              "extra_headers": {
+                "x/tenant": "a"
+              },
+              "default_context_window": 262144,
+              "timeouts": {
+                "connect_ms": 5000,
+                "first_byte_ms": 60000,
+                "stream_idle_ms": 300000,
+                "total_ms": 900000
+              },
+              "enabled": true
+            },
+            "prv_0000000002": {
+              "name": "Anthropic",
+              "family": "anthropic",
+              "on_premises": false,
+              "has_credential": true,
+              "extra_headers": {},
+              "timeouts": {
+                "connect_ms": 5000,
+                "first_byte_ms": 60000,
+                "stream_idle_ms": 300000,
+                "total_ms": 900000
+              },
+              "enabled": true
+            }
+          },
+          "deployments": {
+            "dep_0000000001": {
+              "provider_id": "prv_0000000001",
+              "name": "qwen",
+              "upstream_model": "qwen4:35b",
+              "capabilities": {
+                "tools": true,
+                "max_context_window": 1048576
+              },
+              "remote_execution": false,
+              "enabled": true
+            },
+            "dep_0000000002": {
+              "provider_id": "prv_0000000002",
+              "name": "haiku",
+              "upstream_model": "claude-haiku-5-5",
+              "capabilities": {},
+              "remote_execution": false,
+              "enabled": true
+            }
+          },
+          "models": {
+            "mdl_0000000001": {
+              "name": "assistente",
+              "display_name": "Assistente",
+              "route": {
+                "strategy": "priority",
+                "targets": [
+                  {
+                    "deployment_id": "dep_0000000001",
+                    "priority": 0,
+                    "weight": 1
+                  },
+                  {
+                    "deployment_id": "dep_0000000002",
+                    "priority": 1,
+                    "weight": 1
+                  }
+                ],
+                "fallback_on": [
+                  "connect_error",
+                  "timeout",
+                  "rate_limited",
+                  "overloaded",
+                  "server_error"
+                ],
+                "max_attempts": 3
+              },
+              "allow_multiple_choices": false,
+              "max_n": 4,
+              "freeform_fallback": "translate",
+              "project_ids": [],
+              "enabled": true
+            }
+          },
+          "policies": {
+            "pol_0000000001": {
+              "name": "solo-locale",
+              "language": "cedar",
+              "source": "forbid (principal, action, resource) unless { resource.on_premises };",
+              "enabled": false
+            }
+          },
+          "limits": {
+            "org_0000000001": {
+              "level": "organization",
+              "budget": {
+                "amount": "500",
+                "period": "month",
+                "on_exhausted": "block",
+                "alert_thresholds": [
+                  80,
+                  100
+                ]
+              },
+              "rate_limits": [
+                {
+                  "metric": "requests",
+                  "limit": 600,
+                  "window_seconds": 60
+                }
+              ]
+            }
+          },
+          "logging_policies": {
+            "org_0000000001": {
+              "level": "organization",
+              "mode": "sampled",
+              "sample_percent": 2.5,
+              "locked": [
+                "redaction"
+              ]
+            }
+          },
+          "guardrails": {
+            "prj_0000000001": {
+              "level": "project",
+              "rules": [
+                {
+                  "name": "iban",
+                  "check": {
+                    "type": "detectors",
+                    "detectors": [
+                      "iban"
+                    ]
+                  },
+                  "on": [
+                    "request"
+                  ],
+                  "action": "local"
+                }
+              ]
+            }
+          },
+          "price_lists": {
+            "prl_0000000001": {
+              "name": "Listino 2027",
+              "effective_from": "2027-01-01T00:00:00Z",
+              "currency": "EUR",
+              "entries": [
+                {
+                  "deployment_id": "dep_0000000002",
+                  "currency": "EUR",
+                  "input_per_mtok": "0.10",
+                  "output_per_mtok": "0.50"
+                }
+              ]
+            }
+          },
+          "identity_providers": {
+            "idp_0000000001": {
+              "kind": "google",
+              "display_name": "Google",
+              "issuer": "https://accounts.google.com",
+              "client_id": "client.example.com",
+              "has_credential": true,
+              "scopes": [
+                "openid",
+                "email",
+                "profile"
+              ],
+              "allowed_email_domains": [
+                "example.com"
+              ],
+              "group_role_mappings": [],
+              "enabled": true
+            }
+          },
+          "mcp_servers": {
+            "mcp_0000000001": {
+              "name": "docs",
+              "url": "https://docs.example.com/mcp",
+              "on_premises": false,
+              "has_credential": false,
+              "all_projects": false,
+              "project_ids": [
+                "prj_0000000001"
+              ],
+              "elicitation": false,
+              "timeout_ms": 60000,
+              "enabled": true,
+              "approved": {
+                "tool": {
+                  "search": "sha256:abababababababababababababababababababababababababababababababab"
+                }
+              }
+            }
+          }
+        }
+      },
+      "to": {
+        "schema_version": "0.1.0",
+        "organization": {
+          "id": "org_0000000001",
+          "name": "Produzione",
+          "slug": "default",
+          "status": "active",
+          "allowed_email_domains": [
+            "example.com"
+          ],
+          "settings": {
+            "members_can_create_keys": true,
+            "disclose_deployment_header": false,
+            "chat_enabled": false,
+            "currency": "EUR"
+          }
+        },
+        "resources": {
+          "projects": {
+            "prj_0000000001": {
+              "name": "Predefinito",
+              "slug": "default",
+              "status": "active"
+            }
+          },
+          "providers": {
+            "prv_0000000001": {
+              "name": "Ollama",
+              "family": "ollama",
+              "base_url": "http://192.168.1.10:11434",
+              "on_premises": true,
+              "has_credential": false,
+              "extra_headers": {
+                "x/tenant": "b",
+                "y~z": "c"
+              },
+              "timeouts": {
+                "connect_ms": 5000,
+                "first_byte_ms": 60000,
+                "stream_idle_ms": 300000,
+                "total_ms": 900000
+              },
+              "enabled": true
+            },
+            "prv_0000000002": {
+              "name": "Anthropic",
+              "family": "anthropic",
+              "on_premises": false,
+              "has_credential": true,
+              "extra_headers": {},
+              "timeouts": {
+                "connect_ms": 5000,
+                "first_byte_ms": 60000,
+                "stream_idle_ms": 300000,
+                "total_ms": 900000
+              },
+              "enabled": true
+            }
+          },
+          "deployments": {
+            "dep_0000000001": {
+              "provider_id": "prv_0000000001",
+              "name": "qwen",
+              "upstream_model": "qwen4:35b",
+              "capabilities": {
+                "tools": true,
+                "max_context_window": 1048576
+              },
+              "remote_execution": false,
+              "enabled": true
+            },
+            "dep_0000000002": {
+              "provider_id": "prv_0000000002",
+              "name": "haiku",
+              "upstream_model": "claude-haiku-5-5",
+              "capabilities": {},
+              "remote_execution": false,
+              "enabled": true
+            }
+          },
+          "models": {
+            "mdl_0000000001": {
+              "name": "assistente",
+              "display_name": "Assistente",
+              "route": {
+                "strategy": "priority",
+                "targets": [
+                  {
+                    "deployment_id": "dep_0000000002",
+                    "priority": 0,
+                    "weight": 1
+                  }
+                ],
+                "fallback_on": [
+                  "connect_error",
+                  "timeout",
+                  "rate_limited",
+                  "overloaded",
+                  "server_error"
+                ],
+                "max_attempts": 3
+              },
+              "allow_multiple_choices": false,
+              "max_n": 4,
+              "freeform_fallback": "translate",
+              "project_ids": [],
+              "enabled": true
+            }
+          },
+          "policies": {},
+          "limits": {
+            "org_0000000001": {
+              "level": "organization",
+              "budget": {
+                "amount": "500",
+                "period": "month",
+                "on_exhausted": "block",
+                "alert_thresholds": [
+                  80,
+                  100
+                ]
+              },
+              "rate_limits": [
+                {
+                  "metric": "requests",
+                  "limit": 600,
+                  "window_seconds": 60
+                }
+              ]
+            },
+            "prj_0000000001": {
+              "level": "project",
+              "rate_limits": [
+                {
+                  "metric": "requests",
+                  "limit": 10,
+                  "window_seconds": 60
+                }
+              ]
+            }
+          },
+          "logging_policies": {
+            "org_0000000001": {
+              "level": "organization",
+              "mode": "sampled",
+              "sample_percent": 2.5,
+              "locked": [
+                "redaction"
+              ]
+            }
+          },
+          "guardrails": {
+            "prj_0000000001": {
+              "level": "project",
+              "rules": [
+                {
+                  "name": "iban",
+                  "check": {
+                    "type": "detectors",
+                    "detectors": [
+                      "iban"
+                    ]
+                  },
+                  "on": [
+                    "request"
+                  ],
+                  "action": "local"
+                }
+              ]
+            }
+          },
+          "price_lists": {
+            "prl_0000000001": {
+              "name": "Listino 2027",
+              "effective_from": "2027-01-01T00:00:00Z",
+              "currency": "EUR",
+              "entries": [
+                {
+                  "deployment_id": "dep_0000000002",
+                  "currency": "EUR",
+                  "input_per_mtok": "0.10",
+                  "output_per_mtok": "0.50"
+                }
+              ]
+            }
+          },
+          "identity_providers": {
+            "idp_0000000001": {
+              "kind": "google",
+              "display_name": "Google",
+              "issuer": "https://accounts.google.com",
+              "client_id": "client.example.com",
+              "has_credential": true,
+              "scopes": [
+                "openid",
+                "email",
+                "profile"
+              ],
+              "allowed_email_domains": [
+                "example.com"
+              ],
+              "group_role_mappings": [],
+              "enabled": true
+            }
+          },
+          "mcp_servers": {
+            "mcp_0000000001": {
+              "name": "docs",
+              "url": "https://docs.example.com/mcp",
+              "on_premises": false,
+              "has_credential": false,
+              "all_projects": false,
+              "project_ids": [
+                "prj_0000000001"
+              ],
+              "elicitation": false,
+              "timeout_ms": 60000,
+              "enabled": true,
+              "approved": {
+                "tool": {
+                  "search": "sha256:abababababababababababababababababababababababababababababababab"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/organization/settings/chat_enabled",
+          "value": false
+        },
+        {
+          "op": "remove",
+          "path": "/resources/providers/prv_0000000001/default_context_window"
+        },
+        {
+          "op": "replace",
+          "path": "/resources/providers/prv_0000000001/extra_headers/x~1tenant",
+          "value": "b"
+        },
+        {
+          "op": "add",
+          "path": "/resources/providers/prv_0000000001/extra_headers/y~0z",
+          "value": "c"
+        },
+        {
+          "op": "replace",
+          "path": "/resources/models/mdl_0000000001/route/targets",
+          "value": [
+            {
+              "deployment_id": "dep_0000000002",
+              "priority": 0,
+              "weight": 1
+            }
+          ]
+        },
+        {
+          "op": "remove",
+          "path": "/resources/policies/pol_0000000001"
+        },
+        {
+          "op": "add",
+          "path": "/resources/limits/prj_0000000001",
+          "value": {
+            "level": "project",
+            "rate_limits": [
+              {
+                "metric": "requests",
+                "limit": 10,
+                "window_seconds": 60
+              }
+            ]
+          }
+        }
+      ],
+      "changes": [
+        {
+          "action": "updated",
+          "resource_type": "organization",
+          "resource_id": "org_0000000001",
+          "name": "Produzione",
+          "fields": [
+            {
+              "field": "/settings/chat_enabled",
+              "before": true,
+              "after": false
+            }
+          ]
+        },
+        {
+          "action": "updated",
+          "resource_type": "provider",
+          "resource_id": "prv_0000000001",
+          "name": "Ollama",
+          "fields": [
+            {
+              "field": "/default_context_window",
+              "before": 262144,
+              "after": null
+            },
+            {
+              "field": "/extra_headers/x~1tenant",
+              "before": "a",
+              "after": "b"
+            },
+            {
+              "field": "/extra_headers/y~0z",
+              "before": null,
+              "after": "c"
+            }
+          ]
+        },
+        {
+          "action": "updated",
+          "resource_type": "logical_model",
+          "resource_id": "mdl_0000000001",
+          "name": "assistente",
+          "fields": [
+            {
+              "field": "/route/targets",
+              "before": [
+                {
+                  "deployment_id": "dep_0000000001",
+                  "priority": 0,
+                  "weight": 1
+                },
+                {
+                  "deployment_id": "dep_0000000002",
+                  "priority": 1,
+                  "weight": 1
+                }
+              ],
+              "after": [
+                {
+                  "deployment_id": "dep_0000000002",
+                  "priority": 0,
+                  "weight": 1
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "action": "deleted",
+          "resource_type": "access_policy",
+          "resource_id": "pol_0000000001",
+          "name": "solo-locale",
+          "fields": [
+            {
+              "field": "/enabled",
+              "before": false,
+              "after": null
+            },
+            {
+              "field": "/language",
+              "before": "cedar",
+              "after": null
+            },
+            {
+              "field": "/name",
+              "before": "solo-locale",
+              "after": null
+            },
+            {
+              "field": "/source",
+              "before": "forbid (principal, action, resource) unless { resource.on_premises };",
+              "after": null
+            }
+          ]
+        },
+        {
+          "action": "created",
+          "resource_type": "limits",
+          "resource_id": "prj_0000000001",
+          "name": "Predefinito",
+          "fields": [
+            {
+              "field": "/level",
+              "before": null,
+              "after": "project"
+            },
+            {
+              "field": "/rate_limits",
+              "before": null,
+              "after": [
+                {
+                  "metric": "requests",
+                  "limit": 10,
+                  "window_seconds": 60
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Due versioni uguali",
+      "from": {
+        "schema_version": "0.1.0",
+        "organization": {
+          "id": "org_0000000001",
+          "name": "Produzione",
+          "slug": "default",
+          "status": "active",
+          "allowed_email_domains": [
+            "example.com"
+          ],
+          "settings": {
+            "members_can_create_keys": true,
+            "disclose_deployment_header": false,
+            "chat_enabled": true,
+            "currency": "EUR"
+          }
+        },
+        "resources": {
+          "projects": {
+            "prj_0000000001": {
+              "name": "Predefinito",
+              "slug": "default",
+              "status": "active"
+            }
+          },
+          "providers": {
+            "prv_0000000001": {
+              "name": "Ollama",
+              "family": "ollama",
+              "base_url": "http://192.168.1.10:11434",
+              "on_premises": true,
+              "has_credential": false,
+              "extra_headers": {
+                "x/tenant": "a"
+              },
+              "default_context_window": 262144,
+              "timeouts": {
+                "connect_ms": 5000,
+                "first_byte_ms": 60000,
+                "stream_idle_ms": 300000,
+                "total_ms": 900000
+              },
+              "enabled": true
+            },
+            "prv_0000000002": {
+              "name": "Anthropic",
+              "family": "anthropic",
+              "on_premises": false,
+              "has_credential": true,
+              "extra_headers": {},
+              "timeouts": {
+                "connect_ms": 5000,
+                "first_byte_ms": 60000,
+                "stream_idle_ms": 300000,
+                "total_ms": 900000
+              },
+              "enabled": true
+            }
+          },
+          "deployments": {
+            "dep_0000000001": {
+              "provider_id": "prv_0000000001",
+              "name": "qwen",
+              "upstream_model": "qwen4:35b",
+              "capabilities": {
+                "tools": true,
+                "max_context_window": 1048576
+              },
+              "remote_execution": false,
+              "enabled": true
+            },
+            "dep_0000000002": {
+              "provider_id": "prv_0000000002",
+              "name": "haiku",
+              "upstream_model": "claude-haiku-5-5",
+              "capabilities": {},
+              "remote_execution": false,
+              "enabled": true
+            }
+          },
+          "models": {
+            "mdl_0000000001": {
+              "name": "assistente",
+              "display_name": "Assistente",
+              "route": {
+                "strategy": "priority",
+                "targets": [
+                  {
+                    "deployment_id": "dep_0000000001",
+                    "priority": 0,
+                    "weight": 1
+                  },
+                  {
+                    "deployment_id": "dep_0000000002",
+                    "priority": 1,
+                    "weight": 1
+                  }
+                ],
+                "fallback_on": [
+                  "connect_error",
+                  "timeout",
+                  "rate_limited",
+                  "overloaded",
+                  "server_error"
+                ],
+                "max_attempts": 3
+              },
+              "allow_multiple_choices": false,
+              "max_n": 4,
+              "freeform_fallback": "translate",
+              "project_ids": [],
+              "enabled": true
+            }
+          },
+          "policies": {
+            "pol_0000000001": {
+              "name": "solo-locale",
+              "language": "cedar",
+              "source": "forbid (principal, action, resource) unless { resource.on_premises };",
+              "enabled": false
+            }
+          },
+          "limits": {
+            "org_0000000001": {
+              "level": "organization",
+              "budget": {
+                "amount": "500",
+                "period": "month",
+                "on_exhausted": "block",
+                "alert_thresholds": [
+                  80,
+                  100
+                ]
+              },
+              "rate_limits": [
+                {
+                  "metric": "requests",
+                  "limit": 600,
+                  "window_seconds": 60
+                }
+              ]
+            }
+          },
+          "logging_policies": {
+            "org_0000000001": {
+              "level": "organization",
+              "mode": "sampled",
+              "sample_percent": 2.5,
+              "locked": [
+                "redaction"
+              ]
+            }
+          },
+          "guardrails": {
+            "prj_0000000001": {
+              "level": "project",
+              "rules": [
+                {
+                  "name": "iban",
+                  "check": {
+                    "type": "detectors",
+                    "detectors": [
+                      "iban"
+                    ]
+                  },
+                  "on": [
+                    "request"
+                  ],
+                  "action": "local"
+                }
+              ]
+            }
+          },
+          "price_lists": {
+            "prl_0000000001": {
+              "name": "Listino 2027",
+              "effective_from": "2027-01-01T00:00:00Z",
+              "currency": "EUR",
+              "entries": [
+                {
+                  "deployment_id": "dep_0000000002",
+                  "currency": "EUR",
+                  "input_per_mtok": "0.10",
+                  "output_per_mtok": "0.50"
+                }
+              ]
+            }
+          },
+          "identity_providers": {
+            "idp_0000000001": {
+              "kind": "google",
+              "display_name": "Google",
+              "issuer": "https://accounts.google.com",
+              "client_id": "client.example.com",
+              "has_credential": true,
+              "scopes": [
+                "openid",
+                "email",
+                "profile"
+              ],
+              "allowed_email_domains": [
+                "example.com"
+              ],
+              "group_role_mappings": [],
+              "enabled": true
+            }
+          },
+          "mcp_servers": {
+            "mcp_0000000001": {
+              "name": "docs",
+              "url": "https://docs.example.com/mcp",
+              "on_premises": false,
+              "has_credential": false,
+              "all_projects": false,
+              "project_ids": [
+                "prj_0000000001"
+              ],
+              "elicitation": false,
+              "timeout_ms": 60000,
+              "enabled": true,
+              "approved": {
+                "tool": {
+                  "search": "sha256:abababababababababababababababababababababababababababababababab"
+                }
+              }
+            }
+          }
+        }
+      },
+      "to": {
+        "schema_version": "0.1.0",
+        "organization": {
+          "id": "org_0000000001",
+          "name": "Produzione",
+          "slug": "default",
+          "status": "active",
+          "allowed_email_domains": [
+            "example.com"
+          ],
+          "settings": {
+            "members_can_create_keys": true,
+            "disclose_deployment_header": false,
+            "chat_enabled": true,
+            "currency": "EUR"
+          }
+        },
+        "resources": {
+          "projects": {
+            "prj_0000000001": {
+              "name": "Predefinito",
+              "slug": "default",
+              "status": "active"
+            }
+          },
+          "providers": {
+            "prv_0000000001": {
+              "name": "Ollama",
+              "family": "ollama",
+              "base_url": "http://192.168.1.10:11434",
+              "on_premises": true,
+              "has_credential": false,
+              "extra_headers": {
+                "x/tenant": "a"
+              },
+              "default_context_window": 262144,
+              "timeouts": {
+                "connect_ms": 5000,
+                "first_byte_ms": 60000,
+                "stream_idle_ms": 300000,
+                "total_ms": 900000
+              },
+              "enabled": true
+            },
+            "prv_0000000002": {
+              "name": "Anthropic",
+              "family": "anthropic",
+              "on_premises": false,
+              "has_credential": true,
+              "extra_headers": {},
+              "timeouts": {
+                "connect_ms": 5000,
+                "first_byte_ms": 60000,
+                "stream_idle_ms": 300000,
+                "total_ms": 900000
+              },
+              "enabled": true
+            }
+          },
+          "deployments": {
+            "dep_0000000001": {
+              "provider_id": "prv_0000000001",
+              "name": "qwen",
+              "upstream_model": "qwen4:35b",
+              "capabilities": {
+                "tools": true,
+                "max_context_window": 1048576
+              },
+              "remote_execution": false,
+              "enabled": true
+            },
+            "dep_0000000002": {
+              "provider_id": "prv_0000000002",
+              "name": "haiku",
+              "upstream_model": "claude-haiku-5-5",
+              "capabilities": {},
+              "remote_execution": false,
+              "enabled": true
+            }
+          },
+          "models": {
+            "mdl_0000000001": {
+              "name": "assistente",
+              "display_name": "Assistente",
+              "route": {
+                "strategy": "priority",
+                "targets": [
+                  {
+                    "deployment_id": "dep_0000000001",
+                    "priority": 0,
+                    "weight": 1
+                  },
+                  {
+                    "deployment_id": "dep_0000000002",
+                    "priority": 1,
+                    "weight": 1
+                  }
+                ],
+                "fallback_on": [
+                  "connect_error",
+                  "timeout",
+                  "rate_limited",
+                  "overloaded",
+                  "server_error"
+                ],
+                "max_attempts": 3
+              },
+              "allow_multiple_choices": false,
+              "max_n": 4,
+              "freeform_fallback": "translate",
+              "project_ids": [],
+              "enabled": true
+            }
+          },
+          "policies": {
+            "pol_0000000001": {
+              "name": "solo-locale",
+              "language": "cedar",
+              "source": "forbid (principal, action, resource) unless { resource.on_premises };",
+              "enabled": false
+            }
+          },
+          "limits": {
+            "org_0000000001": {
+              "level": "organization",
+              "budget": {
+                "amount": "500",
+                "period": "month",
+                "on_exhausted": "block",
+                "alert_thresholds": [
+                  80,
+                  100
+                ]
+              },
+              "rate_limits": [
+                {
+                  "metric": "requests",
+                  "limit": 600,
+                  "window_seconds": 60
+                }
+              ]
+            }
+          },
+          "logging_policies": {
+            "org_0000000001": {
+              "level": "organization",
+              "mode": "sampled",
+              "sample_percent": 2.5,
+              "locked": [
+                "redaction"
+              ]
+            }
+          },
+          "guardrails": {
+            "prj_0000000001": {
+              "level": "project",
+              "rules": [
+                {
+                  "name": "iban",
+                  "check": {
+                    "type": "detectors",
+                    "detectors": [
+                      "iban"
+                    ]
+                  },
+                  "on": [
+                    "request"
+                  ],
+                  "action": "local"
+                }
+              ]
+            }
+          },
+          "price_lists": {
+            "prl_0000000001": {
+              "name": "Listino 2027",
+              "effective_from": "2027-01-01T00:00:00Z",
+              "currency": "EUR",
+              "entries": [
+                {
+                  "deployment_id": "dep_0000000002",
+                  "currency": "EUR",
+                  "input_per_mtok": "0.10",
+                  "output_per_mtok": "0.50"
+                }
+              ]
+            }
+          },
+          "identity_providers": {
+            "idp_0000000001": {
+              "kind": "google",
+              "display_name": "Google",
+              "issuer": "https://accounts.google.com",
+              "client_id": "client.example.com",
+              "has_credential": true,
+              "scopes": [
+                "openid",
+                "email",
+                "profile"
+              ],
+              "allowed_email_domains": [
+                "example.com"
+              ],
+              "group_role_mappings": [],
+              "enabled": true
+            }
+          },
+          "mcp_servers": {
+            "mcp_0000000001": {
+              "name": "docs",
+              "url": "https://docs.example.com/mcp",
+              "on_premises": false,
+              "has_credential": false,
+              "all_projects": false,
+              "project_ids": [
+                "prj_0000000001"
+              ],
+              "elicitation": false,
+              "timeout_ms": 60000,
+              "enabled": true,
+              "approved": {
+                "tool": {
+                  "search": "sha256:abababababababababababababababababababababababababababababababab"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": [],
+      "changes": []
+    }
+  ]
+}

@@ -21,7 +21,8 @@
     "usage": "Usage",
     "audit": "Audit",
     "settings": "Installation",
-    "mcpServers": "MCP servers"
+    "mcpServers": "MCP servers",
+    "versions": "Versions"
   },
   "theme": {
     "label": "Theme",
@@ -181,7 +182,8 @@
       "when": "When",
       "author": "Author",
       "changes": "Changes",
-      "change": "{{type}} {{action}}"
+      "change": "{{type}} {{action}}",
+      "all": "All versions"
     },
     "usageLater": "Usage and spend arrive with the usage ledger (phase 6.4)."
   },
@@ -1001,7 +1003,13 @@
       "mcp_element_not_approvable": "An element cannot be approved: it is gone or its definition has a problem.",
       "mcp_catalog_too_large": "Too many approved elements: at most 200 per server and 512 KiB of definitions.",
       "mcp_server_changed": "The address or the credential changed during the reading. Read the catalog again.",
-      "credential_header_not_allowed": "This header is reserved to the protocol or the transport: choose another one."
+      "credential_header_not_allowed": "This header is reserved to the protocol or the transport: choose another one.",
+      "policy_name_taken": "A policy with this name already exists.",
+      "currency_changed": "The currency of the organization changed: the budgets of that time would be in another currency.",
+      "unknown_provider": "The provider of the deployment no longer exists.",
+      "version_without_content": "The content of this version was not kept: it was created before the gateway saved it.",
+      "nothing_to_roll_back": "The configuration is already as this version would leave it: there is nothing to change.",
+      "rollback_refused": "Nothing changed: some resources of that version do not pass today's checks."
     }
   },
   "placeholder": {
@@ -1030,7 +1038,12 @@
     "invitation": "invitation",
     "session": "session",
     "access_policy": "access policy",
-    "mcp_server": "MCP server"
+    "mcp_server": "MCP server",
+    "limits": "limits",
+    "logging_policy": "logging policy",
+    "guardrails": "guardrails",
+    "price_list": "price list",
+    "config_version": "configuration version"
   },
   "access": {
     "description": "Who can sign in to the organization's console and with which roles: identity providers, members and invitations.",
@@ -1950,6 +1963,82 @@
       "errors": "Errors",
       "denied": "Refused",
       "duration": "Average duration"
+    }
+  },
+  "versions": {
+    "description": "Every save creates a version of the configuration of the organization. Here you see what changed and can go back to an earlier version.",
+    "adminOnly": {
+      "title": "Administrators only",
+      "description": "Only organization administrators can see and roll back versions."
+    },
+    "empty": "No versions yet.",
+    "emptyDescription": "The first save creates the first one.",
+    "before": "before",
+    "after": "after",
+    "current": "Current",
+    "rolledBackFrom": "Back to version {{version}}",
+    "noContent": "Listed only",
+    "noContentHint": "Created before the gateway kept the content: it cannot be compared, downloaded or rolled back to.",
+    "comparePrevious": "What changed",
+    "comparePreviousFor": "What changed in version {{version}}",
+    "download": "Download as JSON",
+    "downloadFor": "Download version {{version}} as JSON",
+    "compare": {
+      "title": "Compare two versions",
+      "description": "Lines with − were in the first one, lines with + are in the second one.",
+      "from": "From version",
+      "to": "To version",
+      "choose": "Choose…",
+      "result": "Differences from version {{from}} to {{to}}",
+      "same": "No differences: the two versions say the same thing.",
+      "count_one": "{{count}} resource changed from version {{from}} to {{to}}.",
+      "count_other": "{{count}} resources changed from version {{from}} to {{to}}.",
+      "keys": "API keys and members are not part of the document: their changes are in the audit log. Of a credential it only says whether there is one."
+    },
+    "rollback": {
+      "link": "Go back to this version",
+      "linkFor": "Go back to version {{version}}",
+      "title": "Go back to version {{version}}?",
+      "description": "This is the plan: nothing has changed yet. Going back creates a new version, and you can undo it by going back to the current one.",
+      "done": "Back to version {{version}}",
+      "problems": "You cannot go back to this version: these problems prevent it.",
+      "nothing": "There is nothing to change",
+      "nothingHint": "The configuration is already as this version would leave it.",
+      "protections": "Protections change",
+      "protectionsHint": "Policies, guardrails, limits, logging and the projects of a model. A protection added after that version is removed.",
+      "consequences": "To fix afterwards",
+      "consequencesHint": "Going back turns something off, or leaves it without a credential or a destination.",
+      "turnedOff": "Turned off",
+      "detached": "No credential",
+      "unroutable": "No destination",
+      "reason": {
+        "created_later": "Created after that version: it stays, turned off.",
+        "destination_changed": "Its destination changes: it stays off until you enter the credential.",
+        "recreated": "It had been deleted: it comes back turned off."
+      },
+      "detachedHint": "The current credential was for another destination and is removed.",
+      "unroutableHint": "Requests to this model will fail until you turn a destination back on.",
+      "changes": "What changes",
+      "changesHint": "Providers, deployments, models and MCP servers.",
+      "notRestored": "What stays different",
+      "notRestoredHint": "Access and a few other things do not go back: an access that was closed stays closed. If the fault is here, fix it by hand. − is the value that stays, + the one of version {{version}}.",
+      "stays": "stays",
+      "inVersion": "in version {{version}}",
+      "keys": "Keys changed since then",
+      "keysHint": "Going back does not touch the keys. These changed after version {{version}}: the details are in the audit log.",
+      "keyVersion": "last changed in version {{version}}",
+      "keysMore_one": "and one more",
+      "keysMore_other": "and {{count}} more",
+      "confirm": "Confirm",
+      "reasonLabel": "Reason",
+      "reasonHint": "It stays in the history of the versions and in the audit log.",
+      "read_one": "I have seen that a protection changes",
+      "read_other": "I have seen that {{count}} protections change",
+      "submit": "Go back to version {{version}}",
+      "only": {
+        "created": "was in version {{version}}, is not here now",
+        "deleted": "was not in version {{version}}"
+      }
     }
   }
 }

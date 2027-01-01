@@ -6,6 +6,7 @@ use serde_json::{Value, json};
 use sqlx::PgConnection;
 
 use crate::auth::{Principal, RequestMeta};
+use crate::config_document;
 use crate::crypto::new_id;
 use crate::error::ApiResult;
 
@@ -136,9 +137,10 @@ impl Change {
     }
 }
 
-/// Records a configuration change of an organization: next version, its summary and the
-/// audit event. Returns the new version, for the `x-gateway-config-version` header.
-/// Locks the organization row, so concurrent writes get consecutive versions.
+/// Records a configuration change of an organization, after its writes: next version, its
+/// summary and content, and the audit event. Returns the new version, for the
+/// `x-gateway-config-version` header. Locks the organization row, so concurrent writes get
+/// consecutive versions.
 pub async fn config_change(
     conn: &mut PgConnection,
     who: &Principal,
@@ -157,6 +159,25 @@ pub async fn config_change_as(
     change: Change,
     e: Event<'_>,
 ) -> ApiResult<i64> {
+    let changes = json!([{
+        "action": change.as_str(),
+        "resource_type": e.resource_type,
+        "resource_id": e.resource_id,
+    }]);
+    config_version(conn, actor, who, reason, &changes, None, e).await
+}
+
+/// The next version of an organization, with the summary of all its changes and, for a
+/// rollback, the version it comes from.
+pub async fn config_version(
+    conn: &mut PgConnection,
+    actor: &Value,
+    who: Option<&Principal>,
+    reason: Option<&str>,
+    changes: &Value,
+    rolled_back_from: Option<i64>,
+    e: Event<'_>,
+) -> ApiResult<i64> {
     let org = e
         .organization_id
         .expect("a configuration change belongs to an organization");
@@ -167,22 +188,20 @@ pub async fn config_change_as(
     .bind(org)
     .fetch_one(&mut *conn)
     .await?;
-    let changes = json!([{
-        "action": change.as_str(),
-        "resource_type": e.resource_type,
-        "resource_id": e.resource_id,
-    }]);
     sqlx::query(
-        "INSERT INTO config_versions (organization_id, version, author, reason, changes)
-         VALUES ($1, $2, $3, $4, $5)",
+        "INSERT INTO config_versions (organization_id, version, author, reason, changes,
+            rolled_back_from)
+         VALUES ($1, $2, $3, $4, $5, $6)",
     )
     .bind(org)
     .bind(after)
     .bind(actor)
     .bind(reason)
     .bind(changes)
+    .bind(rolled_back_from)
     .execute(&mut *conn)
     .await?;
+    config_document::save(&mut *conn, org, after).await?;
     let e = Event {
         version_before: Some(after - 1),
         version_after: Some(after),

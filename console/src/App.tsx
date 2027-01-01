@@ -35,6 +35,9 @@ const ObservabilityPage = lazy(() => import('@/pages/observability-page').then((
 const UsagePage = lazy(() => import('@/pages/usage-page').then((m) => ({ default: m.UsagePage })))
 const SettingsPage = lazy(() => import('@/pages/settings-page').then((m) => ({ default: m.SettingsPage })))
 
+const VersionsPage = lazy(() => import('@/pages/versions/versions-page').then((m) => ({ default: m.VersionsPage })))
+const RollbackPage = lazy(() => import('@/pages/versions/rollback-page').then((m) => ({ default: m.RollbackPage })))
+
 const queryClient = makeQueryClient()
 
 /** Routes of the console; exported for tests. */
@@ -61,6 +64,8 @@ export function AppRoutes() {
             <Route path="organizations" element={<OrganizationsPage />} />
             <Route path="access" element={<AccessPage />} />
             <Route path="policies" element={<PoliciesPage />} />
+            <Route path="versions" element={<VersionsPage />} />
+            <Route path="versions/:version/rollback" element={<RollbackPage />} />
             <Route path="audit" element={<AuditPage />} />
             <Route path="settings" element={<SettingsPage />} />
             <Route path="account" element={<AccountPage />} />

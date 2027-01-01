@@ -111,6 +111,6 @@ lgw api GET "/usage?organization_id=$(cat ~/lgw-guida/org)&from=$(date -u +%Y-%m
 
 Il gateway è pronto. Per una CLI di coding: [cli.md](cli.md). Le altre pagine si aprono
 quando servono: [accesso.md](accesso.md),
-[listini-e-budget.md](listini-e-budget.md), [guardrail.md](guardrail.md), [mcp.md](mcp.md),
-[aggiornamento.md](aggiornamento.md),
+[listini-e-budget.md](listini-e-budget.md), [guardrail.md](guardrail.md),
+[versioni.md](versioni.md), [mcp.md](mcp.md), [aggiornamento.md](aggiornamento.md),
 [backup-e-ripristino.md](backup-e-ripristino.md).

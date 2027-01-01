@@ -1,0 +1,1134 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/MichelePolo/LLMEnterpriseGateway/spec/schemas/configuration/0.1/configuration.schema.json",
+  "title": "Documento di configurazione di un'organizzazione v0.1",
+  "description": "La configurazione di un'organizzazione a una versione, senza segreti, chiavi e membri (ADR-0066). Ogni versione conserva il suo; l'esportazione gli aggiunge source_version ed exported_at. Risorse per identificativo, così una risorsa in più non sposta le altre nel confronto. Specifica: docs/spec/configuration.md#documento-di-una-versione.",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "organization",
+    "resources"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "pattern": "^0\\.1\\.[0-9]+$"
+    },
+    "source_version": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Solo nell'esportazione."
+    },
+    "exported_at": {
+      "$ref": "#/$defs/Timestamp",
+      "description": "Solo nell'esportazione."
+    },
+    "organization": {
+      "$ref": "#/$defs/Organization"
+    },
+    "resources": {
+      "type": "object",
+      "required": [
+        "projects",
+        "providers",
+        "deployments",
+        "models",
+        "policies",
+        "limits",
+        "logging_policies",
+        "guardrails",
+        "price_lists",
+        "identity_providers",
+        "mcp_servers"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "projects": {
+          "description": "Progetti.",
+          "type": "object",
+          "propertyNames": {
+            "pattern": "^(prj)_[A-Za-z0-9]+$"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/Project"
+          }
+        },
+        "providers": {
+          "description": "Provider.",
+          "type": "object",
+          "propertyNames": {
+            "pattern": "^(prv)_[A-Za-z0-9]+$"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/Provider"
+          }
+        },
+        "deployments": {
+          "description": "Deployment.",
+          "type": "object",
+          "propertyNames": {
+            "pattern": "^(dep)_[A-Za-z0-9]+$"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/Deployment"
+          }
+        },
+        "models": {
+          "description": "Modelli logici e rotte.",
+          "type": "object",
+          "propertyNames": {
+            "pattern": "^(mdl)_[A-Za-z0-9]+$"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/Model"
+          }
+        },
+        "policies": {
+          "description": "Policy di accesso.",
+          "type": "object",
+          "propertyNames": {
+            "pattern": "^(pol)_[A-Za-z0-9]+$"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/Policy"
+          }
+        },
+        "limits": {
+          "description": "Limiti, per organizzazione o progetto.",
+          "type": "object",
+          "propertyNames": {
+            "pattern": "^(org|prj)_[A-Za-z0-9]+$"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/Limits"
+          }
+        },
+        "logging_policies": {
+          "description": "Politiche di logging, per organizzazione o progetto.",
+          "type": "object",
+          "propertyNames": {
+            "pattern": "^(org|prj)_[A-Za-z0-9]+$"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/LoggingPolicy"
+          }
+        },
+        "guardrails": {
+          "description": "Guardrail, per organizzazione o progetto.",
+          "type": "object",
+          "propertyNames": {
+            "pattern": "^(org|prj)_[A-Za-z0-9]+$"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/Guardrails"
+          }
+        },
+        "price_lists": {
+          "description": "Listini.",
+          "type": "object",
+          "propertyNames": {
+            "pattern": "^(prl)_[A-Za-z0-9]+$"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/PriceList"
+          }
+        },
+        "identity_providers": {
+          "description": "Identity provider.",
+          "type": "object",
+          "propertyNames": {
+            "pattern": "^(idp)_[A-Za-z0-9]+$"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/IdentityProvider"
+          }
+        },
+        "mcp_servers": {
+          "description": "Server MCP.",
+          "type": "object",
+          "propertyNames": {
+            "pattern": "^(mcp)_[A-Za-z0-9]+$"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/McpServer"
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "Id": {
+      "type": "string",
+      "pattern": "^[a-z]+_[A-Za-z0-9]+$"
+    },
+    "Timestamp": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "Organization": {
+      "type": "object",
+      "required": [
+        "id",
+        "name",
+        "slug",
+        "status",
+        "allowed_email_domains",
+        "settings"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "name": {
+          "type": "string"
+        },
+        "slug": {
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "active",
+            "disabled"
+          ]
+        },
+        "allowed_email_domains": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "settings": {
+          "type": "object",
+          "required": [
+            "members_can_create_keys",
+            "disclose_deployment_header",
+            "chat_enabled",
+            "currency"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "members_can_create_keys": {
+              "type": "boolean"
+            },
+            "disclose_deployment_header": {
+              "type": "boolean"
+            },
+            "chat_enabled": {
+              "type": "boolean"
+            },
+            "currency": {
+              "type": "string",
+              "pattern": "^[A-Z]{3}$"
+            }
+          }
+        }
+      }
+    },
+    "Project": {
+      "type": "object",
+      "required": [
+        "name",
+        "slug",
+        "status"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "slug": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "active",
+            "archived"
+          ]
+        }
+      }
+    },
+    "Provider": {
+      "type": "object",
+      "required": [
+        "name",
+        "family",
+        "on_premises",
+        "has_credential",
+        "extra_headers",
+        "timeouts",
+        "enabled"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "family": {
+          "enum": [
+            "anthropic",
+            "openai",
+            "xai",
+            "google",
+            "openai_compatible",
+            "ollama",
+            "vllm",
+            "lmstudio"
+          ]
+        },
+        "base_url": {
+          "type": "string",
+          "description": "Assente: l'indirizzo del fornitore."
+        },
+        "on_premises": {
+          "type": "boolean"
+        },
+        "has_credential": {
+          "type": "boolean",
+          "description": "Se il provider aveva una credenziale. Il valore non c'è mai."
+        },
+        "extra_headers": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "Header statici, che non sono segreti (admin.yaml)."
+        },
+        "default_context_window": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "timeouts": {
+          "type": "object",
+          "required": [
+            "connect_ms",
+            "first_byte_ms",
+            "stream_idle_ms",
+            "total_ms"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "connect_ms": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "first_byte_ms": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "stream_idle_ms": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "total_ms": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        },
+        "enabled": {
+          "type": "boolean"
+        }
+      }
+    },
+    "Deployment": {
+      "type": "object",
+      "required": [
+        "provider_id",
+        "name",
+        "upstream_model",
+        "capabilities",
+        "remote_execution",
+        "enabled"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "provider_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "name": {
+          "type": "string"
+        },
+        "upstream_model": {
+          "type": "string"
+        },
+        "capabilities": {
+          "description": "Solo i valori impostati dall'admin, non quelli di partenza né quelli osservati.",
+          "type": "object",
+          "required": [],
+          "additionalProperties": false,
+          "properties": {
+            "chat": {
+              "type": "boolean"
+            },
+            "embeddings": {
+              "type": "boolean"
+            },
+            "tools": {
+              "type": "boolean"
+            },
+            "streaming_tools": {
+              "type": "boolean"
+            },
+            "parallel_tool_calls": {
+              "type": "boolean"
+            },
+            "vision": {
+              "type": "boolean"
+            },
+            "documents": {
+              "type": "boolean"
+            },
+            "reasoning": {
+              "type": "boolean"
+            },
+            "opaque_reasoning": {
+              "type": "boolean"
+            },
+            "prompt_caching": {
+              "type": "boolean"
+            },
+            "structured_output": {
+              "type": "boolean"
+            },
+            "logprobs": {
+              "type": "boolean"
+            },
+            "supports_n": {
+              "type": "boolean"
+            },
+            "supports_freeform_tools": {
+              "type": "boolean"
+            },
+            "hosted_tools": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "context_window": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "max_context_window": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "max_output_tokens": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        },
+        "remote_execution": {
+          "type": "boolean"
+        },
+        "enabled": {
+          "type": "boolean"
+        }
+      }
+    },
+    "Model": {
+      "type": "object",
+      "required": [
+        "name",
+        "route",
+        "allow_multiple_choices",
+        "max_n",
+        "freeform_fallback",
+        "project_ids",
+        "enabled"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "display_name": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "route": {
+          "type": "object",
+          "required": [
+            "strategy",
+            "targets",
+            "fallback_on",
+            "max_attempts"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "strategy": {
+              "type": "string"
+            },
+            "targets": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "deployment_id",
+                  "priority",
+                  "weight"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "deployment_id": {
+                    "$ref": "#/$defs/Id"
+                  },
+                  "priority": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "weight": {
+                    "type": "integer",
+                    "minimum": 0
+                  }
+                }
+              },
+              "minItems": 1
+            },
+            "fallback_on": {
+              "type": "array",
+              "items": {
+                "enum": [
+                  "connect_error",
+                  "timeout",
+                  "rate_limited",
+                  "overloaded",
+                  "server_error"
+                ]
+              }
+            },
+            "max_attempts": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        },
+        "allow_multiple_choices": {
+          "type": "boolean"
+        },
+        "max_n": {
+          "type": "integer",
+          "minimum": 2
+        },
+        "freeform_fallback": {
+          "enum": [
+            "translate",
+            "reject"
+          ]
+        },
+        "project_ids": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Id"
+          }
+        },
+        "enabled": {
+          "type": "boolean"
+        }
+      }
+    },
+    "Policy": {
+      "type": "object",
+      "required": [
+        "name",
+        "language",
+        "source",
+        "enabled"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "language": {
+          "const": "cedar"
+        },
+        "source": {
+          "type": "string"
+        },
+        "enabled": {
+          "type": "boolean"
+        }
+      }
+    },
+    "Limits": {
+      "description": "Limiti di un livello. Un livello senza limiti non compare.",
+      "type": "object",
+      "required": [
+        "level",
+        "rate_limits"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "level": {
+          "enum": [
+            "organization",
+            "project"
+          ]
+        },
+        "budget": {
+          "type": "object",
+          "required": [
+            "amount",
+            "period",
+            "on_exhausted",
+            "alert_thresholds"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "amount": {
+              "type": "string",
+              "pattern": "^[0-9]+(\\.[0-9]{1,10})?$",
+              "description": "Nella valuta dell'organizzazione (organization.settings.currency)."
+            },
+            "period": {
+              "enum": [
+                "day",
+                "week",
+                "month"
+              ]
+            },
+            "on_exhausted": {
+              "enum": [
+                "block",
+                "alert_only"
+              ]
+            },
+            "alert_thresholds": {
+              "type": "array",
+              "items": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100
+              }
+            }
+          }
+        },
+        "rate_limits": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "metric",
+              "limit",
+              "window_seconds"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "metric": {
+                "enum": [
+                  "requests",
+                  "input_tokens",
+                  "output_tokens",
+                  "total_tokens",
+                  "concurrent_requests",
+                  "mcp_calls"
+                ]
+              },
+              "limit": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "window_seconds": {
+                "type": "integer",
+                "minimum": 1
+              }
+            }
+          }
+        }
+      }
+    },
+    "LoggingPolicy": {
+      "description": "Politica di logging di un livello: solo i parametri che imposta.",
+      "type": "object",
+      "required": [
+        "level"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "level": {
+          "enum": [
+            "organization",
+            "project"
+          ]
+        },
+        "mode": {
+          "enum": [
+            "full",
+            "sampled",
+            "metadata_only"
+          ]
+        },
+        "sample_percent": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "retention_days": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "redaction": {
+          "type": "boolean"
+        },
+        "locked": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "mode",
+              "sample_percent",
+              "retention_days",
+              "redaction"
+            ]
+          }
+        }
+      }
+    },
+    "Guardrails": {
+      "type": "object",
+      "required": [
+        "level",
+        "rules"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "level": {
+          "enum": [
+            "organization",
+            "project"
+          ]
+        },
+        "rules": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/GuardrailRule"
+          },
+          "minItems": 1
+        }
+      }
+    },
+    "GuardrailRule": {
+      "description": "Una regola sul contenuto (ADR-0063, docs/spec/guardrails.md): cerca qualcosa nella richiesta o nella risposta e, se lo trova, segnala, tiene la richiesta in casa o blocca. Non modifica mai il testo.",
+      "type": "object",
+      "required": [
+        "name",
+        "check",
+        "on",
+        "action"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9-]{0,47}$",
+          "description": "Unico nel suo livello. Compare in errori, ricevute ed eventi: non deve contenere dati riservati."
+        },
+        "check": {
+          "$ref": "#/$defs/GuardrailCheck"
+        },
+        "on": {
+          "description": "Dove cerca.",
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "request",
+              "response"
+            ]
+          }
+        },
+        "action": {
+          "description": "flag: prosegue e lo scrive. local: solo destinazioni ospitate in casa, come il vincolo local (ADR-0054). block: errore 400 guardrail_blocked, o stream interrotto.",
+          "enum": [
+            "flag",
+            "local",
+            "block"
+          ]
+        }
+      },
+      "if": {
+        "properties": {
+          "action": {
+            "const": "local"
+          }
+        },
+        "required": [
+          "action"
+        ]
+      },
+      "then": {
+        "properties": {
+          "on": {
+            "const": [
+              "request"
+            ]
+          }
+        }
+      }
+    },
+    "GuardrailCheck": {
+      "description": "Che cosa cerca la regola.",
+      "oneOf": [
+        {
+          "type": "object",
+          "required": [
+            "type",
+            "detectors"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "detectors"
+            },
+            "detectors": {
+              "description": "Riconoscitori predefiniti.",
+              "type": "array",
+              "minItems": 1,
+              "uniqueItems": true,
+              "items": {
+                "enum": [
+                  "secret",
+                  "email",
+                  "iban",
+                  "card",
+                  "phone"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "type",
+            "pattern"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "pattern"
+            },
+            "pattern": {
+              "description": "Espressione regolare nella sintassi della crate regex di Rust: tempo lineare, niente backreference né lookaround. Il piano di controllo la rifiuta se trova anche il testo vuoto.",
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 512
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "type",
+            "allow"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "tools"
+            },
+            "allow": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 64,
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128,
+                "pattern": "^[^*\\s]*\\*?$"
+              },
+              "description": "Gli unici strumenti ammessi. Un nome può finire con *."
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "type",
+            "deny"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "tools"
+            },
+            "deny": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 64,
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128,
+                "pattern": "^[^*\\s]*\\*?$"
+              },
+              "description": "Strumenti vietati. Un nome può finire con *."
+            }
+          }
+        }
+      ]
+    },
+    "PriceList": {
+      "type": "object",
+      "required": [
+        "name",
+        "effective_from",
+        "currency",
+        "entries"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "effective_from": {
+          "$ref": "#/$defs/Timestamp"
+        },
+        "currency": {
+          "type": "string",
+          "pattern": "^[A-Z]{3}$"
+        },
+        "entries": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "deployment_id",
+              "currency"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "deployment_id": {
+                "$ref": "#/$defs/Id"
+              },
+              "currency": {
+                "type": "string",
+                "pattern": "^[A-Z]{3}$"
+              },
+              "input_per_mtok": {
+                "type": "string",
+                "pattern": "^[0-9]+(\\.[0-9]{1,10})?$"
+              },
+              "cached_input_per_mtok": {
+                "type": "string",
+                "pattern": "^[0-9]+(\\.[0-9]{1,10})?$"
+              },
+              "cache_write_per_mtok": {
+                "type": "string",
+                "pattern": "^[0-9]+(\\.[0-9]{1,10})?$"
+              },
+              "output_per_mtok": {
+                "type": "string",
+                "pattern": "^[0-9]+(\\.[0-9]{1,10})?$"
+              },
+              "per_request": {
+                "type": "string",
+                "pattern": "^[0-9]+(\\.[0-9]{1,10})?$"
+              }
+            }
+          }
+        }
+      }
+    },
+    "IdentityProvider": {
+      "type": "object",
+      "required": [
+        "kind",
+        "display_name",
+        "issuer",
+        "client_id",
+        "has_credential",
+        "scopes",
+        "allowed_email_domains",
+        "group_role_mappings",
+        "enabled"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "enum": [
+            "google",
+            "oidc"
+          ]
+        },
+        "display_name": {
+          "type": "string"
+        },
+        "issuer": {
+          "type": "string"
+        },
+        "client_id": {
+          "type": "string"
+        },
+        "has_credential": {
+          "const": true
+        },
+        "scopes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "allowed_email_domains": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "group_role_mappings": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "claim",
+              "value"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "claim": {
+                "type": "string"
+              },
+              "value": {
+                "type": "string"
+              },
+              "roles": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "projects": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "project_id",
+                    "role"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "project_id": {
+                      "$ref": "#/$defs/Id"
+                    },
+                    "role": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "enabled": {
+          "type": "boolean"
+        }
+      }
+    },
+    "McpServer": {
+      "type": "object",
+      "required": [
+        "name",
+        "url",
+        "on_premises",
+        "has_credential",
+        "all_projects",
+        "project_ids",
+        "elicitation",
+        "timeout_ms",
+        "enabled",
+        "approved"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        },
+        "credential_header": {
+          "type": "string"
+        },
+        "on_premises": {
+          "type": "boolean"
+        },
+        "has_credential": {
+          "type": "boolean"
+        },
+        "all_projects": {
+          "type": "boolean"
+        },
+        "project_ids": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Id"
+          }
+        },
+        "elicitation": {
+          "type": "boolean"
+        },
+        "timeout_ms": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "approved": {
+          "description": "Digest delle definizioni approvate, per tipo e chiave, e delle istruzioni. Le definizioni restano nel catalogo.",
+          "type": "object",
+          "required": [],
+          "additionalProperties": false,
+          "properties": {
+            "tool": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string",
+                "pattern": "^sha256:[0-9a-f]{64}$"
+              }
+            },
+            "resource": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string",
+                "pattern": "^sha256:[0-9a-f]{64}$"
+              }
+            },
+            "resource_template": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string",
+                "pattern": "^sha256:[0-9a-f]{64}$"
+              }
+            },
+            "prompt": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string",
+                "pattern": "^sha256:[0-9a-f]{64}$"
+              }
+            },
+            "instructions": {
+              "type": "string",
+              "pattern": "^sha256:[0-9a-f]{64}$"
+            }
+          }
+        }
+      }
+    }
+  }
+}

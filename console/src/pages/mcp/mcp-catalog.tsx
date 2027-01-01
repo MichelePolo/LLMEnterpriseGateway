@@ -7,17 +7,17 @@ import { toast } from 'sonner'
 import { adminApi, call, type Schemas } from '@/api/client'
 import { keys, type McpCatalog, type McpElement } from '@/api/queries'
 import { ConfirmDialog } from '@/components/app/confirm-dialog'
+import { DiffText } from '@/components/app/diff-text'
 import { EmptyState } from '@/components/app/empty-state'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Label } from '@/components/ui/label'
 import { NativeSelect } from '@/components/ui/native-select'
-import { definitionText, hasHidden, lineDiff, visible, type DiffLine } from '@/lib/definition'
+import { definitionText, hasHidden, visible } from '@/lib/definition'
 import { useFormat } from '@/lib/format'
 import { useProblemMessage } from '@/lib/problems'
 import { useSaveFeedback } from '@/lib/save-feedback'
-import { cn } from '@/lib/utils'
 
 import { StateBadge } from './mcp-badges'
 
@@ -296,13 +296,6 @@ function Actions({
   )
 }
 
-const DIFF_STYLE: Record<DiffLine['type'], string> = {
-  same: '',
-  added: 'bg-success-subtle text-success-subtle-foreground',
-  removed: 'bg-destructive-subtle text-destructive-subtle-foreground',
-}
-const DIFF_SIGN: Record<DiffLine['type'], string> = { same: ' ', added: '+', removed: '−' }
-
 /** The whole definition, or what changed since the approved one. */
 function Definition({
   declared,
@@ -335,15 +328,15 @@ function Definition({
           {changed ? t('mcp.catalog.difference') : t('mcp.catalog.definition')}
         </summary>
         <pre className="bg-muted mt-2 max-h-96 overflow-auto rounded-md p-3 font-mono text-xs whitespace-pre-wrap wrap-anywhere">
-          {changed
-            ? lineDiff(definitionText(approved), text).map((l, i) => (
-                <span key={i} className={cn('block', DIFF_STYLE[l.type])}>
-                  {l.type !== 'same' && <span className="sr-only">{t(`mcp.catalog.${l.type}`)}: </span>}
-                  <span aria-hidden>{DIFF_SIGN[l.type]} </span>
-                  {visible(l.text)}
-                </span>
-              ))
-            : visible(text)}
+          {changed ? (
+            <DiffText
+              before={definitionText(approved)}
+              after={text}
+              labels={{ added: t('mcp.catalog.added'), removed: t('mcp.catalog.removed') }}
+            />
+          ) : (
+            visible(text)
+          )}
         </pre>
       </details>
     </>
