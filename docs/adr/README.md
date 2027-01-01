@@ -82,3 +82,4 @@ discussione.
 | [0063](0063-guardrail-sul-contenuto.md) | Guardrail sul contenuto: segnala, tieni in casa, blocca | Accettato |
 | [0064](0064-gateway-mcp.md) | Gateway MCP: server registrati, catalogo approvato | Accettato |
 | [0065](0065-una-famiglia-di-lanciatori-con-i-modelli-del-gateway.md) | Una sola famiglia di lanciatori, con i modelli del gateway nel menu | Accettato |
+| [0066](0066-versioni-confronto-e-rollback.md) | Versioni della configurazione: contenuto, confronto e rollback | Accettato |
