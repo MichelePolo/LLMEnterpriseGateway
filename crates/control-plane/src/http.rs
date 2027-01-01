@@ -75,12 +75,17 @@ pub fn no_content(config_version: Option<i64>) -> Response {
     res
 }
 
-/// Optional `x-gateway-change-reason`.
+/// Optional `x-gateway-change-reason`, UTF-8 text: characters that would show something
+/// other than what is written are left out.
 pub fn change_reason(headers: &HeaderMap) -> Option<String> {
-    headers
-        .get("x-gateway-change-reason")
-        .and_then(|v| v.to_str().ok())
-        .map(|v| v.chars().take(500).collect())
+    let value = headers.get("x-gateway-change-reason")?;
+    let text = String::from_utf8_lossy(value.as_bytes());
+    let reason: String = text
+        .chars()
+        .filter(|c| !hidden_char(*c))
+        .take(500)
+        .collect();
+    (!reason.is_empty()).then_some(reason)
 }
 
 /// A character a name cannot hold: a control character (Unicode category Cc), or a
@@ -243,6 +248,30 @@ mod tests {
         assert_eq!(check_if_match(&h, 3).unwrap_err().status, 412);
         h.insert(header::IF_MATCH, HeaderValue::from_static("\"3\""));
         assert!(check_if_match(&h, 3).is_ok());
+    }
+
+    #[test]
+    fn a_reason_is_utf8_text() {
+        let reason = |v: &[u8]| {
+            let mut h = HeaderMap::new();
+            h.insert(
+                "x-gateway-change-reason",
+                HeaderValue::from_bytes(v).unwrap(),
+            );
+            change_reason(&h)
+        };
+        assert_eq!(
+            reason("la rotta era già rotta".as_bytes()).as_deref(),
+            Some("la rotta era già rotta")
+        );
+        assert_eq!(reason("a\u{202E}b".as_bytes()).as_deref(), Some("ab"));
+        assert_eq!(reason(b"\xe8 latin1").as_deref(), Some("\u{FFFD} latin1"));
+        assert_eq!(
+            reason("è".repeat(600).as_bytes()).unwrap().chars().count(),
+            500
+        );
+        assert_eq!(reason(b""), None);
+        assert_eq!(change_reason(&HeaderMap::new()), None);
     }
 
     #[test]

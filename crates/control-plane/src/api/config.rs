@@ -11,6 +11,7 @@ use sqlx::postgres::PgRow;
 use time::OffsetDateTime;
 
 use crate::auth::{Credential, OrgRole, Principal};
+use crate::config_document::{self, ResourceChange};
 use crate::error::{ApiError, ApiResult};
 use crate::http::{PageParams, page, parse_ts, ts, ts_opt};
 use crate::state::AppState;
@@ -22,7 +23,8 @@ fn version_json(r: &PgRow) -> ApiResult<Value> {
         "created_at": ts(r.try_get("created_at")?),
         "author": r.try_get::<Value, _>("author")?,
         "reason": r.try_get::<Option<String>, _>("reason")?,
-        "rolled_back_from": null,
+        "rolled_back_from": r.try_get::<Option<i64>, _>("rolled_back_from")?,
+        "has_content": r.try_get::<Option<String>, _>("document_digest")?.is_some(),
         "changes": r.try_get::<Value, _>("changes")?,
     }))
 }
@@ -74,6 +76,61 @@ pub async fn get_version(
             .await?
             .ok_or_else(ApiError::not_found)?;
     Ok(Json(version_json(&row)?))
+}
+
+#[derive(Deserialize)]
+pub struct DiffQuery {
+    against: i64,
+}
+
+/// What turns version `against` into `version` (ADR-0066).
+pub async fn diff(
+    State(state): State<Arc<AppState>>,
+    who: Principal,
+    Path((org_id, version)): Path<(String, i64)>,
+    Query(q): Query<DiffQuery>,
+) -> ApiResult<Json<Value>> {
+    who.require_org(&state, &org_id, OrgRole::Admin).await?;
+    let mut conn = state.pool.acquire().await?;
+    let before = config_document::load(&mut conn, &org_id, q.against).await?;
+    let after = config_document::load(&mut conn, &org_id, version).await?;
+    let changes = config_document::diff(&before, &after);
+    let told: Vec<Value> = changes.iter().map(ResourceChange::to_json).collect();
+    Ok(Json(json!({
+        "from_version": q.against,
+        "to_version": version,
+        "patch": config_document::json_patch(&changes),
+        "changes": told,
+    })))
+}
+
+#[derive(Deserialize)]
+pub struct ExportQuery {
+    version: Option<i64>,
+}
+
+/// The document of a version, the current one by default: no secrets, no keys.
+pub async fn export(
+    State(state): State<Arc<AppState>>,
+    who: Principal,
+    Path(org_id): Path<String>,
+    Query(q): Query<ExportQuery>,
+) -> ApiResult<Json<Value>> {
+    who.require_org(&state, &org_id, OrgRole::Admin).await?;
+    let mut conn = state.pool.acquire().await?;
+    let version = match q.version {
+        Some(v) => v,
+        None => {
+            sqlx::query_scalar("SELECT config_version FROM organizations WHERE id = $1")
+                .bind(&org_id)
+                .fetch_one(&mut *conn)
+                .await?
+        }
+    };
+    let mut doc = config_document::load(&mut conn, &org_id, version).await?;
+    doc["source_version"] = json!(version);
+    doc["exported_at"] = json!(ts(OffsetDateTime::now_utc()));
+    Ok(Json(doc))
 }
 
 #[derive(Deserialize)]

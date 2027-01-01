@@ -116,27 +116,27 @@ impl Timeouts {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct ProviderInput {
-    name: String,
-    family: String,
+pub(super) struct ProviderInput {
+    pub(super) name: String,
+    pub(super) family: String,
     #[serde(default)]
-    base_url: Option<String>,
+    pub(super) base_url: Option<String>,
     #[serde(default)]
     on_premises: Option<bool>,
     #[serde(default)]
     credential: Option<String>,
     #[serde(default)]
-    extra_headers: BTreeMap<String, String>,
+    pub(super) extra_headers: BTreeMap<String, String>,
     #[serde(default)]
-    default_context_window: Option<u32>,
+    pub(super) default_context_window: Option<u32>,
     #[serde(default)]
-    timeouts: Timeouts,
+    pub(super) timeouts: Timeouts,
     #[serde(default = "yes")]
-    enabled: bool,
+    pub(super) enabled: bool,
 }
 
 impl ProviderInput {
-    fn validate(&self, family: &str) -> ApiResult<()> {
+    pub(super) fn validate(&self, family: &str) -> ApiResult<()> {
         validate_name(&self.name)?;
         self.timeouts.validate()?;
         match self.default_context_window {
@@ -156,7 +156,7 @@ impl ProviderInput {
     /// `on_premises` to store (ADR-0039): never for the vendor families, a choice the
     /// admin must make for `openai_compatible`, true by default for the other
     /// self-hosted families.
-    fn on_premises(&self, family: &str) -> ApiResult<bool> {
+    pub(super) fn on_premises(&self, family: &str) -> ApiResult<bool> {
         match (self_hosted(family), self.on_premises) {
             (false, Some(true)) => Err(ApiError::unprocessable(
                 "on_premises_not_allowed",
@@ -244,7 +244,7 @@ fn normalize_url(raw: &str) -> ApiResult<String> {
 }
 
 /// Checks family, URL and egress; returns the URL to store (`None` = vendor default).
-async fn destination(
+pub(super) async fn destination(
     state: &AppState,
     org_id: &str,
     family: &str,
@@ -892,19 +892,19 @@ impl Capabilities {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct DeploymentInput {
-    name: String,
-    upstream_model: String,
+pub(super) struct DeploymentInput {
+    pub(super) name: String,
+    pub(super) upstream_model: String,
     #[serde(default)]
-    capabilities: Capabilities,
+    pub(super) capabilities: Capabilities,
     #[serde(default)]
-    remote_execution: bool,
+    pub(super) remote_execution: bool,
     #[serde(default = "yes")]
-    enabled: bool,
+    pub(super) enabled: bool,
 }
 
 impl DeploymentInput {
-    fn validate(&self) -> ApiResult<()> {
+    pub(super) fn validate(&self) -> ApiResult<()> {
         validate_name(&self.name)?;
         if self.upstream_model.trim().is_empty() || self.upstream_model.len() > 200 {
             return Err(ApiError::validation(

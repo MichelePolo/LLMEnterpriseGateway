@@ -425,27 +425,14 @@ async fn get_scope(state: &AppState, scope: Scope) -> ApiResult<Response> {
     Ok(policy_response(&p, revision, None))
 }
 
-async fn put_scope(
-    state: &AppState,
-    who: &Principal,
-    headers: &HeaderMap,
-    scope: Scope,
-    body: Value,
-) -> ApiResult<Response> {
-    let mut tx = state.pool.begin().await?;
-    sqlx::query("SELECT 1 FROM organizations WHERE id = $1 FOR UPDATE")
-        .bind(&scope.org)
-        .execute(&mut *tx)
-        .await?;
-    let (_, revision) = load(&mut tx, scope.level, &scope.id).await?;
-    check_if_match(headers, revision)?;
-    let policy = check(&mut tx, &scope, body).await?;
-    let (project_id, key_id) = match scope.level {
-        LimitLevel::Organization => (None, None),
-        LimitLevel::Project => (Some(scope.id.clone()), None),
-        LimitLevel::Key => (scope.project.clone(), Some(scope.id.clone())),
-    };
-    let new_revision: i64 = sqlx::query_scalar(
+/// Writes the policy of a level, checked before, and returns its new revision.
+pub(crate) async fn store(
+    conn: &mut PgConnection,
+    scope: &Scope,
+    policy: &Policy,
+) -> ApiResult<i64> {
+    let (project_id, key_id) = scope.owners();
+    Ok(sqlx::query_scalar(
         "INSERT INTO logging_policies (level, target_id, organization_id, project_id, api_key_id,
                                        policy)
          VALUES ($1, $2, $3, $4, $5, $6)
@@ -459,8 +446,26 @@ async fn put_scope(
     .bind(project_id.as_deref())
     .bind(key_id.as_deref())
     .bind(json!(policy))
-    .fetch_one(&mut *tx)
-    .await?;
+    .fetch_one(conn)
+    .await?)
+}
+
+async fn put_scope(
+    state: &AppState,
+    who: &Principal,
+    headers: &HeaderMap,
+    scope: Scope,
+    body: Value,
+) -> ApiResult<Response> {
+    let mut tx = state.pool.begin().await?;
+    sqlx::query("SELECT 1 FROM organizations WHERE id = $1 FOR UPDATE")
+        .bind(&scope.org)
+        .execute(&mut *tx)
+        .await?;
+    let (before, revision) = load(&mut tx, scope.level, &scope.id).await?;
+    check_if_match(headers, revision)?;
+    let policy = check(&mut tx, &scope, body).await?;
+    let new_revision = store(&mut tx, &scope, &policy).await?;
     let reason = change_reason(headers);
     let mut event = Event::new("logging_policy.updated", "logging_policy")
         .resource(&scope.id)
@@ -468,6 +473,10 @@ async fn put_scope(
         .reason(reason.as_deref());
     if let Some(p) = &scope.project {
         event = event.project(p);
+    }
+    let details = scope.key_details(&json!(before), &json!(policy));
+    if let Some(details) = &details {
+        event = event.details(details);
     }
     let change = if policy.is_empty() {
         Change::Deleted

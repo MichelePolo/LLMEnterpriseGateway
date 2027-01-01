@@ -121,7 +121,8 @@ impl From<sqlx::Error> for ApiError {
                 Some("23503") => {
                     return Self::conflict("in_use", "The resource is still referenced.");
                 }
-                Some("40001") => {
+                // Serialization failure, or a deadlock the database resolved by refusing one.
+                Some("40001" | "40P01") => {
                     return Self::conflict("concurrent_change", "Concurrent change; retry.");
                 }
                 _ => {}

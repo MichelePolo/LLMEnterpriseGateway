@@ -104,62 +104,56 @@ async fn get_scope(conn: &mut PgConnection, scope: Scope) -> ApiResult<Response>
     response(conn, &scope, &rules, revision, None).await
 }
 
-/// Patterns of the organization on the levels other than this one. The rules of a revoked key
-/// do not reach the nodes.
-async fn patterns_elsewhere(conn: &mut PgConnection, scope: &Scope) -> ApiResult<BTreeSet<String>> {
+/// The rules of a level as a request writes them, checked.
+pub(crate) fn check(level: LimitLevel, body: Value) -> ApiResult<Vec<Rule>> {
+    let Input { rules } = parse_body(body)?;
+    Level::compile(level.into(), &rules, &mut Patterns::default()).map_err(|e| refused(&e))?;
+    Ok(rules)
+}
+
+/// Patterns of the organization on all its levels, or on those other than `except`. The
+/// rules of a revoked key do not reach the nodes.
+pub(crate) async fn patterns(
+    conn: &mut PgConnection,
+    org_id: &str,
+    except: Option<&Scope>,
+) -> ApiResult<BTreeSet<String>> {
     let found: Vec<String> = sqlx::query_scalar(
         "SELECT DISTINCT r #>> '{check,pattern}' FROM guardrail_sets g
          LEFT JOIN api_keys k ON k.id = g.api_key_id
          CROSS JOIN LATERAL jsonb_array_elements(g.rules) r
-         WHERE g.organization_id = $1 AND NOT (g.level = $2 AND g.target_id = $3)
+         WHERE g.organization_id = $1 AND ROW(g.level, g.target_id) IS DISTINCT FROM ROW($2, $3)
            AND (g.level <> 'key' OR k.status <> 'revoked')
            AND r #>> '{check,type}' = 'pattern'",
     )
-    .bind(&scope.org)
-    .bind(level_str(scope.level))
-    .bind(&scope.id)
+    .bind(org_id)
+    .bind(except.map(|s| level_str(s.level)))
+    .bind(except.map(|s| s.id.as_str()))
     .fetch_all(conn)
     .await?;
     Ok(found.into_iter().collect())
 }
 
-async fn put_scope(
-    state: &AppState,
-    who: &Principal,
-    headers: &HeaderMap,
-    scope: Scope,
-    body: Value,
-) -> ApiResult<Response> {
-    let Input { rules } = parse_body(body)?;
-    Level::compile(scope.level.into(), &rules, &mut Patterns::default())
-        .map_err(|e| refused(&e))?;
-    let mut tx = state.pool.begin().await?;
-    sqlx::query("SELECT 1 FROM organizations WHERE id = $1 FOR UPDATE")
-        .bind(&scope.org)
-        .execute(&mut *tx)
-        .await?;
-    let (_, revision) = load(&mut tx, scope.level, &scope.id).await?;
-    check_if_match(headers, revision)?;
-    let mut patterns = patterns_elsewhere(&mut tx, &scope).await?;
-    let before = patterns.len();
-    patterns.extend(rules.iter().filter_map(|r| match &r.check {
-        Check::Pattern { pattern } => Some(pattern.clone()),
-        _ => None,
-    }));
-    if patterns.len() > MAX_ORG_PATTERNS.max(before) {
-        let message = format!(
-            "an organization has at most {MAX_ORG_PATTERNS} different patterns over all its levels"
-        );
-        return Err(
-            ApiError::unprocessable("guardrail_invalid", message.clone()).field("/rules", message),
-        );
+/// Refuses more patterns than an organization may have, unless it already had that many
+/// (`before`).
+pub(crate) fn check_total(patterns: usize, before: usize) -> ApiResult<()> {
+    if patterns <= MAX_ORG_PATTERNS.max(before) {
+        return Ok(());
     }
-    let (project_id, key_id) = match scope.level {
-        LimitLevel::Organization => (None, None),
-        LimitLevel::Project => (Some(scope.id.clone()), None),
-        LimitLevel::Key => (scope.project.clone(), Some(scope.id.clone())),
-    };
-    let new_revision: i64 = sqlx::query_scalar(
+    let message = format!(
+        "an organization has at most {MAX_ORG_PATTERNS} different patterns over all its levels"
+    );
+    Err(ApiError::unprocessable("guardrail_invalid", message.clone()).field("/rules", message))
+}
+
+/// Writes the rules of a level, checked before, and returns its new revision.
+pub(crate) async fn store(
+    conn: &mut PgConnection,
+    scope: &Scope,
+    rules: &[Rule],
+) -> ApiResult<i64> {
+    let (project_id, key_id) = scope.owners();
+    Ok(sqlx::query_scalar(
         "INSERT INTO guardrail_sets (level, target_id, organization_id, project_id, api_key_id,
                                      rules)
          VALUES ($1, $2, $3, $4, $5, $6)
@@ -173,8 +167,33 @@ async fn put_scope(
     .bind(project_id.as_deref())
     .bind(key_id.as_deref())
     .bind(json!(rules))
-    .fetch_one(&mut *tx)
-    .await?;
+    .fetch_one(conn)
+    .await?)
+}
+
+async fn put_scope(
+    state: &AppState,
+    who: &Principal,
+    headers: &HeaderMap,
+    scope: Scope,
+    body: Value,
+) -> ApiResult<Response> {
+    let rules = check(scope.level, body)?;
+    let mut tx = state.pool.begin().await?;
+    sqlx::query("SELECT 1 FROM organizations WHERE id = $1 FOR UPDATE")
+        .bind(&scope.org)
+        .execute(&mut *tx)
+        .await?;
+    let (before, revision) = load(&mut tx, scope.level, &scope.id).await?;
+    check_if_match(headers, revision)?;
+    let mut patterns = patterns(&mut tx, &scope.org, Some(&scope)).await?;
+    let known = patterns.len();
+    patterns.extend(rules.iter().filter_map(|r| match &r.check {
+        Check::Pattern { pattern } => Some(pattern.clone()),
+        _ => None,
+    }));
+    check_total(patterns.len(), known)?;
+    let new_revision = store(&mut tx, &scope, &rules).await?;
     let reason = change_reason(headers);
     let mut event = Event::new("guardrails.updated", "guardrails")
         .resource(&scope.id)
@@ -182,6 +201,10 @@ async fn put_scope(
         .reason(reason.as_deref());
     if let Some(p) = &scope.project {
         event = event.project(p);
+    }
+    let details = scope.key_details(&json!({"rules": before}), &json!({"rules": rules}));
+    if let Some(details) = &details {
+        event = event.details(details);
     }
     let change = if rules.is_empty() {
         Change::Deleted

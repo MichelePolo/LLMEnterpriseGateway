@@ -30,6 +30,7 @@ pub mod pricing;
 pub mod providers;
 pub mod receipt_keys;
 pub mod receipts;
+pub mod rollback;
 pub mod setup;
 pub mod usage;
 
@@ -203,6 +204,15 @@ pub fn router() -> Router<Arc<AppState>> {
             &format!("{org}/config/versions/{{version}}"),
             get(config::get_version),
         )
+        .route(
+            &format!("{org}/config/versions/{{version}}/diff"),
+            get(config::diff),
+        )
+        .route(
+            &format!("{org}/config/versions/{{version}}/rollback"),
+            post(rollback::rollback),
+        )
+        .route(&format!("{org}/config/export"), get(config::export))
         .route(
             &format!("{org}/config/propagation"),
             get(config::propagation),

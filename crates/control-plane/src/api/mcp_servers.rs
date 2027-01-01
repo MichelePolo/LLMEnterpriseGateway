@@ -32,21 +32,21 @@ use super::installation::load_settings;
 use super::models::known_projects;
 use super::providers::{last_four, yes};
 
-const MAX_SERVERS: i64 = 50;
+pub(super) const MAX_SERVERS: i64 = 50;
 const MAX_PROJECTS: usize = 1000;
 const MAX_URL: usize = 2048;
 const TIMEOUT_MS: std::ops::RangeInclusive<i64> = 1_000..=600_000;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct ServerInput {
-    name: String,
-    url: String,
+pub(super) struct ServerInput {
+    pub(super) name: String,
+    pub(super) url: String,
     #[serde(default)]
     credential: Option<String>,
     #[serde(default)]
-    credential_header: Option<String>,
-    on_premises: bool,
+    pub(super) credential_header: Option<String>,
+    pub(super) on_premises: bool,
     #[serde(default)]
     all_projects: bool,
     #[serde(default)]
@@ -54,9 +54,9 @@ struct ServerInput {
     #[serde(default)]
     elicitation: bool,
     #[serde(default = "default_timeout")]
-    timeout_ms: i64,
+    pub(super) timeout_ms: i64,
     #[serde(default = "yes")]
-    enabled: bool,
+    pub(super) enabled: bool,
 }
 
 fn default_timeout() -> i64 {
@@ -66,7 +66,7 @@ fn default_timeout() -> i64 {
 impl ServerInput {
     /// Checks everything that needs no database, and gives `url` its normal form: what is
     /// checked is what the nodes call.
-    fn validate(&mut self) -> ApiResult<()> {
+    pub(super) fn validate(&mut self) -> ApiResult<()> {
         if !lgw_mcp::valid_server_name(&self.name) {
             return Err(ApiError::validation(
                 "/name",

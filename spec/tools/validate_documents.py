@@ -54,9 +54,13 @@ l'importo confermato, e l'evento di consumo della prova d'esempio tra le sue ric
 Ripete i casi del gateway MCP (spec/fixtures/mcp/0.1, ADR-0064) con l'implementazione di
 riferimento spec/tools/mcp.py, confronta le copie delle definizioni nello snapshot e apre la
 richiesta cifrata con cui un nodo legge un catalogo.
+
+Ripete i confronti fra due documenti di configurazione (spec/fixtures/configuration/0.1,
+ADR-0066): i documenti sono validi, la JSON Patch porta dal primo al secondo, le modifiche per
+risorsa dicono la stessa cosa e lo schema rifiuta un documento con una credenziale.
 Richiede `cryptography` e PyYAML.
 """
-import json, pathlib, re, sys
+import copy, json, pathlib, re, sys
 from decimal import Decimal
 
 import yaml
@@ -88,6 +92,7 @@ SETS = [
     ("spec/schemas/plan/0.1/plan.schema.json", ["spec/fixtures/plan/0.1/*.json"]),
     ("spec/schemas/constraints/0.1/vectors.schema.json", ["spec/fixtures/constraints/0.1/vectors.json"]),
     ("spec/schemas/guardrails/0.1/vectors.schema.json", ["spec/fixtures/guardrails/0.1/vectors.json"]),
+    ("spec/schemas/configuration/0.1/configuration.schema.json", ["spec/fixtures/configuration/0.1/export.json"]),
 ]
 
 # Schema di una minore, esempi della minore precedente e la versione che li sostituisce
@@ -136,7 +141,10 @@ GUARDRAIL_COPIES = {
     "spec/schemas/events/0.1/usage.schema.json": GUARDRAIL_REPORT,
     "spec/schemas/events/0.1/mcp-call.schema.json": GUARDRAIL_REPORT,
     "spec/schemas/plan/0.1/plan.schema.json": GUARDRAIL_REPORT,
+    "spec/schemas/configuration/0.1/configuration.schema.json": ("GuardrailRule", "GuardrailCheck"),
 }
+CONFIGURATION_SCHEMA = "spec/schemas/configuration/0.1/configuration.schema.json"
+CONFIGURATION_DIFFS = "spec/fixtures/configuration/0.1/diff-vectors.json"
 MCP_VECTORS = "spec/fixtures/mcp/0.1/vectors.json"
 # The reference definitions of MCP servers and their elements, copied into the snapshot.
 MCP_REFERENCE = "spec/schemas/mcp/0.1/vectors.schema.json"
@@ -504,6 +512,59 @@ def mcp_contracts():
     return checked, len(found)
 
 
+def pointer(path):
+    return [p.replace("~1", "/").replace("~0", "~") for p in path.split("/")[1:]]
+
+
+def patched(doc, operations):
+    """Applica una JSON Patch (RFC 6902) fatta di add, remove e replace su oggetti."""
+    doc = copy.deepcopy(doc)
+    for o in operations:
+        *parents, last = pointer(o["path"])
+        target = doc
+        for p in parents:
+            target = target[p]
+        if (last in target) != (o["op"] != "add"):
+            raise ValueError(f"{o['op']} {o['path']}")
+        if o["op"] == "remove":
+            del target[last]
+        else:
+            target[last] = o["value"]
+    return doc
+
+
+def configuration_diffs():
+    """Errori nei confronti d'esempio fra due documenti di configurazione."""
+    schema = json.loads((ROOT / CONFIGURATION_SCHEMA).read_text())
+    openapi = yaml.safe_load((ROOT / "spec/openapi/admin.yaml").read_text())["components"]["schemas"]
+    change = openapi["ConfigChange"]["properties"]
+    validator = Draft202012Validator(schema)
+    errors = checked = 0
+    for case in json.loads((ROOT / CONFIGURATION_DIFFS).read_text())["cases"]:
+        checked += 1
+        found = [e.message for side in ("from", "to") for e in validator.iter_errors(case[side])]
+        if patched(case["from"], case["patch"]) != case["to"]:
+            found.append("la patch non porta da from a to")
+        # The same operations, told by resource: as many, unless a resource comes or goes.
+        for c in case["changes"]:
+            if c["action"] not in change["action"]["enum"] or c["resource_type"] not in change["resource_type"]["enum"]:
+                found.append(f"azione o tipo fuori dal contratto: {c['action']} {c['resource_type']}")
+        operations = sum(len(c["fields"]) if c["action"] == "updated" else 1 for c in case["changes"])
+        if operations != len(case["patch"]):
+            found.append(f"{len(case['patch'])} operazioni nella patch, {operations} nelle modifiche")
+        for message in found:
+            errors += 1
+            print(f"{CONFIGURATION_DIFFS}: {case['name']}: {message}")
+        for field in ("credential", "credential_enc", "last_four"):
+            secret = copy.deepcopy(case["from"])
+            next(iter(secret["resources"]["providers"].values()))[field] = "x"
+            checked += 1
+            if validator.is_valid(secret):
+                errors += 1
+                print(f"{CONFIGURATION_SCHEMA}: accetta {field} in un provider")
+    return checked, errors
+
+
 def without_descriptions(node):
     if isinstance(node, dict):
         return {k: without_descriptions(v) for k, v in node.items() if k != "description"}
@@ -604,7 +665,7 @@ def main():
                     errors += 1
                     print(f"{f.relative_to(ROOT)}: {'/'.join(map(str, e.absolute_path))}: {e.message}")
     for c, e in (previous_minor(), secrets(), provider_tests(), capability_test_documents(), chat_tokens(), signed_receipts(), constraint_vectors(),
-                 guardrail_vectors(), guardrail_definitions(), mcp_contracts(),
+                 guardrail_vectors(), guardrail_definitions(), mcp_contracts(), configuration_diffs(),
                  constraint_definitions(), lgw_codes(), capability_tests.check(), probe_result_definitions()):
         checked += c
         errors += e

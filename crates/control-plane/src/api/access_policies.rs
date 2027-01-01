@@ -32,14 +32,14 @@ const MAX_POLICIES: i64 = 200;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct PolicyInput {
-    name: String,
+pub(super) struct PolicyInput {
+    pub(super) name: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    description: Option<String>,
-    language: String,
-    source: String,
+    pub(super) description: Option<String>,
+    pub(super) language: String,
+    pub(super) source: String,
     #[serde(default = "yes")]
-    enabled: bool,
+    pub(super) enabled: bool,
 }
 
 fn yes() -> bool {
@@ -60,7 +60,7 @@ fn invalid(diagnostics: Vec<Diagnostic>) -> ApiError {
 }
 
 impl PolicyInput {
-    fn validate(&self) -> ApiResult<()> {
+    pub(super) fn validate(&self) -> ApiResult<()> {
         let name = self.name.trim();
         if name.is_empty() || name.chars().count() > 128 {
             return Err(ApiError::validation("/name", "1 to 128 characters"));

@@ -130,7 +130,7 @@ pub(crate) async fn known_projects(
 
 impl ModelInput {
     /// Checks the input against the organization's deployments and projects.
-    async fn validate(&self, conn: &mut PgConnection, org_id: &str) -> ApiResult<()> {
+    pub(super) async fn validate(&self, conn: &mut PgConnection, org_id: &str) -> ApiResult<()> {
         if !valid_name(&self.name) {
             return Err(ApiError::validation(
                 "/name",
@@ -200,7 +200,7 @@ impl ModelInput {
         known_projects(&mut *conn, org_id, &self.project_ids).await
     }
 
-    fn body(&self) -> Value {
+    pub(super) fn body(&self) -> Value {
         let mut v = serde_json::to_value(self).expect("serializable");
         v.as_object_mut().expect("object").remove("name");
         v

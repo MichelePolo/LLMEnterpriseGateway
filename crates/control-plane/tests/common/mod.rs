@@ -155,7 +155,7 @@ impl Harness {
             req = req.header("authorization", format!("Bearer {token}"));
         }
         for (k, v) in headers {
-            req = req.header(*k, *v);
+            req = req.header(*k, v.as_bytes());
         }
         let req = match body {
             Some(b) => req
