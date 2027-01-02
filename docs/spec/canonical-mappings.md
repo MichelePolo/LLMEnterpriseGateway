@@ -348,8 +348,15 @@ Le differenze:
 | `input_tokens` | `prompt_tokens` − `prompt_tokens_details.cached_tokens` | `input_tokens` | `input_tokens` − `input_tokens_details.cached_tokens` |
 | `cache_read_tokens` | `prompt_tokens_details.cached_tokens` | `cache_read_input_tokens` | `input_tokens_details.cached_tokens` |
 | `cache_write_tokens` | ✗ (0) | `cache_creation_input_tokens` (con dettaglio per durata) | `input_tokens_details.cache_write_tokens`, se presente (sottratto da `input_tokens`) |
-| `output_tokens` | `completion_tokens` | `output_tokens` | `output_tokens` |
+| `output_tokens` | `completion_tokens`, più `completion_tokens_details.reasoning_tokens` quando ne è escluso | `output_tokens` | `output_tokens` |
 | `reasoning_tokens` | `completion_tokens_details.reasoning_tokens` | ✗ (compresi in `output_tokens`) | `output_tokens_details.reasoning_tokens` |
+
+Su Chat Completions quasi tutti i server contano il ragionamento dentro `completion_tokens`.
+Grok di xAI, anche servito da Azure AI Foundry, lo lascia fuori e lo conta solo in
+`total_tokens`. Quando `total_tokens` è la somma di `prompt_tokens`, `completion_tokens` e
+`reasoning_tokens`, il ragionamento era escluso e si risomma a `output_tokens`. Senza
+`total_tokens`, o con un totale diverso, `completion_tokens` resta com'è. Verso un client
+Chat Completions `completion_tokens` esce quindi ragionamento compreso.
 
 Verso il client si ricostruisce il formato del suo dialetto (ad esempio si risommano i token
 in cache dentro `prompt_tokens` per Chat Completions). Il metering usa sempre i campi

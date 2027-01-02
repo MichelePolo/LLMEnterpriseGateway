@@ -62,17 +62,28 @@ pub fn usage_to_chat(u: &Usage) -> Value {
 }
 
 /// Canonical usage from a Chat `usage` object.
+///
+/// Canonical output includes reasoning. Most servers count it inside
+/// `completion_tokens`; xAI's Grok, also when Azure serves it, counts it only in
+/// `total_tokens`. A total that equals prompt, completion and reasoning together says
+/// the reasoning was left out, and it is added back.
 pub fn usage_from_chat(v: &Value) -> Usage {
     let n = |p: &str| v.pointer(p).and_then(Value::as_u64);
     let prompt = n("/prompt_tokens").unwrap_or(0);
     let cached = n("/prompt_tokens_details/cached_tokens").unwrap_or(0);
+    let completion = n("/completion_tokens").unwrap_or(0);
+    let reasoning = n("/completion_tokens_details/reasoning_tokens");
+    let output = match (reasoning, n("/total_tokens")) {
+        (Some(r), Some(total)) if r > 0 && total == prompt + completion + r => completion + r,
+        _ => completion,
+    };
     Usage {
         input_tokens: prompt.saturating_sub(cached),
         cache_read_tokens: (cached > 0).then_some(cached),
         cache_write_tokens: None,
         cache_write_ttl_seconds: None,
-        output_tokens: n("/completion_tokens").unwrap_or(0),
-        reasoning_tokens: n("/completion_tokens_details/reasoning_tokens"),
+        output_tokens: output,
+        reasoning_tokens: reasoning,
         units: None,
         source: UsageSource::Provider,
     }
@@ -223,5 +234,44 @@ fn source_to_url(source: &MediaSource) -> Option<(String, Option<String>)> {
             detail,
         } => Some((format!("data:{media_type};base64,{data}"), detail.clone())),
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::usage_from_chat;
+    use serde_json::json;
+
+    #[test]
+    fn reasoning_left_out_of_the_completion_is_added_back() {
+        // Grok 4.7 on Azure AI Foundry, 2027-01-02.
+        let grok = usage_from_chat(&json!({
+            "prompt_tokens": 17, "completion_tokens": 11, "total_tokens": 334,
+            "completion_tokens_details": {"reasoning_tokens": 306}
+        }));
+        assert_eq!(
+            (grok.output_tokens, grok.reasoning_tokens),
+            (317, Some(306))
+        );
+
+        // DeepSeek V4 Pro on the same resource: reasoning is already in the completion.
+        let deepseek = usage_from_chat(&json!({
+            "prompt_tokens": 96, "completion_tokens": 337, "total_tokens": 433,
+            "completion_tokens_details": {"reasoning_tokens": 325}
+        }));
+        assert_eq!(
+            (deepseek.output_tokens, deepseek.reasoning_tokens),
+            (337, Some(325))
+        );
+    }
+
+    #[test]
+    fn without_a_total_the_completion_is_taken_as_it_is() {
+        let u = usage_from_chat(&json!({
+            "prompt_tokens": 120, "prompt_tokens_details": {"cached_tokens": 100},
+            "completion_tokens": 30, "completion_tokens_details": {"reasoning_tokens": 12}
+        }));
+        assert_eq!((u.input_tokens, u.cache_read_tokens), (20, Some(100)));
+        assert_eq!((u.output_tokens, u.reasoning_tokens), (30, Some(12)));
     }
 }
